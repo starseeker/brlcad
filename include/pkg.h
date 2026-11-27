@@ -135,6 +135,7 @@ struct pkg_conn {
     char pkc_addr_env[160];    /**< @brief PKG_ADDR=... env string for child spawn */
     int  pkc_tx_kind;          /**< @brief transport kind: 0=socket/TCP, 1=pipe pair */
     int  pkc_listen_fd;        /**< @brief listening socket fd for lazy TCP accept */
+    int  pkc_would_block;      /**< @brief last read returned EAGAIN or EWOULDBLOCK */
     int  pkc_owns_fd;          /**< @brief !0 if pkg_close() closes the socket fd */
 };
 #define PKC_NULL	((struct pkg_conn *)0)
@@ -595,9 +596,9 @@ typedef struct pkg_listener pkg_listener_t;
 
 /**
  * Listen on a TCP service or local IPC address.  For TCP, an optional numeric
- * IPv4 interface restricts the bind address; NULL binds all interfaces.  A
- * numeric service of zero requests an ephemeral port, available afterward via
- * pkg_get_listener_port().
+ * IPv4 interface or "localhost" restricts the bind address; NULL binds all
+ * interfaces.  A numeric service of zero requests an ephemeral port, available
+ * afterward via pkg_get_listener_port().
  */
 PKG_EXPORT extern pkg_listener_t *pkg_listen(const char *service,
 					     const char *iface_or_null,
