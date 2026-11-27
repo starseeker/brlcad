@@ -542,6 +542,7 @@ _pkg_makeconn(int fd, const struct pkg_switch *switchp, void (*errlog)(const cha
     pc->pkc_incur = pc->pkc_inend = 0;
     pc->pkc_tx_kind   = (fd == PKG_STDIO_MODE) ? 1 : 0;
     pc->pkc_listen_fd = -1;
+    pc->pkc_would_block = 0;
     pc->pkc_owns_fd   = 1;
     pc->pkc_addr[0]   = '\0';
     pc->pkc_addr_env[0] = '\0';
@@ -2314,6 +2315,8 @@ pkg_suckin(struct pkg_conn *pc)
 	avail = (size_t)pc->pkc_inlen - (size_t)pc->pkc_inend;
     }
 
+    pc->pkc_would_block = 0;
+
     /* Take as much as the system will give us, up to buffer size */
     got = (int)_pkg_io_read(pc, &pc->pkc_inbuf[pc->pkc_inend], avail);
     if (got <= 0) {
@@ -2329,6 +2332,15 @@ pkg_suckin(struct pkg_conn *pc)
 	    goto out;
 	}
 #ifndef HAVE_WINSOCK2_H
+	if (errno == EAGAIN
+#ifdef EWOULDBLOCK
+	    || errno == EWOULDBLOCK
+#endif
+	    ) {
+	    pc->pkc_would_block = 1;
+	    ret = 0;
+	    goto out;
+	}
 	_pkg_perror(pc->pkc_errlog, "pkg_suckin: read");
 	snprintf(_pkg_errbuf, MAX_PKG_ERRBUF_SIZE, "pkg_suckin: read(%d, %p, %ld) ret=%d inbuf=%p, inend=%d\n",
 		 pc->pkc_fd, (void *)(&pc->pkc_inbuf[pc->pkc_inend]), (long)avail,
@@ -2337,6 +2349,12 @@ pkg_suckin(struct pkg_conn *pc)
 	    (pc->pkc_errlog)(_pkg_errbuf);
 	} else {
 	    fprintf(stderr, "%s", _pkg_errbuf);
+	}
+#else
+	if (WSAGetLastError() == WSAEWOULDBLOCK) {
+	    pc->pkc_would_block = 1;
+	    ret = 0;
+	    goto out;
 	}
 #endif
 	ret = -1;
@@ -2392,7 +2410,6 @@ pkg_listen(const char *service, const char *iface_or_null, int backlog, pkg_errl
 #ifdef _WIN32
     HANDLE pipe_h = INVALID_HANDLE_VALUE;
 #endif
-
 #ifdef _WIN32
     if (service && strncmp(service, "npipe:", 6) == 0) {
 	listen_service = service + 6;
@@ -2439,12 +2456,16 @@ pkg_listen(const char *service, const char *iface_or_null, int backlog, pkg_errl
     if (service && strncmp(service, "unix:", 5) == 0)
 	listen_service = service + 5;
 
-    iface.s_addr = INADDR_ANY;
-    if (iface_or_null && inet_pton(AF_INET, iface_or_null, &iface) != 1) {
-	snprintf(_pkg_errbuf, MAX_PKG_ERRBUF_SIZE,
-		"pkg_listen: invalid IPv4 interface %s\n", iface_or_null);
-	(errlog ? errlog : _pkg_errlog)(_pkg_errbuf);
-	return NULL;
+    iface.s_addr = htonl(INADDR_ANY);
+    if (iface_or_null && iface_or_null[0]) {
+	const char *addr_str = (strcmp(iface_or_null, "localhost") == 0) ?
+	    "127.0.0.1" : iface_or_null;
+	if (inet_pton(AF_INET, addr_str, &iface) != 1) {
+	    snprintf(_pkg_errbuf, MAX_PKG_ERRBUF_SIZE,
+		    "pkg_listen: invalid IPv4 interface %s\n", iface_or_null);
+	    (errlog ? errlog : _pkg_errlog)(_pkg_errbuf);
+	    return NULL;
+	}
     }
     lfd = _pkg_permserver_impl(iface, listen_service, "tcp", backlog, errlog);
     if (lfd < 0) {
