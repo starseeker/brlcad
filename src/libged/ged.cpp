@@ -486,14 +486,13 @@ ged_close(struct ged *gedp)
      * resources or the database they reference are dismantled. */
     ged_subprocesses_terminate(gedp);
     ged_edit_sessions_close_private(gedp);
-
     if (gedp->i->ged_gdp && gedp->i->ged_gdp->gd_headDisplay) {
 	struct display_list *entry;
 	while (BU_LIST_WHILE(entry, display_list,
 		gedp->i->ged_gdp->gd_headDisplay))
 	    _dl_freeDisplayListItem(gedp, entry);
     }
-    ged_dbi_state_destroy_private(gedp);
+    ged_scene_legacy_destroy_private(gedp);
 
     if (gedp->dbip) {
 	ged_event_database_set_private(gedp, NULL);
@@ -614,10 +613,10 @@ ged_init(struct ged *gedp)
     gedp->ged_internal_call = 0;
     gedp->ged_skip_clbks = 0;
 
-    gedp->dbi_state = NULL;
 
     gedp->ged_interp = NULL;
 
+    gedp->ged_reserved_scene_state = NULL;
     gedp->new_cmd_forms = 0;
 }
 
@@ -637,7 +636,7 @@ ged_free(struct ged *gedp)
 	return;
 
     ged_edit_sessions_close_private(gedp);
-    ged_dbi_state_destroy_private(gedp);
+    ged_scene_legacy_destroy_private(gedp);
 
     bu_vls_free(&gedp->go_name);
 

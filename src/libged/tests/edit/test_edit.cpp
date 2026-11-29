@@ -6076,7 +6076,7 @@ main(int ac, char *av[])
     {
         struct ged *gedp = open_fixture_no_dbistate(bu_vls_cstr(&pa_path));
         if (!gedp) { bu_log("ERROR: ged_open failed (section A)\n"); bu_vls_free(&pa_path); return 1; }
-        CHECK(gedp->dbi_state == NULL, "fixture opened without DbiState (dbi_state == NULL)");
+        CHECK(!ged_scene_available(gedp), "fixture opened without semantic scene state");
         bu_log("\n--- Section A: DbiState null-safety ---\n");
         test_pa_translate_abs(gedp);
         test_pa_translate_rel(gedp);

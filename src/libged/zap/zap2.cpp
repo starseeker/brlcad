@@ -27,7 +27,9 @@
 
 #include <stdlib.h>
 
+
 #include "../ged_private.h"
+#include "ged/scene.h"
 
 /*
  * Erase all currently displayed geometry
@@ -101,7 +103,13 @@ ged_zap2_core(struct ged *gedp, int argc, const char *argv[])
 	int flags = BV_LOCAL_OBJS;
 	if (clear_solid_objs) {
 	    flags |= BV_DB_OBJS;
-	    ged_scene_clear_backend_private(gedp, v);
+	    if (v->independent) {
+		struct ged_scene_clear_request request;
+		ged_scene_clear_request_init(&request);
+		request.scope = GED_SCENE_CLEAR_VIEW;
+		request.view = v;
+		(void)ged_scene_clear(gedp, &request, NULL);
+	    }
 	}
 
 	if (clear_view_objs)
@@ -124,7 +132,11 @@ ged_zap2_core(struct ged *gedp, int argc, const char *argv[])
 	int flags = 0;
 	if (clear_solid_objs) {
 	    flags |= BV_DB_OBJS;
-	    ged_scene_clear_backend_private(gedp, v);
+	    struct ged_scene_clear_request request;
+	    ged_scene_clear_request_init(&request);
+	    request.scope = GED_SCENE_CLEAR_VIEW;
+	    request.view = v;
+	    (void)ged_scene_clear(gedp, &request, NULL);
 	}
 	if (clear_view_objs)
 	    flags |= BV_VIEW_OBJS;

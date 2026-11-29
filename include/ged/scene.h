@@ -74,6 +74,12 @@ GED_EXPORT enum ged_scene_status ged_scene_refresh(
     struct ged *gedp, const struct ged_scene_redraw_request *request,
     struct ged_scene_result *result);
 
+/** Initialize a request to clear all database drawing scopes. */
+GED_EXPORT void ged_scene_clear_request_init(struct ged_scene_clear_request *request);
+/** Clear database drawing state while retaining non-database view objects. */
+GED_EXPORT enum ged_scene_status ged_scene_clear(struct ged *gedp,
+    const struct ged_scene_clear_request *request, struct ged_scene_result *result);
+
 /**
  * Visit drawn paths in stable listing order.  A NULL callback counts paths
  * without copying or formatting them.  Returns the number counted or visited,

@@ -63,11 +63,11 @@ A geometry specifier identifies the object to act on.  Supported forms:
 
 *URI with fragment*::
   A name followed by `#` and a feature key (e.g. `sph.s#vertex0`) when
-  DbiState is available.
+  drawing backend is available.
 
 *URI with query*::
   A name followed by `?` and a query string (e.g. `sph.s?face=top`) when
-  DbiState is available.
+  drawing backend is available.
 
 *selection fallback*::
   If no geometry specifier is given on the command line, the current default

@@ -167,6 +167,10 @@ bool
 DisplayHash::hash(struct ged *gedp, bool reconcile_database, bool new_cmd_forms)
 {
     d = 0; v = 0; l = 0; g = 0;
+    // Headless and classic sessions also need to consume database history.
+    unsigned int updated = GED_DB_CHANGE_EFFECT_NONE;
+    if (reconcile_database)
+	updated = ged_db_change_update(gedp);
     struct bview *bv = gedp->ged_gvp;
     if (!bv)
 	return false;
@@ -180,7 +184,6 @@ DisplayHash::hash(struct ged *gedp, bool reconcile_database, bool new_cmd_forms)
 
     if (new_cmd_forms && ged_scene_available(gedp)) {
 	if (reconcile_database) {
-	    unsigned int updated = ged_db_change_update(gedp);
 	    l = (updated) ? l + 1 : 0;
 	    if (bv->gv_s->gv_cleared) {
 		l = 1;

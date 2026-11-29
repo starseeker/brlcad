@@ -53,7 +53,7 @@ ged_close_core(struct ged *gedp, int UNUSED(argc), const char **UNUSED(argv))
      * still reference. */
     ged_subprocesses_terminate(gedp);
     ged_edit_sessions_database_close_private(gedp);
-    ged_dbi_state_destroy_private(gedp);
+    ged_scene_legacy_destroy_private(gedp);
 
     /* close current database */
     if (gedp->dbip) {

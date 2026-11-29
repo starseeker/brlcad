@@ -43,6 +43,7 @@
 #include "ged.h"
 #include "ged/edit.h"
 #include "ged/scene.h"
+#include "./ged_scene_legacy_private.h"
 #include "include/plugin.h"
 
 #ifdef __cplusplus
@@ -103,11 +104,14 @@ struct ged_drawable {
 
 #include "./ged_db_change_private.h"
 
+class GedLegacyScene;
+
 class Ged_Internal {
     public:
 	~Ged_Internal();
 
 	struct ged *gedp = nullptr;
+	GedLegacyScene *legacy_scene = nullptr;
 	struct ged_db_change_service *db_changes = ged_db_change_service_create();
 	std::map<ged_func_ptr, std::pair<bu_clbk_t, void *>> cmd_prerun_clbk;
 	std::map<ged_func_ptr, std::pair<bu_clbk_t, void *>> cmd_during_clbk;
@@ -223,19 +227,8 @@ void ged_event_service_destroy(struct ged_event_service *service);
 struct ged_selection_state *ged_selection_state_create(struct ged *gedp);
 void ged_selection_state_destroy(struct ged_selection_state *state);
 void ged_selection_database_reset_private(struct ged *gedp);
-void ged_dbi_state_create_private(struct ged *gedp);
-void ged_dbi_state_destroy_private(struct ged *gedp);
 GED_EXPORT int ged_scene_path_color_private(struct ged *gedp, const char *path,
 	struct bu_color *color);
-GED_EXPORT int ged_scene_draw_backend_private(struct ged *gedp,
-	struct bview *view, struct bv_obj_settings *settings,
-	int argc, const char **argv, int autoview);
-GED_EXPORT int ged_scene_redraw_backend_private(struct ged *gedp,
-	struct bview *view, int argc, const char **argv);
-GED_EXPORT int ged_scene_erase_backend_private(struct ged *gedp,
-	struct bview *view, int mode, int argc, const char **argv);
-GED_EXPORT int ged_scene_clear_backend_private(struct ged *gedp,
-	struct bview *view);
 typedef int (*ged_selection_present_func_t)(struct ged *, void *);
 void ged_selection_presenter_set_private(struct ged *gedp,
 	ged_selection_present_func_t present, void *client_data);
