@@ -101,11 +101,14 @@ struct ged_drawable {
 
 #ifdef __cplusplus
 
+#include "./ged_db_change_private.h"
+
 class Ged_Internal {
     public:
 	~Ged_Internal();
 
 	struct ged *gedp = nullptr;
+	struct ged_db_change_service *db_changes = ged_db_change_service_create();
 	std::map<ged_func_ptr, std::pair<bu_clbk_t, void *>> cmd_prerun_clbk;
 	std::map<ged_func_ptr, std::pair<bu_clbk_t, void *>> cmd_during_clbk;
 	std::map<ged_func_ptr, std::pair<bu_clbk_t, void *>> cmd_postrun_clbk;

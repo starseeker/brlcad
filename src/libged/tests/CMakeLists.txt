@@ -1,3 +1,6 @@
+brlcad_addexec(ged_test_db_change test_db_change.cpp libged TEST)
+brlcad_add_test(NAME ged_test_db_change COMMAND ged_test_db_change)
+
 brlcad_addexec(ged_test_terminal_columns terminal_columns.cpp libged TEST)
 if(TARGET ged_test_terminal_columns)
   add_dependencies(ged_test_terminal_columns ged_plugins)

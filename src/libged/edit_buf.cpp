@@ -66,6 +66,7 @@ Ged_Internal::~Ged_Internal()
 	db_free_full_path(&kv.second.dfp);
     }
     edit_buf.clear();
+    ged_db_change_service_destroy(db_changes);
 }
 
 

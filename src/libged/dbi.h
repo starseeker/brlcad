@@ -46,14 +46,13 @@
 #ifdef __cplusplus
 #include <set>
 #include <map>
-#include <deque>
-#include <mutex>
 #include <unordered_map>
 #include <unordered_set>
 #include <string>
 #include <vector>
 
 #include "ged/defines.h"
+#include "./ged_db_change_private.h"
 
 class GED_EXPORT DbiState;
 
@@ -284,18 +283,7 @@ class GED_EXPORT BViewState {
 
 struct ged_draw_cache;
 
-/** Value-owned description of one delivered database-change batch. */
-struct GED_EXPORT DbiStateChange {
-    uint64_t revision = 0;
-    std::set<std::string> added;
-    std::set<std::string> modified;
-    std::set<std::string> removed;
-    std::map<std::string, std::string> renamed;
-    std::set<std::string> paths;
-    bool structural = false;
-    bool nref_dirty = false;
-    bool rebuild = false;
-};
+using DbiStateChange = ged_db_change_batch;
 
 class GED_EXPORT DbiState {
     public:
@@ -423,9 +411,8 @@ class GED_EXPORT DbiState {
 	static int selection_present(struct ged *, void *);
 	bool selection_sync(
 		const std::unordered_set<unsigned long long> *legacy_paths = NULL);
-	static void event_callback(struct ged *, const struct ged_event *,
-		size_t, const struct ged_event_result *, void *);
-	uint64_t record_changes(const struct ged_event *, size_t);
+	static unsigned int reconcile_callback(struct ged *,
+		const ged_db_change_batch &, void *);
 	unsigned long long reconcile(const DbiStateChange &);
 
 	// Change markers used while rebuilding the hierarchy and views.
@@ -464,11 +451,6 @@ class GED_EXPORT DbiState {
 	std::unordered_map<unsigned long long, std::pair<std::string, bool>> shaders;
 	struct resource *res = NULL;
 	struct ged_draw_cache *dcache = NULL;
-	ged_event_observer_token event_observer = 0;
-	mutable std::mutex change_mutex;
-	std::deque<DbiStateChange> change_history;
-	uint64_t next_change_revision = 1;
-	uint64_t reconciled_change_revision = 0;
 	struct bu_vls hash_string = BU_VLS_INIT_ZERO;
 	struct bu_vls path_string = BU_VLS_INIT_ZERO;
 };

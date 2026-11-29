@@ -766,6 +766,7 @@ set(
   dbi.h
   ged_cmd_scanner.cpp
   ged_private.h
+  ged_db_change_private.h
   include/plugin.h
   joint/joint.h
   osg.cpp

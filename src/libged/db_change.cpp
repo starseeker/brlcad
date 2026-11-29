@@ -15,6 +15,9 @@
 
 #include "common.h"
 
+#include <algorithm>
+#include <deque>
+#include <mutex>
 #include <map>
 #include <set>
 #include <string>
@@ -23,7 +26,8 @@
 
 #include "ged/database.h"
 
-#include "dbi.h"
+#include "./ged_private.h"
+#include "./ged_db_change_private.h"
 
 struct ged_db_change_set {
     uint64_t revision = 0;
@@ -35,11 +39,162 @@ struct ged_db_change_set {
     std::vector<std::string> paths;
 };
 
-static DbiState *
+struct ged_db_change_service {
+    std::mutex mutex;
+    std::deque<ged_db_change_batch> history;
+    uint64_t next_revision = 1;
+    uint64_t reconciled_revision = 0;
+    bool reconciling = false;
+    ged_db_change_reconcile_func_t reconcile = nullptr;
+    void *data = nullptr;
+};
+
+ged_db_change_service *
+ged_db_change_service_create(void)
+{
+    return new ged_db_change_service;
+}
+
+void
+ged_db_change_service_destroy(ged_db_change_service *service)
+{
+    delete service;
+}
+
+static ged_db_change_service *
 ged_db_change_state(struct ged *gedp)
 {
-    return (gedp && gedp->dbi_state) ?
-	static_cast<DbiState *>(gedp->dbi_state) : nullptr;
+    return gedp && gedp->i && gedp->i->i ? gedp->i->i->db_changes : nullptr;
+}
+
+void
+ged_db_change_reconciler_set_private(struct ged *gedp,
+    ged_db_change_reconcile_func_t reconcile, void *data)
+{
+    ged_db_change_service *state = ged_db_change_state(gedp);
+    if (!state)
+	return;
+    std::lock_guard<std::mutex> guard(state->mutex);
+    state->reconcile = reconcile;
+    state->data = data;
+}
+
+void
+ged_db_change_reconciler_clear_private(struct ged *gedp, void *data)
+{
+    ged_db_change_service *state = ged_db_change_state(gedp);
+    if (!state)
+	return;
+    std::lock_guard<std::mutex> guard(state->mutex);
+    if (state->data == data) {
+	state->reconcile = nullptr;
+	state->data = nullptr;
+    }
+}
+
+void
+ged_db_change_database_reset_private(struct ged *gedp)
+{
+    ged_db_change_service *state = ged_db_change_state(gedp);
+    if (!state)
+	return;
+    std::lock_guard<std::mutex> guard(state->mutex);
+    state->history.clear();
+    state->next_revision = 1;
+    state->reconciled_revision = 0;
+}
+
+void
+ged_db_change_record_private(struct ged *gedp,
+    const struct ged_event *events, size_t count)
+{
+    ged_db_change_service *state = ged_db_change_state(gedp);
+    if (!state || !gedp->dbip || !events || !count)
+	return;
+    ged_db_change_batch change;
+    for (size_t i = 0; i < count; i++) {
+	const struct ged_event &event = events[i];
+	if (event.path)
+	    change.paths.insert(event.path);
+	switch (event.kind) {
+	    case GED_EVENT_OBJECT_ADDED:
+		if (event.name)
+		    change.added.insert(event.name);
+		change.structural = true;
+		change.nref_dirty = true;
+		break;
+	    case GED_EVENT_OBJECT_REMOVED:
+		if (event.name)
+		    change.removed.insert(event.name);
+		change.structural = true;
+		change.nref_dirty = true;
+		break;
+	    case GED_EVENT_OBJECT_RENAMED:
+		if (event.name && event.new_name)
+		    change.renamed[event.name] = event.new_name;
+		change.structural = true;
+		change.nref_dirty = true;
+		break;
+	    case GED_EVENT_COMB_TREE_CHANGED:
+		if (event.name)
+		    change.modified.insert(event.name);
+		change.structural = true;
+		change.nref_dirty = true;
+		break;
+	    case GED_EVENT_COMB_INSTANCE_REMOVED:
+	    case GED_EVENT_OBJECT_REFERENCES_REMOVED:
+		if (event.parent_name)
+		    change.modified.insert(event.parent_name);
+		change.structural = true;
+		change.nref_dirty = true;
+		break;
+	    case GED_EVENT_BATCH_REBUILD:
+		change.structural = true;
+		change.nref_dirty = true;
+		change.rebuild = true;
+		break;
+	    case GED_EVENT_OBJECT_MODIFIED:
+	    case GED_EVENT_OBJECT_VISIBILITY_CHANGED:
+	    case GED_EVENT_ATTRIBUTE_CHANGED:
+	    case GED_EVENT_MATERIAL_CHANGED:
+		if (event.name)
+		    change.modified.insert(event.name);
+		break;
+	    case GED_EVENT_DATABASE_METADATA_CHANGED:
+	    case GED_EVENT_NONE:
+		break;
+	}
+    }
+
+
+    std::lock_guard<std::mutex> guard(state->mutex);
+    change.revision = state->next_revision++;
+    state->history.push_back(std::move(change));
+}
+
+uint64_t
+ged_db_change_revision_private(struct ged *gedp)
+{
+    ged_db_change_service *state = ged_db_change_state(gedp);
+    if (!state)
+	return 0;
+    std::lock_guard<std::mutex> guard(state->mutex);
+    return state->next_revision - 1;
+}
+
+std::vector<ged_db_change_batch>
+ged_db_change_snapshots_private(struct ged *gedp, uint64_t after_revision)
+{
+    std::vector<ged_db_change_batch> snapshots;
+    ged_db_change_service *state = ged_db_change_state(gedp);
+    if (!state)
+	return snapshots;
+    std::lock_guard<std::mutex> guard(state->mutex);
+    for (const ged_db_change_batch &change : state->history) {
+	if (change.revision > after_revision)
+	    snapshots.push_back(change);
+    }
+    return snapshots;
 }
 
 static const std::vector<std::string> *
@@ -64,14 +219,13 @@ ged_db_change_objects(const struct ged_db_change_set *changes,
 int
 ged_db_change_available(struct ged *gedp)
 {
-    return ged_db_change_state(gedp) ? 1 : 0;
+    return gedp && gedp->dbip && ged_db_change_state(gedp) ? 1 : 0;
 }
 
 struct ged_db_change_set *
 ged_db_change_set_create(struct ged *gedp, uint64_t after_revision)
 {
-    DbiState *state = ged_db_change_state(gedp);
-    if (!state)
+    if (!ged_db_change_available(gedp))
 	return nullptr;
 
     struct ged_db_change_set *changes = new ged_db_change_set;
@@ -81,8 +235,8 @@ ged_db_change_set_create(struct ged *gedp, uint64_t after_revision)
     std::map<std::string, std::string> renamed;
     std::set<std::string> paths;
 
-    for (const DbiStateChange &change :
-	state->change_snapshots(after_revision)) {
+    for (const ged_db_change_batch &change :
+	ged_db_change_snapshots_private(gedp, after_revision)) {
 	changes->revision = change.revision;
 	if (change.structural)
 	    changes->flags |= GED_DB_CHANGE_STRUCTURAL;
@@ -182,26 +336,48 @@ ged_db_change_set_path_at(const struct ged_db_change_set *changes,
 unsigned int
 ged_db_change_reconcile(struct ged *gedp)
 {
-    DbiState *state = ged_db_change_state(gedp);
+    ged_db_change_service *state = ged_db_change_state(gedp);
     if (!state)
 	return GED_DB_CHANGE_EFFECT_NONE;
 
-    const unsigned long long legacy_effects = state->reconcile_changes();
+    std::vector<ged_db_change_batch> pending;
+    ged_db_change_reconcile_func_t reconcile = nullptr;
+    void *data = nullptr;
+    {
+	std::lock_guard<std::mutex> guard(state->mutex);
+	if (state->reconciling || !state->reconcile)
+	    return GED_DB_CHANGE_EFFECT_NONE;
+	state->reconciling = true;
+	reconcile = state->reconcile;
+	data = state->data;
+	for (const ged_db_change_batch &change : state->history) {
+	    if (change.revision > state->reconciled_revision)
+		pending.push_back(change);
+	}
+    }
     unsigned int effects = GED_DB_CHANGE_EFFECT_NONE;
-    if (legacy_effects & GED_DBISTATE_DB_CHANGE)
-	effects |= GED_DB_CHANGE_EFFECT_DATABASE;
-    if (legacy_effects & GED_DBISTATE_VIEW_CHANGE)
-	effects |= GED_DB_CHANGE_EFFECT_VIEW;
+    for (const ged_db_change_batch &change : pending) {
+	effects |= reconcile(gedp, change, data);
+	std::lock_guard<std::mutex> guard(state->mutex);
+	state->reconciled_revision = change.revision;
+    }
+    {
+	std::lock_guard<std::mutex> guard(state->mutex);
+	state->reconciling = false;
+    }
     return effects;
 }
 
 int
 ged_db_change_acknowledge(struct ged *gedp, uint64_t revision)
 {
-    DbiState *state = ged_db_change_state(gedp);
+    ged_db_change_service *state = ged_db_change_state(gedp);
     if (!state)
 	return 0;
-    state->acknowledge_changes(revision);
+    std::lock_guard<std::mutex> guard(state->mutex);
+    revision = std::min(revision, state->reconciled_revision);
+    while (!state->history.empty() && state->history.front().revision <= revision)
+	state->history.pop_front();
     return 1;
 }
 
