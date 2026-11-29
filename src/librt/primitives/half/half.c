@@ -47,6 +47,7 @@
 #include "vmath.h"
 #include "rt/geom.h"
 #include "raytrace.h"
+#include "rt/vlist.h"
 #include "nmg.h"
 #include "rt/db4.h"
 
@@ -391,7 +392,7 @@ rt_hlf_free(struct soltab *stp)
  * the plane, with the outward normal drawn shorter.
  */
 C_DECL int
-rt_hlf_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_tess_tol *UNUSED(ttol), const struct bn_tol *UNUSED(tol), const struct bview *UNUSED(info))
+rt_hlf_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_tess_tol *UNUSED(ttol), const struct bn_tol *UNUSED(tol), const struct bv_view_info *UNUSED(info))
 {
     struct rt_half_internal *hip;
     vect_t cent;		/* some point on the plane */
@@ -424,19 +425,19 @@ rt_hlf_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_te
     VADD2(y_1, cent, ybase);
     VSUB2(y_2, cent, ybase);
 
-    BV_ADD_VLIST(vlfree, vhead, x_1, BV_VLIST_LINE_MOVE);	/* the cross */
-    BV_ADD_VLIST(vlfree, vhead, x_2, BV_VLIST_LINE_DRAW);
-    BV_ADD_VLIST(vlfree, vhead, y_1, BV_VLIST_LINE_MOVE);
-    BV_ADD_VLIST(vlfree, vhead, y_2, BV_VLIST_LINE_DRAW);
-    BV_ADD_VLIST(vlfree, vhead, x_2, BV_VLIST_LINE_DRAW);	/* the box */
-    BV_ADD_VLIST(vlfree, vhead, y_1, BV_VLIST_LINE_DRAW);
-    BV_ADD_VLIST(vlfree, vhead, x_1, BV_VLIST_LINE_DRAW);
-    BV_ADD_VLIST(vlfree, vhead, y_2, BV_VLIST_LINE_DRAW);
+    RT_ADD_VLIST(vlfree, vhead, x_1, RT_VLIST_LINE_MOVE);	/* the cross */
+    RT_ADD_VLIST(vlfree, vhead, x_2, RT_VLIST_LINE_DRAW);
+    RT_ADD_VLIST(vlfree, vhead, y_1, RT_VLIST_LINE_MOVE);
+    RT_ADD_VLIST(vlfree, vhead, y_2, RT_VLIST_LINE_DRAW);
+    RT_ADD_VLIST(vlfree, vhead, x_2, RT_VLIST_LINE_DRAW);	/* the box */
+    RT_ADD_VLIST(vlfree, vhead, y_1, RT_VLIST_LINE_DRAW);
+    RT_ADD_VLIST(vlfree, vhead, x_1, RT_VLIST_LINE_DRAW);
+    RT_ADD_VLIST(vlfree, vhead, y_2, RT_VLIST_LINE_DRAW);
 
     VSCALE(tip, hip->eqn, 500);
     VADD2(tip, cent, tip);
-    BV_ADD_VLIST(vlfree, vhead, cent, BV_VLIST_LINE_MOVE);
-    BV_ADD_VLIST(vlfree, vhead, tip, BV_VLIST_LINE_DRAW);
+    RT_ADD_VLIST(vlfree, vhead, cent, RT_VLIST_LINE_MOVE);
+    RT_ADD_VLIST(vlfree, vhead, tip, RT_VLIST_LINE_DRAW);
     return 0;
 }
 

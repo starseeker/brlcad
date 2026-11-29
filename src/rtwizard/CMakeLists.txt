@@ -7,8 +7,8 @@ if(HAVE_WINDOWS_H)
   list(APPEND RTWIZARD_SRCS rtwizard.rc)
 endif(HAVE_WINDOWS_H)
 
-set(RTWIZARD_LIBS libged librt libbn libbv libdm libimgstream libpkg libicv Threads::Threads ${M_LIBRARY})
-set(RTWIZARD_TARGET_DEPS rt rtedge fbserv dm_plugins ged-draw ged-view ged-get_eyemodel)
+set(RTWIZARD_LIBS libged librt libbn libbv libimgstream libpkg libicv Threads::Threads ${M_LIBRARY})
+set(RTWIZARD_TARGET_DEPS rt rtedge fbserv ged-draw ged-view ged-get_eyemodel)
 set(RTWIZARD_HAVE_TCL 0)
 if(TARGET libtclcad)
   list(APPEND RTWIZARD_LIBS libtclcad liboptical)
@@ -16,6 +16,7 @@ if(TARGET libtclcad)
     APPEND
     RTWIZARD_TARGET_DEPS
     tkpng
+    pix-fb
     TclIndexBld
   )
   set(RTWIZARD_HAVE_TCL 1)

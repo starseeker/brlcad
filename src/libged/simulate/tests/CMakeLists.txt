@@ -2,11 +2,13 @@ if(BRLCAD_ENABLE_BULLET)
   brlcad_addexec(
     simulate_test
     simulate_test.cpp
-    "libged;${BULLET_LIBRARIES}"
+    "libged;libwdb;librt;libbu;${BULLET_LIBRARIES}"
     TEST
   )
   target_include_directories(simulate_test SYSTEM PRIVATE ${BULLET_INCLUDE_DIRS})
-  add_dependencies(simulate_test ged-simulate)
+  if(TARGET simulate_test)
+    add_dependencies(simulate_test ged-simulate)
+  endif()
   brlcad_add_test(NAME simulate_test COMMAND simulate_test)
 
   # verify_simulation: standalone tool for pre/post-simulation checks on an

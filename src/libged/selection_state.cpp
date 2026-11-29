@@ -38,6 +38,7 @@
 #include "ged/selection.h"
 
 #include "./ged_private.h"
+#include "./ged_selection_private.h"
 
 
 struct ged_native_selection_set {
@@ -59,6 +60,8 @@ struct ged_selection_state {
     std::set<std::string> dirty_sets;
     ged_selection_present_func_t present = nullptr;
     void *present_data = nullptr;
+    ged_selection_path_validate_func_t validate_path = nullptr;
+    void *validate_data = nullptr;
 };
 
 static void
@@ -148,8 +151,8 @@ ged_selection_native_set(struct ged_selection_state *state,
 }
 
 
-static std::string
-ged_selection_canonical_path(const char *path)
+std::string
+ged_selection_canonical_path_private(const char *path)
 {
     if (!path)
 	return std::string();
@@ -164,8 +167,8 @@ ged_selection_canonical_path(const char *path)
 }
 
 
-static void
-ged_selection_path_split(std::vector<std::string> &objs, const char *str)
+void
+ged_selection_path_split_private(std::vector<std::string> &objs, const char *str)
 {
     if (!str)
 	return;
@@ -197,6 +200,40 @@ ged_selection_path_split(std::vector<std::string> &objs, const char *str)
     }
     if (nstr.length())
 	objs.push_back(nstr);
+}
+
+
+std::string
+ged_selection_strip_comb_instance_suffix_private(const std::string &name)
+{
+    size_t at_pos = name.rfind('@');
+    if (at_pos == std::string::npos || at_pos == 0 ||
+	    at_pos + 1 >= name.size())
+	return name;
+
+    for (size_t i = at_pos + 1; i < name.size(); i++) {
+	if (name[i] < '0' || name[i] > '9')
+	    return name;
+    }
+    return name.substr(0, at_pos);
+}
+
+
+std::string
+ged_selection_semantic_path_private(const char *path)
+{
+    std::vector<std::string> elements;
+    ged_selection_path_split_private(elements, path);
+    if (elements.empty())
+	return std::string();
+
+    std::string out;
+    for (const std::string &element : elements) {
+	if (!out.empty())
+	    out += "/";
+	out += ged_selection_strip_comb_instance_suffix_private(element);
+    }
+    return out;
 }
 
 
@@ -249,7 +286,7 @@ ged_selection_path_digest_string(const char *path)
 	return ret;
 
     std::vector<std::string> elements;
-    ged_selection_path_split(elements, path);
+    ged_selection_path_split_private(elements, path);
     for (const std::string &element : elements) {
 	std::string deescaped = ged_selection_name_deescape(element);
 	ret.push_back(ged_selection_name_hash(deescaped.c_str()));
@@ -774,7 +811,7 @@ ged_selection_native_path_op(struct ged *gedp,
     if (!gedp || !set || !path || !path[0])
 	return 0;
 
-    std::string cpath = ged_selection_canonical_path(path);
+    std::string cpath = ged_selection_canonical_path_private(path);
     if (cpath.empty())
 	return 0;
 
@@ -824,10 +861,22 @@ ged_selection_native_path_op(struct ged *gedp,
 
 static int
 ged_selection_path_is_valid_or_drawn(struct ged *gedp,
-                                     const std::string &path)
+				     const std::string &path)
 {
-    return (gedp && !path.empty() &&
-            ged_db_index_path_exists(gedp, path.c_str())) ? 1 : 0;
+    if (!gedp || path.empty())
+	return 0;
+
+    /* The database index answers speculative path-existence questions without
+     * logging or rebuilding on an ordinary miss.  Selection reconciliation
+     * routinely asks about paths invalidated by erase/remove, so the verbose
+     * db_string_to_path() parser is both noisy and unnecessarily expensive
+     * here. */
+    if (ged_db_index_path_exists(gedp, path.c_str()))
+	return 1;
+
+    struct ged_selection_state *state = ged_selection_native_state(gedp);
+    return state && state->validate_path ?
+	state->validate_path(gedp, path.c_str(), state->validate_data) : 0;
 }
 
 
@@ -926,24 +975,26 @@ ged_selection_state_create(struct ged *gedp)
 
 
 void
+ged_selection_database_reset_private(struct ged *gedp)
+{
+    struct ged_selection_state *state = ged_selection_native_state(gedp);
+    if (!state)
+	return;
+
+    if (!state->native_sets.empty())
+	state->revision++;
+    state->native_sets.clear();
+    state->dirty_sets.clear();
+    (void)ged_selection_native_present(gedp);
+}
+
+
+void
 ged_selection_state_destroy(struct ged_selection_state *state)
 {
     if (!state)
 	return;
     delete state;
-}
-
-
-void
-ged_selection_database_reset_private(struct ged *gedp)
-{
-    struct ged_selection_state *state = ged_selection_native_state(gedp);
-    if (!state || state->native_sets.empty())
-	return;
-
-    state->native_sets.clear();
-    state->dirty_sets.clear();
-    state->revision++;
 }
 
 
@@ -958,7 +1009,6 @@ ged_selection_presenter_set_private(struct ged *gedp,
     state->present_data = client_data;
 }
 
-
 void
 ged_selection_presenter_clear_private(struct ged *gedp,
 	ged_selection_present_func_t present, void *client_data)
@@ -969,6 +1019,29 @@ ged_selection_presenter_clear_private(struct ged *gedp,
 	return;
     state->present = nullptr;
     state->present_data = nullptr;
+}
+
+void
+ged_selection_path_validator_set_private(struct ged *gedp,
+    ged_selection_path_validate_func_t validate, void *data)
+{
+    struct ged_selection_state *state = ged_selection_native_state(gedp);
+    if (!state)
+	return;
+    state->validate_path = validate;
+    state->validate_data = validate ? data : nullptr;
+}
+
+std::set<std::string>
+ged_selection_paths_collect_private(struct ged *gedp)
+{
+    std::set<std::string> paths;
+    struct ged_selection_state *state = ged_selection_native_state(gedp);
+    if (state) {
+	for (const auto &entry : state->native_sets)
+	    paths.insert(entry.second.selected_paths.begin(), entry.second.selected_paths.end());
+    }
+    return paths;
 }
 
 
@@ -1244,7 +1317,7 @@ ged_selection_paths_op(struct ged *gedp,
     std::set<std::string> queries;
     std::map<std::string, std::vector<ged_db_index_id>> query_ids;
     for (size_t i = 0; i < path_count; ++i) {
-	const std::string path = ged_selection_canonical_path(paths[i]);
+	const std::string path = ged_selection_canonical_path_private(paths[i]);
 	if (path.empty())
 	    return 0;
 	if (select_paths) {
