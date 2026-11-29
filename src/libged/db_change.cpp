@@ -371,10 +371,8 @@ ged_db_change_reconcile(struct ged *gedp)
 unsigned int
 ged_db_change_update(struct ged *gedp)
 {
-    if (!ged_db_change_state(gedp))
-	return GED_DB_CHANGE_EFFECT_NONE;
     const unsigned int effects = ged_db_change_reconcile(gedp);
-    ged_db_change_consume(gedp, ged_db_change_revision_private(gedp));
+    (void)ged_db_change_acknowledge(gedp, ged_db_change_revision_private(gedp));
     return effects;
 }
 

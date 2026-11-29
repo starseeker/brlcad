@@ -103,7 +103,7 @@ ged_who2_core(struct ged *gedp, int argc, const char *argv[])
 	return BRLCAD_ERROR;
     }
 
-    ged_scene_paths_append(gedp, v,
+    (void)ged_scene_paths_append(gedp, v,
 	static_cast<enum ged_scene_draw_mode>(mode),
 	expand ? GED_SCENE_PATHS_REALIZED_OCCURRENCES :
 	GED_SCENE_PATHS_DRAW_INTENTS, gedp->ged_result_str);

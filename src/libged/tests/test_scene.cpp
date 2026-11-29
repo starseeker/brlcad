@@ -119,6 +119,16 @@ main(int argc, char **argv)
 	    observer.revision_after == 1,
 	    "draw publishes one structured delta");
 
+	struct bu_vls drawn_paths = BU_VLS_INIT_ZERO;
+	CHECK(ged_scene_paths_visit(gedp, gedp->ged_gvp, GED_SCENE_DRAW_DEFAULT,
+	    GED_SCENE_PATHS_DRAW_INTENTS, NULL, NULL) == 1,
+	    "path counting does not require an output buffer");
+	CHECK(ged_scene_paths_append(gedp, gedp->ged_gvp, GED_SCENE_DRAW_DEFAULT,
+	    GED_SCENE_PATHS_DRAW_INTENTS, &drawn_paths) == 1 &&
+	    BU_STR_EQUAL(bu_vls_cstr(&drawn_paths), "sphere.s\n"),
+	    "drawn path listing is available without implementation types");
+	bu_vls_free(&drawn_paths);
+
 	std::vector<ged_db_index_id> ids(
 	    ged_db_index_path_resolve(gedp, "sphere.s", NULL, 0));
 	ged_db_index_path_resolve(gedp, "sphere.s", ids.data(), ids.size());

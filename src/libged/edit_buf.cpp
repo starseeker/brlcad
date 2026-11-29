@@ -48,6 +48,7 @@
 #include "ged/edit.h"
 
 #include "./ged_private.h"
+#include "ged/database.h"
 #include "ged/scene.h"
 
 static void _edit_database_changed(struct db_i *, struct directory *, int,

@@ -39,7 +39,6 @@
 #include "ged.h"
 
 #include "ged/scene.h"
-
 static int
 scene_path_collect(const char *path, void *data)
 {

@@ -50,6 +50,7 @@
 #include "ged/db_index.h"
 #include "ged/selection.h"
 #include "../ged_private.h"
+#include "ged/database.h"
 #include "ged/scene.h"
 #include "./ged_edit.h"
 
