@@ -447,10 +447,10 @@ ged_scene_erase(struct ged *gedp,
     return GED_SCENE_OK;
 }
 
-enum ged_scene_status
-ged_scene_redraw(struct ged *gedp,
+static enum ged_scene_status
+ged_scene_update(struct ged *gedp,
 	const struct ged_scene_redraw_request *request,
-	struct ged_scene_result *result)
+	struct ged_scene_result *result, bool regenerate)
 {
     ged_scene_result_reset(result);
     if (!ged_scene_available(gedp) || !request) {
@@ -494,8 +494,10 @@ ged_scene_redraw(struct ged *gedp,
     const uint64_t revision_before = ged_scene_revision(gedp);
     int changed = 0;
     for (auto &view_group : view_groups) {
-	if (request->path_count) {
-	    std::vector<const char *> paths(request->paths, request->paths + request->path_count);
+	if (regenerate || request->path_count) {
+	    std::vector<const char *> paths;
+	    if (request->path_count)
+		paths.assign(request->paths, request->paths + request->path_count);
 	    for (struct bview *view : view_group.second) {
 		if (view_group.first->refresh(view, static_cast<int>(paths.size()), paths.data()) & GED_DBISTATE_VIEW_CHANGE)
 		    changed = 1;
@@ -518,6 +520,20 @@ ged_scene_redraw(struct ged *gedp,
 	    revision_before, revision_after);
     }
     return GED_SCENE_OK;
+}
+
+enum ged_scene_status
+ged_scene_redraw(struct ged *gedp, const struct ged_scene_redraw_request *request,
+    struct ged_scene_result *result)
+{
+    return ged_scene_update(gedp, request, result, false);
+}
+
+enum ged_scene_status
+ged_scene_refresh(struct ged *gedp, const struct ged_scene_redraw_request *request,
+    struct ged_scene_result *result)
+{
+    return ged_scene_update(gedp, request, result, true);
 }
 
 size_t

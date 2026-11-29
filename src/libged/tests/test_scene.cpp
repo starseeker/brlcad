@@ -206,6 +206,20 @@ main(int argc, char **argv)
 	    ged_scene_revision(gedp) == revision_before_invalid,
 	    "non-finite styles are rejected without changing the scene");
 
+	ged_scene_redraw_request_init(&redraw_request);
+	redraw_request.view = gedp->ged_gvp;
+	CHECK(ged_scene_refresh(gedp, &redraw_request, result) == GED_SCENE_OK &&
+	    ged_scene_result_changed(result) &&
+	    ged_scene_path_state_get(gedp, gedp->ged_gvp, "sphere.s", GED_SCENE_DRAW_DEFAULT) == GED_SCENE_PATH_DRAWN,
+	    "a full geometry refresh retains existing draw intent");
+	geometry = drawn && BU_PTBL_LEN(drawn) ?
+	    reinterpret_cast<struct bv_scene_obj *>(BU_PTBL_GET(drawn, 0)) : NULL;
+	CHECK(geometry && EQUAL(geometry->s_os->transparency, 0.25) &&
+	    geometry->s_os->s_line_width == 3 && geometry->s_os->color_override &&
+	    geometry->s_os->color[0] == 12 && geometry->s_os->color[1] == 34 &&
+	    geometry->s_os->color[2] == 56,
+	    "a full geometry refresh retains object styles");
+
 	const char *kill[] = {"kill", "sphere.s"};
 	CHECK(ged_exec(gedp, 2, kill) == BRLCAD_OK,
 	    "delete a displayed primitive");

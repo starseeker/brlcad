@@ -62,7 +62,13 @@ GED_EXPORT enum ged_scene_status ged_scene_draw(
 GED_EXPORT enum ged_scene_status ged_scene_erase(
     struct ged *gedp, const struct ged_scene_erase_request *request,
     struct ged_scene_result *result);
+/** Update drawn geometry as needed for the current database and view state. */
 GED_EXPORT enum ged_scene_status ged_scene_redraw(
+    struct ged *gedp, const struct ged_scene_redraw_request *request,
+    struct ged_scene_result *result);
+/** Regenerate geometry for supplied paths, or all drawn geometry if none are
+ * supplied.  Draw intent and object styles are retained. */
+GED_EXPORT enum ged_scene_status ged_scene_refresh(
     struct ged *gedp, const struct ged_scene_redraw_request *request,
     struct ged_scene_result *result);
 
