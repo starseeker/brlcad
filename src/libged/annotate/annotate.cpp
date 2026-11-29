@@ -46,7 +46,7 @@
 #include "rt/primitives/annot.h"
 #include "wdb.h"
 
-#include "../dbi.h"
+#include "ged/scene.h"
 #include "../ged_private.h"
 
 
@@ -595,11 +595,8 @@ draw_created(struct ged *gedp, const char *name, const create_options &opts)
     if (opts.no_draw)
 	return BRLCAD_OK;
 
-    /* A newly written directory entry must reach the view-state index before
-     * draw can resolve it.  Applications without a DbiState use the legacy
-     * display-list path and need no explicit synchronization here. */
-    if (gedp->dbi_state)
-	static_cast<DbiState *>(gedp->dbi_state)->update();
+    /* Reconcile the new directory entry before drawing can resolve it. */
+    (void)ged_db_change_update(gedp);
 
     struct bu_vls color = BU_VLS_INIT_ZERO;
     const char *draw_argv[5] = {"draw", name, NULL, NULL, NULL};
@@ -2305,14 +2302,10 @@ display_path_matches(struct db_i *dbip, const std::string &path,
 static bool
 annotation_is_displayed(struct ged *gedp, struct directory *annotation_dp)
 {
-    if (gedp->dbi_state && gedp->ged_gvp) {
-	DbiState *dbis = static_cast<DbiState *>(gedp->dbi_state);
-	BViewState *view_state = dbis->get_view_state(gedp->ged_gvp);
-	if (view_state) {
-	    for (const std::string &path : view_state->list_drawn_paths(-1, true))
-		if (display_path_matches(gedp->dbip, path, annotation_dp))
-		    return true;
-	}
+    for (const std::string &path : ged_scene_paths_collect_private(gedp, gedp->ged_gvp,
+	GED_SCENE_DRAW_DEFAULT, GED_SCENE_PATHS_DRAW_INTENTS)) {
+	if (display_path_matches(gedp->dbip, path, annotation_dp))
+	    return true;
     }
     struct display_list *displayed;
     for (BU_LIST_FOR(displayed, display_list, (struct bu_list *)ged_dl(gedp))) {
@@ -2400,8 +2393,7 @@ update_leader(struct ged *gedp, const char *name, bool view_only)
 	bu_avs_free(&avs);
 	return BRLCAD_ERROR;
     }
-    if (gedp->dbi_state)
-	static_cast<DbiState *>(gedp->dbi_state)->update();
+    (void)ged_db_change_update(gedp);
     if (!replacement_is_ready(gedp, name, temporary_name)) {
 	bu_avs_free(&avs);
 	remove_update_temporary(gedp, {temporary_name});
@@ -2522,8 +2514,7 @@ update_autodim(struct ged *gedp, const char *name, bool view_only)
 	return BRLCAD_ERROR;
     /* Creation callbacks retain directory pointers until the view-state index
      * consumes them.  Flush additions before removing the temporary objects. */
-    if (gedp->dbi_state)
-	static_cast<DbiState *>(gedp->dbi_state)->update();
+    (void)ged_db_change_update(gedp);
 
     const char axis_names[] = {'x', 'y', 'z'};
     bool replacements_ready = replacement_is_ready(gedp, name, temporary_name);

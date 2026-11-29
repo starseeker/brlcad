@@ -30,6 +30,7 @@
 #include <fstream>
 #include <iostream>
 #include <memory>
+#include <set>
 #include <mutex>
 #include <thread>
 
@@ -49,7 +50,8 @@
 
 #include "ged.h"
 
-#include "../../libged/dbi.h"
+#include "ged/database.h"
+#include "ged/scene.h"
 
 #define DEFAULT_GSH_PROMPT "g> "
 
@@ -162,7 +164,7 @@ class DisplayHash {
 };
 
 bool
-DisplayHash::hash(struct ged *gedp, bool dbi_state_check, bool new_cmd_forms)
+DisplayHash::hash(struct ged *gedp, bool reconcile_database, bool new_cmd_forms)
 {
     d = 0; v = 0; l = 0; g = 0;
     struct bview *bv = gedp->ged_gvp;
@@ -176,10 +178,9 @@ DisplayHash::hash(struct ged *gedp, bool dbi_state_check, bool new_cmd_forms)
     d = dm_hash(dmp);
     v = bv_hash(bv);
 
-    if (new_cmd_forms && gedp->dbi_state) {
-	if (dbi_state_check) {
-	    DbiState *dbis = (DbiState *)gedp->dbi_state;
-	    unsigned long long updated = dbis->update();
+    if (new_cmd_forms && ged_scene_available(gedp)) {
+	if (reconcile_database) {
+	    unsigned int updated = ged_db_change_update(gedp);
 	    l = (updated) ? l + 1 : 0;
 	    if (bv->gv_s->gv_cleared) {
 		l = 1;

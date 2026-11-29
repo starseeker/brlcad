@@ -368,6 +368,14 @@ ged_db_change_reconcile(struct ged *gedp)
     return effects;
 }
 
+unsigned int
+ged_db_change_update(struct ged *gedp)
+{
+    const unsigned int effects = ged_db_change_reconcile(gedp);
+    (void)ged_db_change_acknowledge(gedp, ged_db_change_revision_private(gedp));
+    return effects;
+}
+
 int
 ged_db_change_acknowledge(struct ged *gedp, uint64_t revision)
 {

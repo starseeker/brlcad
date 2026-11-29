@@ -58,7 +58,7 @@
 
 #include "ged.h"
 #include "./ged_private.h"
-#include "./dbi.h"
+#include "ged/scene.h"
 
 int
 _ged_subcmd_help(struct ged *gedp, struct bu_opt_desc *gopts, const struct bu_cmdtab *cmds, const char *cmdname, const char *cmdargs, void *gd, int argc, const char **argv)
@@ -1065,15 +1065,9 @@ ged_who_argc(struct ged *gedp)
     if (!gedp)
 	return 0;
 
-    if (gedp->new_cmd_forms) {
-	if (!gedp->ged_gvp || !gedp->dbi_state)
-	    return 0;
-	DbiState *dbis = (DbiState *)gedp->dbi_state;
-	BViewState *bvs = dbis->get_view_state(gedp->ged_gvp);
-	if (bvs)
-	    return bvs->count_drawn_paths(-1, true);
-	return 0;
-    }
+    if (gedp->new_cmd_forms)
+	return ged_scene_paths_visit(gedp, gedp->ged_gvp, GED_SCENE_DRAW_DEFAULT,
+	    GED_SCENE_PATHS_DRAW_INTENTS, NULL, NULL);
 
     struct display_list *gdlp = NULL;
     size_t visibleCount = 0;
@@ -1110,13 +1104,8 @@ ged_who_argv(struct ged *gedp, char **start, const char **end)
 
     std::vector<std::string> drawn_paths;
     if (gedp->new_cmd_forms) {
-	if (!gedp->ged_gvp || !gedp->dbi_state)
-	    return 0;
-	DbiState *dbis = (DbiState *)gedp->dbi_state;
-	BViewState *bvs = dbis->get_view_state(gedp->ged_gvp);
-	if (!bvs)
-	    return 0;
-	drawn_paths = bvs->list_drawn_paths(-1, true);
+	drawn_paths = ged_scene_paths_collect_private(gedp, gedp->ged_gvp,
+	    GED_SCENE_DRAW_DEFAULT, GED_SCENE_PATHS_DRAW_INTENTS);
     } else {
 	struct display_list *gdlp;
 
@@ -1990,10 +1979,9 @@ _ged_rt_write(struct ged *gedp,
     if (argc >= 0) {
 	if (!argc) {
 	    if (gedp->new_cmd_forms) {
-		DbiState *dbis = (DbiState *)gedp->dbi_state;
-		BViewState *bvs = dbis->get_view_state(gedp->ged_gvp);
-		if (bvs) {
-		    std::vector<std::string> drawn_paths = bvs->list_drawn_paths(-1, true);
+		if (ged_scene_available(gedp)) {
+		    std::vector<std::string> drawn_paths = ged_scene_paths_collect_private(
+			gedp, gedp->ged_gvp, GED_SCENE_DRAW_DEFAULT, GED_SCENE_PATHS_DRAW_INTENTS);
 		    for (size_t i = 0; i < drawn_paths.size(); i++) {
 			fprintf(fp, "draw %s;\n", drawn_paths[i].c_str());
 		    }

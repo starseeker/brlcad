@@ -48,7 +48,7 @@
 #include "ged/edit.h"
 
 #include "./ged_private.h"
-#include "./dbi.h"
+#include "ged/database.h"
 
 static void _edit_database_changed(struct db_i *, struct directory *, int,
     void *);
@@ -543,11 +543,8 @@ ged_edit_buf_promote(struct ged *gedp, const struct db_full_path *dfp)
 	_edit_notify(gedp, GED_EDIT_SESSION_COMMIT, final_entry.path,
 	    final_entry);
 
-    /* Notify DbiState of the change */
-    if (ret == BRLCAD_OK && gedp->dbi_state) {
-	DbiState *dbis = (DbiState *)gedp->dbi_state;
-	dbis->update();
-    }
+    if (ret == BRLCAD_OK)
+	(void)ged_db_change_update(gedp);
 
     return ret;
 }
@@ -614,10 +611,8 @@ ged_edit_buf_flush(struct ged *gedp)
 		final_entry);
     }
 
-    if (any_written && gedp->dbi_state) {
-	DbiState *dbis = (DbiState *)gedp->dbi_state;
-	dbis->update();
-    }
+    if (any_written)
+	(void)ged_db_change_update(gedp);
 }
 
 
@@ -1246,8 +1241,7 @@ ged_edit_session_commit(struct ged *gedp, ged_edit_session_ref session)
 	return GED_EDIT_ERROR;
     _edit_notify(gedp, GED_EDIT_SESSION_COMMIT, final_entry.path,
 	final_entry);
-    if (gedp->dbi_state)
-	((DbiState *)gedp->dbi_state)->update();
+    (void)ged_db_change_update(gedp);
     return GED_EDIT_OK;
 }
 

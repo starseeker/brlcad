@@ -38,7 +38,7 @@
 #include "raytrace.h"
 #include "ged.h"
 
-#include "../dbi.h"
+#include "ged/scene.h"
 
 void print_help_msg(struct bu_vls *str)
 {
@@ -156,9 +156,8 @@ ged_garbage_collect_core(struct ged *gedp, int argc, const char *argv[])
      * database.  Save the who list. (TODO - do we need to save views?  Or
      * will drawing without resize work?) */
     if (gedp->new_cmd_forms) {
-	DbiState *dbis = (DbiState *)gedp->dbi_state;
-	BViewState *bvs = dbis->get_view_state(gedp->ged_gvp);
-	std::vector<std::string> wpaths = bvs->list_drawn_paths(-1, false);
+	std::vector<std::string> wpaths = ged_scene_paths_collect_private(gedp,
+	    gedp->ged_gvp, GED_SCENE_DRAW_DEFAULT, GED_SCENE_PATHS_REALIZED_OCCURRENCES);
 	for (size_t i = 0; i < wpaths.size(); i++) {
 	    who_objs.push_back(wpaths[i]);
 	}

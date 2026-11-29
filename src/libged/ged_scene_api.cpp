@@ -481,6 +481,59 @@ ged_scene_redraw(struct ged *gedp,
     return GED_SCENE_OK;
 }
 
+size_t
+ged_scene_paths_visit(struct ged *gedp, ged_view_context *view,
+    enum ged_scene_draw_mode mode, enum ged_scene_path_listing listing,
+    ged_scene_path_func_t callback, void *client_data)
+{
+    BViewState *state = ged_scene_view_state(gedp, view);
+    if (!state || mode < GED_SCENE_DRAW_DEFAULT || mode > GED_SCENE_DRAW_EVALUATED_POINTS ||
+	(listing != GED_SCENE_PATHS_DRAW_INTENTS && listing != GED_SCENE_PATHS_REALIZED_OCCURRENCES))
+	return 0;
+    const bool collapsed = listing == GED_SCENE_PATHS_DRAW_INTENTS;
+    if (!callback)
+	return state->count_drawn_paths(static_cast<int>(mode), collapsed);
+    size_t count = 0;
+    for (const std::string &path : state->list_drawn_paths(static_cast<int>(mode), collapsed)) {
+	++count;
+	if (!callback(path.c_str(), client_data))
+	    break;
+    }
+    return count;
+}
+
+static int
+ged_scene_path_append(const char *path, void *data)
+{
+    bu_vls_printf(static_cast<struct bu_vls *>(data), "%s\n", path);
+    return 1;
+}
+
+size_t
+ged_scene_paths_append(struct ged *gedp, ged_view_context *view,
+    enum ged_scene_draw_mode mode, enum ged_scene_path_listing listing,
+    struct bu_vls *result)
+{
+    return result ? ged_scene_paths_visit(gedp, view, mode, listing,
+	ged_scene_path_append, result) : 0;
+}
+
+static int
+ged_scene_path_collect(const char *path, void *data)
+{
+    static_cast<std::vector<std::string> *>(data)->emplace_back(path);
+    return 1;
+}
+
+std::vector<std::string>
+ged_scene_paths_collect_private(struct ged *gedp, ged_view_context *view,
+    enum ged_scene_draw_mode mode, enum ged_scene_path_listing listing)
+{
+    std::vector<std::string> paths;
+    (void)ged_scene_paths_visit(gedp, view, mode, listing, ged_scene_path_collect, &paths);
+    return paths;
+}
+
 uint64_t
 ged_scene_revision(const struct ged *gedp)
 {

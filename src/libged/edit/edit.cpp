@@ -50,7 +50,7 @@
 #include "ged/db_index.h"
 #include "ged/selection.h"
 #include "../ged_private.h"
-#include "../dbi.h"
+#include "ged/database.h"
 #include "./ged_edit.h"
 
 
@@ -2061,9 +2061,7 @@ cmd_perturb::exec(struct ged *gedp, void *u_data, int argc, const char **argv)
     }
     bu_ptbl_free(&objs);
 
-    DbiState *dbis = (DbiState *)ctx->gedp->dbi_state;
-    if (dbis)
-	dbis->update();
+    (void)ged_db_change_update(ctx->gedp);
 
     return ret;
 }

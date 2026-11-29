@@ -103,6 +103,10 @@ struct ged_drawable {
 
 #include "./ged_db_change_private.h"
 
+GED_EXPORT std::vector<std::string> ged_scene_paths_collect_private(
+    struct ged *gedp, ged_view_context *view, enum ged_scene_draw_mode mode,
+    enum ged_scene_path_listing listing);
+
 class Ged_Internal {
     public:
 	~Ged_Internal();
