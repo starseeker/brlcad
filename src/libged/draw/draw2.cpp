@@ -41,7 +41,8 @@
 
 #include "ged/view.h"
 #include "../ged_private.h"
-#include "../dbi.h"
+#include "ged/scene.h"
+#include "ged/db_index.h"
 
 static int
 draw_opt_color(struct bu_vls *msg, size_t argc, const char **argv, void *data)
@@ -203,70 +204,33 @@ ged_draw2_core(struct ged *gedp, int argc, const char *argv[])
 	vs.s_dmode = drawing_modes[0];
     }
 
-    // Before we start doing anything with the object set, record if things are
-    // starting out empty.
-    int blank_slate = 0;
-    struct bu_ptbl *dobjs = bv_view_objs(cv, BV_DB_OBJS);
-    struct bu_ptbl *local_dobjs = bv_view_objs(cv, BV_DB_OBJS);
-    struct bu_ptbl *vobjs = bv_view_objs(cv, BV_VIEW_OBJS);
-    struct bu_ptbl *vlobjs = bv_view_objs(cv, BV_VIEW_OBJS | BV_LOCAL_OBJS);
-    if ((!dobjs || !BU_PTBL_LEN(dobjs)) && (!local_dobjs || !BU_PTBL_LEN(local_dobjs)) &&
-	    (!vobjs || !BU_PTBL_LEN(vobjs)) && (!vlobjs || !BU_PTBL_LEN(vlobjs))) {
-	blank_slate = 1;
+    if (bot_threshold >= 0)
+	cv->gv_s->bot_threshold = bot_threshold;
+    std::vector<const char *> paths;
+    paths.reserve(static_cast<size_t>(argc));
+    for (int i = 0; i < argc; ++i) {
+	if (ged_db_index_path_exists(gedp, argv[i]))
+	    paths.push_back(argv[i]);
     }
-
-    // Drawing can get complicated when we have multiple active views with
-    // different settings. The simplest case is when the current or specified
-    // view is an independent view - we just update it and return.
-    if (cv->independent) {
-	DbiState *dbis = (DbiState *)gedp->dbi_state;
-	BViewState *bvs = dbis->get_view_state(cv);
-	for (size_t i = 0; i < (size_t)argc; ++i)
-	    bvs->add_path(argv[i]);
-	std::unordered_set<struct bview *> vset;
-	vset.insert(cv);
-	bvs->redraw(&vs, vset, !(blank_slate && !no_autoview));
+    if (paths.empty())
 	return BRLCAD_OK;
-    }
-
-    // If we have multiple views, we have to handle each view.  Most of the
-    // time the work will be done in the first pass (when objects do not have
-    // view specific geometry to generate) but this is not true when adaptive
-    // plotting is enabled.
-    std::unordered_map<BViewState *, std::unordered_set<struct bview *>> vmap;
-    struct bu_ptbl *views = bv_set_views(&gedp->ged_views);
-    for (size_t i = 0; i < BU_PTBL_LEN(views); i++) {
-	struct bview *v = (struct bview *)BU_PTBL_GET(views, i);
-	if (v->independent)
-	    continue;
-	DbiState *dbis = (DbiState *)gedp->dbi_state;
-	BViewState *bvs = dbis->get_view_state(cv);
-	if (!bvs)
-	    continue;
-	vmap[bvs].insert(v);
-    }
-    std::unordered_map<BViewState *, std::unordered_set<struct bview *>>::iterator bv_it;
-    for (bv_it = vmap.begin(); bv_it != vmap.end(); bv_it++) {
-	for (size_t i = 0; i < (size_t)argc; ++i)
-	    bv_it->first->add_path(argv[i]);
-	bv_it->first->redraw(&vs, bv_it->second, !(blank_slate && !no_autoview));
-    }
-
-    return BRLCAD_OK;
-}
-
-static int
-_ged_redraw_view(struct ged *gedp, struct bview *v, int argc, const char **argv)
-{
-    if (!gedp || !gedp->dbi_state || !v)
-	return BRLCAD_ERROR;
-    std::unordered_set<struct bview *> vset;
-    DbiState *dbis = (DbiState *)gedp->dbi_state;
-    BViewState *bvs = dbis->get_view_state(v);
-    if (!bvs)
-	return BRLCAD_ERROR;
-    bvs->refresh(v, argc, argv);
-    return BRLCAD_OK;
+    struct ged_scene_draw_request request;
+    ged_scene_draw_request_init(&request);
+    request.view = cv;
+    request.paths = paths.data();
+    request.path_count = paths.size();
+    request.autoview = !no_autoview;
+    request.style.draw_mode = static_cast<enum ged_scene_draw_mode>(vs.s_dmode);
+    request.style.opacity = vs.transparency;
+    request.style.color_override = vs.color_override;
+    VMOVE(request.style.color, vs.color);
+    request.style.line_width = vs.s_line_width;
+    request.style.mixed_modes = vs.mixed_modes;
+    if (vs.draw_solid_lines_only)
+	request.style.flags |= GED_SCENE_STYLE_SOLID_LINES_ONLY;
+    if (vs.draw_non_subtract_only)
+	request.style.flags |= GED_SCENE_STYLE_NON_SUBTRACT_ONLY;
+    return ged_scene_draw(gedp, &request, NULL) == GED_SCENE_OK ? BRLCAD_OK : BRLCAD_ERROR;
 }
 
 extern "C" int
@@ -300,27 +264,12 @@ ged_redraw2_core(struct ged *gedp, int argc, const char *argv[])
     }
     bu_vls_free(&cvls);
 
-    int ret = BRLCAD_OK;
-    if (cv) {
-	return _ged_redraw_view(gedp, cv, argc, argv);
-    } else {
-	struct bu_ptbl *views = bv_set_views(&gedp->ged_views);
-	if (!BU_PTBL_LEN(views)) {
-	    bu_vls_printf(gedp->ged_result_str, "No views defined\n");
-	    return BRLCAD_OK;
-	}
-	for (size_t i = 0; i < BU_PTBL_LEN(views); i++) {
-	    struct bview *v = (struct bview *)BU_PTBL_GET(views, i);
-	    if (!v) {
-		bu_log("WARNING, draw2.cpp:%d - null view stored in ged_views index %zu, skipping\n", __LINE__, i);
-		continue;
-	    }
-	    int nret = _ged_redraw_view(gedp, v, argc, argv);
-	    if (nret != BRLCAD_OK)
-		ret = nret;
-	}
-    }
-    return ret;
+    struct ged_scene_redraw_request request;
+    ged_scene_redraw_request_init(&request);
+    request.view = cv;
+    request.paths = argv;
+    request.path_count = static_cast<size_t>(argc);
+    return ged_scene_redraw(gedp, &request, NULL) == GED_SCENE_OK ? BRLCAD_OK : BRLCAD_ERROR;
 }
 
 // Local Variables:

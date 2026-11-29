@@ -37,7 +37,8 @@
 #include "ged/database.h"
 #include "ged/view.h"
 
-#include "../dbi.h"
+#include "ged/scene.h"
+#include "ged/db_index.h"
 
 /*
  * Erase objects from the scene.  In many ways this is the most complex
@@ -105,12 +106,19 @@ ged_erase2_core(struct ged *gedp, int argc, const char *argv[])
     /* skip past cmd */
     argc--; argv++;
 
-    if (!gedp->dbi_state)
+    if (!ged_scene_available(gedp))
 	return BRLCAD_OK;
-
-    DbiState *dbis = (DbiState *)gedp->dbi_state;
-    BViewState *bvs = dbis->get_view_state(v);
-    bvs->erase_path(mode, argc, argv);
+    struct ged_scene_erase_request request;
+    ged_scene_erase_request_init(&request);
+    request.view = v;
+    request.draw_mode = static_cast<enum ged_scene_draw_mode>(mode);
+    for (int i = 0; i < argc; ++i) {
+	if (!ged_db_index_path_exists(gedp, argv[i]))
+	    continue;
+	request.path = argv[i];
+	if (ged_scene_erase(gedp, &request, NULL) != GED_SCENE_OK)
+	    return BRLCAD_ERROR;
+    }
 
     return BRLCAD_OK;
 }

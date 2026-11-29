@@ -3150,6 +3150,9 @@ BViewState::redraw(struct bv_obj_settings *vs, std::unordered_set<struct bview *
 	}
     }
 
+    if (!objs.empty())
+	ret |= GED_DBISTATE_VIEW_CHANGE;
+
     // We need to check if any drawn solids are selected.  If so, we need
     // to illuminate them.  This is what ensures that newly drawn solids
     // respect a previously selected set from the command line

@@ -12,6 +12,7 @@
 #include "common.h"
 
 #include <cstdio>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -148,16 +149,17 @@ main(int argc, char **argv)
 	CHECK(ged_scene_redraw(gedp, &redraw_request, result) == GED_SCENE_OK,
 	    "whole-view redraw succeeds");
 	const size_t redraw_changed = ged_scene_result_changed(result);
-	const size_t observer_calls_after_redraw = observer.calls;
+	size_t observer_calls_after_redraw = observer.calls;
 	CHECK(observer_calls_after_redraw == 1 + redraw_changed &&
 	    (!redraw_changed || observer.kind == GED_SCENE_DELTA_REDRAW),
 	    "redraw publishes a delta only when presentation changes");
-	const uint64_t revision_after_redraw = ged_scene_revision(gedp);
+	uint64_t revision_after_redraw = ged_scene_revision(gedp);
 	redraw_request.paths = paths;
 	redraw_request.path_count = 1;
-	CHECK(ged_scene_redraw(gedp, &redraw_request, result) ==
-	    GED_SCENE_INVALID,
-	    "legacy redraw rejects unsupported path filtering");
+	CHECK(ged_scene_redraw(gedp, &redraw_request, result) == GED_SCENE_OK,
+	    "typed redraw supports selected paths without command recursion");
+	observer_calls_after_redraw = observer.calls;
+	revision_after_redraw = ged_scene_revision(gedp);
 
 	struct ged_scene_erase_request erase_request;
 	ged_scene_erase_request_init(&erase_request);
@@ -178,6 +180,32 @@ main(int argc, char **argv)
 	CHECK(ged_scene_draw(gedp, &draw_request, result) == GED_SCENE_OK &&
 	    observer.calls == observer_calls_after_redraw + 1,
 	    "removed observer receives no delta");
+	struct bu_ptbl *drawn = bv_view_objs(gedp->ged_gvp, BV_DB_OBJS);
+	struct bv_scene_obj *geometry = drawn && BU_PTBL_LEN(drawn) ?
+	    reinterpret_cast<struct bv_scene_obj *>(BU_PTBL_GET(drawn, 0)) : NULL;
+	CHECK(geometry != NULL, "draw request realizes geometry");
+	draw_request.style.opacity = 0.25;
+	draw_request.style.line_width = 3;
+	draw_request.style.color_override = 1;
+	draw_request.style.color[0] = 12;
+	draw_request.style.color[1] = 34;
+	draw_request.style.color[2] = 56;
+	CHECK(ged_scene_draw(gedp, &draw_request, result) == GED_SCENE_OK &&
+	    ged_scene_result_changed(result), "style-only drawing reports a presentation change");
+	CHECK(geometry && BU_PTBL_LEN(drawn) == 1 && reinterpret_cast<struct bv_scene_obj *>(BU_PTBL_GET(drawn, 0)) == geometry &&
+	    EQUAL(geometry->s_os->transparency, draw_request.style.opacity) &&
+	    geometry->s_os->s_line_width == draw_request.style.line_width &&
+	    geometry->s_os->color_override && geometry->s_os->color[0] == 12 &&
+	    geometry->s_os->color[1] == 34 && geometry->s_os->color[2] == 56,
+	    "typed styles update existing geometry without replacing its scene object");
+	CHECK(ged_scene_draw(gedp, &draw_request, result) == GED_SCENE_OK &&
+	    !ged_scene_result_changed(result), "identical styles do not advance the scene revision");
+	const uint64_t revision_before_invalid = ged_scene_revision(gedp);
+	draw_request.style.opacity = std::numeric_limits<double>::quiet_NaN();
+	CHECK(ged_scene_draw(gedp, &draw_request, result) == GED_SCENE_INVALID &&
+	    ged_scene_revision(gedp) == revision_before_invalid,
+	    "non-finite styles are rejected without changing the scene");
+
 	const char *kill[] = {"kill", "sphere.s"};
 	CHECK(ged_exec(gedp, 2, kill) == BRLCAD_OK,
 	    "delete a displayed primitive");
