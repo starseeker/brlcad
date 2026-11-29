@@ -41,6 +41,7 @@
 #include "bv/defines.h"
 #include "bv/util.h"
 #include "ged.h"
+#include "ged/commands.h"
 #include "ged/edit.h"
 #include "ged/scene.h"
 #include "./ged_scene_legacy_private.h"
@@ -48,6 +49,7 @@
 
 #ifdef __cplusplus
 
+#include <atomic>
 #include <map>
 #include <stack>
 #include <string>
@@ -117,6 +119,10 @@ class Ged_Internal {
 	struct ged *gedp = nullptr;
 	GedLegacyScene *legacy_scene = nullptr;
 	struct ged_db_change_service *db_changes = ged_db_change_service_create();
+	ged_exec_owner_dispatch_t owner_dispatch = nullptr;
+	void *owner_dispatch_data = nullptr;
+	std::atomic_bool exec_active {false};
+	std::atomic_bool exec_cancel_requested {false};
 	std::map<ged_func_ptr, std::pair<bu_clbk_t, void *>> cmd_prerun_clbk;
 	std::map<ged_func_ptr, std::pair<bu_clbk_t, void *>> cmd_during_clbk;
 	std::map<ged_func_ptr, std::pair<bu_clbk_t, void *>> cmd_postrun_clbk;

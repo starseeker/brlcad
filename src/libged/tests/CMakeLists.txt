@@ -1,3 +1,13 @@
+brlcad_addexec(ged_test_exec_owner test_exec_owner.cpp libged TEST)
+if(TARGET ged_test_exec_owner)
+  add_dependencies(ged_test_exec_owner ged_plugins)
+endif()
+brlcad_add_test(NAME ged_test_exec_owner COMMAND ged_test_exec_owner)
+if(TARGET ged_test_exec_owner)
+  set_property(TEST ged_test_exec_owner APPEND PROPERTY ENVIRONMENT
+    BRLCAD_ROOT=${CMAKE_BINARY_DIR})
+endif()
+
 brlcad_addexec(ged_test_db_change test_db_change.cpp libged TEST)
 brlcad_add_test(NAME ged_test_db_change COMMAND ged_test_db_change)
 

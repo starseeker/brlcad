@@ -20,16 +20,7 @@
 
 #include "ged/event.h"
 #include "ged_private.h"
-
-struct ged_event_owned {
-    enum ged_event_kind kind = GED_EVENT_NONE;
-    std::string name;
-    std::string new_name;
-    std::string parent_name;
-    std::string child_name;
-    std::string path;
-    int redraw = 0;
-};
+#include "ged_event_private.h"
 
 struct ged_event_observer_entry {
     ged_event_observer_token token = 0;
@@ -37,15 +28,6 @@ struct ged_event_observer_entry {
     ged_event_observer_func_t func = nullptr;
     void *client_data = nullptr;
     bool removed = false;
-};
-
-struct ged_event_result {
-    enum ged_event_status status = GED_EVENT_OK;
-    size_t event_count = 0;
-    size_t coalesced_count = 0;
-    std::vector<std::string> names;
-    std::vector<std::string> paths;
-    std::string diagnostic;
 };
 
 struct ged_event_service {
@@ -62,6 +44,8 @@ struct ged_event_service {
     std::vector<ged_event_observer_entry> observers;
     ged_event_dispatch_func_t dispatch = nullptr;
     void *dispatch_data = nullptr;
+    ged_event_reconcile_func_t reconcile = nullptr;
+    void *reconcile_data = nullptr;
 };
 
 static struct ged_event_service *
@@ -257,13 +241,20 @@ ged_event_process_work(void *work_data)
     for (const ged_event_owned &event : coalesced)
 	views.push_back(ged_event_view(event));
 
+    ged_event_reconcile_func_t reconcile = nullptr;
+    void *reconcile_data = nullptr;
     {
 	std::lock_guard<std::mutex> guard(service->state_mutex);
 	service->dispatch_depth++;
+	reconcile = service->reconcile;
+	reconcile_data = service->reconcile_data;
     }
     ged_db_change_record_private(service->gedp, views.data(), views.size());
     ged_event_dispatch_phase(service, GED_EVENT_OBSERVER_INTERNAL, views,
 	context->result);
+    if (reconcile)
+	context->result->status = reconcile(service->gedp, coalesced,
+	    context->result, reconcile_data);
     ged_event_dispatch_phase(service, GED_EVENT_OBSERVER_POST_RECONCILE, views,
 	context->result);
     {
@@ -273,6 +264,13 @@ ged_event_process_work(void *work_data)
 	    ged_event_prune_observers(service);
     }
     context->completed = true;
+}
+
+static int
+ged_event_process_on_owner(void *data)
+{
+    ged_event_process_work(data);
+    return 0;
 }
 
 static enum ged_event_status
@@ -292,19 +290,16 @@ ged_event_process(struct ged_event_service *service,
 	dispatch = service->dispatch;
 	dispatch_data = service->dispatch_data;
     }
-    int dispatch_status = 0;
-    if (dispatch)
-	dispatch_status = dispatch(service->gedp, ged_event_process_work,
-	    &context, dispatch_data);
-    if (dispatch && (dispatch_status != 0 || !context.completed)) {
+    const int dispatch_status = dispatch ?
+	dispatch(service->gedp, ged_event_process_work, &context, dispatch_data) :
+	ged_exec_owner_invoke(service->gedp, ged_event_process_on_owner, &context);
+    if (dispatch_status != 0 || !context.completed) {
 	ged_event_result_clear(dispatch_result);
 	dispatch_result->status = GED_EVENT_ERROR;
 	dispatch_result->diagnostic = "owner-context event dispatch failed";
 	return GED_EVENT_ERROR;
     }
-    if (!dispatch)
-	ged_event_process_work(&context);
-    return GED_EVENT_OK;
+    return dispatch_result->status;
 }
 
 static enum ged_event_status
@@ -480,6 +475,18 @@ const char *
 ged_event_result_diagnostic(const struct ged_event_result *result)
 {
     return result ? result->diagnostic.c_str() : "";
+}
+
+void
+ged_event_reconciler_set_private(struct ged *gedp,
+    ged_event_reconcile_func_t reconcile, void *data)
+{
+    struct ged_event_service *service = ged_event_service_get(gedp);
+    if (!service)
+	return;
+    std::lock_guard<std::mutex> guard(service->state_mutex);
+    service->reconcile = reconcile;
+    service->reconcile_data = reconcile ? data : nullptr;
 }
 
 enum ged_event_status
