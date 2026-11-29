@@ -38,6 +38,7 @@
 #include "bnetwork.h"
 
 #include "bu/cv.h"
+#include "bu/opt.h"
 #include "vmath.h"
 
 #include "bn.h"
@@ -49,11 +50,11 @@
 #include "wdb.h"
 #include "../../librt_private.h"
 
-#if defined(HAVE_ISNAN) && !defined(HAVE_DECL_ISNAN) && !defined(isnan)
+#if defined(HAVE_ISNAN) && !defined(HAVE_DECL_ISNAN) && !defined(isnan) && !defined(__cplusplus)
 extern int isnan(double x);
 #endif
 
-#if defined(HAVE_ISINF) && !defined(HAVE_DECL_ISINF) && !defined(isinf)
+#if defined(HAVE_ISINF) && !defined(HAVE_DECL_ISINF) && !defined(isinf) && !defined(__cplusplus)
 extern int isinf(double x);
 #endif
 
@@ -532,7 +533,7 @@ rt_linear_pipe_prep(
 
 
 static void
-pipe_elements_calculate(struct bu_list *elements_head, struct rt_db_internal *ip, point_t *min, point_t *max)
+pipe_elements_calculate(struct bu_list *elements_head, const struct rt_db_internal *ip, point_t *min, point_t *max)
 {
     struct rt_pipe_internal *pip;
     struct wdb_pipe_pnt *pp1, *pp2, *pp3;
@@ -661,7 +662,7 @@ pipe_elements_free(struct bu_list *head)
 /**
  * Calculate a bounding RPP for a pipe
  */
-int
+C_DECL int
 rt_pipe_bbox(
     struct rt_db_internal *ip,
     point_t *min,
@@ -686,7 +687,7 @@ rt_pipe_bbox(
  * A struct bu_list is created, and its address is stored in
  * stp->st_specific for use by pipe_shot().
  */
-int
+C_DECL int
 rt_pipe_prep(struct soltab *stp, struct rt_db_internal *ip, struct rt_i *rtip)
 {
     struct bu_list *head;
@@ -725,7 +726,7 @@ rt_pipe_prep(struct soltab *stp, struct rt_db_internal *ip, struct rt_i *rtip)
 }
 
 
-void
+C_DECL void
 rt_pipe_print(const struct soltab *stp)
 {
     struct bu_list *head = (struct bu_list *)stp->st_specific;
@@ -1586,7 +1587,7 @@ rt_pipe_elim_dups(
 /**
  * Given ONE ray distance, return the normal and entry/exit point.
  */
-void
+C_DECL void
 rt_pipe_norm(struct hit *hitp, struct soltab *stp, struct xray *rp)
 {
     struct bu_list *head = (struct bu_list *)stp->st_specific;
@@ -1676,7 +1677,7 @@ rt_pipe_norm(struct hit *hitp, struct soltab *stp, struct xray *rp)
  *  0 MISS
  * >0 HIT
  */
-int
+C_DECL int
 rt_pipe_shot(
     struct soltab *stp,
     struct xray *rp,
@@ -1784,7 +1785,7 @@ rt_pipe_vshot(
 /**
  * Return the curvature of the pipe.
  */
-void
+C_DECL void
 rt_pipe_curve(struct curvature *cvp, struct hit *hitp, struct soltab *stp)
 {
     if (!cvp || !hitp) {
@@ -1807,7 +1808,7 @@ rt_pipe_curve(struct curvature *cvp, struct hit *hitp, struct soltab *stp)
  * u = azimuth
  * v = elevation
  */
-void
+C_DECL void
 rt_pipe_uv(
     struct application *ap,
     struct soltab *stp,
@@ -1820,7 +1821,7 @@ rt_pipe_uv(
 }
 
 
-void
+C_DECL void
 rt_pipe_free(struct soltab *stp)
 {
     if (stp != NULL) {
@@ -3878,7 +3879,7 @@ tesselate_pipe_end(
 /**
  * XXXX Still needs vertexuse normals!
  */
-int
+C_DECL int
 rt_pipe_tess(
     struct nmgregion **r,
     struct model *m,
@@ -4067,7 +4068,7 @@ rt_pipe_tess(
 }
 
 
-int
+C_DECL int
 rt_pipe_import4(
     struct rt_db_internal *ip,
     const struct bu_external *ep,
@@ -4141,7 +4142,7 @@ rt_pipe_import4(
 }
 
 
-int
+C_DECL int
 rt_pipe_export4(
     struct bu_external *ep,
     const struct rt_db_internal *ip,
@@ -4223,7 +4224,7 @@ rt_pipe_export4(
     return 0;
 }
 
-int
+C_DECL int
 rt_pipe_mat(struct rt_db_internal *rop, const mat_t mat, const struct rt_db_internal *ip)
 {
     if (!rop || !ip || !mat)
@@ -4254,7 +4255,7 @@ rt_pipe_mat(struct rt_db_internal *rop, const mat_t mat, const struct rt_db_inte
     return BRLCAD_OK;
 }
 
-int
+C_DECL int
 rt_pipe_import5(
     struct rt_db_internal *ip,
     const struct bu_external *ep,
@@ -4323,7 +4324,7 @@ rt_pipe_import5(
 }
 
 
-int
+C_DECL int
 rt_pipe_export5(struct bu_external *ep, const struct rt_db_internal *ip, double local2mm, const struct db_i *dbip)
 {
     struct rt_pipe_internal *pip;
@@ -4394,7 +4395,7 @@ rt_pipe_export5(struct bu_external *ep, const struct rt_db_internal *ip, double 
  * line describes type of solid.  Additional lines are indented one
  * tab, and give parameter values.
  */
-int
+C_DECL int
 rt_pipe_describe(
     struct bu_vls *str,
     const struct rt_db_internal *ip,
@@ -4445,7 +4446,7 @@ rt_pipe_describe(
 /**
  * Free the storage associated with the rt_db_internal version of this solid.
  */
-void
+C_DECL void
 rt_pipe_ifree(struct rt_db_internal *ip)
 {
     struct rt_pipe_internal *pip;
@@ -4926,7 +4927,7 @@ rt_pipe_project_apply(
  * db get name P# => get all data for vertex #
  * db get name N ==> get number of vertices
  */
-int
+C_DECL int
 rt_pipe_get(
     struct bu_vls *logstr,
     const struct rt_db_internal *intern,
@@ -4960,8 +4961,12 @@ rt_pipe_get(
 	bu_vls_printf(logstr, "%d", num_segs);
     } else {
 	int curr_seg = 0;
+	const char *index_arg = &attr[1];
 
-	seg_no = atoi(&attr[1]);
+	if (bu_opt_int(NULL, 1, &index_arg, &seg_no) != 1) {
+	    bu_vls_printf(logstr, "invalid segment number");
+	    return BRLCAD_ERROR;
+	}
 	if (seg_no < 0 || seg_no >= num_segs) {
 	    bu_vls_printf(logstr, "segment number out of range (0 - %d)", num_segs - 1);
 	    return BRLCAD_ERROR;
@@ -5005,7 +5010,34 @@ rt_pipe_get(
 }
 
 
-int
+static int
+pipe_parse_point(point_t point, const char *value)
+{
+    if (!point || !value)
+	return BRLCAD_ERROR;
+
+    char *copy = bu_strdup(value);
+    for (char *character = copy; *character; character++) {
+	if (*character == '{' || *character == '}')
+	    *character = ' ';
+    }
+
+    int argc = 0;
+    const char **argv = NULL;
+    int result = BRLCAD_ERROR;
+    if (bu_argv_from_tcl_list(copy, &argc, &argv) == 0 && argc == 3 &&
+	bu_opt_vect_t(NULL, argc, argv, point) == argc &&
+	isfinite(point[X]) && isfinite(point[Y]) && isfinite(point[Z]))
+	result = BRLCAD_OK;
+
+    if (argv)
+	bu_free((void *)argv, "pipe point arguments");
+    bu_free(copy, "pipe point string");
+    return result;
+}
+
+
+C_DECL int
 rt_pipe_adjust(
     struct bu_vls *logstr,
     struct rt_db_internal *intern,
@@ -5036,12 +5068,50 @@ rt_pipe_adjust(
 	    BU_LIST_INIT(&pip->pipe_segs_head);
 	}
 
-	if (!isdigit((int)argv[0][1])) {
+	const char *index_arg = &argv[0][1];
+	if (bu_opt_int(NULL, 1, &index_arg, &seg_no) != 1) {
 	    bu_vls_printf(logstr, "no vertex number specified");
 	    return BRLCAD_ERROR;
 	}
+	if (seg_no < 0 || seg_no > num_segs) {
+	    bu_vls_printf(logstr, "vertex number out of range");
+	    return BRLCAD_ERROR;
+	}
 
-	seg_no = atoi(&argv[0][1]);
+	point_t point;
+	switch (argv[0][0]) {
+	    case 'V':
+		if (pipe_parse_point(point, argv[1]) != BRLCAD_OK) {
+		    bu_vls_printf(logstr, "incomplete vertex specification");
+		    return BRLCAD_ERROR;
+		}
+		break;
+	    case 'I':
+		if (bu_opt_fastf_t(NULL, 1, &argv[1], &tmp) != 1 ||
+		    !isfinite(tmp)) {
+		    bu_vls_printf(logstr, "invalid inner diameter");
+		    return BRLCAD_ERROR;
+		}
+		break;
+	    case 'O':
+		if (bu_opt_fastf_t(NULL, 1, &argv[1], &tmp) != 1 ||
+		    !isfinite(tmp) || tmp <= 0.0) {
+		    bu_vls_printf(logstr, "outer diameter cannot be 0.0 or less");
+		    return BRLCAD_ERROR;
+		}
+		break;
+	    case 'R':
+		if (bu_opt_fastf_t(NULL, 1, &argv[1], &tmp) != 1 ||
+		    !isfinite(tmp)) {
+		    bu_vls_printf(logstr, "invalid bend radius");
+		    return BRLCAD_ERROR;
+		}
+		break;
+	    default:
+		bu_vls_printf(logstr, "unrecognized attribute, choices are V, I, O, or R");
+		return BRLCAD_ERROR;
+	}
+
 	if (seg_no == num_segs) {
 	    struct wdb_pipe_pnt *new_pt;
 
@@ -5059,11 +5129,6 @@ rt_pipe_adjust(
 	    }
 	    num_segs++;
 	}
-	if (seg_no < 0 || seg_no >= num_segs) {
-	    bu_vls_printf(logstr, "vertex number out of range");
-	    return BRLCAD_ERROR;
-	}
-
 	/* get the specified vertex */
 	curr_seg = 0;
 	for (BU_LIST_FOR(ptp, wdb_pipe_pnt, &pip->pipe_segs_head)) {
@@ -5076,28 +5141,17 @@ rt_pipe_adjust(
 
 	switch (argv[0][0]) {
 	    case 'V':
-		if (sscanf(argv[1], " %lf %lf %lf ", &(ptp->pp_coord[0]), &(ptp->pp_coord[1]), &(ptp->pp_coord[2])) != 3) {
-		    bu_vls_printf(logstr, "incomplete vertex specification");
-		    return BRLCAD_ERROR;
-		}
+		VMOVE(ptp->pp_coord, point);
 		break;
 	    case 'I':
-		ptp->pp_id = atof(argv[1]);
+		ptp->pp_id = tmp;
 		break;
 	    case 'O':
-		tmp = atof(argv[1]);
-		if (tmp <= 0.0) {
-		    bu_vls_printf(logstr, "outer diameter cannot be 0.0 or less");
-		    return BRLCAD_ERROR;
-		}
 		ptp->pp_od = tmp;
 		break;
 	    case 'R':
-		ptp->pp_bendradius = atof(argv[1]);
+		ptp->pp_bendradius = tmp;
 		break;
-	    default:
-		bu_vls_printf(logstr, "unrecognized attribute, choices are V, I, O, or R");
-		return BRLCAD_ERROR;
 	}
 
 	argc -= 2;
@@ -5145,7 +5199,7 @@ rt_pipe_make(const struct rt_functab* ftp, struct rt_db_internal* intern, const 
 }
 
 
-int
+C_DECL int
 rt_pipe_params(struct pc_pc_set *UNUSED(ps), const struct rt_db_internal *ip)
 {
     if (ip) {
@@ -5156,8 +5210,8 @@ rt_pipe_params(struct pc_pc_set *UNUSED(ps), const struct rt_db_internal *ip)
 }
 
 
-void
-rt_pipe_surf_area(fastf_t *area, struct rt_db_internal *ip)
+C_DECL void
+rt_pipe_surf_area(fastf_t *area, const struct rt_db_internal *ip)
 {
     struct bu_list head;
     point_t min, max;
@@ -5359,8 +5413,8 @@ pipe_elem_volume_and_centroid(struct id_pipe *p, fastf_t *vol, point_t *cent)
 }
 
 
-void
-rt_pipe_volume(fastf_t *vol, struct rt_db_internal *ip)
+C_DECL void
+rt_pipe_volume(fastf_t *vol, const struct rt_db_internal *ip)
 {
     struct bu_list head;
     point_t min, max;
@@ -5379,8 +5433,8 @@ rt_pipe_volume(fastf_t *vol, struct rt_db_internal *ip)
 }
 
 
-void
-rt_pipe_centroid(point_t *cent, struct rt_db_internal *ip)
+C_DECL void
+rt_pipe_centroid(point_t *cent, const struct rt_db_internal *ip)
 {
     struct bu_list head;
     point_t min, max;

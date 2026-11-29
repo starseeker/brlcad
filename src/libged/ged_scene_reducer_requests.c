@@ -1086,6 +1086,10 @@ _ged_scene_reduce_inner(struct ged *gedp,
 	    break;
 	}
 	case GED_SCENE_REDUCER_MATERIAL_CHANGED:
+	    if (txn->texture_change) {
+		ret = 0;
+		break;
+	    }
 	    ged_draw_bump_material_revision(gedp);
 	    ret = 1;
 	    if (result)

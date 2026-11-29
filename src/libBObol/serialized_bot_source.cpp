@@ -87,5 +87,6 @@ bobol_serialized_bot_view(struct db_i *dbip, struct directory *dp,
     view.orientation = body[2 * SIZEOF_NETWORK_LONG];
     view.mode = body[2 * SIZEOF_NETWORK_LONG + 1];
     view.flags = body[2 * SIZEOF_NETWORK_LONG + 2];
-    return true;
+    /* The mapped source path does not expose authored UV arrays. */
+    return !(view.flags & RT_BOT_HAS_TEXTURE_UVS);
 }

@@ -1412,6 +1412,9 @@ cad_source_mesh_request_from_bot(BObolSourceMeshRequest &request,
 	!bot->num_faces)
 	return 0;
     RT_BOT_CK_MAGIC(bot);
+    /* Mesh simplification currently has no UV seam preservation contract. */
+    if (bot->bot_flags & RT_BOT_HAS_TEXTURE_UVS)
+	return 0;
 
     SbBox3f bounds;
     bounds.makeEmpty();
@@ -3957,7 +3960,8 @@ bot_lod_proxy_bounds(const struct rt_db_internal *intern,
     const struct rt_bot_internal *bot =
 	static_cast<const struct rt_bot_internal *>(intern->idb_ptr);
     if (!bot || !bot->vertices || bot->num_vertices == 0 ||
-	bot->num_faces < static_cast<size_t>(faceThreshold))
+	bot->num_faces < static_cast<size_t>(faceThreshold) ||
+	(bot->bot_flags & RT_BOT_HAS_TEXTURE_UVS))
 	return 0;
     RT_BOT_CK_MAGIC(bot);
 
@@ -5690,7 +5694,8 @@ compact_mesh_prefill_bot_cacheable(const struct rt_bot_internal *bot)
     /* Authored corner normals are geometry data.  A future extension can
      * transform and verify them, but never substitute them silently. */
     return bot && bot->vertices && bot->faces && bot->num_vertices > 0 &&
-	bot->num_faces > 0 && !(bot->bot_flags & RT_BOT_HAS_SURFACE_NORMALS);
+	bot->num_faces > 0 &&
+	!(bot->bot_flags & (RT_BOT_HAS_SURFACE_NORMALS | RT_BOT_HAS_TEXTURE_UVS));
 }
 
 static bool
@@ -8495,6 +8500,9 @@ compact_style_equal(const Obol::InstanceStyle &a,
 {
     return a.hasColorOverride == b.hasColorOverride &&
 	a.useGeometryColor == b.useGeometryColor &&
+	(a.texture == b.texture || (a.texture && b.texture &&
+	 a.texture->width == b.texture->width && a.texture->height == b.texture->height &&
+	 a.texture->pixels == b.texture->pixels)) &&
 	!database_source_float_different(a.color[0], b.color[0]) &&
 	!database_source_float_different(a.color[1], b.color[1]) &&
 	!database_source_float_different(a.color[2], b.color[2]) &&
@@ -12803,6 +12811,9 @@ database_snapshot_copy_object(struct db_i *source,
 		static_cast<const struct rt_comb_internal *>(intern.idb_ptr);
 	    database_snapshot_collect_tree_dependencies(comb->tree,
 		dependencies);
+	    const std::string texture = bobol_database_texture_object(bu_vls_cstr(&comb->shader));
+	    if (!texture.empty() && db_lookup(source, texture.c_str(), LOOKUP_QUIET))
+		dependencies.push_back(texture);
 	}
 	rt_db_free_internal(&intern);
 	for (const std::string &dependency : dependencies) {
@@ -17723,6 +17734,8 @@ private:
 	auto next = style;
 	if (colorChanged) {
 	    next.hasColorOverride = requested.hasColorOverride;
+	    next.useGeometryColor = requested.useGeometryColor;
+	    next.texture = requested.texture;
 	    for (int axis = 0; axis < 3; ++axis) next.color[axis] = requested.color[axis];
 	}
 	if (patch.transparencyValid) next.color[3] = requested.color[3];
@@ -17778,6 +17791,9 @@ public:
 	next(*static_cast<SoBRLDatabaseSource *>(this->owner.get())), database(target.d->dbip)
     {
 	this->next.copyFieldValues(&target, FALSE);
+	(void)this->next.d->setDatabaseBinding(this->database);
+	this->next.d->textures = target.d->textures;
+	this->next.d->textureDatabase = target.d->textureDatabase;
     }
     void publish(uint32_t reason, bool retargetIdentity = false,
 	PublicationCommit committed = nullptr, void *context = nullptr)
@@ -17869,6 +17885,13 @@ public:
 	}
 	PreparedCompactMaterials compact(this->source.d->compactIndex, sweep);
 	changed = changed || compact.changed();
+	if (compactSource) {
+	    for (const auto &entry : this->source.d->compactIndex->entries)
+		if (!bobol_database_texture_object(entry.semantic.materialShader.getString()).empty()) {
+		    changed = true;
+		    break;
+		}
+	}
 	this->next.materialRevision = revision;
 	auto shapes = prepare_owned_metadata(this->source, [&](auto &shape) {
 	    if (!shape.databaseIntent.getValue() && shape.nonDatabaseSource.getValue()) return;
@@ -17964,6 +17987,10 @@ private:
     void finish(PreparedScalarFields &fields, std::vector<std::unique_ptr<PreparedOwnedMetadata>> &shapes,
 	PublicationCommit committed, void *context)
     {
+	if (!this->next.d->textures.empty()) {
+	    this->source.d->textures = std::move(this->next.d->textures);
+	    this->source.d->textureDatabase = this->next.d->textureDatabase;
+	}
 	this->source.markCompiledAssemblyDirty();
 	this->source.markCadBatchDirty();
 	if (committed) committed(context);
@@ -19932,6 +19959,8 @@ compact_entry_style_from_source(const SoBRLDatabaseSource *source,
 	source->color.getValue(), inheritColor || entry.semantic.materialColorValid,
 	inheritColor ? source->materialColor.getValue() : entry.semantic.materialColor, source->color.getValue(),
 	source->transparency.getValue(), style.color);
+    if (style.useGeometryColor)
+	style.texture = source->textureImage(entry.semantic.materialShader);
     style.lineWidth = source->lineWidth.getValue() > 0 ?
 	static_cast<float>(source->lineWidth.getValue()) : 1.0f;
     if (source->lineStyle.getValue() != 0)
@@ -19947,6 +19976,7 @@ compact_set_material_styles(BObolCompactInstanceEntry &entry, const SoBRLDatabas
 	if (!colorsOnly) return appearance;
 	auto result = current;
 	for (int axis = 0; axis < 3; ++axis) result.color[axis] = appearance.color[axis];
+	result.texture = appearance.texture;
 	return result;
     };
     const auto normal = nextStyle(entry.normalStyle, FALSE, FALSE);

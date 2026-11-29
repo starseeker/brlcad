@@ -11752,6 +11752,22 @@ ged_draw_obol_scene_sync_transaction(
 		      scene);
 	    break;
 	case GED_SCENE_REDUCER_MATERIAL_CHANGED: {
+	    if (txn->texture_change) {
+		std::vector<SoBRLDatabaseSource *> sources;
+		for (int i = 0; i < scene->getDatabaseSourceCount(); ++i) {
+		    auto *source = scene->getDatabaseSource(i);
+		    if (source && source->usesTextureObject(txn->path))
+			sources.push_back(source);
+		}
+		if (sources.empty())
+		    break;
+		if (ged_draw_material_revision(gedp) == txn->texture_revision_before)
+		    ged_draw_bump_material_revision(gedp);
+		changed = scene->refreshDatabaseSourcesMaterialColorsFromDatabase(
+		    sources.data(), sources.size(),
+		    ged_obol_fold_revision(ged_draw_material_revision(gedp)), gedp->dbip) > 0;
+		break;
+	    }
 	    const int refreshed =
 		scene->refreshDatabaseSourceMaterialColorsFromDatabase(
 		    ged_obol_fold_revision(ged_draw_material_revision(gedp)),

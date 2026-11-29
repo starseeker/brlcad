@@ -135,7 +135,7 @@ rt_generic_xform(
  * 'attr' is specified to retrieve only one attribute, rather than
  * all.  Example: "db get ell.s B" to get only the B vector.
  */
-int
+C_DECL int
 rt_generic_get(struct bu_vls *logstr, const struct rt_db_internal *intern, const char *attr)
 {
     register const struct bu_structparse *sp = NULL;
@@ -210,7 +210,7 @@ rt_generic_make(const struct rt_functab *ftp, struct rt_db_internal *intern)
  * For those solids entirely defined by their parsetab.  Invoked via
  * OBJ[].ft_adjust()
  */
-int
+C_DECL int
 rt_generic_adjust(struct bu_vls *logstr, struct rt_db_internal *intern, int argc, const char **argv)
 {
     const struct rt_functab *ftp;

@@ -426,7 +426,7 @@ get_sobol_rays(fastf_t *rays, long int craynum, point_t center, fastf_t radius, 
 /* 0 = success, -1 error */
 int
 rt_gen_obj_pnts(struct rt_pnts_internal *rpnts, fastf_t *avg_thickness, struct db_i *dbip,
-		const char *obj, struct bn_tol *tol, int flags, int max_pnts, int max_time, int verbosity)
+       const char *obj, struct bn_tol *tol, int flags, int max_pnts, int max_time, int verbosity)
 {
     int pntcnt = 0;
     size_t i;

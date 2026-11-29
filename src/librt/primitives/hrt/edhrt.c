@@ -230,41 +230,39 @@ rt_edit_hrt_edit_desc(void)
     return &hrt_prim_desc;
 }
 
-C_DECL int
-rt_edit_hrt_get_values(struct rt_edit *s, int cmd_id,
-	struct rt_edit_cmd_values *result)
+static int
+hrt_current_numbers(struct rt_edit *s, int cmd_id, fastf_t *vals)
 {
-    if (!s || !result)
-	return RT_EDIT_VALUE_ERROR;
+    if (!s || !vals)
+	return 0;
     struct rt_hrt_internal *h = (struct rt_hrt_internal *)s->es_int.idb_ptr;
     RT_HRT_CK_MAGIC(h);
 
     switch (cmd_id) {
 	case ECMD_HRT_SET_CENTER:
-	    for (int i = 0; i < 3; i++)
-		rt_edit_cmd_values_set_value(result, i,
-		    h->v[i] * s->base2local);
-	    return RT_EDIT_VALUE_OK;
+	    VSCALE(vals, h->v, s->base2local);
+	    return 3;
 	case ECMD_HRT_SET_XDIR:
-	    for (int i = 0; i < 3; i++)
-		rt_edit_cmd_values_set_value(result, i,
-		    h->xdir[i] * s->base2local);
-	    return RT_EDIT_VALUE_OK;
+	    VSCALE(vals, h->xdir, s->base2local);
+	    return 3;
 	case ECMD_HRT_SET_YDIR:
-	    for (int i = 0; i < 3; i++)
-		rt_edit_cmd_values_set_value(result, i,
-		    h->ydir[i] * s->base2local);
-	    return RT_EDIT_VALUE_OK;
+	    VSCALE(vals, h->ydir, s->base2local);
+	    return 3;
 	case ECMD_HRT_SET_ZDIR:
-	    for (int i = 0; i < 3; i++)
-		rt_edit_cmd_values_set_value(result, i,
-		    h->zdir[i] * s->base2local);
-	    return RT_EDIT_VALUE_OK;
+	    VSCALE(vals, h->zdir, s->base2local);
+	    return 3;
 	case ECMD_HRT_SET_D:
-	    rt_edit_cmd_values_set_value(result, 0,
-		h->d * s->base2local);
-	    return RT_EDIT_VALUE_OK;
+	    vals[0] = h->d * s->base2local;
+	    return 1;
 	default:
-	    return RT_EDIT_VALUE_UNAVAILABLE;
+	    return 0;
     }
+}
+
+C_DECL int
+rt_edit_hrt_get_values(struct rt_edit *s, int cmd_id,
+	struct rt_edit_cmd_values *result)
+{
+    return edit_current_values_from_numbers(s, cmd_id, result,
+	hrt_current_numbers);
 }

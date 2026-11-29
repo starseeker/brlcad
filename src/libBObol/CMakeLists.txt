@@ -12,6 +12,7 @@ set(
   database_source_interaction.cpp
   database_source_mesh_geometry.cpp
   database_source.cpp
+  database_texture.cpp
   database_source_presentation.cpp
   database_source_summary.cpp
   database_source_types.cpp

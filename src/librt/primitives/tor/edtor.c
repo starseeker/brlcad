@@ -158,30 +158,35 @@ rt_edit_tor_edit_desc(void)
     return &tor_prim_desc;
 }
 
-C_DECL int
-rt_edit_tor_get_values(struct rt_edit *s, int cmd_id,
-	struct rt_edit_cmd_values *result)
+static int
+tor_current_numbers(struct rt_edit *s, int cmd_id, fastf_t *vals)
 {
     struct rt_tor_internal *tor;
 
-    if (!s || !result)
-	return RT_EDIT_VALUE_ERROR;
+    if (!s || !vals)
+	return -1;
 
     tor = (struct rt_tor_internal *)s->es_int.idb_ptr;
     RT_TOR_CK_MAGIC(tor);
 
-	switch (cmd_id) {
+    switch (cmd_id) {
 	case ECMD_TOR_R1:
-	    rt_edit_cmd_values_set_value(result, 0,
-		tor->r_a * s->base2local);
-	    return RT_EDIT_VALUE_OK;
+	    vals[0] = tor->r_a * s->base2local;
+	    return 1;
 	case ECMD_TOR_R2:
-	    rt_edit_cmd_values_set_value(result, 0,
-		tor->r_h * s->base2local);
-	    return RT_EDIT_VALUE_OK;
+	    vals[0] = tor->r_h * s->base2local;
+	    return 1;
 	default:
-	    return RT_EDIT_VALUE_UNAVAILABLE;
+	    return 0;
     }
+}
+
+C_DECL int
+rt_edit_tor_get_values(struct rt_edit *s, int cmd_id,
+	struct rt_edit_cmd_values *result)
+{
+    return edit_current_values_from_numbers(s, cmd_id, result,
+	tor_current_numbers);
 }
 
 #define V3BASE2LOCAL(_pt) (_pt)[X]*base2local, (_pt)[Y]*base2local, (_pt)[Z]*base2local

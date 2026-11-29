@@ -190,6 +190,29 @@ cad_mesh_part_geometry_from_bot(const struct rt_bot_internal *bot,
     bot_triangle_normals(mesh.normals, bot, mesh.positions, mesh.indices);
     if (!canonicalize_corner_normal_mesh(mesh, mesh.normals))
 	return 0;
+    if ((bot->bot_flags & RT_BOT_HAS_TEXTURE_UVS) && bot->uvs &&
+	bot->face_uvs && bot->num_uvs && bot->num_face_uvs == bot->num_faces) {
+	mesh.texCoords.reserve(mesh.indices.size());
+	for (size_t face = 0; face < bot->num_faces; ++face) {
+	    for (size_t corner = 0; corner < ELEMENTS_PER_POINT; ++corner) {
+		const size_t sourceCorner = bot->orientation == RT_BOT_CW && corner ?
+		    ELEMENTS_PER_POINT - corner : corner;
+		const int uvIndex = bot->face_uvs[face * ELEMENTS_PER_POINT + sourceCorner];
+		if (uvIndex < 0 || static_cast<size_t>(uvIndex) >= bot->num_uvs) {
+		    mesh.texCoords.clear();
+		    break;
+		}
+		const fastf_t *uv = &bot->uvs[static_cast<size_t>(uvIndex) * ELEMENTS_PER_POINT];
+		if (!std::isfinite(uv[X]) || !std::isfinite(uv[Y])) {
+		    mesh.texCoords.clear();
+		    break;
+		}
+		mesh.texCoords.emplace_back(static_cast<float>(uv[X]), static_cast<float>(uv[Y]));
+	    }
+	    if (mesh.texCoords.size() != (face + 1) * ELEMENTS_PER_POINT)
+		break;
+	}
+    }
     geometry.shaded = std::move(mesh);
     geometry.shadedCullBackfaces =
 	bot->mode == RT_BOT_SOLID &&
@@ -257,6 +280,8 @@ cad_part_geometry_estimate_bytes(const Geometry &geometry)
 	    mesh.positions.capacity(), sizeof(SbVec3f));
 	bytes = cad_geometry_saturating_add(bytes,
 	    mesh.normals.capacity(), sizeof(SbVec3f));
+	bytes = cad_geometry_saturating_add(bytes,
+	    mesh.texCoords.capacity(), sizeof(SbVec2f));
 	bytes = cad_geometry_saturating_add(bytes,
 	    mesh.indices.capacity(), sizeof(uint32_t));
 	bytes = cad_geometry_saturating_add(bytes,

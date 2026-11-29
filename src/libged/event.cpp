@@ -740,6 +740,18 @@ ged_event_reconcile_draw(struct ged *gedp,
 	    break;
     }
 
+    if (ret >= 0 && !event.name.empty() &&
+	(event.kind == GED_EVENT_OBJECT_ADDED || event.kind == GED_EVENT_OBJECT_MODIFIED ||
+	 event.kind == GED_EVENT_OBJECT_REMOVED || event.kind == GED_EVENT_OBJECT_RENAMED)) {
+	/* Shader image objects are dependencies outside combination trees. */
+	struct ged_scene_reducer_request texture =
+	    ged_scene_reducer_request_make(GED_SCENE_REDUCER_MATERIAL_CHANGED,
+		event.name.c_str());
+	texture.texture_change = 1;
+	texture.texture_revision_before = ged_draw_material_revision(gedp);
+	const int refreshed = ged_event_apply_draw_txn(gedp, &texture, result);
+	ret = refreshed < 0 ? refreshed : ret + refreshed;
+    }
     return ret;
 }
 

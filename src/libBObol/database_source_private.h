@@ -252,9 +252,19 @@ struct SoBRLDatabaseSource::Impl :
     {
     }
 
+    struct TextureCacheEntry {
+	uint32_t revision = 0;
+	std::string object;
+	bool available = false;
+	std::weak_ptr<const Obol::TextureImage> image;
+    };
+    mutable std::unordered_map<std::string, TextureCacheEntry> textures;
+    mutable struct db_i *textureDatabase = nullptr;
     bool observeFields = false;
     std::array<SoFieldSensor *, ObservedFieldCount> observedFieldAuditors{};
 };
+
+std::string bobol_database_texture_object(const char *shader);
 
 /* Shared implementation helpers used by the realization and inspection
  * units.  They are hidden libBObol symbols, not an installed API. */

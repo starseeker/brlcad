@@ -25,6 +25,7 @@
 
 #include "common.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 #include <bu.h>
@@ -332,7 +333,50 @@ run_gqa_result_case(struct ged *gedp, const char *analysis_flag,
 }
 
 static void
-run_gqa_volume_result_case(struct ged *gedp)
+require_gqa_sample_direction(struct ged_view_context *view_ctx,
+	const vect_t expected)
+{
+    const char *feature_name = "gqa::volume-samples";
+    const fastf_t direction_tolerance = 1.0e-8;
+    point_t *points = NULL;
+    size_t point_count = 0;
+    if (!ged_view_feature_points_copy(view_ctx, feature_name, &points,
+	    &point_count))
+	bu_exit(EXIT_FAILURE, "Could not read GQA sample points.\n");
+
+    size_t checked = 0;
+    for (size_t i = 1; i < point_count; i++) {
+	int command = GED_DRAW_VIEW_LINE_MOVE;
+	if (!ged_view_feature_line_command_at(view_ctx, feature_name, i,
+		&command) || command != GED_DRAW_VIEW_LINE_DRAW)
+	    continue;
+	vect_t direction;
+	VSUB2(direction, points[i], points[i - 1]);
+	if (MAGNITUDE(direction) < SMALL_FASTF)
+	    continue;
+	VUNITIZE(direction);
+	if (expected) {
+	    if (!NEAR_EQUAL(fabs(VDOT(direction, expected)), 1.0,
+		    direction_tolerance))
+		bu_exit(EXIT_FAILURE, "GQA sample ignored azimuth/elevation.\n");
+	} else {
+	    int axes = 0;
+	    for (int axis = 0; axis < 3; axis++)
+		if (!NEAR_ZERO(direction[axis], direction_tolerance))
+		    axes++;
+	    if (axes != 1)
+		bu_exit(EXIT_FAILURE, "GQA default view retained oblique rays.\n");
+	}
+	checked++;
+    }
+    bu_free(points, "GQA feature points");
+    if (!checked)
+	bu_exit(EXIT_FAILURE, "No nonzero GQA samples to check.\n");
+}
+
+static void
+run_gqa_volume_result_case(struct ged *gedp, const char *azimuth,
+	const char *elevation, const vect_t expected)
 {
     char grid_arg[] = "250mm-50mm";
     char prefix[MAXPATHLEN] = {0};
@@ -342,12 +386,21 @@ run_gqa_volume_result_case(struct ged *gedp)
     fclose(fp);
     bu_file_delete(prefix);
 
-    const char *gqa[] = {
-	"gqa", "-P", "1", "-Av", "-g", grid_arg, "-p", prefix,
-	"closed_box.r", NULL
+    const char *gqa[14] = {
+	"gqa", "-P", "1", "-Av", "-g", grid_arg, "-p", prefix
     };
+    int argc = 8;
+    if (azimuth) {
+	gqa[argc++] = "-a";
+	gqa[argc++] = azimuth;
+    }
+    if (elevation) {
+	gqa[argc++] = "-e";
+	gqa[argc++] = elevation;
+    }
+    gqa[argc++] = "closed_box.r";
     bu_vls_trunc(gedp->ged_result_str, 0);
-    if (ged_exec_gqa(gedp, 9, gqa) != BRLCAD_OK)
+    if (ged_exec_gqa(gedp, argc, gqa) != BRLCAD_OK)
 	bu_exit(EXIT_FAILURE, "GQA volume samples failed: %s\n",
 		bu_vls_cstr(gedp->ged_result_str));
 
@@ -370,6 +423,8 @@ run_gqa_volume_result_case(struct ged *gedp)
 		"No GQA volume sample segments exported.\n");
     require_command_result_primitive_metadata(view_ctx,
 	"gqa::volume-samples", 0, "result.severity", "info");
+
+    require_gqa_sample_direction(view_ctx, expected);
 
     struct bu_vls plot_file = BU_VLS_INIT_ZERO;
     bu_vls_printf(&plot_file, "%svolume.plot3", prefix);
@@ -480,7 +535,14 @@ main(int ac, char *av[]) {
 	    "adjacent-air", "brlcad.gqa.adjacent-air.v1", "warning");
     run_gqa_result_case(gedp, "-Ae", "exposed_air.g", "gqa::exposed-air",
 	    "exposed-air", "brlcad.gqa.exposed-air.v1", "warning");
-    run_gqa_volume_result_case(gedp);
+    const fastf_t diagonal = sqrt(0.5);
+    const vect_t azimuth_direction = {-diagonal, -diagonal, 0.0};
+    const vect_t elevation_direction = {-diagonal, 0.0, -diagonal};
+    const vect_t oblique_direction = {-0.5, -0.5, -diagonal};
+    run_gqa_volume_result_case(gedp, "45", NULL, azimuth_direction);
+    run_gqa_volume_result_case(gedp, NULL, "45", elevation_direction);
+    run_gqa_volume_result_case(gedp, "45", "45", oblique_direction);
+    run_gqa_volume_result_case(gedp, NULL, NULL, NULL);
 
 
     ged_close(gedp);

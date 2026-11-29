@@ -332,6 +332,15 @@ brlcad_addexec(bg_polygon_triangulate polygon_triangulate.c "${BG_TEST_LIBS}" TE
 
 brlcad_add_test(NAME bg_polygon_triangulate	    COMMAND bg_polygon_triangulate)
 
+brlcad_addexec(bg_polygon_triangulate_clean polygon_triangulate_clean.c "${BG_TEST_LIBS}" TEST)
+brlcad_add_test(NAME bg_polygon_triangulate_clean COMMAND bg_polygon_triangulate_clean)
+brlcad_addexec(bg_polygon_triangulate_strict polygon_triangulate_strict.c "${BG_TEST_LIBS}" TEST)
+brlcad_add_test(NAME bg_polygon_triangulate_strict COMMAND bg_polygon_triangulate_strict)
+
+brlcad_addexec(bg_rtree rtree.cpp "${BG_TEST_LIBS}" TEST)
+brlcad_add_test(NAME bg_rtree_large_identical_rects COMMAND bg_rtree)
+
+
 #  ************ chull.c tests ***********
 # 2D Convex Hull tests
 brlcad_addexec(bg_chull chull.c "${BG_TEST_LIBS}" TEST)
@@ -469,6 +478,9 @@ brlcad_addexec(bg_pca pca.cpp "${BG_TEST_LIBS}" TEST)
 
 brlcad_add_test(NAME bg_pca  COMMAND bg_pca)
 
+brlcad_addexec(bg_pca_small pca.c "${BG_TEST_LIBS}" TEST)
+brlcad_add_test(NAME bg_pca_small COMMAND bg_pca_small)
+
 #  ************ triangle area tests ***********
 
 brlcad_addexec(bg_tri_area tri_area.c "${BG_TEST_LIBS}" TEST)
@@ -538,6 +550,9 @@ cmakefiles(
   plane_isect.c
   plane_pt.c
   pca.cpp
+  pca.c
+  polygon_triangulate_strict.c
+  rtree.cpp
   trimesh_diff.cpp
   trimesh_topology.cpp
   vlist.c

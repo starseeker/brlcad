@@ -1494,98 +1494,29 @@ pkg_mux_wait(pkg_mux_t *m, int timeout_ms)
 {
     if (!m) return -1;
     m->ready.clear();
-
-    HANDLE   wait_handles[MAXIMUM_WAIT_OBJECTS];
-    int      entry_idx[MAXIMUM_WAIT_OBJECTS];
-    WSAEVENT wsa_evs[MAXIMUM_WAIT_OBJECTS];
-    int      sock_hidx[MAXIMUM_WAIT_OBJECTS];
-    int      n_handles = 0, n_wsa = 0;
-
-    for (int i = 0; i < (int)m->entries.size() && n_handles < MAXIMUM_WAIT_OBJECTS; ++i) {
-        auto &e = m->entries[i];
-        if (e.is_socket) {
-            WSAEVENT ev = WSACreateEvent();
-            if (ev == WSA_INVALID_EVENT) continue;
-            WSAEventSelect((SOCKET)(uintptr_t)e.fd, ev, FD_READ | FD_ACCEPT | FD_CLOSE);
-            wait_handles[n_handles]  = ev;
-            entry_idx[n_handles]     = i;
-            sock_hidx[n_wsa]         = n_handles;
-            wsa_evs[n_wsa]           = ev;
-            ++n_handles; ++n_wsa;
-	} else if (e.pipe_h != INVALID_HANDLE_VALUE &&
-		   GetFileType(e.pipe_h) != FILE_TYPE_PIPE) {
-	    /* Console and other genuinely waitable handles may use the native
-	     * wait set.  Anonymous pipes are polled with PeekNamedPipe below:
-	     * their handles do not provide a reliable readability signal to
-	     * WaitForMultipleObjects. */
-	    wait_handles[n_handles] = e.pipe_h;
-	    entry_idx[n_handles] = i;
-	    ++n_handles;
-        }
-    }
-
-    int n_ready = 0;
-    int wait_error = 0;
+    if (m->entries.empty()) return 0;
     const ULONGLONG start = GetTickCount64();
     for (;;) {
-	/* Anonymous pipes must be tested for bytes, not waited on as kernel
-	 * objects.  Treat a broken pipe as readable so the caller can consume
-	 * EOF and retire the connection. */
-	for (int i = 0; i < (int)m->entries.size(); ++i) {
-	    auto &e = m->entries[i];
-	    if (e.is_socket || e.pipe_h == INVALID_HANDLE_VALUE ||
-		GetFileType(e.pipe_h) != FILE_TYPE_PIPE)
-		continue;
-	    DWORD available = 0;
-	    const BOOL peek_ok = PeekNamedPipe(e.pipe_h, NULL, 0, NULL,
-		&available, NULL);
-	    if ((peek_ok && available > 0) ||
-		(!peek_ok && GetLastError() == ERROR_BROKEN_PIPE)) {
-		m->ready.push_back(e.fd);
-		++n_ready;
-	    }
-	}
-	if (n_ready > 0)
-	    break;
+        for (const auto &entry : m->entries) {
+            int status = _pkg_fd_poll(entry.fd, entry.is_socket);
+            if (status < 0)
+                return -1;
+            if (status > 0)
+                m->ready.push_back(entry.fd);
+        }
+        if (!m->ready.empty() || timeout_ms == 0)
+            return (int)m->ready.size();
 
-	DWORD slice = 10;
-	if (timeout_ms > 0) {
-	    const ULONGLONG elapsed = GetTickCount64() - start;
-	    if (elapsed >= (ULONGLONG)timeout_ms)
-		break;
-	    const ULONGLONG remaining = (ULONGLONG)timeout_ms - elapsed;
-	    if (remaining < slice)
-		slice = (DWORD)remaining;
-	} else if (timeout_ms == 0) {
-	    /* Perform one nonblocking wait for sockets as well as pipes. */
-	    slice = 0;
-	}
-
-	if (n_handles > 0) {
-	    DWORD ret = WaitForMultipleObjects((DWORD)n_handles, wait_handles,
-		FALSE, slice);
-	    if (ret == WAIT_FAILED) {
-		wait_error = 1;
-		break;
-	    }
-	    if (ret >= WAIT_OBJECT_0 &&
-		ret < WAIT_OBJECT_0 + (DWORD)n_handles) {
-		for (int i = 0; i < n_handles; ++i) {
-		    if (WaitForSingleObject(wait_handles[i], 0) ==
-			WAIT_OBJECT_0) {
-			m->ready.push_back(m->entries[entry_idx[i]].fd);
-			++n_ready;
-		    }
-		}
-		if (n_ready > 0)
-		    break;
-	    }
-	} else if (slice > 0) {
-	    Sleep(slice);
-	}
-
-	if (timeout_ms == 0)
-	    break;
+        DWORD delay = 10;
+        if (timeout_ms > 0) {
+            ULONGLONG elapsed = GetTickCount64() - start;
+            if (elapsed >= (ULONGLONG)timeout_ms)
+                return 0;
+            ULONGLONG remaining = (ULONGLONG)timeout_ms - elapsed;
+            if (remaining < delay)
+                delay = (DWORD)remaining;
+        }
+        Sleep(delay);
     }
 }
 

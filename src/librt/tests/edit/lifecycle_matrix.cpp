@@ -234,6 +234,27 @@ check_unit(fastf_t local2base, const char *unit)
 	bu_log("checkpoint/edit/revert\t%s\t%s\n", unit,
 		failures ? "fail" : "pass");
 
+	const char *keytag = "";
+	point_t keypoint = VINIT_ZERO;
+	rt_get_solid_keypoint(edit, &keypoint, &keytag, edit->e_mat);
+	if (!keytag || !VNEAR_EQUAL(keypoint, original_keypoint, VUNITIZE_TOL))
+	    ++failures;
+	keytag = "invalid-keypoint";
+	rt_get_solid_keypoint(edit, &keypoint, &keytag, edit->e_mat);
+	if (!keytag || !VNEAR_EQUAL(keypoint, original_keypoint, VUNITIZE_TOL))
+	    ++failures;
+
+	const point_t fixed_keypoint = {3, 7, 11};
+	edit->e_keyfixed = 1;
+	edit->e_keytag = "fixed";
+	VMOVE(edit->e_keypoint, fixed_keypoint);
+	if (rt_edit_revert(edit) != BRLCAD_OK || !edit->e_keyfixed ||
+	    !BU_STR_EQUAL(edit->e_keytag, "fixed") ||
+	    !VNEAR_EQUAL(edit->e_keypoint, fixed_keypoint, VUNITIZE_TOL))
+	    ++failures;
+	bu_log("keypoint fallback and fixed revert\t%s\t%s\n", unit,
+		failures ? "fail" : "pass");
+
 	edit->model2objview[0] = 2.0;
 	rt_edit_reset(edit);
 	bu_clbk_t callback = NULL;
@@ -278,6 +299,8 @@ rt_edit_test_lifecycle_matrix(void)
     struct rt_edit *idle = rt_edit_create(NULL, NULL, NULL, NULL);
     if (!idle)
 	return BRLCAD_ERROR;
+    if (idle->tol)
+	++failures;
     point_t invalid_target = {NAN, 2.0, 3.0};
     idle->e_para[0] = 7.0;
     rt_edit_set_translation_target(idle, NULL);

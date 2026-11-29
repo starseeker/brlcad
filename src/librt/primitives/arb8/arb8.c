@@ -121,7 +121,7 @@ struct prep_arb {
  * (Although the cross product wants counter-clockwise order)
  */
 struct arb_info {
-    char *ai_title;
+    const char *ai_title;
     int ai_sub[4];
 };
 
@@ -168,7 +168,7 @@ static const int rt_arb_planes[5][24] = {
 
 #define ARB_AO(_t, _a, _i) offsetof(_t, _a) + sizeof(point_t) * _i + sizeof(point_t) / ELEMENTS_PER_POINT * X
 
-const struct bu_structparse rt_arb_parse[] = {
+EXTERNCPP const struct bu_structparse rt_arb_parse[] = {
     { "%f", 3, "V1", ARB_AO(struct rt_arb_internal, pt, 0), BU_STRUCTPARSE_FUNC_NULL, NULL, NULL },
     { "%f", 3, "V2", ARB_AO(struct rt_arb_internal, pt, 1), BU_STRUCTPARSE_FUNC_NULL, NULL, NULL },
     { "%f", 3, "V3", ARB_AO(struct rt_arb_internal, pt, 2), BU_STRUCTPARSE_FUNC_NULL, NULL, NULL },
@@ -366,35 +366,38 @@ int
 rt_arb_edit_topology_get(struct rt_arb_edit_topology *topology,
 	const struct rt_db_internal *ip, const struct bn_tol *tol)
 {
-    static const int vertex_storage[5][RT_ARB_EDIT_MAX_VERTICES] = {
+    enum { ARB_EDIT_TYPE_COUNT = ARB8 - ARB4 + 1 };
+    static const int vertex_storage[ARB_EDIT_TYPE_COUNT][RT_ARB_EDIT_MAX_VERTICES] = {
 	{0, 1, 2, 4, -1, -1, -1, -1},
 	{0, 1, 2, 3, 4, -1, -1, -1},
 	{0, 1, 2, 3, 4, 6, -1, -1},
 	{0, 1, 2, 3, 4, 5, 6, -1},
 	{0, 1, 2, 3, 4, 5, 6, 7}
     };
-    static const int vertex_counts[5] = {4, 5, 6, 7, 8};
-    static const int movable_faces[5][RT_ARB_EDIT_MAX_FACES] = {
+    static const int vertex_counts[ARB_EDIT_TYPE_COUNT] = {4, 5, 6, 7, 8};
+    static const int movable_faces[ARB_EDIT_TYPE_COUNT][RT_ARB_EDIT_MAX_FACES] = {
 	{1, 1, 1, 1, 0, 0},
 	{1, 1, 1, 1, 1, 0},
 	{1, 1, 1, 1, 1, 0},
 	{1, 0, 0, 1, 0, 0},
 	{1, 1, 1, 1, 1, 1}
     };
-    static const short arb8_evm[12][2] = arb8_edge_vertex_mapping;
-    static const short arb7_evm[12][2] = arb7_edge_vertex_mapping;
-    static const short arb5_evm[9][2] = arb5_edge_vertex_mapping;
-    const short (*edit_edges)[2] = NULL;
-    int edit_edge_count = 0;
-    int storage_to_topology[8];
-    const int local_arb_faces[5][24] = rt_arb_faces;
+    static const short arb8_edges[12][2] = arb8_edge_vertex_mapping;
+    static const short arb7_edges[12][2] = arb7_edge_vertex_mapping;
+    static const short arb5_edges[9][2] = arb5_edge_vertex_mapping;
+    const short (*editable_edges)[2] = NULL;
+    int editable_edge_count = 0;
+    int storage_to_topology[RT_ARB_EDIT_MAX_VERTICES];
+    const int arb_faces[ARB_EDIT_TYPE_COUNT]
+	[RT_ARB_EDIT_MAX_FACES * RT_ARB_EDIT_MAX_FACE_VERTICES] = rt_arb_faces;
 
     if (!topology || !ip || !tol || ip->idb_type != ID_ARB8 ||
 	!ip->idb_ptr)
 	return BRLCAD_ERROR;
     RT_CK_DB_INTERNAL(ip);
     BN_CK_TOL(tol);
-    struct rt_arb_internal *arb = (struct rt_arb_internal *)ip->idb_ptr;
+    const struct rt_arb_internal *arb =
+	(const struct rt_arb_internal *)ip->idb_ptr;
     RT_ARB_CK_MAGIC(arb);
 
     memset(topology, 0, sizeof(*topology));
@@ -403,7 +406,7 @@ rt_arb_edit_topology_get(struct rt_arb_edit_topology *topology,
 	return BRLCAD_ERROR;
     const int type_index = topology->arb_type - ARB4;
     topology->vertex_count = vertex_counts[type_index];
-    for (int i = 0; i < 8; i++)
+    for (int i = 0; i < RT_ARB_EDIT_MAX_VERTICES; i++)
 	storage_to_topology[i] = -1;
     for (int i = 0; i < topology->vertex_count; i++) {
 	const int storage = vertex_storage[type_index][i];
@@ -412,10 +415,7 @@ rt_arb_edit_topology_get(struct rt_arb_edit_topology *topology,
 	topology->vertices[i].label = i + 1;
 	storage_to_topology[storage] = i;
     }
-    /* Collapsed storage positions must resolve to the same dense vertex as
-	* their canonical counterpart.  Use the supplied geometric tolerance so
-	* this remains correct for valid non-bit-identical legacy encodings. */
-    for (int storage = 0; storage < 8; storage++) {
+    for (int storage = 0; storage < RT_ARB_EDIT_MAX_VERTICES; storage++) {
 	if (storage_to_topology[storage] >= 0)
 	    continue;
 	for (int vertex = 0; vertex < topology->vertex_count; vertex++) {
@@ -427,23 +427,26 @@ rt_arb_edit_topology_get(struct rt_arb_edit_topology *topology,
 	}
     }
 
-    for (int fi = 0; fi < RT_ARB_EDIT_MAX_FACES; fi++) {
-	const int *raw = &local_arb_faces[type_index][fi * 4];
-	if (raw[0] < 0)
+    for (int face_index = 0; face_index < RT_ARB_EDIT_MAX_FACES;
+	face_index++) {
+	const int *raw_face = &arb_faces[type_index][face_index * 4];
+	if (raw_face[0] < 0)
 	    continue;
 	struct rt_arb_edit_face *face =
 	    &topology->faces[topology->face_count];
-	face->edit_index = fi;
-	face->movable = movable_faces[type_index][fi];
+	face->edit_index = face_index;
+	face->movable = movable_faces[type_index][face_index];
 	face->rotatable = 1;
-	for (int vi = 0; vi < RT_ARB_EDIT_MAX_FACE_VERTICES; vi++) {
-	    const int dense = raw[vi] >= 0 && raw[vi] < 8 ?
-		storage_to_topology[raw[vi]] : -1;
+	for (int vertex_index = 0;
+	    vertex_index < RT_ARB_EDIT_MAX_FACE_VERTICES; vertex_index++) {
+	    const int dense = raw_face[vertex_index] >= 0 &&
+		raw_face[vertex_index] < RT_ARB_EDIT_MAX_VERTICES ?
+		storage_to_topology[raw_face[vertex_index]] : -1;
 	    if (dense < 0)
 		continue;
 	    int duplicate = 0;
-	    for (int pi = 0; pi < face->vertex_count; pi++) {
-		if (face->vertices[pi] == dense) {
+	    for (int prior = 0; prior < face->vertex_count; prior++) {
+		if (face->vertices[prior] == dense) {
 		    duplicate = 1;
 		    break;
 		}
@@ -455,25 +458,25 @@ rt_arb_edit_topology_get(struct rt_arb_edit_topology *topology,
 	    topology->face_count++;
     }
 
-    /* Derive the geometric edge set from the canonical faces.  This keeps
-	* presentation complete even where a historical subtype does not support
-	* moving every edge. */
-    for (int fi = 0; fi < topology->face_count; fi++) {
-	const struct rt_arb_edit_face *face = &topology->faces[fi];
-	for (int vi = 0; vi < face->vertex_count; vi++) {
-	    int v0 = face->vertices[vi];
-	    int v1 = face->vertices[(vi + 1) % face->vertex_count];
-	    if (v0 == v1)
+    for (int face_index = 0; face_index < topology->face_count;
+	face_index++) {
+	const struct rt_arb_edit_face *face = &topology->faces[face_index];
+	for (int vertex_index = 0; vertex_index < face->vertex_count;
+	    vertex_index++) {
+	    int vertex0 = face->vertices[vertex_index];
+	    int vertex1 = face->vertices[(vertex_index + 1) % face->vertex_count];
+	    if (vertex0 == vertex1)
 		continue;
-	    if (v0 > v1) {
-		const int swap = v0;
-		v0 = v1;
-		v1 = swap;
+	    if (vertex0 > vertex1) {
+		const int swap = vertex0;
+		vertex0 = vertex1;
+		vertex1 = swap;
 	    }
 	    int found = 0;
-	    for (int ei = 0; ei < topology->edge_count; ei++) {
-		if (topology->edges[ei].vertices[0] == v0 &&
-		    topology->edges[ei].vertices[1] == v1) {
+	    for (int edge_index = 0; edge_index < topology->edge_count;
+		edge_index++) {
+		if (topology->edges[edge_index].vertices[0] == vertex0 &&
+		    topology->edges[edge_index].vertices[1] == vertex1) {
 		    found = 1;
 		    break;
 		}
@@ -482,46 +485,47 @@ rt_arb_edit_topology_get(struct rt_arb_edit_topology *topology,
 		continue;
 	    struct rt_arb_edit_edge *edge =
 		&topology->edges[topology->edge_count++];
-	    edge->vertices[0] = v0;
-	    edge->vertices[1] = v1;
+	    edge->vertices[0] = vertex0;
+	    edge->vertices[1] = vertex1;
 	    edge->edit_index = -1;
 	}
     }
 
     switch (topology->arb_type) {
 	case ARB8:
-	    edit_edges = arb8_evm;
-	    edit_edge_count = 12;
+	    editable_edges = arb8_edges;
+	    editable_edge_count = sizeof(arb8_edges) / sizeof(arb8_edges[0]);
 	    break;
 	case ARB7:
-	    edit_edges = arb7_evm;
-	    edit_edge_count = 11;
+	    editable_edges = arb7_edges;
+	    editable_edge_count = 11;
 	    break;
 	case ARB6:
-	    edit_edges = local_arb6_edge_vertex_mapping;
-	    edit_edge_count = 8;
+	    editable_edges = local_arb6_edge_vertex_mapping;
+	    editable_edge_count = 8;
 	    break;
 	case ARB5:
-	    edit_edges = arb5_evm;
-	    edit_edge_count = 8;
+	    editable_edges = arb5_edges;
+	    editable_edge_count = 8;
 	    break;
 	default:
 	    break;
     }
-    for (int edit_index = 0; edit_index < edit_edge_count; edit_index++) {
-	int v0 = storage_to_topology[edit_edges[edit_index][0]];
-	int v1 = storage_to_topology[edit_edges[edit_index][1]];
-	if (v0 < 0 || v1 < 0 || v0 == v1)
+    for (int edit_index = 0; edit_index < editable_edge_count; edit_index++) {
+	int vertex0 = storage_to_topology[editable_edges[edit_index][0]];
+	int vertex1 = storage_to_topology[editable_edges[edit_index][1]];
+	if (vertex0 < 0 || vertex1 < 0 || vertex0 == vertex1)
 	    continue;
-	if (v0 > v1) {
-	    const int swap = v0;
-	    v0 = v1;
-	    v1 = swap;
+	if (vertex0 > vertex1) {
+	    const int swap = vertex0;
+	    vertex0 = vertex1;
+	    vertex1 = swap;
 	}
-	for (int ei = 0; ei < topology->edge_count; ei++) {
-	    if (topology->edges[ei].vertices[0] == v0 &&
-		topology->edges[ei].vertices[1] == v1) {
-		topology->edges[ei].edit_index = edit_index;
+	for (int edge_index = 0; edge_index < topology->edge_count;
+	    edge_index++) {
+	    if (topology->edges[edge_index].vertices[0] == vertex0 &&
+		topology->edges[edge_index].vertices[1] == vertex1) {
+		topology->edges[edge_index].edit_index = edit_index;
 		break;
 	    }
 	}
@@ -892,7 +896,7 @@ rt_arb_mk_planes(register struct prep_arb *pap, struct rt_arb_internal *aip, con
 }
 
 
-void
+C_DECL void
 rt_arb_print(register const struct soltab *stp)
 {
     register struct arb_specific *arbp =
@@ -925,7 +929,7 @@ rt_arb_print(register const struct soltab *stp)
 /**
  * Find the bounding RPP of an arb
  */
-int
+C_DECL int
 rt_arb_bbox(struct rt_db_internal *ip, point_t *min, point_t *max, const struct bn_tol *UNUSED(tol)) {
     int i;
     struct rt_arb_internal *aip;
@@ -1775,7 +1779,7 @@ rt_arb_setup(struct soltab *stp, struct rt_arb_internal *aip, struct rt_i *rtip,
  * 0 OK
  * !0 failure
  */
-int
+C_DECL int
 rt_arb_prep(struct soltab *stp, struct rt_db_internal *ip, struct rt_i *rtip)
 {
     struct rt_arb_internal *aip;
@@ -1801,7 +1805,7 @@ rt_arb_prep(struct soltab *stp, struct rt_db_internal *ip, struct rt_i *rtip)
  * 0 MISS
  * >0 HIT
  */
-int
+C_DECL int
 rt_arb_shot(struct soltab *stp, register struct xray *rp, struct application *ap, struct seg *seghead)
 {
     struct arb_specific *arbp = (struct arb_specific *)stp->st_specific;
@@ -1893,7 +1897,7 @@ rt_arb_shot(struct soltab *stp, register struct xray *rp, struct application *ap
 /**
  * This is the Becker vector version
  */
-void
+C_DECL void
 rt_arb_vshot(struct soltab **stp, struct xray **rp, struct seg *segp, int n, struct application *ap)
 /* An array of solid pointers */
 /* An array of ray pointers */
@@ -1980,7 +1984,7 @@ rt_arb_vshot(struct soltab **stp, struct xray **rp, struct seg *segp, int n, str
 /**
  * Given ONE ray distance, return the normal and entry/exit point.
  */
-void
+C_DECL void
 rt_arb_norm(register struct hit *hitp, struct soltab *stp, register struct xray *rp)
 {
     register struct arb_specific *arbp =
@@ -1997,7 +2001,7 @@ rt_arb_norm(register struct hit *hitp, struct soltab *stp, register struct xray 
  * Return the "curvature" of the ARB face.  Pick a principle direction
  * orthogonal to normal, and indicate no curvature.
  */
-void
+C_DECL void
 rt_arb_curve(register struct curvature *cvp, register struct hit *hitp, struct soltab *stp)
 {
     if (stp) RT_CK_SOLTAB(stp);
@@ -2014,7 +2018,7 @@ rt_arb_curve(register struct curvature *cvp, register struct hit *hitp, struct s
  * u extends along the arb_U direction defined by B-A,
  * v extends along the arb_V direction defined by Nx(B-A).
  */
-void
+C_DECL void
 rt_arb_uv(struct application *ap, struct soltab *stp, register struct hit *hitp, register struct uvcoord *uvp)
 {
     register struct arb_specific *arbp =
@@ -2098,7 +2102,7 @@ rt_arb_uv(struct application *ap, struct soltab *stp, register struct hit *hitp,
 }
 
 
-void
+C_DECL void
 rt_arb_free(register struct soltab *stp)
 {
     register struct arb_specific *arbp =
@@ -2144,7 +2148,7 @@ rt_arb_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_te
     return 0;
 }
 
-int
+C_DECL int
 rt_arb_class(const struct soltab *stp, const fastf_t *min, const fastf_t *max, const struct bn_tol *tol)
 {
     register struct arb_specific *arbp = (struct arb_specific *)stp->st_specific;
@@ -2175,7 +2179,7 @@ rt_arb_class(const struct soltab *stp, const fastf_t *min, const fastf_t *max, c
  * Convert from vector to point notation by rotating each vector and
  * adding in the base vector.
  */
-int
+C_DECL int
 rt_arb_import4(struct rt_db_internal *ip, const struct bu_external *ep, register const fastf_t *mat, const struct db_i *dbip)
 {
     struct rt_arb_internal *aip;
@@ -2221,7 +2225,7 @@ rt_arb_import4(struct rt_db_internal *ip, const struct bu_external *ep, register
 }
 
 
-int
+C_DECL int
 rt_arb_export4(struct bu_external *ep, const struct rt_db_internal *ip, double local2mm, const struct db_i *dbip)
 {
     struct rt_arb_internal *aip;
@@ -2252,7 +2256,7 @@ rt_arb_export4(struct bu_external *ep, const struct rt_db_internal *ip, double l
     return 0;
 }
 
-int
+C_DECL int
 rt_arb_mat(struct rt_db_internal *rop, const mat_t mat, const struct rt_db_internal *ip)
 {
     if (!rop || !ip || !mat)
@@ -2278,7 +2282,7 @@ rt_arb_mat(struct rt_db_internal *rop, const mat_t mat, const struct rt_db_inter
  * structure.  Code duplicated from rt_arb_import4() with db5 help from
  * g_ell.c
  */
-int
+C_DECL int
 rt_arb_import5(struct rt_db_internal *ip, const struct bu_external *ep, register const fastf_t *mat, const struct db_i *dbip)
 {
     struct rt_arb_internal *aip;
@@ -2312,7 +2316,7 @@ rt_arb_import5(struct rt_db_internal *ip, const struct bu_external *ep, register
 }
 
 
-int
+C_DECL int
 rt_arb_export5(struct bu_external *ep, const struct rt_db_internal *ip, double local2mm, const struct db_i *dbip)
 {
     struct rt_arb_internal *aip;
@@ -2344,7 +2348,7 @@ rt_arb_export5(struct bu_external *ep, const struct rt_db_internal *ip, double l
  * line describes type of solid.  Additional lines are indented one
  * tab, and give parameter values.
  */
-int
+C_DECL int
 rt_arb_describe(struct bu_vls *str, const struct rt_db_internal *ip, int verbose, double mm2local)
 {
     struct rt_arb_internal *aip = NULL;
@@ -2554,7 +2558,7 @@ rt_arb_make(const struct rt_functab *ftp, struct rt_db_internal *intern, const c
  * Free the storage associated with the rt_db_internal version of this
  * solid.
  */
-void
+C_DECL void
 rt_arb_ifree(struct rt_db_internal *ip)
 {
     RT_CK_DB_INTERNAL(ip);
@@ -3253,7 +3257,7 @@ rt_arb_repair(struct rt_arb_internal *out_arb, const struct rt_arb_internal *arb
  * -1 failure
  * 0 OK.  *r points to nmgregion that holds this tessellation.
  */
-int
+C_DECL int
 rt_arb_tess(struct nmgregion **r, struct model *m, struct rt_db_internal *ip, const struct bg_tess_tol *UNUSED(ttol), const struct bn_tol *tol)
 {
     struct rt_arb_internal *aip;
@@ -3420,7 +3424,7 @@ static const int rt_arb_vert_index_scramble[4] = { 0, 1, 3, 2 };
  * -1 failure
  * 0 OK.  *r points to nmgregion that holds this tessellation.
  */
-int
+C_DECL int
 rt_arb_tnurb(struct nmgregion **r, struct model *m, struct rt_db_internal *ip, const struct bn_tol *tol)
 {
     struct rt_arb_internal *aip;
@@ -3732,7 +3736,7 @@ rt_arb_calc_planes(struct bu_vls *error_msg_ret,
 }
 
 
-int
+C_DECL int
 rt_arb_params(struct pc_pc_set * UNUSED(ps), const struct rt_db_internal *ip)
 {
     RT_CK_DB_INTERNAL(ip);
@@ -3745,7 +3749,7 @@ rt_arb_params(struct pc_pc_set * UNUSED(ps), const struct rt_db_internal *ip)
  * compute surface area of an arb8 by dividing it into
  * it's component faces and summing the face areas.
  */
-void
+C_DECL void
 rt_arb_surf_area(fastf_t *area, const struct rt_db_internal *ip)
 {
     struct rt_arb_internal *arb = (struct rt_arb_internal *)ip->idb_ptr;
@@ -3895,7 +3899,7 @@ rt_arb_surf_area(fastf_t *area, const struct rt_db_internal *ip)
  * compute volume of an arb8 by dividing it into
  * 6 arb4 and summing the volumes.
  */
-void
+C_DECL void
 rt_arb_volume(fastf_t *vol, const struct rt_db_internal *ip)
 {
     int i, a, b, c, d;
@@ -4148,7 +4152,7 @@ rt_arb_find_e_nearest_pt2(int *edge,
     return 0;
 }
 
-int
+C_DECL int
 rt_arb_labels(struct rt_point_labels *pl, int pl_max, const mat_t xform, const struct rt_db_internal *ip, const struct bn_tol *utol)
 {
     if (!pl || pl_max < 8 || !ip)
@@ -4209,7 +4213,7 @@ rt_arb_labels(struct rt_point_labels *pl, int pl_max, const mat_t xform, const s
     }
 }
 
-int
+C_DECL int
 rt_arb_perturb(struct rt_db_internal **oip, const struct rt_db_internal *ip, int UNUSED(planar_only), fastf_t val)
 {
     if (NEAR_ZERO(val, SMALL_FASTF))
@@ -4306,7 +4310,7 @@ rt_arb_perturb(struct rt_db_internal **oip, const struct rt_db_internal *ip, int
     return BRLCAD_OK;
 }
 
-const char *
+C_DECL const char *
 rt_arb_keypoint(point_t *pt, const char *keystr, const mat_t mat, const struct rt_db_internal *ip, const struct bn_tol *UNUSED(tol))
 {
     if (!pt || !ip)

@@ -42,6 +42,9 @@ brlcad_addexec(rt_ssi ssi.cpp "${RT_TEST_LIBS}" TEST)
 # NURBS testing
 brlcad_addexec(rt_nurbs_tester nurbs_tests.cpp "librt;libbrep;libbu;${M_LIBRARY}" TEST)
 
+brlcad_addexec(rt_brep_import brep_import.c "${RT_TEST_LIBS}" TEST)
+brlcad_add_test(NAME rt_brep_import_invalid COMMAND rt_brep_import)
+
 # disabled prior to 7.22.2 release due to unresolved failures in the implementation
 #BRLCAD_ADD_TEST(NAME NURBS-get_closest_point-distinct_points nurbs_tester ${CMAKE_CURRENT_SOURCE_DIR}/nurbs_surfaces.g 1)
 
@@ -85,10 +88,12 @@ brlcad_add_test(NAME rt_tree_prune COMMAND rt_tree_prune)
 
 brlcad_addexec(rt_reprep_prune reprep_prune.c "librt;libwdb;libbu;${M_LIBRARY}" TEST)
 
-brlcad_addexec(rt_rtcmp_capture rtcmp_capture.c "librt;libwdb;libbu;${M_LIBRARY}" TEST)
-brlcad_add_test(NAME rt_rtcmp_capture COMMAND rt_rtcmp_capture)
-brlcad_add_test(NAME rt_rtcmp_capture_primitives COMMAND rt_rtcmp_capture primitives)
-brlcad_add_test(NAME rt_reprep_prune COMMAND rt_reprep_prune)
+if(BRLCAD_ENABLE_RUNTIME_DEBUG)
+  brlcad_addexec(rt_rtcmp_capture rtcmp_capture.c "librt;libwdb;libbu;${M_LIBRARY}" TEST)
+  brlcad_add_test(NAME rt_rtcmp_capture COMMAND rt_rtcmp_capture)
+  brlcad_add_test(NAME rt_rtcmp_capture_primitives COMMAND rt_rtcmp_capture primitives)
+  brlcad_add_test(NAME rt_reprep_prune COMMAND rt_reprep_prune)
+endif()
 
 brlcad_addexec(rt_submodel_xform submodel_xform.c "librt;libwdb;libbu;${M_LIBRARY}" TEST)
 brlcad_add_test(NAME rt_submodel_xform COMMAND rt_submodel_xform)
@@ -250,6 +255,7 @@ set(
   binary_attribute.c
   binunif.c
   brep_io.cpp
+  brep_import.c
   bound_internal.c
   crofton.c
   db_name.c

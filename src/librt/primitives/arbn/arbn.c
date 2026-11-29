@@ -83,7 +83,7 @@ clt_arbn_pack(struct bu_pool *pool, struct soltab *stp)
 /**
  * Calculate a bounding RPP for an ARBN
  */
-int
+C_DECL int
 rt_arbn_bbox(struct rt_db_internal *ip, point_t *min, point_t *max, const struct bn_tol *UNUSED(tol)) {
     size_t i, j, k;
     struct rt_arbn_internal *aip;
@@ -138,7 +138,7 @@ rt_arbn_bbox(struct rt_db_internal *ip, point_t *min, point_t *max, const struct
  *  0 OK
  * !0 failure
  */
-int
+C_DECL int
 rt_arbn_prep(struct soltab *stp, struct rt_db_internal *ip, struct rt_i *rtip)
 {
     struct rt_arbn_internal *aip;
@@ -242,7 +242,7 @@ rt_arbn_prep(struct soltab *stp, struct rt_db_internal *ip, struct rt_i *rtip)
 }
 
 
-void
+C_DECL void
 rt_arbn_print(const struct soltab *stp)
 {
     size_t i;
@@ -271,7 +271,7 @@ rt_arbn_print(const struct soltab *stp)
  *  0 MISS
  * >0 HIT
  */
-int
+C_DECL int
 rt_arbn_shot(struct soltab *stp, struct xray *rp, struct application *ap, struct seg *seghead)
 {
     struct rt_arbn_internal *aip =
@@ -436,7 +436,7 @@ rt_arbn_vshot(struct soltab **stp, struct xray **rp, struct seg *segp, int n, st
 /**
  * Given ONE ray distance, return the normal and entry/exit point.
  */
-void
+C_DECL void
 rt_arbn_norm(struct hit *hitp, struct soltab *stp, struct xray *rp)
 {
     struct rt_arbn_internal *aip =
@@ -459,7 +459,7 @@ rt_arbn_norm(struct hit *hitp, struct soltab *stp, struct xray *rp)
  * Pick a principle direction orthogonal to normal, and
  * indicate no curvature.
  */
-void
+C_DECL void
 rt_arbn_curve(struct curvature *cvp, struct hit *hitp, struct soltab *stp)
 {
     struct rt_arbn_internal *arbn = (struct rt_arbn_internal *)stp->st_specific;
@@ -477,7 +477,7 @@ rt_arbn_curve(struct curvature *cvp, struct hit *hitp, struct soltab *stp)
  * u extends along the arb_U direction defined by B-A,
  * v extends along the arb_V direction defined by Nx(B-A).
  */
-void
+C_DECL void
 rt_arbn_uv(struct application *ap, struct soltab *stp, struct hit *hitp, struct uvcoord *uvp)
 {
     struct rt_arbn_internal *arbn = (struct rt_arbn_internal *)stp->st_specific;
@@ -493,7 +493,7 @@ rt_arbn_uv(struct application *ap, struct soltab *stp, struct hit *hitp, struct 
 }
 
 
-void
+C_DECL void
 rt_arbn_free(struct soltab *stp)
 {
     struct rt_arbn_internal *aip =
@@ -681,7 +681,7 @@ Sort_edges(struct arbn_edges *edges, size_t *edge_count, const struct rt_arbn_in
  * -1 failure
  *  0 OK.  *r points to nmgregion that holds this tessellation.
  */
-int
+C_DECL int
 rt_arbn_tess(struct nmgregion **r, struct model *m, struct rt_db_internal *ip, const struct bg_tess_tol *UNUSED(ttol), const struct bn_tol *tol)
 {
     struct rt_arbn_internal *aip;
@@ -929,7 +929,7 @@ fail:
  * Convert from "network" doubles to machine specific.
  * Transform
  */
-int
+C_DECL int
 rt_arbn_import4(struct rt_db_internal *ip, const struct bu_external *ep, const fastf_t *mat, const struct db_i *dbip)
 {
     union record *rp;
@@ -1002,7 +1002,7 @@ rt_arbn_import4(struct rt_db_internal *ip, const struct bu_external *ep, const f
 }
 
 
-int
+C_DECL int
 rt_arbn_export4(struct bu_external *ep, const struct rt_db_internal *ip, double local2mm, const struct db_i *dbip)
 {
     struct rt_arbn_internal *aip;
@@ -1056,7 +1056,7 @@ rt_arbn_export4(struct bu_external *ep, const struct rt_db_internal *ip, double 
     return 0;			/* OK */
 }
 
-int
+C_DECL int
 rt_arbn_mat(struct rt_db_internal *rop, const mat_t mat, const struct rt_db_internal *ip)
 {
     if (!rop || !ip || !mat)
@@ -1102,7 +1102,7 @@ rt_arbn_mat(struct rt_db_internal *rop, const mat_t mat, const struct rt_db_inte
  * Convert from "network" doubles to machine specific.
  * Transform
  */
-int
+C_DECL int
 rt_arbn_import5(struct rt_db_internal *ip, const struct bu_external *ep, const fastf_t *mat, const struct db_i *dbip)
 {
     struct rt_arbn_internal *aip;
@@ -1151,7 +1151,7 @@ rt_arbn_import5(struct rt_db_internal *ip, const struct bu_external *ep, const f
 }
 
 
-int
+C_DECL int
 rt_arbn_export5(struct bu_external *ep, const struct rt_db_internal *ip, double local2mm, const struct db_i *dbip)
 {
     struct rt_arbn_internal *aip;
@@ -1204,7 +1204,7 @@ rt_arbn_export5(struct bu_external *ep, const struct rt_db_internal *ip, double 
  * First line describes type of solid.
  * Additional lines are indented one tab, and give parameter values.
  */
-int
+C_DECL int
 rt_arbn_describe(struct bu_vls *str, const struct rt_db_internal *ip, int verbose, double mm2local)
 {
     struct rt_arbn_internal *aip =
@@ -1234,7 +1234,7 @@ rt_arbn_describe(struct bu_vls *str, const struct rt_db_internal *ip, int verbos
 /**
  * Free the storage associated with the rt_db_internal version of this solid.
  */
-void
+C_DECL void
 rt_arbn_ifree(struct rt_db_internal *ip)
 {
     struct rt_arbn_internal *aip;
@@ -1260,7 +1260,7 @@ rt_arbn_ifree(struct rt_db_internal *ip)
  *	"P#" - the specified plane number (0 based)
  *	no arguments returns everything
  */
-int
+C_DECL int
 rt_arbn_get(struct bu_vls *logstr, const struct rt_db_internal *intern, const char *attr)
 {
     struct rt_arbn_internal *arbn=(struct rt_arbn_internal *)intern->idb_ptr;
@@ -1315,7 +1315,7 @@ rt_arbn_get(struct bu_vls *logstr, const struct rt_db_internal *intern, const ch
  *		"P#" - adjust a specific plane (0 based)
  *		"P+" - add a new plane to the list of planes
  */
-int
+C_DECL int
 rt_arbn_adjust(struct bu_vls *logstr, struct rt_db_internal *intern, int argc, const char **argv)
 {
     struct rt_arbn_internal *arbn = NULL;
@@ -1462,7 +1462,7 @@ rt_arbn_make(const struct rt_functab *ftp, struct rt_db_internal *intern, const 
 }
 
 
-int
+C_DECL int
 rt_arbn_params(struct pc_pc_set *UNUSED(ps), const struct rt_db_internal *ip)
 {
     struct rt_arbn_internal *aip;
@@ -1567,14 +1567,14 @@ rt_arbn_surf_area(fastf_t *area, const struct rt_db_internal *ip)
 }
 
 
-void
+C_DECL void
 rt_arbn_volume(fastf_t *volume, const struct rt_db_internal *ip)
 {
     rt_arbn_area_volume(NULL, volume, ip);
 }
 
 
-void
+C_DECL void
 rt_arbn_centroid(point_t *cent, const struct rt_db_internal *ip)
 {
     struct poly_face *faces;
@@ -1632,7 +1632,7 @@ rt_arbn_centroid(point_t *cent, const struct rt_db_internal *ip)
 }
 
 
-const char *
+C_DECL const char *
 rt_arbn_keypoint(point_t *pt, const char *keystr, const mat_t mat, const struct rt_db_internal *ip, const struct bn_tol *tol)
 {
     if (!pt || !ip)
@@ -1680,7 +1680,7 @@ rt_arbn_keypoint(point_t *pt, const char *keystr, const mat_t mat, const struct 
 }
 
 
-int
+C_DECL int
 rt_arbn_perturb(struct rt_db_internal **oip, const struct rt_db_internal *ip, int UNUSED(planar_only), fastf_t val)
 {
     if (NEAR_ZERO(val, SMALL_FASTF))

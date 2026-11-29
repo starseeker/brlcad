@@ -675,6 +675,13 @@ bu_log("RT_MATRIX_EDIT_TRANS_MODEL_XYZ SUCCESS: "
 	    bu_exit(1, "ERROR: ECMD_BOT_PICKV(desc): verts=(%d,%d,%d) expected (3,-1,-1)\n",
 		    be->bot_verts[0], be->bot_verts[1], be->bot_verts[2]);
 	bu_log("ECMD_BOT_PICKV(desc) SUCCESS: selected vertex %d\n", be->bot_verts[0]);
+    EDOBJ[dp->d_minor_type].ft_set_edit_mode(s, ECMD_BOT_PICKV);
+    s->e_inpara = 1;
+    s->e_para[0] = -1.0;
+    if (rt_edit_process(s) != BRLCAD_OK || b->bot_verts[0] != -1 ||
+	b->bot_verts[1] != -1 || b->bot_verts[2] != -1)
+	bu_exit(1, "ERROR: ECMD_BOT_PICKV(desc) failed to clear selection\n");
+    bu_log("ECMD_BOT_PICKV(desc) deselection SUCCESS\n");
     }
 
     /* ================================================================
@@ -756,6 +763,10 @@ bu_log("RT_MATRIX_EDIT_TRANS_MODEL_XYZ SUCCESS: "
 	if (bmod->mode != RT_BOT_SOLID)
 	    bu_exit(1, "ERROR: ECMD_BOT_MODE(desc): mode=%d expected %d\n",
 		    (int)bmod->mode, RT_BOT_SOLID);
+	s->e_inpara = 1;
+	s->e_para[0] = 2.5;
+	if (rt_edit_process(s) != BRLCAD_ERROR || bmod->mode != RT_BOT_SOLID)
+	    bu_exit(1, "ERROR: ECMD_BOT_MODE accepted a fractional mode\n");
 	bu_log("ECMD_BOT_MODE(desc) SUCCESS: mode=%d (RT_BOT_SOLID)\n",
 	       (int)bmod->mode);
     }

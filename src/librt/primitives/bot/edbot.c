@@ -618,6 +618,23 @@ bot_vertex_index(struct rt_edit *s, int param, size_t vertex_count, int *vertex)
 }
 
 static int
+bot_selection_index(struct rt_edit *s, int param, size_t vertex_count,
+	int *vertex)
+{
+    fastf_t index = s->e_para[param];
+    if (!isfinite(index) || index < -1.0 ||
+	index >= (fastf_t)vertex_count || index > (fastf_t)INT_MAX ||
+	!ZERO(index - floor(index))) {
+	bu_vls_printf(s->log_str,
+		"ERROR: invalid selection index %g (valid range [-1, %zu))\n",
+		index, vertex_count);
+	return BRLCAD_ERROR;
+    }
+    *vertex = (int)index;
+    return BRLCAD_OK;
+}
+
+static int
 ecmd_bot_movev_list(struct rt_edit *s)
 {
     struct rt_bot_internal *bot =
@@ -1298,18 +1315,31 @@ rt_edit_bot_edit(struct rt_edit *s)
 		    (struct rt_bot_internal *)s->es_int.idb_ptr;
 		int selected[3] = {-1, -1, -1};
 		for (int i = 0; i < n; ++i) {
-		    if (bot_vertex_index(s, i, bot->num_vertices,
+		    if (bot_selection_index(s, i, bot->num_vertices,
 				 &selected[i]) != BRLCAD_OK) {
 			s->e_inpara = 0;
 			return BRLCAD_ERROR;
 		    }
 		}
 		if (n > 1) {
+		    int clear_selection = 1;
+		    int has_unselected = 0;
+		    for (int i = 0; i < n; ++i) {
+			clear_selection = clear_selection && selected[i] == -1;
+			has_unselected = has_unselected || selected[i] == -1;
+		    }
+		    if (has_unselected && !clear_selection) {
+			bu_vls_printf(s->log_str,
+				"ERROR: BOT edge and face selections must be complete\n");
+			s->e_inpara = 0;
+			return BRLCAD_ERROR;
+		    }
 		    int found = 0;
 		    int distinct = selected[0] != selected[1] &&
 			(n == 2 || (selected[0] != selected[2] &&
 				    selected[1] != selected[2]));
-		    for (size_t fi = 0; distinct && fi < bot->num_faces; ++fi) {
+		    for (size_t fi = 0; !clear_selection && distinct &&
+			fi < bot->num_faces; ++fi) {
 			const int *face = &bot->faces[fi * 3];
 			if (n == 3) {
 			    found = face[0] == selected[0] &&
@@ -1327,7 +1357,7 @@ rt_edit_bot_edit(struct rt_edit *s)
 			if (found)
 			    break;
 		    }
-		    if (!found) {
+		    if (!clear_selection && !found) {
 			bu_vls_printf(s->log_str, "ERROR: selected BOT %s not found\n",
 				n == 2 ? "edge" : "face");
 			s->e_inpara = 0;
@@ -1574,15 +1604,13 @@ bot_parameter_bounds(struct rt_edit_param_bounds *bounds,
     const struct rt_bot_internal *bot =
 	(const struct rt_bot_internal *)edit->es_int.idb_ptr;
     RT_BOT_CK_MAGIC(bot);
-    int vertex_parameter = 0;
-    if (command_id == ECMD_BOT_PICKV && parameter_index == 0)
-	vertex_parameter = 1;
-    else if ((command_id == ECMD_BOT_PICKE ||
-	command_id == ECMD_BOT_PICKT) && parameter_index >= 0)
-	vertex_parameter = 1;
-    else if (command_id == ECMD_BOT_MOVEV_LIST && parameter_index == 1)
-	vertex_parameter = 1;
-    if (!vertex_parameter)
+
+    const int is_vertex_index =
+	(command_id == ECMD_BOT_PICKV && parameter_index == 0) ||
+	(command_id == ECMD_BOT_PICKE && parameter_index < 2) ||
+	(command_id == ECMD_BOT_PICKT && parameter_index < 3) ||
+	(command_id == ECMD_BOT_MOVEV_LIST && parameter_index == 1);
+    if (!is_vertex_index)
 	return BRLCAD_OK;
     if (!bot->num_vertices)
 	return BRLCAD_ERROR;
@@ -1747,15 +1775,8 @@ C_DECL int
 rt_edit_bot_get_values(struct rt_edit *s, int cmd_id,
 	struct rt_edit_cmd_values *result)
 {
-    if (!s || !result)
-	return RT_EDIT_VALUE_ERROR;
-    fastf_t values[RT_EDIT_MAXPARA] = {0.0};
-    const int count = bot_current_numbers(s, cmd_id, values);
-    if (count <= 0)
-	return RT_EDIT_VALUE_UNAVAILABLE;
-    for (int i = 0; i < count; i++)
-	rt_edit_cmd_values_set_value(result, i, values[i]);
-    return RT_EDIT_VALUE_OK;
+    return edit_current_values_from_numbers(s, cmd_id, result,
+	bot_current_numbers);
 }
 
 int

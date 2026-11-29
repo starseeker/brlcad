@@ -54,6 +54,7 @@ extern "C" {
 #include "rt/edit.h"
 #include "rt/func.h"
 #include "rt/functab.h"
+#include "./primitives/edit_private.h"
 }
 
 class RT_Edit_Map_Internal {
@@ -71,6 +72,19 @@ class RT_Edit_Map_Internal {
 struct rt_edit_map {
     RT_Edit_Map_Internal *i;
 };
+
+static void
+edit_tolerance_set(struct rt_edit *edit, const struct bn_tol *tolerance)
+{
+    if (!edit)
+	return;
+
+    edit->tol = NULL;
+    if (tolerance) {
+	edit->tol_storage = *tolerance;
+	edit->tol = &edit->tol_storage;
+    }
+}
 
 void
 rt_edit_knobs_reset(struct rt_edit_knobs *k, int category)
@@ -311,9 +325,7 @@ rt_edit_create(struct db_full_path *dfp, struct db_i *dbip, struct bn_tol *tol, 
     s->snap.spacing = 1.0;
     BU_EXTERNAL_INIT(&s->es_ckpt);
     s->edit_mode = RT_EDIT_DEFAULT;
-    struct bn_tol default_tol = BN_TOL_INIT_TOL;
-    s->tol_storage = tol ? *tol : default_tol;
-    s->tol = &s->tol_storage;
+    edit_tolerance_set(s, tol);
     s->u_ptr = NULL;
     s->view_update_requested = 0;
     s->vlfree = NULL;
@@ -358,7 +370,7 @@ rt_edit_create(struct db_full_path *dfp, struct db_i *dbip, struct bn_tol *tol, 
     bn_mat_inv(s->e_invmat, s->e_mat);
 
     /* Establish initial keypoint */
-    s->e_keytag = "";
+    s->e_keytag = NULL;
     rt_get_solid_keypoint(s, &s->e_keypoint, &s->e_keytag, s->e_mat);
 
     return s;
@@ -467,7 +479,7 @@ rt_edit_reset(struct rt_edit *s)
     s->snap.enabled = 0;
     s->snap.spacing = 1.0;
     s->dbip = NULL;
-    s->tol = NULL;
+    edit_tolerance_set(s, NULL);
     s->u_ptr = NULL;
     s->view_update_requested = 0;
     s->vlfree = NULL;
@@ -487,9 +499,7 @@ rt_edit_reinit(struct rt_edit *s, struct db_full_path *dfp, struct db_i *dbip,
     /* Reset to a clean idle state first */
     rt_edit_reset(s);
 
-    struct bn_tol default_tol = BN_TOL_INIT_TOL;
-    s->tol_storage = tol ? *tol : default_tol;
-    s->tol = &s->tol_storage;
+    edit_tolerance_set(s, tol);
     if (v)
 	rt_edit_set_view(s, v);
 
@@ -520,7 +530,7 @@ rt_edit_reinit(struct rt_edit *s, struct db_full_path *dfp, struct db_i *dbip,
     bn_mat_inv(s->e_invmat, s->e_mat);
 
     /* Establish initial keypoint */
-    s->e_keytag = "";
+    s->e_keytag = NULL;
     rt_get_solid_keypoint(s, &s->e_keypoint, &s->e_keytag, s->e_mat);
 
     return BRLCAD_OK;
@@ -579,6 +589,26 @@ rt_edit_cmd_values_set_string(struct rt_edit_cmd_values *result, int index,
     if ((size_t)(index + 1) > result->string_count)
 	result->string_count = (size_t)(index + 1);
     return BRLCAD_OK;
+}
+
+int
+edit_current_values_from_numbers(struct rt_edit *s, int command_id,
+	struct rt_edit_cmd_values *result, edit_current_numbers_t reader)
+{
+    if (!s || !result || !reader)
+	return RT_EDIT_VALUE_ERROR;
+
+    fastf_t values[RT_EDIT_MAXPARA] = {0.0};
+    const int count = reader(s, command_id, values);
+    if (count < 0 || count > RT_EDIT_MAXPARA)
+	return RT_EDIT_VALUE_ERROR;
+    if (!count)
+	return RT_EDIT_VALUE_UNAVAILABLE;
+    for (int i = 0; i < count; i++) {
+	if (rt_edit_cmd_values_set_value(result, i, values[i]) != BRLCAD_OK)
+	    return RT_EDIT_VALUE_ERROR;
+    }
+    return RT_EDIT_VALUE_OK;
 }
 
 enum rt_edit_value_status
@@ -749,20 +779,30 @@ rt_get_solid_keypoint(struct rt_edit *s, point_t *pt, const char **strp, fastf_t
     bu_clbk_t f = NULL;
     void *d = NULL;
 
-    if (!strp)
+    if (!s || !pt || !strp || !mat)
 	return;
+
+    if (*strp && !(*strp)[0])
+	*strp = NULL;
 
     struct rt_db_internal *ip = &s->es_int;
     RT_CK_DB_INTERNAL(ip);
 
     if (EDOBJ[ip->idb_type].ft_keypoint) {
 	bu_vls_trunc(s->log_str, 0);
-	*strp = (*EDOBJ[ip->idb_type].ft_keypoint)(pt, *strp, mat, s, s->tol);
+	const char *requested = *strp;
+	*strp = (*EDOBJ[ip->idb_type].ft_keypoint)(pt, requested, mat, s, s->tol);
+	if (!*strp && requested)
+	    *strp = (*EDOBJ[ip->idb_type].ft_keypoint)(pt, NULL, mat, s, s->tol);
 	if (bu_vls_strlen(s->log_str)) {
 	    rt_edit_map_clbk_get(&f, &d, s->m, ECMD_PRINT_STR, BU_CLBK_DURING);
 	    if (f)
 		(*f)(0, NULL, d, NULL);
 	    bu_vls_trunc(s->log_str, 0);
+	}
+	if (!*strp) {
+	    VSETALL(*pt, 0.0);
+	    *strp = "(origin)";
 	}
 	return;
     }
@@ -1232,24 +1272,7 @@ rt_knob_edit_tran(struct rt_edit *s,
 
     if (!matrix_edit) {
 	s->e_keyfixed = 0;
-
-	// Get primitive keypoint
-	struct rt_db_internal *ip = &s->es_int;
-	fastf_t *mat = s->e_mat;
-	point_t *pt = &s->e_keypoint;
-	RT_CK_DB_INTERNAL(ip);
-	if (EDOBJ[ip->idb_type].ft_keypoint) {
-	    bu_vls_trunc(s->log_str, 0);
-	    s->e_keytag = (*EDOBJ[ip->idb_type].ft_keypoint)(pt, s->e_keytag, mat, s, s->tol);
-	    if (bu_vls_strlen(s->log_str)) {
-		bu_log("%s", bu_vls_cstr(s->log_str));
-		bu_vls_trunc(s->log_str, 0);
-	    }
-	} else {
-	    bu_log("rt_edit_knobs_tra: unrecognized solid type (setting keypoint to origin)\n");
-	    VSETALL(*pt, 0.0);
-	    s->e_keytag = "(origin)";
-	}
+	rt_get_solid_keypoint(s, &s->e_keypoint, &s->e_keytag, s->e_mat);
 
 	int save_edflag = s->edit_flag;
 	int save_mode = s->edit_mode;
@@ -1425,8 +1448,10 @@ edit_internal_restore(struct rt_edit *s, const struct bu_external *snapshot,
     s->es_int = restored;
     if (EDOBJ[type].ft_prim_edit_create)
 	s->ipe_ptr = (*EDOBJ[type].ft_prim_edit_create)(s);
-    s->e_keytag = "";
-    rt_get_solid_keypoint(s, &s->e_keypoint, &s->e_keytag, s->e_mat);
+    if (!s->e_keyfixed) {
+	s->e_keytag = NULL;
+	rt_get_solid_keypoint(s, &s->e_keypoint, &s->e_keytag, s->e_mat);
+    }
     return BRLCAD_OK;
 }
 
@@ -1581,7 +1606,13 @@ rt_edit_checkpoint(struct rt_edit *s)
     if (!s)
 	return BRLCAD_ERROR;
 
-    RT_CK_DB_INTERNAL(&s->es_int);
+    const int type = s->es_int.idb_type;
+    if (s->es_int.idb_magic != RT_DB_INTERNAL_MAGIC ||
+	type <= ID_NULL || type > ID_MAX_SOLID || !s->es_int.idb_ptr ||
+	!s->dbip) {
+	bu_vls_printf(s->log_str, "rt_edit_checkpoint: no editable solid\n");
+	return BRLCAD_ERROR;
+    }
 
     struct bu_external candidate = BU_EXTERNAL_INIT_ZERO;
     if (rt_obj_export(&candidate, &s->es_int, 1.0, s->dbip) < 0) {

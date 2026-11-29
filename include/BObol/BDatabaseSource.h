@@ -66,7 +66,7 @@ struct BObolDatabaseSourceRealizationCache;
 struct BObolCompactInstanceIndex;
 struct BObolCompactInstanceEntry;
 struct BObolCadBatchBuildState;
-namespace Obol { class PartGeometry; }
+namespace Obol { class PartGeometry; struct TextureImage; }
 
 /**
  * Refresh effective database material colors for a retained source set.
@@ -1208,6 +1208,9 @@ public:
      */
     void setDatabase(struct db_i *dbip);
     struct db_i *getDatabase(void) const;
+    /** Resolve an embedded RGB texture using this source's material revision. */
+    std::shared_ptr<const Obol::TextureImage> textureImage(const SbString &shader) const;
+    bool usesTextureObject(const char *name) const;
     /** Return the source-owned mesh-LoD reader, if one is installed.  The
      * pointer is borrowed on the scene owner thread and is retired when
      * source/input/database identity changes or the source is destroyed. */

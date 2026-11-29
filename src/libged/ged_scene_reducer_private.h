@@ -64,6 +64,8 @@ struct ged_scene_reducer_request {
     ged_draw_stale_reason stale_reason;
     int removed;
     int redraw;
+    int texture_change;
+    uint64_t texture_revision_before;
 };
 
 struct ged_scene_reducer_result {

@@ -211,7 +211,7 @@ rt_txt_pos_flag(int *pos_flag, int p_hor, int p_ver)
 
 
 static int
-ant_check_pos(const struct txt_seg *tsg, char **rel_pos)
+ant_check_pos(const struct txt_seg *tsg, const char **rel_pos)
 {
     switch (tsg->rel_pos) {
 	case RT_TXT_POS_BL:
@@ -540,7 +540,7 @@ rt_annot_validate(const struct rt_annot_internal *annot_ip,
  * !0 Error in description
  *
  */
-int
+C_DECL int
 rt_annot_prep(struct soltab *stp, struct rt_db_internal *ip, struct rt_i *rtip)
 {
     struct bg_tess_tol default_ttol = BG_TESS_TOL_INIT_TOL;
@@ -588,7 +588,7 @@ rt_annot_prep(struct soltab *stp, struct rt_db_internal *ip, struct rt_i *rtip)
 }
 
 
-void
+C_DECL void
 rt_annot_print(const struct soltab *stp)
 {
     if (!stp)
@@ -607,7 +607,7 @@ rt_annot_print(const struct soltab *stp)
  * 0 MISS
  * >0 HIT
  */
-int
+C_DECL int
 rt_annot_shot(struct soltab *stp, struct xray *rp, struct application *ap, struct seg *seghead)
 {
     if (!stp || !rp || !ap || !seghead)
@@ -635,7 +635,7 @@ rt_annot_vshot(struct soltab **stp, struct xray **rp, struct seg *segp, int n, s
 /**
  * Given ONE ray distance, return the normal and entry/exit point.
  */
-void
+C_DECL void
 rt_annot_norm(struct hit *hitp, struct soltab *stp, struct xray *rp)
 {
     if (!hitp || !rp)
@@ -656,7 +656,7 @@ rt_annot_norm(struct hit *hitp, struct soltab *stp, struct xray *rp)
 /**
  * Return the curvature of the annotation.
  */
-void
+C_DECL void
 rt_annot_curve(struct curvature *cvp, struct hit *hitp, struct soltab *stp)
 {
     if (!cvp || !hitp)
@@ -675,7 +675,7 @@ rt_annot_curve(struct curvature *cvp, struct hit *hitp, struct soltab *stp)
 }
 
 
-void
+C_DECL void
 rt_annot_uv(struct application *ap, struct soltab *stp, struct hit *hitp, struct uvcoord *uvp)
 {
     if (ap) RT_CK_APPLICATION(ap);
@@ -688,7 +688,7 @@ rt_annot_uv(struct application *ap, struct soltab *stp, struct hit *hitp, struct
 }
 
 
-void
+C_DECL void
 rt_annot_free(struct soltab *stp)
 {
     if (!stp)
@@ -2259,7 +2259,7 @@ rt_annot_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_
     return rt_annot_plot_with_styles(vhead, ip, ttol, NULL, NULL);
 }
 
-int
+C_DECL int
 rt_annot_mat(struct rt_db_internal *rop, const mat_t mat, const struct rt_db_internal *ip)
 {
     if (!rop || !ip || !mat)
@@ -2287,7 +2287,7 @@ rt_annot_mat(struct rt_db_internal *rop, const mat_t mat, const struct rt_db_int
  * Import an annotation from the database format to the internal format.
  * Apply modeling transformations as well.
  */
-int
+C_DECL int
 rt_annot_import5(struct rt_db_internal *ip, const struct bu_external *ep, const fastf_t *mat, const struct db_i *dbip)
 {
     struct rt_annot_internal *annot_ip;
@@ -2706,7 +2706,7 @@ import_error:
 /**
  * The name is added by the caller, in the usual place.
  */
-int
+C_DECL int
 rt_annot_export5(struct bu_external *ep, const struct rt_db_internal *ip, double local2mm, const struct db_i *dbip)
 {
     struct rt_annot_internal *annot_ip;
@@ -3152,12 +3152,12 @@ rt_annot_export5(struct bu_external *ep, const struct rt_db_internal *ip, double
  * line describes type of solid.  Additional lines are indented one
  * tab, and give parameter values.
  */
-int
+C_DECL int
 rt_annot_describe(struct bu_vls *str, const struct rt_db_internal *ip, int verbose, double mm2local)
 {
     struct rt_annot_internal *annot_ip =
 	(struct rt_annot_internal *)ip->idb_ptr;
-    char *rel_pos = NULL;
+    const char *rel_pos = NULL;
     size_t i;
     size_t seg_no;
     char buf[256];
@@ -3501,7 +3501,7 @@ annot_styles_free(struct rt_annot_internal *annot_ip)
  * Free the storage associated with the rt_db_internal version of this
  * solid.
  */
-void
+C_DECL void
 rt_annot_ifree(struct rt_db_internal *ip)
 {
     struct rt_annot_internal *annot_ip;
@@ -3743,7 +3743,7 @@ ant_to_tcl_list(struct bu_vls *vls, struct rt_ant *ant)
 }
 
 
-int
+C_DECL int
 rt_annot_form(struct bu_vls *logstr, const struct rt_functab *ftp)
 {
     BU_CK_VLS(logstr);
@@ -3757,7 +3757,7 @@ rt_annot_form(struct bu_vls *logstr, const struct rt_functab *ftp)
 }
 
 
-int
+C_DECL int
 rt_annot_get(struct bu_vls *logstr, const struct rt_db_internal *intern, const char *attr)
 {
     struct rt_annot_internal *ann=(struct rt_annot_internal *)intern->idb_ptr;
@@ -4035,7 +4035,7 @@ ant_get_tcl(struct bu_vls *logstr, struct rt_ant *ant, const char *argv1)
 }
 
 
-int
+C_DECL int
 rt_annot_adjust(struct bu_vls *logstr, struct rt_db_internal *intern, int argc, const char **argv)
 {
     struct rt_annot_internal *annot_ip;
@@ -4148,7 +4148,7 @@ rt_annot_adjust(struct bu_vls *logstr, struct rt_db_internal *intern, int argc, 
 }
 
 
-int
+C_DECL int
 rt_annot_params(struct pc_pc_set *UNUSED(ps), const struct rt_db_internal *ip)
 {
     if (ip) RT_CK_DB_INTERNAL(ip);
@@ -4156,7 +4156,7 @@ rt_annot_params(struct pc_pc_set *UNUSED(ps), const struct rt_db_internal *ip)
     return 0;			/* OK */
 }
 
-const char *
+C_DECL const char *
 rt_annot_keypoint(point_t *pt, const char *keystr, const mat_t mat, const struct rt_db_internal *ip, const struct bn_tol *UNUSED(tol))
 {
     if (!pt || !ip)

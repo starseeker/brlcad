@@ -285,7 +285,7 @@ test_arb_point_knob(struct rt_edit *s, struct rt_arb_internal *arb,
 
 
 static void
-check_arb_edit_topology(struct rt_db_internal *ip, struct rt_arb_internal *arb,
+check_arb_edit_topology(struct rt_edit *edit, struct rt_arb_internal *arb,
 	const struct bn_tol *tol)
 {
     static const point_t shapes[5][8] = {
@@ -302,44 +302,74 @@ check_arb_edit_topology(struct rt_db_internal *ip, struct rt_arb_internal *arb,
     };
     static const int edge_counts[5] = {6, 8, 9, 11, 12};
     static const int face_counts[5] = {4, 5, 5, 6, 6};
-    static const int movable_edge_counts[5] = {0, 8, 8, 11, 12};
+    static const int editable_edge_counts[5] = {0, 8, 8, 11, 12};
+    static const int vertex_maximums[5] = {4, 4, 6, 6, 7};
+    static const int edge_maximums[5] = {-1, 7, 7, 10, 11};
+    static const int face_maximums[5] = {3, 4, 4, 5, 5};
 
-    for (int ti = 0; ti < 5; ti++) {
-	memcpy(arb->pt, shapes[ti], sizeof(shapes[ti]));
+    for (int type_index = 0; type_index < 5; type_index++) {
+	memcpy(arb->pt, shapes[type_index], sizeof(shapes[type_index]));
 	struct rt_arb_edit_topology topology;
-	if (rt_arb_edit_topology_get(&topology, ip, tol) != BRLCAD_OK ||
-	    topology.arb_type != ti + 4 ||
-	    topology.vertex_count != ti + 4 ||
-	    topology.edge_count != edge_counts[ti] ||
-	    topology.face_count != face_counts[ti])
+	if (rt_arb_edit_topology_get(&topology, &edit->es_int, tol) != BRLCAD_OK ||
+	    topology.arb_type != type_index + ARB4 ||
+	    topology.vertex_count != type_index + ARB4 ||
+	    topology.edge_count != edge_counts[type_index] ||
+	    topology.face_count != face_counts[type_index])
 	    bu_exit(1, "ERROR: ARB%d edit topology dimensions are invalid\n",
-		ti + 4);
-	int movable_edges = 0;
-	for (int ei = 0; ei < topology.edge_count; ei++) {
-	    const struct rt_arb_edit_edge *edge = &topology.edges[ei];
+		type_index + ARB4);
+	int editable_edges = 0;
+	for (int edge_index = 0; edge_index < topology.edge_count; edge_index++) {
+	    const struct rt_arb_edit_edge *edge = &topology.edges[edge_index];
 	    if (edge->vertices[0] < 0 ||
 		edge->vertices[0] >= topology.vertex_count ||
 		edge->vertices[1] < 0 ||
 		edge->vertices[1] >= topology.vertex_count ||
 		edge->vertices[0] == edge->vertices[1])
 		bu_exit(1, "ERROR: ARB%d edit topology has invalid edge\n",
-		    ti + 4);
+		    type_index + ARB4);
 	    if (edge->edit_index >= 0)
-		movable_edges++;
+		editable_edges++;
 	}
-	if (movable_edges != movable_edge_counts[ti])
-	    bu_exit(1, "ERROR: ARB%d edit topology has %d movable edges, expected %d\n",
-		ti + 4, movable_edges, movable_edge_counts[ti]);
-	for (int fi = 0; fi < topology.face_count; fi++) {
-	    const struct rt_arb_edit_face *face = &topology.faces[fi];
+	if (editable_edges != editable_edge_counts[type_index])
+	    bu_exit(1, "ERROR: ARB%d edit topology has %d editable edges, expected %d\n",
+		type_index + ARB4, editable_edges,
+		editable_edge_counts[type_index]);
+	for (int face_index = 0; face_index < topology.face_count; face_index++) {
+	    const struct rt_arb_edit_face *face = &topology.faces[face_index];
 	    if (face->vertex_count < 3 ||
 		face->vertex_count > RT_ARB_EDIT_MAX_FACE_VERTICES ||
 		face->edit_index < 0 || !face->rotatable)
 		bu_exit(1, "ERROR: ARB%d edit topology has invalid face\n",
-		    ti + 4);
+		    type_index + ARB4);
 	}
+
+	struct rt_edit_param_bounds vertex_bounds = {};
+	struct rt_edit_param_bounds edge_bounds = {};
+	struct rt_edit_param_bounds face_bounds = {};
+	struct rt_edit_param_bounds point_bounds = {};
+	if (rt_edit_param_bounds_get(edit, PTARB, 0, &vertex_bounds) !=
+		BRLCAD_OK || !vertex_bounds.has_maximum ||
+	    !NEAR_EQUAL(vertex_bounds.maximum, vertex_maximums[type_index],
+		SMALL_FASTF) ||
+	    rt_edit_param_bounds_get(edit, ECMD_ARB_MOVE_FACE, 0,
+		&face_bounds) != BRLCAD_OK || !face_bounds.has_maximum ||
+	    !NEAR_EQUAL(face_bounds.maximum, face_maximums[type_index],
+		SMALL_FASTF) ||
+	    rt_edit_param_bounds_get(edit, EARB, 1, &point_bounds) !=
+		BRLCAD_OK || point_bounds.has_minimum || point_bounds.has_maximum)
+	    bu_exit(1, "ERROR: ARB%d parameter bounds are invalid\n",
+		type_index + ARB4);
+	const int edge_status = rt_edit_param_bounds_get(edit, EARB, 0,
+	    &edge_bounds);
+	if ((edge_maximums[type_index] < 0 && edge_status != BRLCAD_ERROR) ||
+	    (edge_maximums[type_index] >= 0 &&
+	    (edge_status != BRLCAD_OK || !edge_bounds.has_maximum ||
+	    !NEAR_EQUAL(edge_bounds.maximum, edge_maximums[type_index],
+		SMALL_FASTF))))
+	    bu_exit(1, "ERROR: ARB%d edge bounds are invalid\n",
+		type_index + ARB4);
     }
-    bu_log("ARB4-ARB8 edit topology SUCCESS\n");
+    bu_log("ARB4-ARB8 edit topology and bounds SUCCESS\n");
 }
 
 
@@ -506,7 +536,7 @@ rt_edit_test_arb8(void)
 		capture_menu, &captured_menu) != BRLCAD_OK)
 	bu_exit(1, "ERROR: Unable to register ARB menu capture callback\n");
 
-    check_arb_edit_topology(&s->es_int, arb, &tol);
+    check_arb_edit_topology(s, arb, &tol);
     arb8_reset(s, arb, a);
 
     struct rt_edit_param_bounds vertexBounds = {};
