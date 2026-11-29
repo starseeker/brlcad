@@ -57,7 +57,10 @@ enum ged_db_change_effect {
 
 __BEGIN_DECLS
 
-/** Return non-zero when change tracking is available for @p gedp. */
+/**
+ * Return non-zero when change tracking is available for @p gedp.
+ * The GED context owns this journal independently of drawing backends.
+ */
 GED_EXPORT extern int ged_db_change_available(struct ged *gedp);
 
 /**
