@@ -345,8 +345,12 @@ ged_db_change_reconcile(struct ged *gedp)
     void *data = nullptr;
     {
 	std::lock_guard<std::mutex> guard(state->mutex);
-	if (state->reconciling || !state->reconcile)
+	if (state->reconciling)
 	    return GED_DB_CHANGE_EFFECT_NONE;
+	if (!state->reconcile) {
+	    state->reconciled_revision = state->next_revision - 1;
+	    return GED_DB_CHANGE_EFFECT_NONE;
+	}
 	state->reconciling = true;
 	reconcile = state->reconcile;
 	data = state->data;
