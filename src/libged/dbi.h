@@ -56,78 +56,6 @@
 
 class GED_EXPORT DbiState;
 
-class GED_EXPORT BSelectState {
-    public:
-	BSelectState(DbiState *);
-
-	bool select_path(const char *path, bool update);
-	bool select_hpath(std::vector<unsigned long long> &hpath);
-
-	bool deselect_path(const char *path, bool update);
-	bool deselect_hpath(std::vector<unsigned long long> &hpath);
-
-	void clear();
-
-	bool is_selected(unsigned long long);
-	bool is_active(unsigned long long);
-	bool is_active_parent(unsigned long long);
-	bool is_parent_obj(unsigned long long);
-	bool is_immediate_parent_obj(unsigned long long);
-	bool is_grand_parent_obj(unsigned long long);
-
-	std::vector<std::string> list_selected_paths();
-
-	void expand();
-	void collapse();
-
-	void refresh();
-	bool draw_sync();
-
-	unsigned long long state_hash();
-
-	std::unordered_map<unsigned long long, std::vector<unsigned long long>> selected;
-	std::unordered_set<unsigned long long> active_paths; // Solid paths to illuminate
-	std::unordered_set<unsigned long long> active_parents; // Paths above selection
-	// To support highlighting closed paths that have selected primitives
-	// below them, we need more information.  This is different than
-	// highlighting only the paths related to the specific selected full
-	// path - in this situation, the application wants to know about all
-	// paths that are above the leaf *object* that is selected, in whatever
-	// portion of the database.  Immediate parents are combs whose
-	// immediate child is the selected leaf; grand parents are higher level
-	// combs above immediate parents
-	std::unordered_set<unsigned long long> immediate_parents;
-	std::unordered_set<unsigned long long> grand_parents;
-
-	void characterize();
-
-    private:
-	DbiState *dbis;
-
-	void add_paths(
-		unsigned long long c_hash,
-		std::vector<unsigned long long> &path_hashes
-		);
-
-	void clear_paths(
-		unsigned long long c_hash,
-		std::vector<unsigned long long> &path_hashes
-		);
-
-	void expand_paths(
-		std::vector<std::vector<unsigned long long>> &out_paths,
-		unsigned long long c_hash,
-		std::vector<unsigned long long> &path_hashes
-		);
-
-	void collapse_paths(
-		std::vector<std::vector<unsigned long long>> &out_paths
-		);
-
-	void clear_paths(std::vector<unsigned long long> &path_hashes, unsigned long long c_hash);
-};
-
-
 class GED_EXPORT BViewState {
     public:
 	BViewState(DbiState *);
@@ -275,7 +203,6 @@ class GED_EXPORT BViewState {
 		const std::unordered_set<unsigned long long> &active_paths);
 
 	friend class DbiState;
-	friend class BSelectState;
 };
 
 #define GED_DBISTATE_DB_CHANGE   0x01
@@ -328,12 +255,6 @@ class GED_EXPORT DbiState {
 	unsigned long long path_hash(std::vector<unsigned long long> &path, size_t max_len);
 
 	BViewState *get_view_state(struct bview *);
-
-	std::vector<BSelectState *> get_selected_states(const char *sname);
-	BSelectState * find_selected_state(const char *sname);
-
-	void put_selected_state(const char *sname);
-	std::vector<std::string> list_selection_sets();
 
 	// These maps are the ".g ground truth" of the comb structures - the set
 	// associated with each hash contains all the child hashes from the comb
@@ -395,8 +316,6 @@ class GED_EXPORT DbiState {
 
 	// We have a "default" selection state that is always available,
 	// and applications may define other named selection states.
-	BSelectState *default_selected;
-	std::unordered_map<std::string, BSelectState *> selected_sets;
 
 	// Database Instance associated with this container
 	struct ged *gedp = NULL;
@@ -409,8 +328,7 @@ class GED_EXPORT DbiState {
 
     private:
 	static int selection_present(struct ged *, void *);
-	bool selection_sync(
-		const std::unordered_set<unsigned long long> *legacy_paths = NULL);
+	bool selection_sync();
 	static unsigned int reconcile_callback(struct ged *,
 		const ged_db_change_batch &, void *);
 	unsigned long long reconcile(const DbiStateChange &);
@@ -422,7 +340,6 @@ class GED_EXPORT DbiState {
 	bool need_update_nref = true;
 
 	friend class BViewState;
-	friend class BSelectState;
 	void gather_cyclic(
 		std::unordered_set<unsigned long long> &cyclic,
 		unsigned long long c_hash,
@@ -465,9 +382,7 @@ typedef struct _dbi_state {
 typedef struct _bview_state {
     int dummy; /* MS Visual C hack which can be removed if the struct contains something meaningful */
 } BViewState;
-typedef struct _bselect_state {
-    int dummy; /* MS Visual C hack which can be removed if the struct contains something meaningful */
-} BSelectState;
+
 
 #endif
 
