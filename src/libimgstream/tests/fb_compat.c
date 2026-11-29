@@ -716,7 +716,7 @@ test_file_compat_stream(void)
     memset(file_bytes, 0, sizeof(file_bytes));
     CHECK(read_exact_file(path, file_bytes, sizeof(file_bytes)), "file stream flushed exact raw RGB payload");
     CHECK(memcmp(file_bytes, frame, sizeof(frame)) == 0, "flushed file payload matches stream bytes");
-    imgstream_fb_close(fb);
+    CHECK(imgstream_fb_close_checked(fb) == 0, "file close reports a successful flush");
 
     fb = imgstream_fb_open(path, 3, 2);
     CHECK(fb != NULL, "reopened file compatibility stream");
@@ -739,7 +739,16 @@ test_file_compat_stream(void)
     CHECK(read_exact_file(path, file_bytes, sizeof(short_frame)), "explicit disk path close flushed exact raw RGB payload");
     CHECK(memcmp(file_bytes, short_frame, sizeof(short_frame)) == 0, "explicit disk path payload matches stream bytes");
 
+    fb = imgstream_fb_open(path, 3, 2);
+    CHECK(fb != NULL, "opened file for close failure check");
+    /* Replacing the output file with a directory makes the final flush fail. */
     (void)bu_file_delete(path);
+    bu_mkdir(path);
+    int is_directory = bu_file_directory(path);
+    int close_status = imgstream_fb_close_checked(fb);
+    bu_dirclear(path);
+    CHECK(is_directory && close_status == -1,
+	"checked close reports flush failure and still releases the handle");
     return 0;
 }
 
@@ -1047,6 +1056,7 @@ test_defaults(void)
     imgstream_fb_t *fb = imgstream_fb_open(NULL, 0, 0);
     CHECK(fb != NULL, "default memory compatibility stream opened");
     CHECK(imgstream_fb_width(fb) == 512 && imgstream_fb_height(fb) == 512, "default dimensions match legacy memory framebuffer");
+    CHECK(imgstream_fb_close_checked(NULL) == 0, "null checked close is a no-op success");
     CHECK(imgstream_fb_reset(NULL) == 0, "null reset is a no-op success");
     CHECK(imgstream_fb_viewport(NULL, 0, 0, 0, 0) == 0, "null viewport is a no-op success");
     CHECK(imgstream_fb_poll_rate(NULL) == 0, "null poll rate is zero");
