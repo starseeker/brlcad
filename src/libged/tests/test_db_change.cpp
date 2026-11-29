@@ -82,6 +82,18 @@ main(int UNUSED(argc), const char *argv[])
     CHECK(newer && ged_db_change_set_revision(newer) == 0,
 	"revision filtering returns an empty owned set");
     ged_db_change_set_destroy(newer);
+    CHECK(ged_db_change_acknowledge(gedp, revision),
+	"headless journal accepts an acknowledgement");
+    newer = ged_db_change_set_create(gedp, 0);
+    CHECK(newer && ged_db_change_set_revision(newer) == revision,
+	"unreconciled history remains available until its owner consumes it");
+    ged_db_change_set_destroy(newer);
+    CHECK(ged_db_change_update(gedp) == GED_DB_CHANGE_EFFECT_NONE,
+	"headless reconciliation requires no drawing work");
+    newer = ged_db_change_set_create(gedp, 0);
+    CHECK(newer && ged_db_change_set_revision(newer) == 0,
+	"headless owner update releases consumed history");
+    ged_db_change_set_destroy(newer);
     ged_close(gedp);
     CHECK(ged_db_change_set_rename_count(snapshot) == 1 &&
 	BU_STR_EQUAL(ged_db_change_set_rename_old_at(snapshot, 0), "old.s") &&
