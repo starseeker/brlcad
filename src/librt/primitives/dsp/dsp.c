@@ -59,9 +59,11 @@
 #include "bu/parallel.h"
 #include "vmath.h"
 #include "raytrace.h"
+#include "rt/vlist.h"
 #include "rt/geom.h"
 #include "rt/db4.h"
-#include "bv/plot3.h"
+#include "rt/primitives/dsp.h"
+#include "bg/plot3.h"
 
 #include "../../librt_private.h"
 
@@ -102,6 +104,7 @@ dsp_put_uint16(unsigned char *cp, uint16_t value)
 
 /* private header */
 #include "./dsp.h"
+#include "../../librt_private.h"
 
 
 #define FULL_DSP_DEBUGGING 1
@@ -3145,10 +3148,47 @@ dsp_query_terrain(struct soltab *stp,
     if (smooth) *smooth = dsp->dsp_i.dsp_smooth;
 }
 
-C_DECL int
-rt_dsp_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_tess_tol *ttol, const struct bn_tol *UNUSED(tol), const struct bview *UNUSED(info))
+struct dsp_line_sink {
+    struct bu_list *vlfree;
+    struct bu_list *vhead;
+    struct rt_primitive_lod_realization *realization;
+    int ok;
+};
+
+
+static void
+rt_dsp_line_sink_append(struct dsp_line_sink *sink, const point_t p,
+			int command)
 {
-    struct bu_list *vlfree = &rt_vlfree;
+    if (!sink || !sink->ok)
+	return;
+
+    if (sink->realization) {
+	if (!primitive_lod_line_set_append(sink->realization, p, command))
+	    sink->ok = 0;
+	return;
+    }
+
+    if (!sink->vlfree || !sink->vhead) {
+	sink->ok = 0;
+	return;
+    }
+
+    if (command == RT_PRIMITIVE_LINE_MOVE) {
+	RT_ADD_VLIST(sink->vlfree, sink->vhead, p, RT_VLIST_LINE_MOVE);
+    } else if (command == RT_PRIMITIVE_LINE_DRAW) {
+	RT_ADD_VLIST(sink->vlfree, sink->vhead, p, RT_VLIST_LINE_DRAW);
+    } else {
+	sink->ok = 0;
+    }
+}
+
+
+static int
+rt_dsp_standard_line_set(struct dsp_line_sink *sink,
+			 struct rt_db_internal *ip,
+			 const struct bg_tess_tol *ttol)
+{
     struct rt_dsp_internal *dsp_ip;
     point_t m_pt;
     point_t s_pt;
@@ -3162,7 +3202,8 @@ rt_dsp_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_te
     if (RT_G_DEBUG & RT_DEBUG_HF)
 	bu_log("rt_dsp_plot()\n");
 
-    BU_CK_LIST_HEAD(vhead);
+    if (!sink)
+	return -1;
     dsp_ip = rt_dsp_internal_from_ip(ip);
     if (!dsp_ip)
 	return 0;
@@ -3201,11 +3242,11 @@ rt_dsp_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_te
 
 #define MOVE(_pt) \
 	MAT4X3PNT(m_pt, dsp_ip->dsp_stom, _pt); \
-	BV_ADD_VLIST(vlfree, vhead, m_pt, BV_VLIST_LINE_MOVE)
+	rt_dsp_line_sink_append(sink, m_pt, RT_PRIMITIVE_LINE_MOVE)
 
 #define DRAW(_pt) \
 	MAT4X3PNT(m_pt, dsp_ip->dsp_stom, _pt); \
-	BV_ADD_VLIST(vlfree, vhead, m_pt, BV_VLIST_LINE_DRAW)
+	rt_dsp_line_sink_append(sink, m_pt, RT_PRIMITIVE_LINE_DRAW)
 
 
     /* Draw the Bottom */
@@ -3402,7 +3443,50 @@ rt_dsp_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_te
 
 #undef MOVE
 #undef DRAW
-    return 0;
+    return sink->ok ? 0 : -1;
+}
+
+
+int
+rt_dsp_wireframe_line_set(struct rt_primitive_lod_realization *realization,
+			  struct rt_db_internal *ip,
+			  const struct bg_tess_tol *ttol,
+			  const struct bn_tol *UNUSED(tol))
+{
+    struct dsp_line_sink sink;
+    int ret;
+
+    if (!primitive_lod_line_set_begin(realization))
+	return -1;
+
+    sink.vlfree = NULL;
+    sink.vhead = NULL;
+    sink.realization = realization;
+    sink.ok = 1;
+
+    ret = rt_dsp_standard_line_set(&sink, ip, ttol);
+    if (ret < 0)
+	return ret;
+    return primitive_lod_line_set_finish(realization) ? ret : -1;
+}
+
+
+C_DECL int
+rt_dsp_plot(struct bu_list *vhead, struct rt_db_internal *ip,
+	    const struct bg_tess_tol *ttol,
+	    const struct bn_tol *UNUSED(tol),
+	    const struct bv_view_info *UNUSED(info))
+{
+    struct dsp_line_sink sink;
+
+    BU_CK_LIST_HEAD(vhead);
+
+    sink.vlfree = &rt_vlfree;
+    sink.vhead = vhead;
+    sink.realization = NULL;
+    sink.ok = 1;
+
+    return rt_dsp_standard_line_set(&sink, ip, ttol);
 }
 
 

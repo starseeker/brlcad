@@ -27,11 +27,10 @@
 #include <array>
 #include <vector>
 
-#include <QCoreApplication>
+#include <QApplication>
 #include <QMouseEvent>
 
 #include "bu/app.h"
-#include "qtcad/QgAccordion.h"
 #include "qtcad/QgAppExecDialog.h"
 #include "qtcad/QgAttributesModel.h"
 #include "qtcad/QgColorRGB.h"
@@ -50,7 +49,6 @@
 #include "qtcad/QgQuadView.h"
 #include "qtcad/QgSelectFilter.h"
 #include "qtcad/QgSignalFlags.h"
-#include "qtcad/QgSketchFilter.h"
 #include "qtcad/QgSW.h"
 #include "qtcad/QgToolPalette.h"
 #include "qtcad/QgTreeSelectionModel.h"
@@ -134,13 +132,13 @@ test_keyval_model_contract(void)
 static int
 test_measure_angle_units(void)
 {
-    struct bview view = {};
-    bv_init(&view, NULL);
-    view.gv_width = 100;
-    view.gv_height = 100;
+    QgView view(nullptr, QgViewType::SW);
+    view.resize(100, 100);
+    view.show();
+    QApplication::processEvents();
 
     TestMeasureFilter filter;
-    filter.v = &view;
+    filter.set_view_widget(&view);
     filter.points = {
 	{{0.0, 0.0, 0.0}}, {{1.0, 0.0, 0.0}},
 	{{1.0, 0.0, 0.0}}, {{1.0, 1.0, 0.0}}
@@ -155,7 +153,6 @@ test_measure_angle_units(void)
 	NEAR_EQUAL(filter.angle(true), M_PI / 2.0, SMALL_FASTF) &&
 	NEAR_EQUAL(filter.angle(false), 90.0, SMALL_FASTF);
 
-    bv_free(&view);
     return !events_handled || !angle_units_are_correct;
 }
 
@@ -164,7 +161,7 @@ int
 main(int argc, char *argv[])
 {
     bu_setprogname(argv[0]);
-    QCoreApplication app(argc, argv);
+    QApplication app(argc, argv);
 
     if (test_keyval_model_contract() || test_measure_angle_units())
 	return 1;

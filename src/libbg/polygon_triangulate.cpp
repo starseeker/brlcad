@@ -52,8 +52,9 @@ BRLCAD_DIAGNOSTIC_POP
 #  define PLOT_PREFIX_STR bg_plot3_
 #endif
 #include "bu/malloc.h"
+#include "bu/log.h"
 #include "bu/str.h"
-#include "bv/plot3.h"
+#include "bg/plot3.h"
 #include "bg/polygon.h"
 #include "bg/plane.h"
 #include "RTree.h"
@@ -2117,7 +2118,7 @@ bg_tri_plot_2d(const char *filename, const int *faces, int num_faces, const poin
 
 extern "C" int
 bg_polygon_triangulate(int **faces, int *num_faces, point_t **out_pts, int *num_outpts,
-	struct bg_polygon *p, triangulation_t type)
+	const struct bg_polygon *p, triangulation_t type)
 {
     if (faces) *faces = NULL;
     if (num_faces) *num_faces = 0;

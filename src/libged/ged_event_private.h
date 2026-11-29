@@ -34,6 +34,7 @@ struct ged_event_owned {
     std::string child_name;
     std::string path;
     int redraw = 0;
+    int librt = 0;
 };
 
 
@@ -41,6 +42,11 @@ struct ged_event_result {
     enum ged_event_status status = GED_EVENT_OK;
     size_t event_count = 0;
     size_t coalesced_count = 0;
+    size_t draw_change_count = 0;
+    size_t db_index_change_count = 0;
+    int selection_changed = 0;
+    uint64_t scene_revision_before = 0;
+    uint64_t scene_revision_after = 0;
     std::vector<std::string> names;
     std::vector<std::string> paths;
     std::string diagnostic;
@@ -51,7 +57,9 @@ struct ged_event_result {
 typedef enum ged_event_status (*ged_event_reconcile_func_t)(struct ged *,
     const std::vector<ged_event_owned> &, struct ged_event_result *, void *);
 
+typedef int (*ged_event_has_consumers_func_t)(struct ged *, void *);
 void ged_event_reconciler_set_private(struct ged *gedp,
-    ged_event_reconcile_func_t reconcile, void *data);
+    ged_event_reconcile_func_t reconcile, void *data,
+    ged_event_has_consumers_func_t has_consumers = nullptr);
 
 #endif /* LIBGED_EVENT_PRIVATE_H */

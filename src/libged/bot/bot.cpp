@@ -45,8 +45,11 @@
 #include "bu/opt.h"
 #include "bu/tbl.h"
 #include "bg/chull.h"
+#include "bg/line_layer.h"
 #include "bg/pca.h"
 #include "bg/trimesh.h"
+#include "ged/draw.h"
+#include "ged/event.h"
 #include "rt/geom.h"
 #include "wdb.h"
 
@@ -441,6 +444,7 @@ _bot_cmd_set(void *bs, int argc, const char **argv)
 	return BRLCAD_ERROR;
     }
 
+    (void)ged_event_notify_object_modified(gedp, gb->dp->d_namep, 1, NULL);
     return BRLCAD_OK;
 }
 
@@ -497,6 +501,9 @@ _bot_cmd_chull(void *bs, int argc, const char **argv)
 
     struct rt_wdb *wdbp = wdb_dbopen(gb->gedp->dbip, RT_WDB_TYPE_DB_DEFAULT);
     retval = mk_bot(wdbp, bu_vls_cstr(&out_name), RT_BOT_SOLID, RT_BOT_CCW, err, vc, fc, (fastf_t *)vert_array, faces, NULL, NULL);
+    if (!retval)
+	(void)ged_event_notify_object_added(gb->gedp, bu_vls_cstr(&out_name),
+		NULL);
 
     bu_vls_free(&out_name);
     bu_free(faces, "free faces");
@@ -562,6 +569,7 @@ _bot_cmd_flip(void *bs, int argc, const char **argv)
 	return BRLCAD_ERROR;
     }
 
+    (void)ged_event_notify_object_modified(gb->gedp, gb->dp->d_namep, 1, NULL);
     bu_vls_printf(gb->gedp->ged_result_str, "BoT faces flipped");
     return BRLCAD_OK;
 }
@@ -652,7 +660,80 @@ _bot_cmd_sync(void *bs, int argc, const char **argv)
 	return BRLCAD_ERROR;
     }
 
+    (void)ged_event_notify_object_modified(gb->gedp, gb->dp->d_namep, 1, NULL);
     bu_vls_printf(gb->gedp->ged_result_str, "Performed %d face flipping operations", flip_cnt);
+    return BRLCAD_OK;
+}
+
+extern "C" int
+_bot_cmd_plot(void *bs, int argc, const char **argv)
+{
+    const char *usage_string = "bot plot <objname> tri_index [tri_index ...]";
+    const char *purpose_string = "Plot specified triangle face(s)";
+    if (_bot_cmd_msgs(bs, argc, argv, usage_string, purpose_string)) {
+	return BRLCAD_OK;
+    }
+
+    argc--; argv++;
+
+    struct _ged_bot_info *gb = (struct _ged_bot_info *)bs;
+    struct bu_color *color = gb->color;
+
+    if (_bot_obj_setup(gb, argv[0]) & BRLCAD_ERROR) {
+	return BRLCAD_ERROR;
+    }
+
+    argc--; argv++;
+
+    std::set<int> elements;
+    if (_bot_face_specifiers(elements, gb->gedp->ged_result_str, argc, argv) != BRLCAD_OK) {
+	return BRLCAD_ERROR;
+    }
+
+    unsigned char rgb[3] = {255, 255, 0};
+    if (color)
+	bu_color_to_rgb_chars(color, rgb);
+
+    struct rt_bot_internal *bot = (struct rt_bot_internal *)(gb->intern->idb_ptr);
+    size_t point_count = elements.size() * 4;
+    point_t *points = NULL;
+    int *cmds = NULL;
+    if (point_count) {
+	points = (point_t *)bu_calloc(point_count, sizeof(point_t), "bot face plot points");
+	cmds = (int *)bu_calloc(point_count, sizeof(int), "bot face plot commands");
+    }
+
+    size_t pi = 0;
+    std::set<int>::iterator f_it;
+    for (f_it = elements.begin(); f_it != elements.end(); ++f_it) {
+	point_t v[3];
+	for (int i = 0; i < 3; i++)
+	    VMOVE(v[i], &bot->vertices[bot->faces[*f_it*3+i]*3]);
+	VMOVE(points[pi], v[0]);
+	cmds[pi++] = BG_GEOMETRY_LINE_MOVE;
+	VMOVE(points[pi], v[1]);
+	cmds[pi++] = BG_GEOMETRY_LINE_DRAW;
+	VMOVE(points[pi], v[2]);
+	cmds[pi++] = BG_GEOMETRY_LINE_DRAW;
+	VMOVE(points[pi], v[0]);
+	cmds[pi++] = BG_GEOMETRY_LINE_DRAW;
+    }
+
+    struct bu_vls nroot = BU_VLS_INIT_ZERO;
+    bu_vls_sprintf(&nroot, "bot::%s", "_bot_face_plot");
+    struct ged_view_feature_style style = ged_view_feature_style_default();
+    style.color_valid = 1;
+    VSET(style.color, rgb[0], rgb[1], rgb[2]);
+    (void)_ged_view_feature_batch_publish_line_set(gb->gedp,
+	    bu_vls_cstr(&nroot), (const point_t *)points, cmds, point_count,
+	    &style, "bot", "command-result", NULL, "face-plot", 0);
+    bu_vls_free(&nroot);
+
+    if (points)
+	bu_free(points, "bot face plot points");
+    if (cmds)
+	bu_free(cmds, "bot face plot commands");
+
     return BRLCAD_OK;
 }
 
@@ -755,6 +836,7 @@ _bot_cmd_pca(void *bs, int argc, const char **argv)
 	return BRLCAD_ERROR;
     }
 
+    (void)ged_event_notify_object_added(gb->gedp, argv[0], NULL);
     return BRLCAD_OK;
 }
 
@@ -1434,7 +1516,6 @@ ged_bot_core(struct ged *gedp, int argc, const char *argv[])
     gb.cmds = _bot_cmds;
     gb.verbosity = 0;
     gb.visualize = 0;
-    gb.vlfree = &rt_vlfree;
     struct bu_color *color = NULL;
 
     // Sanity
@@ -1503,7 +1584,6 @@ ged_bot_core(struct ged *gedp, int argc, const char *argv[])
     GED_CHECK_DATABASE_OPEN(gedp, BRLCAD_ERROR);
     if (gb.visualize || BU_STR_EQUAL(argv[0], "plot")) {
 	GED_CHECK_DRAWABLE(gedp, BRLCAD_ERROR);
-	gb.vbp = bv_vlblock_init(gb.vlfree, 32);
     }
     gb.color = color;
 
@@ -1518,10 +1598,6 @@ bot_cleanup:
     if (gb.intern) {
 	rt_db_free_internal(gb.intern);
 	BU_PUT(gb.intern, struct rt_db_internal);
-    }
-    if (gb.vbp) {
-	bv_vlblock_free(gb.vbp);
-	gb.vbp = (struct bv_vlblock *)NULL;
     }
     if (color) {
 	BU_PUT(color, struct bu_color);

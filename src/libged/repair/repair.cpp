@@ -18,6 +18,7 @@
 #include "bu/opt.h"
 #include "rt/geom.h"
 #include "wdb.h"
+#include "ged/event.h"
 
 #include "../ged_private.h"
 #include "rt/functab.h"
@@ -112,12 +113,15 @@ ged_repair(struct ged *gedp, int argc, const char *argv[])
             repair_args.size(), repair_args.data());
 
     if (ret == 0) {
+	int event_batch_opened = (ged_event_batch_begin(gedp) == GED_EVENT_OK);
         struct directory *out_dp = dp;
         if (!in_place_repair) {
             const char *rname = bu_vls_cstr(&out_name);
             out_dp = db_diradd(gedp->dbip, rname, RT_DIR_PHONY_ADDR, 0, RT_DIR_SOLID, (void *)&intern.idb_type);
             if (out_dp == RT_DIR_NULL) {
                 bu_vls_printf(gedp->ged_result_str, "{\"status\":\"error\",\"message\":\"Failed to add new directory entry\"}");
+		if (event_batch_opened)
+		    ged_event_batch_end(gedp, NULL);
                 bu_vls_free(&log_str);
                 rt_db_free_internal(&intern);
                 bu_vls_free(&out_name);
@@ -127,11 +131,19 @@ ged_repair(struct ged *gedp, int argc, const char *argv[])
 
         if (rt_db_put_internal(out_dp, gedp->dbip, &intern) < 0) {
             bu_vls_printf(gedp->ged_result_str, "{\"status\":\"error\",\"message\":\"Failed to write repaired object back to database\"}");
+	    if (event_batch_opened)
+		ged_event_batch_end(gedp, NULL);
             bu_vls_free(&log_str);
             rt_db_free_internal(&intern);
             bu_vls_free(&out_name);
             return BRLCAD_ERROR;
         }
+	if (in_place_repair)
+	    (void)ged_event_notify_object_modified(gedp, rname, 1, NULL);
+	else
+	    (void)ged_event_notify_object_added(gedp, rname, NULL);
+	if (event_batch_opened)
+	    ged_event_batch_end(gedp, NULL);
     }
 
     if (bu_vls_strlen(&log_str) > 0) {

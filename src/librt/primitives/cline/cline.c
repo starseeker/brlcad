@@ -38,6 +38,7 @@
 #include "nmg.h"
 #include "rt/geom.h"
 #include "raytrace.h"
+#include "rt/vlist.h"
 #include "wdb.h"
 #include "../../librt_private.h"
 
@@ -446,6 +447,7 @@ rt_cline_vshot(struct soltab *stp[], struct xray *rp[], struct seg *segp, int n,
 C_DECL void
 rt_cline_norm(struct hit *hitp, struct soltab *stp, struct xray *rp)
 {
+    struct cline_specific *cline = NULL;
     vect_t tmp;
     fastf_t dot;
 
@@ -453,6 +455,8 @@ rt_cline_norm(struct hit *hitp, struct soltab *stp, struct xray *rp)
 	return;
 
     RT_CK_HIT(hitp);
+
+    VJOIN1(hitp->hit_point, rp->r_pt, hitp->hit_dist, rp->r_dir);
 
     if (hitp->hit_surfno == 1 || hitp->hit_surfno == -1)
 	return;
@@ -462,21 +466,43 @@ rt_cline_norm(struct hit *hitp, struct soltab *stp, struct xray *rp)
     /* this is wrong, but agrees with FASTGEN */
     VCROSS(tmp, rp->r_dir, hitp->hit_vpriv);
     VCROSS(hitp->hit_normal, tmp, hitp->hit_vpriv);
-    VUNITIZE(hitp->hit_normal);
+    if (VNEAR_ZERO(hitp->hit_normal, VUNITIZE_TOL)) {
+	VSETALL(hitp->hit_normal, 0.0);
+    } else {
+	VUNITIZE(hitp->hit_normal);
+    }
+
+    if (VNEAR_ZERO(hitp->hit_normal, VUNITIZE_TOL) && stp && stp->st_specific) {
+	point_t axis_pt;
+	vect_t v_to_hit;
+	vect_t radial;
+	fastf_t axis_dist;
+
+	cline = (struct cline_specific *)stp->st_specific;
+	VSUB2(v_to_hit, hitp->hit_point, cline->V);
+	axis_dist = VDOT(v_to_hit, cline->h);
+	VJOIN1(axis_pt, cline->V, axis_dist, cline->h);
+	VSUB2(radial, hitp->hit_point, axis_pt);
+
+	if (!VNEAR_ZERO(radial, VUNITIZE_TOL)) {
+	    VMOVE(hitp->hit_normal, radial);
+	    VUNITIZE(hitp->hit_normal);
+	}
+    }
+
+    if (VNEAR_ZERO(hitp->hit_normal, VUNITIZE_TOL)) {
+	if (stp)
+	    bu_log("Unable to compute cline normal for solid %s for ray -p %g %g %g -d %g %g %g\n",
+		   stp->st_name, V3ARGS(rp->r_pt), V3ARGS(rp->r_dir));
+	return;
+    }
+
     dot = VDOT(hitp->hit_normal, rp->r_dir);
     if (dot < 0.0 && hitp->hit_surfno < 0) {
 	VREVERSE(hitp->hit_normal, hitp->hit_normal);
     } else if (dot > 0.0 && hitp->hit_surfno > 0) {
 	VREVERSE(hitp->hit_normal, hitp->hit_normal);
     }
-
-    if (MAGNITUDE(hitp->hit_normal) < 0.9) {
-	if (stp)
-	    bu_log("BAD normal for cline solid %s for ray -p %g %g %g -d %g %g %g\n",
-		    stp->st_name, V3ARGS(rp->r_pt), V3ARGS(rp->r_dir));
-	bu_bomb("BAD cline normal\n");
-    }
-    VJOIN1(hitp->hit_point, rp->r_pt, hitp->hit_dist, rp->r_dir);
 }
 
 
@@ -528,7 +554,7 @@ rt_cline_free(register struct soltab *stp)
 
 
 C_DECL int
-rt_cline_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_tess_tol *UNUSED(ttol), const struct bn_tol *UNUSED(tol), const struct bview *UNUSED(info))
+rt_cline_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_tess_tol *UNUSED(ttol), const struct bn_tol *UNUSED(tol), const struct bv_view_info *UNUSED(info))
 {
     struct rt_cline_internal *cline_ip;
     fastf_t top[16*3];
@@ -556,21 +582,21 @@ rt_cline_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_
     rt_ell_16pnts(top, top_pt, a, b);
 
     /* Draw the top */
-    BV_ADD_VLIST(vlfree, vhead, &top[15*ELEMENTS_PER_VECT], BV_VLIST_LINE_MOVE);
+    RT_ADD_VLIST(vlfree, vhead, &top[15*ELEMENTS_PER_VECT], RT_VLIST_LINE_MOVE);
     for (i = 0; i < 16; i++) {
-	BV_ADD_VLIST(vlfree, vhead, &top[i*ELEMENTS_PER_VECT], BV_VLIST_LINE_DRAW);
+	RT_ADD_VLIST(vlfree, vhead, &top[i*ELEMENTS_PER_VECT], RT_VLIST_LINE_DRAW);
     }
 
     /* Draw the bottom */
-    BV_ADD_VLIST(vlfree, vhead, &bottom[15*ELEMENTS_PER_VECT], BV_VLIST_LINE_MOVE);
+    RT_ADD_VLIST(vlfree, vhead, &bottom[15*ELEMENTS_PER_VECT], RT_VLIST_LINE_MOVE);
     for (i = 0; i < 16; i++) {
-	BV_ADD_VLIST(vlfree, vhead, &bottom[i*ELEMENTS_PER_VECT], BV_VLIST_LINE_DRAW);
+	RT_ADD_VLIST(vlfree, vhead, &bottom[i*ELEMENTS_PER_VECT], RT_VLIST_LINE_DRAW);
     }
 
     /* Draw connections */
     for (i = 0; i < 16; i += 4) {
-	BV_ADD_VLIST(vlfree, vhead, &top[i*ELEMENTS_PER_VECT], BV_VLIST_LINE_MOVE);
-	BV_ADD_VLIST(vlfree, vhead, &bottom[i*ELEMENTS_PER_VECT], BV_VLIST_LINE_DRAW);
+	RT_ADD_VLIST(vlfree, vhead, &top[i*ELEMENTS_PER_VECT], RT_VLIST_LINE_MOVE);
+	RT_ADD_VLIST(vlfree, vhead, &bottom[i*ELEMENTS_PER_VECT], RT_VLIST_LINE_DRAW);
     }
 
     if (cline_ip->thickness > 0.0 && cline_ip->thickness < cline_ip->radius) {
@@ -585,21 +611,21 @@ rt_cline_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_
 	rt_ell_16pnts(top, top_pt, a, b);
 
 	/* Draw the top */
-	BV_ADD_VLIST(vlfree, vhead, &top[15*ELEMENTS_PER_VECT], BV_VLIST_LINE_MOVE);
+	RT_ADD_VLIST(vlfree, vhead, &top[15*ELEMENTS_PER_VECT], RT_VLIST_LINE_MOVE);
 	for (i = 0; i < 16; i++) {
-	    BV_ADD_VLIST(vlfree, vhead, &top[i*ELEMENTS_PER_VECT], BV_VLIST_LINE_DRAW);
+	    RT_ADD_VLIST(vlfree, vhead, &top[i*ELEMENTS_PER_VECT], RT_VLIST_LINE_DRAW);
 	}
 
 	/* Draw the bottom */
-	BV_ADD_VLIST(vlfree, vhead, &bottom[15*ELEMENTS_PER_VECT], BV_VLIST_LINE_MOVE);
+	RT_ADD_VLIST(vlfree, vhead, &bottom[15*ELEMENTS_PER_VECT], RT_VLIST_LINE_MOVE);
 	for (i = 0; i < 16; i++) {
-	    BV_ADD_VLIST(vlfree, vhead, &bottom[i*ELEMENTS_PER_VECT], BV_VLIST_LINE_DRAW);
+	    RT_ADD_VLIST(vlfree, vhead, &bottom[i*ELEMENTS_PER_VECT], RT_VLIST_LINE_DRAW);
 	}
 
 	/* Draw connections */
 	for (i = 0; i < 16; i += 4) {
-	    BV_ADD_VLIST(vlfree, vhead, &top[i*ELEMENTS_PER_VECT], BV_VLIST_LINE_MOVE);
-	    BV_ADD_VLIST(vlfree, vhead, &bottom[i*ELEMENTS_PER_VECT], BV_VLIST_LINE_DRAW);
+	    RT_ADD_VLIST(vlfree, vhead, &top[i*ELEMENTS_PER_VECT], RT_VLIST_LINE_MOVE);
+	    RT_ADD_VLIST(vlfree, vhead, &bottom[i*ELEMENTS_PER_VECT], RT_VLIST_LINE_DRAW);
 	}
 
     }
@@ -876,10 +902,8 @@ rt_cline_tess(struct nmgregion **r, struct model *m, struct rt_db_internal *ip, 
 	NMG_CK_FACEUSE(fu);
 
 	if (nmg_calc_face_g(fu,vlfree)) {
-	    char *estr = bu_strdup("");
 	    bu_log("rt_tess_cline: failed to calculate plane equation\n");
-	    nmg_pr_fu_briefly(fu, estr);
-	    bu_free(estr, "estr");
+	    nmg_pr_fu_briefly(fu, "");
 	    return -1;
 	}
     }

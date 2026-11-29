@@ -39,4 +39,10 @@ CMakeLists.txt.user
 .worktrees
 *__pycache__*
 
+# Convenience Obol link
+/obol
 
+# TLC model-checker state and fingerprint output
+/doc/notes/states/
+/doc/notes/tla/**/states/
+/states/

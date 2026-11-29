@@ -36,6 +36,8 @@
 #include "ged/selection.h"
 #include "wdb.h"
 #include "../ged_db_index_tree_private.h"
+#include "../ged_private.h"
+#include "rt/db_discovery.h"
 
 static int failures = 0;
 
@@ -529,6 +531,48 @@ check_selection(struct ged *gedp)
 	"selected occurrence can be removed independently");
 }
 
+static void
+check_discovery_failure(const char *path)
+{
+    struct rt_db_hierarchy *hierarchy = nullptr;
+    struct db_i *dbip = _ged_open_dbip_discover(path, 1, &hierarchy);
+    if (!dbip || !hierarchy) {
+	CHECK(false, "discover the hierarchy for atomic adoption");
+	if (dbip)
+	    db_close(dbip);
+	rt_db_hierarchy_destroy(hierarchy);
+	return;
+    }
+    struct bu_vls address = BU_VLS_INIT_ZERO;
+    bu_vls_sprintf(&address, "%p", static_cast<void *>(dbip));
+    struct ged *session = ged_open("disk", bu_vls_cstr(&address), 1);
+    bu_vls_free(&address);
+    if (!session) {
+	CHECK(false, "open the discovered database without replacing its directory");
+	rt_db_hierarchy_destroy(hierarchy);
+	db_close(dbip);
+	return;
+    }
+    const auto revision = ged_db_index_refresh(session);
+    auto *parent = db_lookup(dbip, "inner.g", LOOKUP_QUIET);
+    const auto readable_address = parent->d_addr;
+    parent->d_addr = RT_DIR_PHONY_ADDR;
+    CHECK(!ged_db_index_adopt_discovery(session, hierarchy) &&
+	!ged_db_index_refresh(session),
+	"failed explicit CSG import leaves hierarchy adoption pending");
+    parent->d_addr = readable_address;
+    CHECK(ged_db_index_refresh(session) == revision + 1,
+	"ordinary refresh recovers failed adoption without another notification");
+    check_children(session);
+    check_paths(session);
+    CHECK(ged_db_index_adopt_discovery(session, hierarchy) &&
+	ged_db_index_refresh(session) == revision + 2,
+	"a complete discovery snapshot publishes in one revision");
+    check_children(session);
+    rt_db_hierarchy_destroy(hierarchy);
+    ged_close(session);
+}
+
 int
 main(int argc, char **argv)
 {
@@ -546,6 +590,7 @@ main(int argc, char **argv)
 	return 1;
     }
 
+    check_discovery_failure(path);
     struct ged *gedp = ged_open("db", path, 1);
     CHECK(gedp != NULL, "fixture opens in a GED context");
     if (gedp) {

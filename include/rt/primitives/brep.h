@@ -24,8 +24,6 @@
 #ifndef RT_PRIMITIVES_BREP_H
 #define RT_PRIMITIVES_BREP_H
 
-#include <stddef.h>
-
 #include "common.h"
 #include "vmath.h"
 #include "bu/list.h"
@@ -37,6 +35,12 @@ __BEGIN_DECLS
 
 struct soltab;
 struct rt_bot_internal;
+struct rt_primitive_lod_realization;
+struct rt_primitive_indexed_face_set;
+
+/** Get a prepared BRep face's explicit RGB and transparency (0 opaque, 255 clear).
+ * Returns one if the face has an appearance override, zero otherwise. */
+RT_EXPORT extern int rt_brep_face_color(const struct soltab *stp, int face, unsigned char rgba[4]);
 
 /** Tessellate a closed B-Rep directly to a certified solid BoT.
  * Returns zero and transfers ownership of the BoT on success.
@@ -46,16 +50,15 @@ rt_brep_tessellate_bot(struct rt_bot_internal **bot,
 	const struct rt_db_internal *ip, const struct bg_tess_tol *ttol,
 	const char *name, int with_normals, struct bu_vls *log);
 
-/** Get a prepared BRep face's explicit RGB and transparency (0 opaque, 255 clear).
- * Returns one if the face has an appearance override, zero otherwise. */
-RT_EXPORT extern int rt_brep_face_color(const struct soltab *stp, int face, unsigned char rgba[4]);
-
 /* BREP drawing routines */
+RT_EXPORT extern int rt_brep_wireframe_line_set(struct rt_primitive_lod_realization *realization,
+						struct rt_db_internal *ip,
+						const struct bn_tol *tol);
 RT_EXPORT extern int rt_brep_plot(struct bu_list                *vhead,
 				  struct rt_db_internal          *ip,
 				  const struct bg_tess_tol       *ttol,
 				  const struct bn_tol            *tol,
-				  const struct bview *info);
+				  const struct bv_view_info *info);
 
 /** Options for bounded B-Rep wireframe and surface-cue drawing. */
 struct rt_brep_draw_options {
@@ -109,14 +112,15 @@ rt_brep_draw_options_default(struct rt_brep_draw_options *options);
 RT_EXPORT extern int
 rt_brep_plot_ex(struct bu_list *vhead, struct rt_db_internal *ip,
 	const struct bg_tess_tol *ttol, const struct bn_tol *tol,
-	const struct bview *info, const struct rt_brep_draw_options *options,
+	const struct bv_view_info *info, const struct rt_brep_draw_options *options,
 	struct rt_brep_draw_report *report);
-RT_EXPORT extern int rt_brep_plot_poly(struct bu_list           *vhead,
-				       const struct directory   *dp,
-				       struct rt_db_internal     *ip,
-				       const struct bg_tess_tol  *ttol,
-				       const struct bn_tol       *tol,
-				       const struct bview *info);
+
+/* The callback is polled during tessellation and may be called from workers.
+ * A nonzero result abandons the mesh and returns BRLCAD_ERROR. */
+RT_EXPORT extern int rt_brep_indexed_face_set_cancellable(
+	struct rt_primitive_indexed_face_set *face_set,
+	struct rt_db_internal *ip, const struct bg_tess_tol *ttol,
+	const struct bn_tol *tol, int (*cancel)(void *), void *data);
 /* BREP validity test */
 /* Preserved intended solid whose reconstruction is incomplete.  Clear
  * this marker only after repairing and validating its solid semantics. */

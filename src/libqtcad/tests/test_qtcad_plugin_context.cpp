@@ -25,6 +25,7 @@
 #include <QtTest/QTest>
 
 #include "bu/app.h"
+#include "ged/view_types.h"
 #include "qtcad/QgPluginContext.h"
 #include "qtcad/QgSession.h"
 
@@ -63,7 +64,7 @@ QgPluginContextTest::resolvesChangingHostState()
 	return activeSession->ged();
     };
     context.viewContextAccessor = [&activeSession]() {
-	return activeSession->activeView();
+	return ged_view_context_from_bv(activeSession->activeViewContext());
     };
     context.selectionSetAccessor = [&selectionSet]() {
 	return selectionSet;
@@ -73,12 +74,14 @@ QgPluginContextTest::resolvesChangingHostState()
     };
 
     QCOMPARE(context.getGed(), firstSession.ged());
-    QCOMPARE(context.activeViewContext(), firstSession.activeView());
+    QCOMPARE(context.activeViewContext(),
+	ged_view_context_from_bv(firstSession.activeViewContext()));
     QCOMPARE(context.selectionSetName(), QStringLiteral("first"));
     activeSession = &secondSession;
     selectionSet = QStringLiteral("second");
     QCOMPARE(context.getGed(), secondSession.ged());
-    QCOMPARE(context.activeViewContext(), secondSession.activeView());
+    QCOMPARE(context.activeViewContext(),
+	ged_view_context_from_bv(secondSession.activeViewContext()));
     QCOMPARE(context.selectionSetName(), QStringLiteral("second"));
 
     context.logMessage(QStringLiteral("context message"));

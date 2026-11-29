@@ -31,20 +31,15 @@
 #include <string>
 #include <vector>
 
+#include "BObol/BDatabaseSource.h"
+#include "BObol/BSceneController.h"
 #include "bu/app.h"
 #include "bu/cmd.h"
 #include "bu/opt.h"
 #include "bu/path.h"
 #include "raytrace.h"
 #include "ged.h"
-
-#include "ged/scene.h"
-static int
-scene_path_collect(const char *path, void *data)
-{
-    static_cast<std::vector<std::string> *>(data)->emplace_back(path);
-    return 1;
-}
+#include "../ged_bobol_private.hpp"
 
 void print_help_msg(struct bu_vls *str)
 {
@@ -63,14 +58,37 @@ void print_help_msg(struct bu_vls *str)
     bu_vls_printf(str, "YOUR GEOMETRY FILE BEFORE RUNNING 'garbage_collect'.\n");
 }
 
+static void
+gc_collect_paths(struct ged *gedp, std::vector<std::string> &who_objs)
+{
+    struct ged_view_context *view = ged_view_active_ctx(gedp);
+    BObolSceneController *scene = ged_bobol_scene(gedp);
+    if (!scene)
+	return;
+
+    std::set<std::string> paths;
+    for (int i = 0; i < scene->getDatabaseSourceCount(); i++) {
+	BObolDatabaseSourceSummary summary;
+	if (!scene->getDatabaseSourceSummary(i, summary) ||
+	    !ged_bobol_source_in_view(view, summary) || !summary.visible)
+	    continue;
+	const char *path = summary.path.getString();
+	while (path && *path == '/')
+	    path++;
+	if (path && path[0])
+	    paths.insert(path);
+    }
+    who_objs.insert(who_objs.end(), paths.begin(), paths.end());
+}
+
 extern "C" int
 ged_garbage_collect_core(struct ged *gedp, int argc, const char *argv[])
 {
     const char *av[10] = {NULL};
     fastf_t fs_percent = 0.0;
     int confirmed = 0;
-    int64_t new_file_size = 0;
-    int64_t old_file_size = 0;
+    int new_file_size = 0;
+    int old_file_size = 0;
     int path_cnt = 0;
     int print_help = 0;
     int ret = BRLCAD_OK;
@@ -161,15 +179,7 @@ ged_garbage_collect_core(struct ged *gedp, int argc, const char *argv[])
      * views to their original state when we open the garbage collected
      * database.  Save the who list. (TODO - do we need to save views?  Or
      * will drawing without resize work?) */
-    if (gedp->new_cmd_forms) {
-	ged_scene_paths_visit(gedp, gedp->ged_gvp, GED_SCENE_DRAW_DEFAULT,
-	    GED_SCENE_PATHS_REALIZED_OCCURRENCES, scene_path_collect,
-	    &who_objs);
-    } else {
-	struct display_list *gdlp;
-	for (BU_LIST_FOR(gdlp, display_list, (struct bu_list *)ged_dl(gedp)))
-	    who_objs.push_back(std::string(bu_vls_cstr(&gdlp->dl_path)));
-    }
+    gc_collect_paths(gedp, who_objs);
 
     /* Create "working" database. */
     bu_vls_sprintf(&working_file, "%s/%d_gc_%s", bu_vls_cstr(&fdir),
@@ -337,7 +347,7 @@ ged_garbage_collect_core(struct ged *gedp, int argc, const char *argv[])
     new_file_size = bu_file_size(bu_vls_cstr(&fpath));
     if (new_file_size < old_file_size) {
 	fs_percent = ((fastf_t)old_file_size - (fastf_t)new_file_size)/(fastf_t)old_file_size * 100;
-	bu_vls_printf(gedp->ged_result_str, "Reduced by %jd bytes (%g%% savings)\n", (intmax_t)(old_file_size - new_file_size), fs_percent);
+	bu_vls_printf(gedp->ged_result_str, "Reduced by %d bytes (%g%% savings)\n", old_file_size - new_file_size, fs_percent);
 	if (fs_percent > 50.0 && old_file_size > 512) {
 	    bu_vls_printf(gedp->ged_result_str, "WARNING: Database size decreased substantially (more than 50%%)\n");
 	    verify_failure++;
@@ -348,7 +358,7 @@ ged_garbage_collect_core(struct ged *gedp, int argc, const char *argv[])
     }
     if (new_file_size > old_file_size) {
 	fs_percent = ((fastf_t)new_file_size - (fastf_t)old_file_size)/(fastf_t)old_file_size * 100;
-	bu_vls_printf(gedp->ged_result_str, "Increased by %jd bytes (%g%% increase)\n", (intmax_t)(new_file_size - old_file_size), fs_percent);
+	bu_vls_printf(gedp->ged_result_str, "Increased by %d bytes (%g%% savings)\n", new_file_size - old_file_size, fs_percent);
 	if (old_file_size > 512) {
 	    bu_vls_printf(gedp->ged_result_str, "Database got bigger!  This should generally not happen.\n");
 	    verify_failure++;

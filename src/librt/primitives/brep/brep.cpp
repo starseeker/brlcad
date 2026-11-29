@@ -29,20 +29,22 @@
 #include "common.h"
 
 #include <cstdint>
-#include <limits>
-#include <vector>
-#include <atomic>
+#include <condition_variable>
+#include <new>
 #include <cmath>
+#include <atomic>
+#include <limits>
+#include <limits.h>
+
+#include <vector>
 #include <list>
 #include <map>
 #include <mutex>
-#include <new>
 #include <stack>
 #include <iostream>
 #include <algorithm>
 #include <set>
 #include <utility>
-#include <condition_variable>
 
 #include "assert.h"
 
@@ -50,12 +52,13 @@
 
 #include "bu/cv.h"
 #include "bu/env.h"
+#include "bu/parallel.h"
 #include "bu/opt.h"
 #include "bu/datetime.h"
-#include "bu/parallel.h"
 #include "brep.h"
 #include "bn/mat.h"
 #include "bn/dvec.h"
+#include "rt/vlist.h"
 
 #include "raytrace.h"
 #include "rt/geom.h"
@@ -63,6 +66,20 @@
 
 #include "./brep_local.h"
 #include "./brep_debug.h"
+
+/* SurfaceTree construction and several openNURBS curve/surface evaluators
+ * lazily mutate process-wide and object-adjacent caches.  Independent BREP
+ * internals therefore still cannot safely execute the legacy wire evaluator
+ * concurrently.  Keep that limitation at the primitive provider boundary;
+ * clients may prepare all non-BREP work in parallel and never need to know
+ * about openNURBS internals.  The indexed-face-set tessellator has its own
+ * parallel-safe ownership path and is intentionally not covered here. */
+static std::mutex &
+rt_brep_wireframe_mutex()
+{
+    static std::mutex mutex;
+    return mutex;
+}
 
 
 /* define to enable output of debug hit information */
@@ -81,8 +98,9 @@ extern "C" {
     void rt_brep_curve(struct curvature *cvp, struct hit *hitp, struct soltab *stp);
     void rt_brep_uv(struct application *ap, struct soltab *stp, struct hit *hitp, struct uvcoord *uvp);
     void rt_brep_free(struct soltab *stp);
-    int rt_brep_adaptive_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bn_tol *tol, const struct bview *v, fastf_t s_size);
-    int rt_brep_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_tess_tol *ttol, const struct bn_tol *tol, const struct bview *UNUSED(info));
+    int rt_brep_lod_realize(struct rt_primitive_lod_realization *realization, struct rt_db_internal *ip, const struct bn_tol *tol, const struct bv_view_info *v, fastf_t s_size);
+    int rt_brep_indexed_face_set(struct rt_primitive_indexed_face_set *face_set, struct rt_db_internal *ip, const struct bg_tess_tol *ttol, const struct bn_tol *tol, const struct bv_view_info *info);
+    int rt_brep_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_tess_tol *ttol, const struct bn_tol *tol, const struct bv_view_info *UNUSED(info));
     int rt_brep_tess(struct nmgregion **r, struct model *m, struct rt_db_internal *ip, const struct bg_tess_tol *ttol, const struct bn_tol *tol);
     int rt_brep_get(struct bu_vls *logstr, const struct rt_db_internal *intern, const char *attr);
     int rt_brep_adjust(struct bu_vls *logstr, struct rt_db_internal *intern, int argc, const char **argv);
@@ -1598,8 +1616,54 @@ near_equal(double first, double second)
 }
 
 
+struct brep_line_sink {
+    struct bu_list *vlfree;
+    struct bu_list *vhead;
+    struct rt_primitive_lod_realization *realization;
+    int ok;
+};
+
+
 static void
-plotisoUCheckForTrim(struct bu_list *vlfree, struct bu_list *vhead, const SurfaceTree* st, fastf_t from, fastf_t to, fastf_t v)
+brep_line_sink_append(struct brep_line_sink *sink, const point_t p, int command)
+{
+    if (!sink || !sink->ok)
+	return;
+
+    if (sink->realization) {
+	if (!primitive_lod_line_set_append(sink->realization, p, command))
+	    sink->ok = 0;
+	return;
+    }
+
+    if (!sink->vlfree || !sink->vhead) {
+	sink->ok = 0;
+	return;
+    }
+
+    if (command == RT_PRIMITIVE_LINE_MOVE) {
+	RT_ADD_VLIST(sink->vlfree, sink->vhead, p, RT_VLIST_LINE_MOVE);
+    } else if (command == RT_PRIMITIVE_LINE_DRAW) {
+	RT_ADD_VLIST(sink->vlfree, sink->vhead, p, RT_VLIST_LINE_DRAW);
+    } else {
+	sink->ok = 0;
+    }
+}
+
+
+static void
+brep_line_sink_append_segment(
+    struct brep_line_sink *sink,
+    const point_t pt1,
+    const point_t pt2)
+{
+    brep_line_sink_append(sink, pt1, RT_PRIMITIVE_LINE_MOVE);
+    brep_line_sink_append(sink, pt2, RT_PRIMITIVE_LINE_DRAW);
+}
+
+
+static void
+plotisoUCheckForTrim(struct brep_line_sink *sink, const SurfaceTree* st, fastf_t from, fastf_t to, fastf_t v)
 {
     point_t pt1 = VINIT_ZERO;
     point_t pt2 = VINIT_ZERO;
@@ -1673,8 +1737,11 @@ plotisoUCheckForTrim(struct bu_list *vlfree, struct bu_list *vhead, const Surfac
 		    }
 		    VMOVE(pt2, p);
 
-		    BV_ADD_VLIST(vlfree, vhead, pt1, BV_VLIST_LINE_MOVE);
-		    BV_ADD_VLIST(vlfree, vhead, pt2, BV_VLIST_LINE_DRAW);
+		    //				bu_log(
+		    //						"\t\t%d from center  %f %f 0.0 to center %f %f 0.0\n",
+		    //						cnt++, x, v, x + deltax, v);
+
+		    brep_line_sink_append_segment(sink, pt1, pt2);
 		}
 	    }
 	}
@@ -1685,7 +1752,7 @@ plotisoUCheckForTrim(struct bu_list *vlfree, struct bu_list *vhead, const Surfac
 
 
 static void
-plotisoVCheckForTrim(struct bu_list *vlfree, struct bu_list *vhead, const SurfaceTree* st, fastf_t from, fastf_t to, fastf_t u)
+plotisoVCheckForTrim(struct brep_line_sink *sink, const SurfaceTree* st, fastf_t from, fastf_t to, fastf_t u)
 {
     point_t pt1 = VINIT_ZERO;
     point_t pt2 = VINIT_ZERO;
@@ -1757,8 +1824,10 @@ plotisoVCheckForTrim(struct bu_list *vlfree, struct bu_list *vhead, const Surfac
 		    }
 		    VMOVE(pt2, p);
 
-		    BV_ADD_VLIST(vlfree, vhead, pt1, BV_VLIST_LINE_MOVE);
-		    BV_ADD_VLIST(vlfree, vhead, pt2, BV_VLIST_LINE_DRAW);
+		    //bu_log("\t\t%d from center  %f %f 0.0 to center %f %f 0.0\n",
+		    //		cnt++, u, y, u, y + deltay);
+
+		    brep_line_sink_append_segment(sink, pt1, pt2);
 		}
 	    }
 	}
@@ -1768,7 +1837,7 @@ plotisoVCheckForTrim(struct bu_list *vlfree, struct bu_list *vhead, const Surfac
 
 
 static void
-plotisoU(struct bu_list *vlfree, struct bu_list *vhead, SurfaceTree* st, fastf_t from, fastf_t to, fastf_t v, int curveres)
+plotisoU(struct brep_line_sink *sink, SurfaceTree* st, fastf_t from, fastf_t to, fastf_t v, int curveres)
 {
     point_t pt1 = VINIT_ZERO;
     point_t pt2 = VINIT_ZERO;
@@ -1786,14 +1855,13 @@ plotisoU(struct bu_list *vlfree, struct bu_list *vhead, SurfaceTree* st, fastf_t
 	}
 	//bu_log("p1 2d - %f, %f 3d - %f, %f, %f\n", pt.x, y+deltay, p.x, p.y, p.z);
 	VMOVE(pt2, p);
-	BV_ADD_VLIST(vlfree, vhead, pt1, BV_VLIST_LINE_MOVE);
-	BV_ADD_VLIST(vlfree, vhead, pt2, BV_VLIST_LINE_DRAW);
+	brep_line_sink_append_segment(sink, pt1, pt2);
     }
 }
 
 
 static void
-plotisoV(struct bu_list *vlfree, struct bu_list *vhead, SurfaceTree* st, fastf_t from, fastf_t to, fastf_t u, int curveres)
+plotisoV(struct brep_line_sink *sink, SurfaceTree* st, fastf_t from, fastf_t to, fastf_t u, int curveres)
 {
     point_t pt1 = VINIT_ZERO;
     point_t pt2 = VINIT_ZERO;
@@ -1811,14 +1879,13 @@ plotisoV(struct bu_list *vlfree, struct bu_list *vhead, SurfaceTree* st, fastf_t
 	}
 	//bu_log("p1 2d - %f, %f 3d - %f, %f, %f\n", pt.x, y+deltay, p.x, p.y, p.z);
 	VMOVE(pt2, p);
-	BV_ADD_VLIST(vlfree, vhead, pt1, BV_VLIST_LINE_MOVE);
-	BV_ADD_VLIST(vlfree, vhead, pt2, BV_VLIST_LINE_DRAW);
+	brep_line_sink_append_segment(sink, pt1, pt2);
     }
 }
 
 
 static void
-plot_BBNode(struct bu_list *vlfree, struct bu_list *vhead, SurfaceTree* st, const BBNode * node, int isocurveres, int gridres)
+plot_BBNode(struct brep_line_sink *sink, SurfaceTree* st, const BBNode * node, int isocurveres, int gridres)
 {
     if (node->isLeaf()) {
 	//draw leaf
@@ -1831,40 +1898,40 @@ plot_BBNode(struct bu_list *vlfree, struct bu_list *vhead, SurfaceTree* st, cons
 	    fastf_t to = node->m_u[1];
 	    //bu_log("drawBBNode: node %x uvmin center %f %f 0.0, uvmax center %f %f 0.0\n", node, node->m_u[0], node->m_v[0], node->m_u[1], node->m_v[1]);
 
-	    plotisoUCheckForTrim(vlfree, vhead, st, from, to, v); //bottom
+	    plotisoUCheckForTrim(sink, st, from, to, v); //bottom
 	    v = node->m_v[1];
-	    plotisoUCheckForTrim(vlfree, vhead, st, from, to, v); //top
+	    plotisoUCheckForTrim(sink, st, from, to, v); //top
 	    from = node->m_v[0];
 	    to = node->m_v[1];
-	    plotisoVCheckForTrim(vlfree, vhead, st, from, to, u); //left
+	    plotisoVCheckForTrim(sink, st, from, to, u); //left
 	    u = node->m_u[1];
-	    plotisoVCheckForTrim(vlfree, vhead, st, from, to, u); //right
+	    plotisoVCheckForTrim(sink, st, from, to, u); //right
 	    return;
 	} else { // fully untrimmed just draw bottom and right edges
 	    fastf_t u = node->m_u[0];
 	    fastf_t v = node->m_v[0];
 	    fastf_t from = u;
 	    fastf_t to = node->m_u[1];
-	    plotisoU(vlfree, vhead, st, from, to, v, isocurveres); //bottom
+	    plotisoU(sink, st, from, to, v, isocurveres); //bottom
 
 	    from = v;
 	    to = node->m_v[1];
-	    plotisoV(vlfree, vhead, st, from, to, u, isocurveres); //right
+	    plotisoV(sink, st, from, to, u, isocurveres); //right
 	    return;
 	}
     } else {
 	for (std::vector<BBNode*>::const_iterator childnode = node->get_children().begin(); childnode != node->get_children().end(); ++childnode) {
-	    plot_BBNode(vlfree, vhead, st, *childnode, isocurveres, gridres);
+	    plot_BBNode(sink, st, *childnode, isocurveres, gridres);
 	}
     }
 }
 
 
 static void
-plot_face_from_surface_tree(struct bu_list *vlfree, struct bu_list *vhead, SurfaceTree* st, int isocurveres, int gridres)
+plot_face_from_surface_tree(struct brep_line_sink *sink, SurfaceTree* st, int isocurveres, int gridres)
 {
     const BBNode *root = st->getRootNode();
-    plot_BBNode(vlfree, vhead, st, root, isocurveres, gridres);
+    plot_BBNode(sink, st, root, isocurveres, gridres);
 }
 
 static fastf_t
@@ -1908,21 +1975,22 @@ brep_est_avg_curve_len(struct rt_brep_internal *bi)
     return brep_avg_curve_bbox_diagonal_len(bi->brep) * 2.0;
 }
 
-int
-rt_brep_adaptive_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bn_tol *UNUSED(tol), const struct bview *v, fastf_t UNUSED(s_size))
+static int
+rt_brep_lod_line_set(struct rt_primitive_lod_realization *realization, struct rt_db_internal *ip, const struct bn_tol *UNUSED(tol), const struct bv_view_info *v, fastf_t UNUSED(s_size))
 {
     TRACE1("rt_brep_adaptive_plot");
     struct rt_brep_internal* bi;
     point_t pt1 = VINIT_ZERO;
     point_t pt2 = VINIT_ZERO;
 
-    BU_CK_LIST_HEAD(vhead);
+    if (!realization)
+	return -1;
     RT_CK_DB_INTERNAL(ip);
-    struct bu_list *vlfree = &rt_vlfree;
+    struct brep_line_sink sink = {NULL, NULL, realization, 1};
     bi = (struct rt_brep_internal*)ip->idb_ptr;
     RT_BREP_CK_MAGIC(bi);
 
-    fastf_t point_spacing = solid_point_spacing(v,
+    fastf_t point_spacing = bv_view_solid_point_spacing(v,
 	brep_est_avg_curve_len(bi) * M_2_PI * 2.0);
     if (!(point_spacing > BN_TOL_DIST) || !std::isfinite(point_spacing))
 	point_spacing = BN_TOL_DIST;
@@ -1939,13 +2007,13 @@ rt_brep_adaptive_plot(struct bu_list *vhead, struct rt_db_internal *ip, const st
 	    ON_SumSurface *sumsurf = const_cast<ON_SumSurface *>(ON_SumSurface::Cast(surf));
 	    if (sumsurf != NULL) {
 		SurfaceTree st(&face, true, 2);
-		plot_face_from_surface_tree(vlfree, vhead, &st, isocurveres, gridres);
+		plot_face_from_surface_tree(&sink, &st, isocurveres, gridres);
 	    } else {
 		ON_RevSurface *revsurf = const_cast<ON_RevSurface *>(ON_RevSurface::Cast(surf));
 
 		if (revsurf != NULL) {
 		    SurfaceTree st(&face, true, 0);
-		    plot_face_from_surface_tree(vlfree, vhead, &st, isocurveres, gridres);
+		    plot_face_from_surface_tree(&sink, &st, isocurveres, gridres);
 		}
 	    }
 	}
@@ -1962,8 +2030,8 @@ rt_brep_adaptive_plot(struct bu_list *vhead, struct rt_db_internal *ip, const st
 	    const ON_BrepVertex& v2 = brep->m_V[e.m_vi[1]];
 	    VMOVE(pt1, v1.Point());
 	    VMOVE(pt2, v2.Point());
-	    BV_ADD_VLIST(vlfree, vhead, pt1, BV_VLIST_LINE_MOVE);
-	    BV_ADD_VLIST(vlfree, vhead, pt2, BV_VLIST_LINE_DRAW);
+	    brep_line_sink_append(&sink, pt1, RT_PRIMITIVE_LINE_MOVE);
+	    brep_line_sink_append(&sink, pt2, RT_PRIMITIVE_LINE_DRAW);
 	} else {
 	    point_t endpt;
 	    ON_Interval dom = crv->Domain();
@@ -1979,7 +2047,7 @@ rt_brep_adaptive_plot(struct bu_list *vhead, struct rt_db_internal *ip, const st
 	    double t1 = 0.0;
 	    p = crv->PointAt(dom.ParameterAt(t1));
 	    VMOVE(pt1, p);
-	    BV_ADD_VLIST(vlfree, vhead, pt1, BV_VLIST_LINE_MOVE);
+	    brep_line_sink_append(&sink, pt1, RT_PRIMITIVE_LINE_MOVE);
 
 	    // add segments until the minimum segment count is
 	    // achieved and the distance between the end of the last
@@ -2007,7 +2075,7 @@ rt_brep_adaptive_plot(struct bu_list *vhead, struct rt_db_internal *ip, const st
 		    p = crv->PointAt(dom.ParameterAt(t2));
 		    VMOVE(pt2, p);
 		}
-		BV_ADD_VLIST(vlfree, vhead, pt2, BV_VLIST_LINE_DRAW);
+		brep_line_sink_append(&sink, pt2, RT_PRIMITIVE_LINE_DRAW);
 
 		// advance to next segment
 		t1 = t2;
@@ -2018,11 +2086,47 @@ rt_brep_adaptive_plot(struct bu_list *vhead, struct rt_db_internal *ip, const st
 		    t2 = 1.0;
 		}
 	    }
-	    BV_ADD_VLIST(vlfree, vhead, endpt, BV_VLIST_LINE_DRAW);
+	    brep_line_sink_append(&sink, endpt, RT_PRIMITIVE_LINE_DRAW);
 	}
     }
 
-    return 0;
+    return sink.ok ? 0 : -1;
+}
+
+int
+rt_brep_lod_realize(struct rt_primitive_lod_realization *realization, struct rt_db_internal *ip, const struct bn_tol *tol, const struct bv_view_info *v, fastf_t s_size)
+{
+    if (!primitive_lod_line_set_begin(realization))
+	return -1;
+
+    int ret = rt_brep_lod_line_set(realization, ip, tol, v, s_size);
+    if (ret < 0)
+	return ret;
+    return primitive_lod_line_set_finish(realization) ? ret : -1;
+}
+
+
+/**
+ * There are several ways to visualize NURBS surfaces, depending on
+ * the purpose.  For "normal" wireframe viewing, the ideal approach is
+ * to do a tessellation of the NURBS surface and show that wireframe.
+ * The quicker and simpler approach is to visualize the edges,
+ * although that can sometimes generate less than ideal/useful results
+ * (for example, a revolved edge that forms a sphere will have a
+ * wireframe consisting of a 2D arc in MGED when only edges are used.)
+ * A third approach is to walk the uv space for each surface, find
+ * 3space points at uv intervals, and draw lines between the results -
+ * this is slightly more comprehensive when it comes to showing where
+ * surfaces are in 3space but looks blocky and crude.  For now,
+ * edge-only wireframes are the default.
+ *
+ */
+static void
+brep_plot_surface_cues(struct bu_list *vlfree, struct bu_list *vhead,
+	SurfaceTree *tree, int isocurveres, int gridres)
+{
+    struct brep_line_sink sink = {vlfree, vhead, NULL, 1};
+    plot_face_from_surface_tree(&sink, tree, isocurveres, gridres);
 }
 
 
@@ -2332,8 +2436,8 @@ static size_t
 brep_wire_vlist_points(const struct bu_list *head)
 {
     size_t count = 0;
-    const struct bv_vlist *vlist;
-    for (BU_LIST_FOR(vlist, bv_vlist, head))
+    const struct bg_vlist *vlist;
+    for (BU_LIST_FOR(vlist, bg_vlist, head))
 	count += vlist->nused;
     return count;
 }
@@ -2429,11 +2533,12 @@ rt_brep_draw_options_default(struct rt_brep_draw_options *options)
 int
 rt_brep_plot_ex(struct bu_list *vhead, struct rt_db_internal *ip,
 	const struct bg_tess_tol *ttol, const struct bn_tol *tol,
-	const struct bview *UNUSED(info),
+	const struct bv_view_info *UNUSED(info),
 	const struct rt_brep_draw_options *user_options,
 	struct rt_brep_draw_report *report)
 {
     TRACE1("rt_brep_plot");
+    std::lock_guard<std::mutex> wireframe_guard(rt_brep_wireframe_mutex());
 
     if (!vhead || !ip || !ttol || !tol)
 	return RT_BREP_DRAW_ERROR;
@@ -2573,8 +2678,8 @@ rt_brep_plot_ex(struct bu_list *vhead, struct rt_db_internal *ip,
 		point_index++) {
 	    point_t point;
 	    VMOVE(point, result.points[point_index]);
-	    BV_ADD_VLIST(vlfree, vhead, point,
-		point_index ? BV_VLIST_LINE_DRAW : BV_VLIST_LINE_MOVE);
+	    RT_ADD_VLIST(vlfree, vhead, point,
+		point_index ? RT_VLIST_LINE_DRAW : RT_VLIST_LINE_MOVE);
 	    output_points++;
 	}
 	std::vector<ON_3dPoint>().swap(result.points);
@@ -2633,7 +2738,7 @@ rt_brep_plot_ex(struct bu_list *vhead, struct rt_db_internal *ip,
 		BREP_EDGE_MISS_TOLERANCE, options.max_working_bytes,
 		min_feature_size, cue_deadline);
 	    if (tree.Valid()) {
-		plot_face_from_surface_tree(vlfree, &face_vhead, &tree, 100, 10);
+		brep_plot_surface_cues(vlfree, &face_vhead, &tree, 100, 10);
 	    } else if (tree.CurveTreeLimitReached()) {
 		/* Preserve exact B-Rep edges and retain a bounded surface cue
 		 * over the face's trim-parameter envelope.  This deliberately
@@ -2646,7 +2751,7 @@ rt_brep_plot_ex(struct bu_list *vhead, struct rt_db_internal *ip,
 			RT_BREP_DRAW_ITEM_FAILED;
 		    continue;
 		}
-		plot_face_from_surface_tree(vlfree, &face_vhead, &fallback,
+		brep_plot_surface_cues(vlfree, &face_vhead, &fallback,
 		    100, 10);
 		approximated = true;
 		time_approximated = tree.CurveTreeTimeLimitReached();
@@ -2657,7 +2762,7 @@ rt_brep_plot_ex(struct bu_list *vhead, struct rt_db_internal *ip,
 		continue;
 	    }
 	} catch (...) {
-	    BV_FREE_VLIST(vlfree, &face_vhead);
+	    RT_FREE_VLIST(vlfree, &face_vhead);
 	    surface_cue_status[(size_t)face_index] =
 		RT_BREP_DRAW_ITEM_FAILED;
 	    continue;
@@ -2667,14 +2772,14 @@ rt_brep_plot_ex(struct bu_list *vhead, struct rt_db_internal *ip,
 	const size_t cue_bytes = cue_points * (sizeof(point_t) + sizeof(int));
 	if (output_points + cue_points > options.max_points) {
 	    hit_point_limit = true;
-	    BV_FREE_VLIST(vlfree, &face_vhead);
+	    RT_FREE_VLIST(vlfree, &face_vhead);
 	    surface_cue_status[(size_t)face_index] =
 		RT_BREP_DRAW_ITEM_FAILED;
 	    break;
 	}
 	if (result_bytes + cue_bytes > options.max_result_bytes) {
 	    hit_memory_limit = true;
-	    BV_FREE_VLIST(vlfree, &face_vhead);
+	    RT_FREE_VLIST(vlfree, &face_vhead);
 	    surface_cue_status[(size_t)face_index] =
 		RT_BREP_DRAW_ITEM_FAILED;
 	    break;
@@ -2736,7 +2841,7 @@ rt_brep_plot_ex(struct bu_list *vhead, struct rt_db_internal *ip,
 int
 rt_brep_plot(struct bu_list *vhead, struct rt_db_internal *ip,
 	const struct bg_tess_tol *ttol, const struct bn_tol *tol,
-	const struct bview *info)
+	const struct bv_view_info *info)
 {
     struct rt_brep_draw_options options;
     struct rt_brep_draw_report report;
@@ -2746,6 +2851,77 @@ rt_brep_plot(struct bu_list *vhead, struct rt_db_internal *ip,
     return (ret == RT_BREP_DRAW_OK || ret == RT_BREP_DRAW_PARTIAL ||
 	(ret == RT_BREP_DRAW_LIMIT && report.output_points > 0)) ? 0 : -1;
 }
+
+static int
+rt_brep_standard_wireframe(struct brep_line_sink *sink,
+	struct rt_db_internal *ip, const struct bg_tess_tol *ttol,
+	const struct bn_tol *tol)
+{
+    if (!sink)
+	return -1;
+    struct bg_tess_tol default_ttol = BG_TESS_TOL_INIT_TOL;
+    struct bn_tol default_tol = BN_TOL_INIT_TOL;
+    struct bu_list vhead;
+    BU_LIST_INIT(&vhead);
+    struct rt_brep_draw_report report;
+    int result = rt_brep_plot_ex(&vhead, ip, ttol ? ttol : &default_ttol,
+	tol ? tol : &default_tol, NULL, NULL, &report);
+    std::lock_guard<std::mutex> wireframe_guard(rt_brep_wireframe_mutex());
+    if (result != RT_BREP_DRAW_ERROR) {
+	const bg_vlist *commands;
+	for (BU_LIST_FOR(commands, bg_vlist, &vhead)) {
+	    for (size_t i = 0; i < commands->nused; ++i)
+		brep_line_sink_append(sink, commands->pt[i], commands->cmd[i]);
+	}
+    }
+    RT_FREE_VLIST(&rt_vlfree, &vhead);
+    return result != RT_BREP_DRAW_ERROR && report.output_points && sink->ok ?
+	0 : -1;
+}
+
+
+static int
+rt_brep_wireframe_line_set_impl(struct rt_primitive_lod_realization *realization,
+			   struct rt_db_internal *ip,
+			   const struct bg_tess_tol *ttol, const struct bn_tol *tol)
+{
+    TRACE1("rt_brep_wireframe_line_set");
+
+    if (!primitive_lod_line_set_begin(realization))
+	return -1;
+
+    struct brep_line_sink sink;
+    sink.vlfree = NULL;
+    sink.vhead = NULL;
+    sink.realization = realization;
+    sink.ok = 1;
+
+    int ret = rt_brep_standard_wireframe(&sink, ip, ttol, tol);
+    if (ret < 0)
+	return ret;
+
+    return primitive_lod_line_set_finish(realization) ? 0 : -1;
+}
+
+int
+rt_brep_wireframe_line_set(struct rt_primitive_lod_realization *realization,
+	struct rt_db_internal *ip, const struct bn_tol *tol)
+{
+    return rt_brep_wireframe_line_set_impl(realization, ip, NULL, tol);
+}
+
+
+extern "C" int
+rt_brep_wireframe_provider(struct rt_primitive_lod_realization *realization,
+			   struct rt_db_internal *ip,
+			   const struct bg_tess_tol *ttol,
+			   const struct bn_tol *tol)
+{
+    return rt_brep_wireframe_line_set_impl(realization, ip, ttol, tol);
+}
+
+
+
 
 
 int
@@ -3133,13 +3309,6 @@ brep_dbi2on(const struct rt_db_internal *intern, ONX_Model& model)
     //model.Polish();
 }
 
-static int
-brep_archive_version(const struct rt_db_internal *intern)
-{
-    const auto *bi = static_cast<const struct rt_brep_internal *>(intern->idb_ptr);
-    // Version 7 is the first archive format with per-face colors.
-    return bi->brep->HasPerFaceColors() ? 7 : 4;
-}
 
 int
 rt_brep_face_color(const struct soltab *stp, int face, unsigned char rgba[4])
@@ -3172,7 +3341,7 @@ rt_brep_get(struct bu_vls *logstr, const struct rt_db_internal *intern, const ch
 	/* Create a serialized version for base-64 encoding */
 	RT_MemoryArchive archive;
 	ON_TextLog err(stderr);
-	bool ok = model.Write(archive, brep_archive_version(intern), &err);
+	bool ok = model.Write(archive, 4, &err);
 	if (ok) {
 	    void *archive_cp = archive.CreateCopy();
 	    signed char *brep64 = bu_b64_encode_block((const signed char *)archive_cp, archive.Size());
@@ -3235,7 +3404,7 @@ rt_brep_export5(struct bu_external *ep, const struct rt_db_internal *ip, double 
 
     RT_MemoryArchive archive;
     ON_TextLog err(stderr);
-    bool ok = model.Write(archive, brep_archive_version(ip), &err);
+    bool ok = model.Write(archive, 4, &err);
     if (ok) {
 	ep->ext_nbytes = (long)archive.Size();
 	ep->ext_buf = archive.CreateCopy();
@@ -3900,65 +4069,324 @@ rt_brep_prep_serialize(struct soltab *stp, const struct rt_db_internal *ip, stru
     }
 }
 
-int rt_brep_plot_poly(struct bu_list *vhead, const struct directory *dp, struct rt_db_internal *ip,
-		      const struct bg_tess_tol *ttol, const struct bn_tol *tol,
-		      const struct bview *UNUSED(info))
+static int
+brep_indexed_face_valid(const int *faces,
+			int face_idx,
+			int point_count)
 {
-    TRACE1("rt_brep_plot_poly");
+    if (!faces || face_idx < 0 || point_count <= 0)
+	return 0;
 
-    if (!vhead || dp == RT_DIR_NULL || !ip || !ttol || !tol)
-	return -1;
-
-    struct bu_list *vlfree = &rt_vlfree;
-    struct rt_brep_internal* bi;
-
-    BU_CK_LIST_HEAD(vhead);
-    RT_CK_DB_INTERNAL(ip);
-    bi = (struct rt_brep_internal*) ip->idb_ptr;
-    RT_BREP_CK_MAGIC(bi);
-
-    int *faces = NULL;
-    int face_count = 0;
-    vect_t *normals = NULL;
-    point_t *points = NULL;
-    int point_count = 0;
-    if (brep_cdt_fast(&faces, &face_count, &normals, &points,
-	    &point_count, bi->brep, -1, ttol, tol) != BRLCAD_OK) {
-	bu_free(faces, "B-Rep plot faces");
-	bu_free(normals, "B-Rep plot normals");
-	bu_free(points, "B-Rep plot points");
-	return -1;
+    for (int i = 0; i < 3; i++) {
+	int point_idx = faces[face_idx * 3 + i];
+	if (point_idx < 0 || point_idx >= point_count)
+	    return 0;
     }
 
-    for (int triangle = 0; triangle < face_count; triangle++) {
+    const int *face = &faces[face_idx * 3];
+    if (face[0] == face[1] || face[1] == face[2] || face[2] == face[0])
+	return 0;
+
+    return 1;
+}
+
+
+static void
+brep_indexed_face_normal(const int *faces,
+			 int face_idx,
+			 const point_t *points,
+			 vect_t normal)
+{
+    vect_t ab, ac;
+
+    VSETALL(normal, 0.0);
+    if (!faces || !points || face_idx < 0)
+	return;
+
+    const fastf_t *aa = points[faces[face_idx * 3 + 0]];
+    const fastf_t *bb = points[faces[face_idx * 3 + 1]];
+    const fastf_t *cc = points[faces[face_idx * 3 + 2]];
+    VSUB2(ab, aa, bb);
+    VSUB2(ac, aa, cc);
+    VCROSS(normal, ab, ac);
+    if (MAGSQ(normal) > SMALL_FASTF)
+	VUNITIZE(normal);
+    else
+	VSETALL(normal, 0.0);
+}
+
+static void
+brep_indexed_face_arrays_free(int **faces, vect_t **normals, point_t **points)
+{
+    if (faces && *faces) {
+	bu_free(*faces, "brep cdt faces");
+	*faces = NULL;
+    }
+    if (normals && *normals) {
+	bu_free(*normals, "brep cdt normals");
+	*normals = NULL;
+    }
+    if (points && *points) {
+	bu_free(*points, "brep cdt points");
+	*points = NULL;
+    }
+}
+
+
+static int
+brep_certified_indexed_face_arrays(int **faces, int *face_count,
+    point_t **points, int *point_count, const ON_Brep *brep,
+    const struct bg_tess_tol *ttol, brep_cdt_cancel_func_t cancel, void *data)
+{
+    static const long max_face_time_ms = 5000;
+    fastf_t *vertices = NULL;
+
+    if (!faces || !face_count || !points || !point_count || !brep || !ttol)
+	return BRLCAD_ERROR;
+
+    struct ON_Brep_CDT_State *state = ON_Brep_CDT_Create((void *)brep, NULL);
+    if (!state)
+	return BRLCAD_ERROR;
+
+    ON_Brep_CDT_Tol_Set(state, ttol);
+    ON_Brep_CDT_Face_Time_Limit_Set(state, max_face_time_ms);
+    ON_Brep_CDT_Cancel_Set(state, cancel, data);
+    int tessellation_result = ON_Brep_CDT_Tessellate(state, 0, NULL);
+    if (cancel && cancel(data)) {
+	ON_Brep_CDT_Destroy(state);
+	return BRLCAD_ERROR;
+    }
+    if (tessellation_result != 0) {
+	struct brep_cdt_repair_settings settings =
+	    BREP_CDT_REPAIR_SETTINGS_INIT;
+	struct brep_cdt_repair_report report = BREP_CDT_REPAIR_REPORT_INIT;
+	if (ON_Brep_CDT_Repair(state, &settings, &report) < 0) {
+	    ON_Brep_CDT_Destroy(state);
+	    return BRLCAD_ERROR;
+	}
+    }
+
+    int mesh_result = ON_Brep_CDT_Mesh(faces, face_count, &vertices,
+	point_count, NULL, NULL, NULL, NULL, state, 0, NULL);
+    ON_Brep_CDT_Destroy(state);
+    if (mesh_result != 0 || !*faces || !vertices || *face_count <= 0 ||
+	*point_count <= 0) {
+	if (vertices)
+	    bu_free(vertices, "certified brep cdt points");
+	brep_indexed_face_arrays_free(faces, NULL, NULL);
+	return BRLCAD_ERROR;
+    }
+
+    *points = (point_t *)vertices;
+    return BRLCAD_OK;
+}
+
+
+static int
+brep_indexed_faces_cover_source(struct rt_db_internal *ip,
+	const struct bg_tess_tol *ttol, const struct bn_tol *tol,
+	const int *faces, int face_count, const point_t *points, int point_count)
+{
+    point_t boundary_min = VINIT_ZERO;
+    point_t boundary_max = VINIT_ZERO;
+    point_t envelope_min = VINIT_ZERO;
+    point_t envelope_max = VINIT_ZERO;
+    point_t mesh_min = VINIT_ZERO;
+    point_t mesh_max = VINIT_ZERO;
+    int have_boundary_bounds = 0;
+    int have_mesh_bounds = 0;
+
+    if (!ip || !ttol || !tol || !faces || face_count <= 0 || !points ||
+	point_count <= 0 || rt_brep_bbox(ip, &envelope_min, &envelope_max,
+	    tol) != 0)
+	return 0;
+
+    const struct rt_brep_internal *bi =
+	(const struct rt_brep_internal *)ip->idb_ptr;
+    RT_BREP_CK_MAGIC(bi);
+    if (!bi->brep)
+	return 0;
+    /* Surface control hulls can extend well outside trimmed faces, so the
+     * ordinary BREP box is only an upper envelope.  BREP vertices are cheap,
+     * exact boundary witnesses: every valid face tessellation must cover them
+     * even when it need not cover the untrimmed surface extents. */
+    for (int vertex_idx = 0; vertex_idx < bi->brep->m_V.Count();
+	    vertex_idx++) {
+	const ON_3dPoint vertex = bi->brep->m_V[vertex_idx].Point();
+	if (!vertex.IsValid())
+	    continue;
+	if (!have_boundary_bounds) {
+	    VMOVE(boundary_min, vertex);
+	    VMOVE(boundary_max, vertex);
+	    have_boundary_bounds = 1;
+	} else {
+	    VMINMAX(boundary_min, boundary_max, vertex);
+	}
+    }
+    if (!have_boundary_bounds)
+	return 0;
+
+    for (int face_idx = 0; face_idx < face_count; face_idx++) {
+	if (!brep_indexed_face_valid(faces, face_idx, point_count))
+	    continue;
 	for (int corner = 0; corner < 3; corner++) {
-	    const int point_index = faces[triangle * 3 + corner];
-	    if (point_index < 0 || point_index >= point_count) {
-		bu_free(faces, "B-Rep plot faces");
-		bu_free(normals, "B-Rep plot normals");
-		bu_free(points, "B-Rep plot points");
-		return -1;
+	    const fastf_t *point = points[faces[face_idx * 3 + corner]];
+	    if (!isfinite(point[X]) || !isfinite(point[Y]) ||
+		!isfinite(point[Z]))
+		return 0;
+	    if (!have_mesh_bounds) {
+		VMOVE(mesh_min, point);
+		VMOVE(mesh_max, point);
+		have_mesh_bounds = 1;
+	    } else {
+		VMINMAX(mesh_min, mesh_max, point);
 	    }
 	}
     }
+    if (!have_mesh_bounds)
+	return 0;
 
-    for (int triangle = 0; triangle < face_count; triangle++) {
-	const int *indices = &faces[triangle * 3];
-	const vect_t *triangle_normals = &normals[triangle * 3];
-	BV_ADD_VLIST(vlfree, vhead, triangle_normals[0], BV_VLIST_TRI_START);
-	for (int corner = 0; corner < 3; corner++) {
-	    BV_ADD_VLIST(vlfree, vhead, triangle_normals[corner],
-		BV_VLIST_TRI_VERTNORM);
-	    BV_ADD_VLIST(vlfree, vhead, points[indices[corner]],
-		corner ? BV_VLIST_TRI_DRAW : BV_VLIST_TRI_MOVE);
-	}
-	BV_ADD_VLIST(vlfree, vhead, points[indices[0]], BV_VLIST_TRI_END);
+    vect_t boundary_diagonal;
+    VSUB2(boundary_diagonal, boundary_max, boundary_min);
+    const fastf_t relative_tolerance = ttol->rel > 0.0 ?
+	ttol->rel * MAGNITUDE(boundary_diagonal) : 0.0;
+    const fastf_t absolute_tolerance = ttol->abs > 0.0 ? ttol->abs : 0.0;
+    fastf_t coverage_tolerance = std::max(tol->dist,
+	std::max(relative_tolerance, absolute_tolerance));
+    /* A faceted approximation need not sample an analytic extremum exactly.
+     * Permit twice the requested chord tolerance, but reject a result which
+     * omits boundary witnesses or exceeds the source surface envelope. */
+    static const fastf_t coverage_tolerance_factor = 2.0;
+    coverage_tolerance *= coverage_tolerance_factor;
+
+    for (int axis = 0; axis < 3; axis++) {
+	if (mesh_min[axis] > boundary_min[axis] + coverage_tolerance ||
+	    mesh_max[axis] < boundary_max[axis] - coverage_tolerance ||
+	    mesh_min[axis] < envelope_min[axis] - coverage_tolerance ||
+	    mesh_max[axis] > envelope_max[axis] + coverage_tolerance)
+	    return 0;
+    }
+    return 1;
+}
+
+
+extern "C" int
+rt_brep_indexed_face_set(struct rt_primitive_indexed_face_set *face_set,
+			 struct rt_db_internal *ip,
+			 const struct bg_tess_tol *ttol,
+			 const struct bn_tol *tol,
+			 const struct bv_view_info *UNUSED(info))
+{
+    return rt_brep_indexed_face_set_cancellable(face_set, ip, ttol, tol,
+	NULL, NULL);
+}
+
+
+int
+rt_brep_indexed_face_set_cancellable(
+    struct rt_primitive_indexed_face_set *face_set,
+    struct rt_db_internal *ip, const struct bg_tess_tol *ttol,
+    const struct bn_tol *tol, brep_cdt_cancel_func_t cancel, void *data)
+{
+    int *faces = NULL;
+    int face_count = 0;
+    vect_t *corner_normals = NULL;
+    point_t *points = NULL;
+    int point_count = 0;
+    int ret;
+
+    if (!face_set || !ip || !ttol || !tol)
+	return BRLCAD_ERROR;
+
+    RT_CK_DB_INTERNAL(ip);
+    struct rt_brep_internal *bi = (struct rt_brep_internal *)ip->idb_ptr;
+    RT_BREP_CK_MAGIC(bi);
+    if (!bi->brep)
+	return BRLCAD_OK;
+
+    struct brep_cdt_fast_options fast_options;
+    struct brep_cdt_fast_report fast_report = {};
+    brep_cdt_fast_options_default(&fast_options);
+    fast_options.allow_partial = 0;
+    ret = brep_cdt_fast_ex_cancellable(&faces, &face_count, &corner_normals,
+	&points, &point_count, bi->brep, -1, ttol, tol, &fast_options,
+	&fast_report, cancel, data);
+    if (ret == BREP_CDT_FAST_CANCELLED)
+	return BRLCAD_ERROR;
+    if (ret != BREP_CDT_FAST_OK || fast_report.failed_faces > 0 ||
+	fast_report.boundary_envelope_incomplete_faces > 0) {
+	brep_indexed_face_arrays_free(&faces, &corner_normals, &points);
+	ret = brep_certified_indexed_face_arrays(&faces, &face_count, &points,
+	    &point_count, bi->brep, ttol, cancel, data);
+	if (ret != BRLCAD_OK)
+	    return BRLCAD_ERROR;
     }
 
-    bu_free(faces, "B-Rep plot faces");
-    bu_free(normals, "B-Rep plot normals");
-    bu_free(points, "B-Rep plot points");
-    return 0;
+    if (!faces || !points || face_count <= 0 || point_count <= 0) {
+	brep_indexed_face_arrays_free(&faces, &corner_normals, &points);
+	return BRLCAD_OK;
+    }
+
+
+    if ((cancel && cancel(data)) ||
+	!brep_indexed_faces_cover_source(ip, ttol, tol, faces, face_count,
+	    (const point_t *)points, point_count)) {
+	brep_indexed_face_arrays_free(&faces, &corner_normals, &points);
+	return BRLCAD_ERROR;
+    }
+
+    size_t valid_faces = 0;
+    for (int i = 0; i < face_count; i++) {
+	if (brep_indexed_face_valid(faces, i, point_count))
+	    valid_faces++;
+    }
+
+    if (!valid_faces) {
+	brep_indexed_face_arrays_free(&faces, &corner_normals, &points);
+	return BRLCAD_OK;
+    }
+
+    size_t index_count = valid_faces * 4;
+    size_t normal_count = valid_faces * 3;
+    int *indices = (int *)bu_calloc(index_count, sizeof(int),
+	    "brep cdt indexed-face indices");
+    vect_t *indexed_normals = (vect_t *)bu_calloc(normal_count, sizeof(vect_t),
+	    "brep cdt indexed-face normals");
+    size_t out = 0;
+    size_t normal_out = 0;
+
+    for (int i = 0; i < face_count; i++) {
+	vect_t face_normal;
+
+	if (!brep_indexed_face_valid(faces, i, point_count))
+	    continue;
+
+	brep_indexed_face_normal(faces, i, (const point_t *)points,
+		face_normal);
+	for (int j = 0; j < 3; j++) {
+	    indices[out] = faces[i * 3 + j];
+	    if (corner_normals && MAGSQ(corner_normals[i * 3 + j]) > SMALL_FASTF)
+		VMOVE(indexed_normals[normal_out], corner_normals[i * 3 + j]);
+	    else
+		VMOVE(indexed_normals[normal_out], face_normal);
+	    out++;
+	    normal_out++;
+	}
+	indices[out] = -1;
+	out++;
+    }
+
+    face_set->points = points;
+    face_set->point_count = (size_t)point_count;
+    face_set->normals = indexed_normals;
+    face_set->normal_count = normal_count;
+    face_set->indices = indices;
+    face_set->index_count = index_count;
+    face_set->source_identity = (uint64_t)(uintptr_t)bi;
+    face_set->geometry_revision++;
+
+    brep_indexed_face_arrays_free(&faces, &corner_normals, NULL);
+    return BRLCAD_OK;
 }
 
 

@@ -30,6 +30,8 @@
 
 #include "common.h"
 
+#include <string>
+
 #include <btBulletDynamicsCommon.h>
 
 #include "utility.hpp"
@@ -46,6 +48,7 @@ public:
 			   const btVector3 &center_of_mass);
 
     const db_full_path &get_path() const;
+    std::string takeChangedParentName();
 
     void getWorldTransform(btTransform &dest) const override;
     void setWorldTransform(const btTransform &transform) override;
@@ -56,6 +59,7 @@ private:
     db_full_path m_path;
     const AutoPtr<db_full_path, db_free_full_path> m_autofree_m_path;
     btTransform m_transform;
+    bool m_tree_matrix_changed;
 };
 
 

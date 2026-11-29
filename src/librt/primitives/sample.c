@@ -40,11 +40,22 @@
 
 #include "../librt_private.h"
 
+
 int
-rt_sample_pnts(struct bv_scene_obj *s, struct rt_db_internal *ip)
+rt_obj_sampled_face_set(struct rt_primitive_indexed_face_set *face_set,
+			struct rt_db_internal *ip)
 {
-    if (!s || !ip)
-	return BRLCAD_OK; /* nothing to do is fine */
+    point_t *points = NULL;
+    vect_t *normals = NULL;
+    int *indices = NULL;
+    size_t sample_count = 0;
+    int ret = BRLCAD_OK;
+
+    if (face_set)
+	memset(face_set, 0, sizeof(*face_set));
+
+    if (!face_set || !ip)
+	return BRLCAD_ERROR;
 
     /* If we were given a comb, use its internal info to set up for shooting.
      * Otherwise, we will need to provide an inmem database. */
@@ -98,6 +109,9 @@ rt_sample_pnts(struct bv_scene_obj *s, struct rt_db_internal *ip)
     }
     VMINMAX(rpp_min, rpp_max, (double *)obj_min);
     VMINMAX(rpp_min, rpp_max, (double *)obj_max);
+    face_set->source_bounds_valid = 1;
+    VMOVE(face_set->source_bounds_min, obj_min);
+    VMOVE(face_set->source_bounds_max, obj_max);
     struct bn_tol btol = BN_TOL_INIT_TOL;
     btol.dist = DIST_PNT_PNT(rpp_max, rpp_min) * 0.01;
 
@@ -119,7 +133,7 @@ rt_sample_pnts(struct bv_scene_obj *s, struct rt_db_internal *ip)
     double avg_thickness = 0.0;
 
     int flags = RT_GEN_OBJ_PNTS_RAND;
-    if (rt_gen_obj_pnts(pnts, &avg_thickness, dbip, oname, &btol, flags, max_pnts, max_time, 2)) {
+    if (rt_gen_obj_pnts(pnts, &avg_thickness, dbip, oname, &btol, flags, max_pnts, max_time, 0)) {
 	if (ip->idb_type != ID_COMBINATION)
 	    db_close(dbip);
 	rt_db_free_internal(&internal);
@@ -143,9 +157,29 @@ rt_sample_pnts(struct bv_scene_obj *s, struct rt_db_internal *ip)
     VSET(v3, tx1, ty2, 0);
 
     struct pnt_normal *pn = NULL;
+    size_t point_idx = 0;
+    size_t index_idx = 0;
+    size_t normal_idx = 0;
     struct pnt_normal *pl = (struct pnt_normal *)pnts->point;
-    struct bu_list *vlfree = s->vlfree;
-    struct bu_list *vhead = &s->s_vlist;
+    if (!pl)
+	goto done;
+
+    for (BU_LIST_FOR(pn, pnt_normal, &(pl->l)))
+	sample_count++;
+
+    if (!sample_count)
+	goto done;
+
+    face_set->point_count = sample_count * 3;
+    face_set->normal_count = sample_count * 3;
+    face_set->index_count = sample_count * 4;
+    points = (point_t *)bu_calloc(face_set->point_count, sizeof(point_t),
+				  "sample point face-set points");
+    normals = (vect_t *)bu_calloc(face_set->normal_count, sizeof(vect_t),
+				  "sample point face-set normals");
+    indices = (int *)bu_calloc(face_set->index_count, sizeof(int),
+			       "sample point face-set indices");
+
     for (BU_LIST_FOR(pn, pnt_normal, &(pl->l))) {
 	vect_t v1pp, v2pp, v3pp = {0.0, 0.0, 0.0};
 	vect_t v1fp, v2fp, v3fp = {0.0, 0.0, 0.0};
@@ -159,24 +193,48 @@ rt_sample_pnts(struct bv_scene_obj *s, struct rt_db_internal *ip)
 	VADD2(v1pp, v1fp, pn->v);
 	VADD2(v2pp, v2fp, pn->v);
 	VADD2(v3pp, v3fp, pn->v);
-	/* Shaded */
-	BV_ADD_VLIST(vlfree, vhead, pn->n, BV_VLIST_TRI_START);
-	BV_ADD_VLIST(vlfree, vhead, v1pp, BV_VLIST_TRI_MOVE);
-	BV_ADD_VLIST(vlfree, vhead, v2pp, BV_VLIST_TRI_DRAW);
-	BV_ADD_VLIST(vlfree, vhead, v3pp, BV_VLIST_TRI_DRAW);
-	BV_ADD_VLIST(vlfree, vhead, v1pp, BV_VLIST_TRI_END);
+
+	VMOVE(points[point_idx], v1pp);
+	VMOVE(normals[normal_idx], pn->n);
+	normal_idx++;
+	indices[index_idx++] = (int)point_idx++;
+
+	VMOVE(points[point_idx], v2pp);
+	VMOVE(normals[normal_idx], pn->n);
+	normal_idx++;
+	indices[index_idx++] = (int)point_idx++;
+
+	VMOVE(points[point_idx], v3pp);
+	VMOVE(normals[normal_idx], pn->n);
+	normal_idx++;
+	indices[index_idx++] = (int)point_idx++;
+
+	indices[index_idx++] = -1;
     }
 
-    rt_db_free_internal(&internal);
+    face_set->points = points;
+    face_set->normals = normals;
+    face_set->indices = indices;
+    face_set->source_identity = (uint64_t)(uintptr_t)ip->idb_ptr;
+    face_set->geometry_revision++;
+    points = NULL;
+    normals = NULL;
+    indices = NULL;
 
+done:
+    if (points)
+	bu_free(points, "sample point face-set points");
+    if (normals)
+	bu_free(normals, "sample point face-set normals");
+    if (indices)
+	bu_free(indices, "sample point face-set indices");
+    rt_db_free_internal(&internal);
     if (ip->idb_type != ID_COMBINATION)
 	db_close(dbip);
 
-    // Update the bounding box
-    bv_scene_obj_bound(s, NULL);
-
-    return BRLCAD_OK;
+    return ret;
 }
+
 
 /*
  * Local Variables:
