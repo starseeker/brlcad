@@ -28,6 +28,8 @@
 #include "bu/vls.h"
 #include "ged.h"
 #include "./ged_private.h"
+#include "ged/event.h"
+#include "./ged_event_private.h"
 #include "./include/plugin.h"
 
 extern "C" void libged_init(void);
@@ -201,6 +203,8 @@ ged_exec(struct ged *gedp, int argc, const char *argv[])
 	return gedp->ged_results->ret;
     }
 
+    int event_batch_started = (ged_event_batch_begin(gedp) == GED_EVENT_OK);
+
     // Check for a pre-exec callback.
     bu_clbk_t f = NULL;
     void *d = NULL;
@@ -232,6 +236,17 @@ ged_exec(struct ged *gedp, int argc, const char *argv[])
 	if (cret != BRLCAD_OK) {
 	    bu_log("error running %s post-execution callback\n", cmdname.c_str());
 	    gedp->ged_results->ret = cret;
+	}
+    }
+
+    if (event_batch_started) {
+	struct ged_event_result events;
+	if (ged_event_batch_end(gedp, &events) != GED_EVENT_OK) {
+	    if (!events.diagnostic.empty())
+		bu_vls_printf(gedp->ged_result_str, "%s%s\n",
+		    bu_vls_strlen(gedp->ged_result_str) ? "\n" : "",
+		    events.diagnostic.c_str());
+	    gedp->ged_results->ret |= BRLCAD_ERROR;
 	}
     }
 

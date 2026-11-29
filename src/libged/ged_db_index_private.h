@@ -64,6 +64,9 @@ struct ged_db_index_change {
 typedef void (*ged_db_index_change_func_t)(struct ged *,
     const ged_db_index_change &, void *);
 
+/* Bulk edits suppress per-object notifications and require a full rebuild. */
+void ged_db_index_invalidate_private(struct ged *gedp);
+
 void ged_db_index_change_callback_set_private(struct ged *gedp,
     ged_db_index_change_func_t callback, void *data);
 

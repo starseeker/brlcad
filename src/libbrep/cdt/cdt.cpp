@@ -153,6 +153,8 @@ refine_triangulation(struct ON_Brep_CDT_State *s_cdt, cdt_mesh_t *fmesh,
     if (!s_cdt || !fmesh) return false;
 
     const auto time_limit_reached = [&]() {
+	if (cdt_cancelled(s_cdt))
+	    return true;
 	if (!s_cdt->face_deadline || bu_gettime() < s_cdt->face_deadline)
 	    return false;
 	const std::string message = "rigorous face triangulation exceeded its " +
@@ -1996,6 +1998,8 @@ validate_tessellation_input(struct ON_Brep_CDT_State *s_cdt,
 static bool
 initialize_tessellation(struct ON_Brep_CDT_State *s_cdt, bool try_invalid_brep)
 {
+    if (cdt_cancelled(s_cdt))
+	return false;
     // We may be changing the ON_Brep data, so work on a copy
     // rather than the original object
     s_cdt->brep = new ON_Brep(*s_cdt->orig_brep);
@@ -2087,16 +2091,22 @@ initialize_tessellation(struct ON_Brep_CDT_State *s_cdt, bool try_invalid_brep)
     // length, it is difficult to mesh them successfully.  Refine edges that
     // are close to other edges.
     refine_close_edges(s_cdt);
+    if (cdt_cancelled(s_cdt))
+	return false;
 
     // On to tolerance based splitting.  Process the non-linear edges first -
     // we will need information from them to handle the linear edges
     tol_curved_edges_split(s_cdt);
+    if (cdt_cancelled(s_cdt))
+	return false;
 
     // After the initial curve split, make another pass looking for curved
     // edges sharing a vertex.  We want larger curves to refine close to the
     // median segment length of the smaller ones, since this situation can be a
     // sign that the surface will generate small triangles near large ones.
     curved_edges_refine(s_cdt);
+    if (cdt_cancelled(s_cdt))
+	return false;
 
     // Now, process the linear edges
     char message[256] = {0};
@@ -2176,6 +2186,8 @@ static bool
 triangulate_face(struct ON_Brep_CDT_State *s_cdt, int face,
 	double relative_scale = 1.0)
 {
+    if (cdt_cancelled(s_cdt))
+	return false;
     const auto inconsistent = s_cdt->inconsistent_edge_faces.find(face);
     if (inconsistent != s_cdt->inconsistent_edge_faces.end()) {
 	const std::string message = "face pullback for closed B-Rep edge " +
@@ -2203,9 +2215,13 @@ triangulate_face(struct ON_Brep_CDT_State *s_cdt, int face,
 static void
 refine_failed_shared_chords(struct ON_Brep_CDT_State *s_cdt)
 {
+    if (cdt_cancelled(s_cdt))
+	return;
     size_t split_count = 0;
     for (int attempt = 0; attempt < CDT_MAX_CHART_REFINEMENT_ATTEMPTS;
 	    ++attempt) {
+	if (cdt_cancelled(s_cdt))
+	    return;
 	/* Both folded triangles and crossing constraints can be caused
 	 * by fixed boundary chords. Subdivide only implicated chords,
 	 * then rebuild both incident faces from the shared samples. */
@@ -2300,11 +2316,15 @@ static int
 triangulate_selected_faces(struct ON_Brep_CDT_State *s_cdt,
 	int face_cnt, int *faces, int &face_successes)
 {
+    if (cdt_cancelled(s_cdt))
+	return -1;
     const bool all_faces = !face_cnt || !faces;
     const int count = all_faces ? s_cdt->brep->m_F.Count() : face_cnt;
     const bool refine_shared = all_faces && !s_cdt->max_face_time_ms;
     s_cdt->defer_chart_cleanup = refine_shared;
     for (int i = 0; i < count; ++i) {
+	if (cdt_cancelled(s_cdt))
+	    return -1;
 	const int face = all_faces ? i : faces[i];
 	if (triangulate_face(s_cdt, face))
 	    ++face_successes;
@@ -2424,6 +2444,8 @@ uses_periodic_seam_chart(const struct ON_Brep_CDT_State *state, int face)
 static int
 certify_assembled_mesh(struct ON_Brep_CDT_State *s_cdt, int face_successes)
 {
+    if (cdt_cancelled(s_cdt))
+	return -1;
     cdt_mesh_output output;
     assembled_mesh_validation mesh_validation;
     size_t assembled_refinement_points = 0;
@@ -2436,6 +2458,8 @@ certify_assembled_mesh(struct ON_Brep_CDT_State *s_cdt, int face_successes)
     std::set<int> resampled;
     std::set<int> resampled_finer;
     while (true) {
+	if (cdt_cancelled(s_cdt))
+	    return -1;
 	if (!assemble_face_meshes(output, s_cdt)) {
 	    s_cdt->status = BREP_CDT_FAILED;
 	    cdt_diagnostic_set(s_cdt, BREP_CDT_RESULT_MESH_EXPORT_FAILED,
@@ -2614,16 +2638,24 @@ brep_cdt_tessellate(struct ON_Brep_CDT_State *s_cdt, int face_cnt,
     cdt_diagnostic_set(s_cdt, BREP_CDT_RESULT_INITIALIZATION_FAILED,
 	BREP_CDT_STAGE_INPUT, -1, 0, 0, "tessellation started");
 
-    if (!validate_tessellation_input(s_cdt, face_cnt, faces, try_invalid_brep) ||
-	!initialize_tessellation(s_cdt, try_invalid_brep))
-	return -1;
-
     int face_successes = 0;
-    const int result = triangulate_selected_faces(s_cdt, face_cnt, faces,
-	face_successes);
-    if (result)
-	return result;
-    return certify_assembled_mesh(s_cdt, face_successes);
+    int result = -1;
+    if (!cdt_cancelled(s_cdt) &&
+	validate_tessellation_input(s_cdt, face_cnt, faces, try_invalid_brep) &&
+	initialize_tessellation(s_cdt, try_invalid_brep)) {
+	result = triangulate_selected_faces(s_cdt, face_cnt, faces, face_successes);
+	if (!result)
+	    result = certify_assembled_mesh(s_cdt, face_successes);
+    }
+    if (cdt_cancelled(s_cdt)) {
+	s_cdt->certified.clear();
+	s_cdt->status = BREP_CDT_FAILED;
+	cdt_diagnostic_set(s_cdt, BREP_CDT_RESULT_CANCELLED,
+	    s_cdt->diagnostic.stage, -1, face_successes, 0,
+	    "tessellation cancelled");
+	return -1;
+    }
+    return result;
 }
 
 int
@@ -2849,6 +2881,9 @@ ON_Brep_CDT_Mesh(
 	*normals = NULL;
 	*ncnt = 0;
     }
+
+    if (s_cdt->diagnostic.result == BREP_CDT_RESULT_CANCELLED)
+	return -1;
 
     const bool full_mesh = !exp_face_cnt || !exp_faces;
     const bool no_normals = !face_normals && !fn_cnt && !normals && !ncnt;

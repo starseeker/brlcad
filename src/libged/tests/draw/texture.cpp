@@ -19,11 +19,12 @@
  */
 /** @file texture.cpp
  *
- * Exercise shaded BoT UVs through GED and the software OpenGL display manager.
+ * Exercise retained BoT UV seams, per-instance images, and database image updates.
  */
 
 #include "common.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <string>
 
@@ -32,16 +33,23 @@
 #include "bu/file.h"
 #include "bu/log.h"
 #include "bu/malloc.h"
-#include "bv/lod.h"
-#include "dm.h"
+#include "BObol/BDatabaseSource.h"
+#include "BObol/BDisplayEndpoint.h"
+#include "BObol/BViewController.h"
+#include "ged/display_obol_private.h"
+#include "ged/display.h"
+#include "ged/draw.h"
+#include "ged/event.h"
+#include "ged/view.h"
+#include "view_test_util.h"
+#include <Inventor/SoDB.h>
 #include "ged.h"
 #include "wdb.h"
 
-#include "ged/scene.h"
+
 
 static const int image_size = 192;
 static const fastf_t view_scale = 120.0;
-static const int coarse_face_count = 4;
 static const int source_face_count = 8;
 static const char *const mesh_name = "seam.s";
 
@@ -84,8 +92,8 @@ write_fixture(const char *path)
     if (!wdbp)
 	return false;
 
-    // Tiny faces precede the four coarse triangles in source order. At
-    // reduced detail the coarse triangles must still use their own UVs.
+    // Tiny faces precede the panels to expose any mismatch between source
+    // corner order and the triangles which cover the sampled pixels.
     const point_t vertices[] = {
 	{-66,-52,0}, {-65.98,-52,0}, {-66,-51.98,0},
 	{-63,-52,0}, {-62.98,-52,0}, {-63,-51.98,0},
@@ -129,17 +137,7 @@ struct sample {
 };
 
 static bool
-draw_frame(struct bview *view)
-{
-    struct dm *display = (struct dm *)view->dmp;
-    if (dm_draw_begin(display) != BRLCAD_OK)
-	return false;
-    dm_draw_objs(view, NULL, NULL);
-    return dm_draw_end(display) == BRLCAD_OK;
-}
-
-static bool
-check_frame(struct bview *view, const char *stage, bool image_updated = false)
+check_frame(struct ged *gedp, struct ged_view_context *view, const char *stage, bool image_updated = false, const unsigned char *left_color = NULL)
 {
     const sample samples[] = {
 	{-72, -32, {255, 0, 0}},
@@ -149,12 +147,24 @@ check_frame(struct bview *view, const char *stage, bool image_updated = false)
 	{ 70,   8, {0, 255, 255}},
 	{-20,  64, {255, 128, 32}}
     };
-    struct dm *display = (struct dm *)view->dmp;
-    if (!draw_frame(view))
+    mat_t identity;
+    MAT_IDN(identity);
+    bv_scale_set(DRAW_TEST_BV(view), view_scale);
+    bv_rotation_set(DRAW_TEST_BV(view), identity);
+    bv_center_mat_set(DRAW_TEST_BV(view), identity);
+    if (!draw_test_obol_progressive_drain(gedp, view, 2000, 1))
 	return false;
+    auto *controller = static_cast<BObolViewController *>(
+	bobol_display_endpoint_controller(ged_view_context_obol_endpoint_get(view)));
+    if (!controller || !controller->syncCameraFromViewContext(view))
+	return false;
+    controller->setLightingEnabled(FALSE);
+    static SoDB::ContextManager *manager = SoDB::createOSMesaContextManager();
     unsigned char *pixels = NULL;
-    if (dm_get_display_image(display, &pixels, 0, 0) != BRLCAD_OK || !pixels)
+    const SbColor black(0.0f, 0.0f, 0.0f);
+    if (controller->renderToImage(&pixels, 0, 0, &black, manager, NULL) != BRLCAD_OK || !pixels)
 	return false;
+    controller->noteFramePresented();
 
     bool ok = true;
     for (size_t i = 0; i < sizeof(samples)/sizeof(samples[0]); i++) {
@@ -162,8 +172,18 @@ check_frame(struct bview *view, const char *stage, bool image_updated = false)
 	const int x = (int)((s.x / view_scale + 1.0) * image_size / 2);
 	const int y = (int)((s.y / view_scale + 1.0) * image_size / 2);
 	const unsigned char *actual = &pixels[(y * image_size + x) * 3];
+	unsigned char normalized[3];
+	if ((i == sizeof(samples)/sizeof(samples[0]) - 1 || (left_color && i < 3)) && actual[0]) {
+	    // The untextured control follows the view's lighting policy.
+	    for (int channel = 0; channel < 3; ++channel)
+		normalized[channel] = static_cast<unsigned char>(
+		    std::min(255, 255 * static_cast<int>(actual[channel]) / actual[0]));
+	    actual = normalized;
+	}
 	const unsigned char *expected = s.rgb;
-	if (image_updated && i < 3) {
+	if (left_color && i < 3) {
+	    expected = left_color;
+	} else if (image_updated && i < 3) {
 	    const int texels[] = {0, 3, 5};
 	    expected = &image_b[texels[i]*3];
 	}
@@ -183,70 +203,6 @@ check_frame(struct bview *view, const char *stage, bool image_updated = false)
     return ok;
 }
 
-static struct bv_scene_obj *
-local_object(struct bview *view, const char *path)
-{
-    return bv_obj_for_view(bv_find_obj(view, path), view);
-}
-
-static bool
-check_lod(struct bview *view, int expected_faces, bool simplified)
-{
-    auto *local = local_object(view, "left.r/seam.s");
-    auto *lod = local ? (struct bv_mesh_lod *)local->draw_data : NULL;
-    if (!lod || lod->fcnt != expected_faces || (lod->face_sources != NULL) != simplified) {
-	bu_log("Expected %d %s faces, got %d\n", expected_faces,
-	    simplified ? "simplified" : "full-detail", lod ? lod->fcnt : -1);
-	return false;
-    }
-    if (simplified) {
-	for (int i = 0; i < lod->fcnt; i++) {
-	    if (lod->face_sources[i] < source_face_count - coarse_face_count) {
-		bu_log("Coarse triangle mapped to a discarded source face\n");
-		return false;
-	    }
-	}
-    }
-    return true;
-}
-
-static bool
-check_uv_fit(struct bview *view)
-{
-    auto *local = local_object(view, "left.r/seam.s");
-    auto *lod = local ? (struct bv_mesh_lod *)local->draw_data : NULL;
-    const point2d_t *uvs = bv_mesh_lod_snapped_uvs(lod);
-    if (!uvs)
-	return false;
-
-    // For both coplanar panels, V is a linear function of Y. Equal
-    // positions at the seam are mapped to different image columns.
-    const fastf_t panel_bottom = -36.0;
-    const fastf_t panel_height = 48.0;
-    const fastf_t bottom_v = 0.25;
-    const fastf_t uv_height = 0.5;
-    const fastf_t uv_tolerance = 1.0e-12;
-    bool moved = false;
-    for (int f = 0; f < lod->fcnt; f++) {
-	for (int j = 0; j < 3; j++) {
-	    const size_t corner = (size_t)f * 3 + j;
-	    const int uv_index = lod->face_uvs[(size_t)lod->face_sources[f] * 3 + j];
-	    const fastf_t *original = lod->uvs[uv_index];
-	    const fastf_t y = lod->points[lod->faces[corner]][Y];
-	    const fastf_t expected_v = bottom_v + uv_height * (y - panel_bottom) / panel_height;
-	    if (!NEAR_EQUAL(uvs[corner][X], original[X], uv_tolerance) ||
-		!NEAR_EQUAL(uvs[corner][Y], expected_v, uv_tolerance)) {
-		bu_log("Snapped UV failed to preserve an image column or the planar texture mapping\n");
-		return false;
-	    }
-	    moved |= !NEAR_EQUAL(uvs[corner][Y], original[Y], uv_tolerance);
-	}
-    }
-    if (!moved)
-	bu_log("UV fit did not compensate for snapping\n");
-    return moved;
-}
-
 int
 main(int argc, char **argv)
 {
@@ -254,138 +210,77 @@ main(int argc, char **argv)
     if (argc != 1)
 	return 1;
     char path[MAXPATHLEN] = {};
-    FILE *tmp = bu_temp_file(path, MAXPATHLEN);
-    if (!tmp)
+    FILE *temporary = bu_temp_file(path, sizeof(path));
+    if (!temporary)
 	return 1;
-    std::fclose(tmp);
-    const std::string cache = std::string(path) + ".cache";
-    bu_mkdir(cache.c_str());
-    bu_setenv("BU_DIR_CACHE", cache.c_str(), 1);
-    bu_setenv("DM_SWRAST", "1", 1);
+    std::fclose(temporary);
     if (!write_fixture(path))
 	bu_exit(EXIT_FAILURE, "Could not write the texture fixture\n");
-
     struct ged *gedp = ged_open("db", path, 1);
     if (!gedp)
 	bu_exit(EXIT_FAILURE, "Could not open the texture fixture\n");
-    (void)ged_scene_initialize(gedp);
-    gedp->new_cmd_forms = 1;
-    gedp->ged_lod = bv_mesh_lod_context_create(path);
-
-    const char *attach[] = {"dm", "attach", "swrast", "SW"};
-    if (ged_exec_dm(gedp, 4, attach) != BRLCAD_OK)
-	bu_exit(EXIT_FAILURE, "Could not open swrast: %s\n", bu_vls_cstr(gedp->ged_result_str));
-    struct bview *view = gedp->ged_gvp;
-    struct dm *display = (struct dm *)view->dmp;
-    view->gv_width = view->gv_height = image_size;
-    dm_set_width(display, image_size);
-    dm_set_height(display, image_size);
-    dm_configure_win(display, 0);
-    dm_set_zbuffer(display, 1);
-    dm_set_light(display, 0);
-    fastf_t bounds[6] = {-1, 1, -1, 1, -100, 100};
-    dm_set_win_bounds(display, bounds);
-    dm_set_vp(display, &view->gv_scale);
-
+    struct ged_view_context *view = ged_view_active_ctx(gedp);
+    if (draw_test_obol_view_init(gedp, view, image_size, image_size) != BRLCAD_OK)
+	bu_exit(EXIT_FAILURE, "Could not initialize the retained view\n");
+    mat_t identity;
+    MAT_IDN(identity);
+    bv_scale_set(DRAW_TEST_BV(view), view_scale);
+    bv_rotation_set(DRAW_TEST_BV(view), identity);
+    bv_center_mat_set(DRAW_TEST_BV(view), identity);
     const char *draw[] = {"draw", "-m1", "left.r", "right.r", "plain.r"};
     if (ged_exec_draw(gedp, 5, draw) != BRLCAD_OK)
-	bu_exit(EXIT_FAILURE, "Could not draw the texture fixture\n");
-    view->gv_scale = view_scale;
-    view->gv_size = 2 * view_scale;
-    MAT_IDN(view->gv_rotation);
-    MAT_IDN(view->gv_center);
-    bv_update(view);
-
-    bool ok = check_frame(view, "Full detail");
+	bu_exit(EXIT_FAILURE, "Could not draw the texture fixture: %s\n",
+	    bu_vls_cstr(gedp->ged_result_str));
+    bool ok = check_frame(gedp, view, "Full detail");
+    ok = check_frame(gedp, view, "Retained repeat") && ok;
     const char *enable[] = {"view", "lod", "mesh", "1"};
     const char *disable[] = {"view", "lod", "mesh", "0"};
-    const char *error_off[] = {"view", "lod", "texture_error", "0"};
-    const char *error_default[] = {"view", "lod", "texture_error", "2"};
-    const char *error_query[] = {"view", "lod", "texture_error"};
-    const char *error_invalid[] = {"view", "lod", "texture_error", "nan"};
-    ok &= ged_exec_view(gedp, 3, error_query) == BRLCAD_OK &&
-	EQUAL(atof(bu_vls_cstr(gedp->ged_result_str)), BV_LOD_TEXTURE_ERROR_DEFAULT);
-    ok &= ged_exec_view(gedp, 4, error_invalid) == BRLCAD_ERROR;
-    ok &= ged_exec_view(gedp, 4, error_off) == BRLCAD_OK;
-    const fastf_t coarse_scale = 0.8;
-    view->gv_s->lod_scale = coarse_scale;
-    ok &= ged_exec_view(gedp, 4, enable) == BRLCAD_OK;
-    ok &= check_frame(view, "LoD");
-    ok &= check_lod(view, coarse_face_count, true);
-    ok &= check_uv_fit(view);
-    ok &= check_frame(view, "Cached display list");
+    const char *threshold[] = {"view", "lod", "bot_threshold", "1"};
+    ok = ged_exec_view(gedp, 4, threshold) == BRLCAD_OK && ok;
+    ok = ged_exec_view(gedp, 4, enable) == BRLCAD_OK && ok;
+    ok = check_frame(gedp, view, "Mesh LoD enabled") && ok;
 
-    const fastf_t fine_scale = 2.0;
-    view->gv_s->lod_scale = fine_scale;
-    ok &= check_frame(view, "LoD full-detail transition");
-    ok &= check_lod(view, source_face_count, false);
-    view->gv_s->lod_scale = coarse_scale;
-    ok &= check_frame(view, "LoD after returning from full detail");
-    ok &= check_lod(view, coarse_face_count, true);
-
-    // Rewrite the image without changing geometry or the material string.
-    auto *wdbp = wdb_dbopen(gedp->dbip, RT_WDB_TYPE_DB_DEFAULT);
-    ok &= write_image(wdbp, "image_a", image_b);
-    (void)ged_db_change_update(gedp);
-    ok &= check_frame(view, "Updated image with cached geometry", true);
-
-    ok &= ged_exec_view(gedp, 4, disable) == BRLCAD_OK;
-    ok &= check_frame(view, "LoD disabled", true);
-    ok &= ged_exec_view(gedp, 4, enable) == BRLCAD_OK;
-    ok &= check_frame(view, "LoD from disk cache", true);
-    ok &= check_lod(view, coarse_face_count, true);
-
-    // Exercise regeneration after the renderer releases CPU mesh data.
-    auto *local = local_object(view, "left.r/seam.s");
-    if (local) {
-	bv_mesh_lod_memshrink(local);
-	bv_obj_stale(local);
-	ok &= check_frame(view, "LoD after releasing mesh buffers", true);
-	ok &= check_lod(view, coarse_face_count, true);
-    } else {
-	ok = false;
-    }
-
-    // A coarser requested level exceeds the pixel budget for the textured
-    // instance. Switching the limit on and off must refine and restore it.
-    const fastf_t aggressive_scale = 0.4;
-    view->gv_s->lod_scale = aggressive_scale;
-    ok &= draw_frame(view);
-    auto *plain = local_object(view, "plain.r/seam.s");
-    const int coarse_level = bv_mesh_lod_level(local, -1, 0);
-    const int plain_level = bv_mesh_lod_level(plain, -1, 0);
-    ok &= ged_exec_view(gedp, 4, error_default) == BRLCAD_OK;
-    ok &= check_frame(view, "With texture error limit", true);
-    if (coarse_level < 0 || bv_mesh_lod_level(local, -1, 0) <= coarse_level ||
-	plain_level < 0 || bv_mesh_lod_level(plain, -1, 0) != plain_level) {
-	bu_log("The pixel budget should refine only the textured instance\n");
-	ok = false;
-    }
-    ok &= ged_exec_view(gedp, 4, error_off) == BRLCAD_OK;
-    ok &= draw_frame(view);
-    ok &= bv_mesh_lod_level(local, -1, 0) == coarse_level;
-    view->gv_s->lod_scale = coarse_scale;
+    auto *database = wdb_dbopen(gedp->dbip, RT_WDB_TYPE_DB_DEFAULT);
+    ok = write_image(database, "image_a", image_b) && ok;
+    ok = ged_event_notify_object_modified(gedp, "image_a", 1, NULL) >= 0 && ok;
+    ok = check_frame(gedp, view, "Updated image with retained geometry", true) && ok;
+    ok = write_image(database, "image_a", image_a) && ok;
+    ok = ged_event_notify_object_modified(gedp, "image_a", 1, NULL) >= 0 && ok;
+    ok = check_frame(gedp, view, "Second image update") && ok;
+    const char *remove_image[] = {"kill", "image_a"};
+    ok = ged_exec_kill(gedp, 2, remove_image) == BRLCAD_OK && ok;
+    const unsigned char fallback[] = {255, 0, 0};
+    ok = check_frame(gedp, view, "Missing image fallback", false, fallback) && ok;
+    ok = write_image(database, "image_a", image_b) && ok;
+    ok = ged_event_notify_object_added(gedp, "image_a", NULL) >= 0 && ok;
+    ok = check_frame(gedp, view, "Restored image", true) && ok;
+    ok = ged_exec_view(gedp, 4, disable) == BRLCAD_OK && ok;
+    ok = check_frame(gedp, view, "Mesh LoD disabled", true) && ok;
 
     const char *zap[] = {"zap"};
-    ged_exec_zap(gedp, 1, zap);
-    const char *draw_all_shaded[] = {"draw", "-m2", "-R", "left.r", "right.r", "plain.r"};
-    ok &= ged_exec_draw(gedp, 6, draw_all_shaded) == BRLCAD_OK;
-    ok &= check_frame(view, "LoD in all-shaded mode", true);
-    ok &= check_lod(view, coarse_face_count, true);
-    ged_exec_zap(gedp, 1, zap);
-    view->dmp = NULL;
-    dm_close(display);
+    ok = ged_exec_zap(gedp, 1, zap) == BRLCAD_OK && ok;
+    const char *shaded[] = {"draw", "-m2", "left.r", "right.r", "plain.r"};
+    ok = ged_exec_draw(gedp, 5, shaded) == BRLCAD_OK && ok;
+    ok = check_frame(gedp, view, "All shaded", true) && ok;
+    const unsigned char orange[] = {255, 128, 32};
+    const char *override_color[] = {"draw", "-m2", "-C", "255/128/32", "left.r"};
+    ok = ged_exec_draw(gedp, 5, override_color) == BRLCAD_OK && ok;
+    ok = check_frame(gedp, view, "Color override", true, orange) && ok;
+    ok = ged_exec_zap(gedp, 1, zap) == BRLCAD_OK && ok;
+    ok = ged_exec_draw(gedp, 5, shaded) == BRLCAD_OK && ok;
+    ok = check_frame(gedp, view, "Texture after redraw", true) && ok;
     ged_close(gedp);
     bu_file_delete(path);
-    bu_dirclear(cache.c_str());
     return ok ? 0 : 1;
 }
 
-// Local Variables:
-// tab-width: 8
-// mode: C++
-// c-basic-offset: 4
-// indent-tabs-mode: t
-// c-file-style: "stroustrup"
-// End:
-// ex: shiftwidth=4 tabstop=8
+/*
+ * Local Variables:
+ * mode: C++
+ * tab-width: 8
+ * c-basic-offset: 4
+ * indent-tabs-mode: t
+ * c-file-style: "stroustrup"
+ * End:
+ * ex: shiftwidth=4 tabstop=8
+ */

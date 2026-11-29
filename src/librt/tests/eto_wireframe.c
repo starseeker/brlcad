@@ -4,7 +4,7 @@
  * Copyright (c) 2026 United States Government as represented by
  * the U.S. Army Research Laboratory.
  */
-/* Exercise ETO plots with parallel cross-section and normal vectors. */
+/* Exercise numerically delicate ETO renderer-facing line providers. */
 
 #include "common.h"
 
@@ -16,38 +16,49 @@
 #include <string.h>
 
 static int
-check_plot(struct rt_db_internal *intern, const struct bg_tess_tol *ttol,
-	const struct bn_tol *tol, struct bview *view, fastf_t size)
+line_set_is_finite(const struct rt_primitive_lod_realization *realization)
 {
-    struct bu_list vhead;
-    struct bv_vlist *vp;
-    int failed = 0;
-    BU_LIST_INIT(&vhead);
-    int result = view ?
-	intern->idb_meth->ft_adaptive_plot(&vhead, intern, tol, view, size) :
-	intern->idb_meth->ft_plot(&vhead, intern, ttol, tol, NULL);
-    if (result != BRLCAD_OK || BU_LIST_IS_EMPTY(&vhead))
-	failed = 1;
-    for (BU_LIST_FOR(vp, bv_vlist, &vhead)) {
-	for (size_t i = 0; i < vp->nused; i++) {
-	    if (!isfinite(vp->pt[i][X]) || !isfinite(vp->pt[i][Y]) ||
-		!isfinite(vp->pt[i][Z]))
-		failed = 1;
-	}
-    }
-    BV_FREE_VLIST(&rt_vlfree, &vhead);
-    return failed;
+    if (!realization || !realization->has_line_set ||
+	!realization->line_points || !realization->line_count)
+	return 0;
+    for (size_t i = 0; i < realization->line_count; i++)
+	if (!isfinite(realization->line_points[i][X]) ||
+	    !isfinite(realization->line_points[i][Y]) ||
+	    !isfinite(realization->line_points[i][Z]))
+	    return 0;
+    return 1;
 }
 
-int
-main(int UNUSED(argc), const char **argv)
+static void
+report_line_set(const char *label, int result,
+	const struct rt_primitive_lod_realization *realization)
+{
+    bu_log("%s result=%d has=%d count=%zu points=%p\n", label, result,
+	realization->has_line_set, realization->line_count,
+	(void *)realization->line_points);
+    for (size_t i = 0; i < realization->line_count; i++) {
+	if (!isfinite(realization->line_points[i][X]) ||
+	    !isfinite(realization->line_points[i][Y]) ||
+	    !isfinite(realization->line_points[i][Z])) {
+	    bu_log("%s first non-finite point %zu: %g %g %g\n", label, i,
+		realization->line_points[i][X], realization->line_points[i][Y],
+		realization->line_points[i][Z]);
+	    break;
+	}
+    }
+}
+
+static int
+check_parallel_axis_eto(void)
 {
     struct rt_eto_internal eto;
     struct rt_db_internal intern;
+    struct rt_primitive_lod_realization realization;
     struct bg_tess_tol ttol = BG_TESS_TOL_INIT_ZERO;
     struct bn_tol tol = BN_TOL_INIT_TOL;
-    struct bview view;
-    bu_setprogname(argv[0]);
+    struct bv_view_info view = BV_VIEW_INFO_INIT;
+    int failed = 0;
+
     memset(&eto, 0, sizeof(eto));
     eto.eto_magic = RT_ETO_INTERNAL_MAGIC;
     VSET(eto.eto_V, 0.0, 0.0, 25.0);
@@ -62,12 +73,37 @@ main(int UNUSED(argc), const char **argv)
     intern.idb_ptr = &eto;
     ttol.rel = 0.01;
 
+    memset(&realization, 0, sizeof(realization));
+    int result = intern.idb_meth->ft_wireframe_line_set ?
+	intern.idb_meth->ft_wireframe_line_set(&realization, &intern, &ttol,
+	    &tol) : BRLCAD_ERROR;
+    if (result != BRLCAD_OK || !line_set_is_finite(&realization)) {
+	bu_log("ETO standard wireframe line set was invalid\n");
+	report_line_set("standard", result, &realization);
+	failed = 1;
+    }
+    rt_primitive_lod_realization_free(&realization);
 
-    bv_init(&view, NULL);
-    fastf_t size = 2.0 * (eto.eto_r + MAGNITUDE(eto.eto_C));
-    int failed = check_plot(&intern, &ttol, &tol, NULL, size) |
-	check_plot(&intern, &ttol, &tol, &view, size);
-    bv_free(&view);
-    bu_avs_free(&intern.idb_avs);
+    memset(&realization, 0, sizeof(realization));
+    result = intern.idb_meth->ft_lod_realize ?
+	intern.idb_meth->ft_lod_realize(&realization, &intern, &tol, &view,
+	    2.0 * (eto.eto_r + MAGNITUDE(eto.eto_C))) : BRLCAD_ERROR;
+    if (result != BRLCAD_OK || !line_set_is_finite(&realization)) {
+	bu_log("ETO LoD wireframe line set was invalid\n");
+	report_line_set("LoD", result, &realization);
+	failed = 1;
+    }
+    rt_primitive_lod_realization_free(&realization);
     return failed;
+}
+
+int
+main(int UNUSED(argc), const char **argv)
+{
+    bu_setprogname(argv[0]);
+    if (check_parallel_axis_eto()) {
+	bu_log("ETO parallel-axis wireframe realization failed\n");
+	return 1;
+    }
+    return 0;
 }

@@ -165,7 +165,7 @@
 
 #include "brlcad_ident.h"
 
-#include "dm.h"
+#include "imgstream/fb_compat.h"
 #include "tile.h"
 
 
@@ -205,6 +205,7 @@ asf::auto_release_ptr<asr::Project> project_ptr;
 
 extern "C" {
     FILE* outfp = NULL;
+    int rt_fb_output_enabled = 1;
     extern char* framebuffer;
     extern char* outputfile;
     extern char** objv;
@@ -1127,7 +1128,7 @@ build_project(const char* file)
 }
 
 
-static struct fb *
+static imgstream_fb_t *
 fb_setup()
 {
     // Keep small MGED-invoked renders large enough to see with integer zoom.
@@ -1137,27 +1138,27 @@ fb_setup()
     const size_t max_dimension = static_cast<size_t>(std::numeric_limits<int>::max());
     if (!width || !height || fb_width > max_dimension || fb_height > max_dimension) {
 	bu_log("art: image dimensions exceed framebuffer limits\n");
-	return FB_NULL;
+	return NULL;
     }
-    struct fb *fbp = fb_open(framebuffer, static_cast<int>(fb_width), static_cast<int>(fb_height));
+    imgstream_fb_t *fbp = imgstream_fb_open(framebuffer, fb_width, fb_height);
     if (!fbp) {
 	bu_log("art: cannot open framebuffer\n");
-	return FB_NULL;
+	return NULL;
     }
-    const int actual_width = fb_getwidth(fbp);
-    const int actual_height = fb_getheight(fbp);
-    if (actual_width <= 0 || actual_height <= 0 ||
-	static_cast<size_t>(actual_width) < width || static_cast<size_t>(actual_height) < height) {
+    const size_t actual_width = imgstream_fb_width(fbp);
+    const size_t actual_height = imgstream_fb_height(fbp);
+    if (!actual_width || !actual_height ||
+	actual_width < width || actual_height < height) {
 	bu_log("art: framebuffer is smaller than the requested image\n");
-	fb_close(fbp);
-	return FB_NULL;
+	imgstream_fb_close_checked(fbp);
+	return NULL;
     }
-    const int zoom = static_cast<int>(std::min(static_cast<size_t>(actual_width) / width,
-	static_cast<size_t>(actual_height) / height));
-    if (fb_view(fbp, static_cast<int>(width / 2), static_cast<int>(height / 2), zoom, zoom) < 0) {
+    const int zoom = static_cast<int>(std::min(actual_width / width,
+	actual_height / height));
+    if (imgstream_fb_view(fbp, static_cast<int>(width / 2), static_cast<int>(height / 2), zoom, zoom) < 0) {
 	bu_log("art: could not configure framebuffer view\n");
-	fb_close(fbp);
-	return FB_NULL;
+	imgstream_fb_close_checked(fbp);
+	return NULL;
     }
     return fbp;
 }
@@ -1314,7 +1315,7 @@ art_render_image(asr::Project& project, ArtTileCallback* callback = nullptr)
 static bool
 art_display_project(asr::Project& project)
 {
-    struct fb *fbp = framebuffer ? fb_setup() : FB_NULL;
+    imgstream_fb_t *fbp = framebuffer ? fb_setup() : NULL;
     if (framebuffer && !fbp)
 	return false;
     ArtTileCallback callback(fbp);

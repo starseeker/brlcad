@@ -39,7 +39,6 @@
 
 #include "bu/cv.h"
 #include "bu/opt.h"
-#include "bu/str.h"
 #include "vmath.h"
 
 #include "bn.h"
@@ -47,6 +46,7 @@
 #include "nmg.h"
 #include "rt/geom.h"
 #include "raytrace.h"
+#include "rt/vlist.h"
 #include "wdb.h"
 #include "../../librt_private.h"
 
@@ -1868,7 +1868,6 @@ pipe_bend_segments(
 static int
 pipe_connecting_arcs(
     struct rt_pipe_internal *pipeobj,
-    struct bu_list *vhead,
     fastf_t curve_scale,
     fastf_t s_size
     )
@@ -1878,7 +1877,6 @@ pipe_connecting_arcs(
     fastf_t avg_diameter, avg_circumference;
 
     RT_PIPE_CK_MAGIC(pipeobj);
-    BU_CK_LIST_HEAD(vhead);
 
     cur_seg = pipe_seg_first(pipeobj);
     if (cur_seg == NULL) {
@@ -1924,13 +1922,75 @@ pipe_connecting_arcs(
 }
 
 
+struct pipe_line_sink {
+    struct bu_list *vlfree;
+    struct bu_list *vhead;
+    struct rt_primitive_lod_realization *realization;
+    int ok;
+};
+
+
+static void
+pipe_line_sink_append(struct pipe_line_sink *sink, const point_t p, int command)
+{
+    if (!sink || !sink->ok)
+	return;
+
+    if (sink->realization) {
+	if (!primitive_lod_line_set_append(sink->realization, p, command))
+	    sink->ok = 0;
+	return;
+    }
+
+    if (!sink->vlfree || !sink->vhead) {
+	sink->ok = 0;
+	return;
+    }
+
+    if (command == RT_PRIMITIVE_LINE_MOVE) {
+	RT_ADD_VLIST(sink->vlfree, sink->vhead, p, RT_VLIST_LINE_MOVE);
+    } else if (command == RT_PRIMITIVE_LINE_DRAW) {
+	RT_ADD_VLIST(sink->vlfree, sink->vhead, p, RT_VLIST_LINE_DRAW);
+    } else {
+	sink->ok = 0;
+    }
+}
+
+
+static void
+pipe_line_sink_append_ellipse(
+    struct pipe_line_sink *sink,
+    const point_t center,
+    const vect_t axis_a,
+    const vect_t axis_b,
+    int num_segments)
+{
+    if (!sink || !sink->ok)
+	return;
+
+    if (sink->realization) {
+	if (!primitive_lod_append_ellipse(sink->realization, center, axis_a,
+		axis_b, num_segments))
+	    sink->ok = 0;
+	return;
+    }
+
+    if (!sink->vlfree || !sink->vhead) {
+	sink->ok = 0;
+	return;
+    }
+
+    plot_ellipse(sink->vlfree, sink->vhead, center, axis_a, axis_b,
+	    num_segments);
+}
+
+
 /**
  * Draw a pipe circle using a given number of segments.
  */
 static void
 draw_pipe_circle(
-    struct bu_list *vlfree,
-    struct bu_list *vhead,
+    struct pipe_line_sink *sink,
     const struct pipe_circle *circle,
     int num_segments)
 {
@@ -1939,7 +1999,8 @@ draw_pipe_circle(
     VSCALE(axis_a, circle->orient.v1, circle->radius);
     VSCALE(axis_b, circle->orient.v2, circle->radius);
 
-    plot_ellipse(vlfree, vhead, circle->center, axis_a, axis_b, num_segments);
+    pipe_line_sink_append_ellipse(sink, circle->center, axis_a, axis_b,
+	    num_segments);
 }
 
 
@@ -1949,8 +2010,7 @@ draw_pipe_circle(
  */
 static void
 draw_pipe_parallel_circle_connections(
-    struct bu_list *vlfree,
-    struct bu_list *vhead,
+    struct pipe_line_sink *sink,
     const struct pipe_circle *start,
     const struct pipe_circle *end,
     int num_lines)
@@ -1959,8 +2019,6 @@ draw_pipe_parallel_circle_connections(
     point_t pt;
     fastf_t radian, radian_step;
     vect_t start_a, start_b, end_a, end_b;
-
-    BU_CK_LIST_HEAD(vhead);
 
     radian_step = M_2PI / num_lines;
 
@@ -1972,10 +2030,10 @@ draw_pipe_parallel_circle_connections(
     radian = 0.0;
     for (i = 0; i < num_lines; ++i) {
 	ellipse_point_at_radian(pt, start->center, start_a, start_b, radian);
-	BV_ADD_VLIST(vlfree, vhead, pt, BV_VLIST_LINE_MOVE);
+	pipe_line_sink_append(sink, pt, RT_PRIMITIVE_LINE_MOVE);
 
 	ellipse_point_at_radian(pt, end->center, end_a, end_b, radian);
-	BV_ADD_VLIST(vlfree, vhead, pt, BV_VLIST_LINE_DRAW);
+	pipe_line_sink_append(sink, pt, RT_PRIMITIVE_LINE_DRAW);
 
 	radian += radian_step;
     }
@@ -1984,8 +2042,7 @@ draw_pipe_parallel_circle_connections(
 
 static void
 draw_pipe_connect_points_linearly(
-    struct bu_list *vlfree,
-    struct bu_list *vhead,
+    struct pipe_line_sink *sink,
     const struct wdb_pipe_pnt *startpt,
     const struct wdb_pipe_pnt *endpt,
     const struct pipe_orientation *orient,
@@ -2001,14 +2058,14 @@ draw_pipe_connect_points_linearly(
     /* connect outer circles */
     start_circle.radius = startpt->pp_od / 2.0;
     end_circle.radius = endpt->pp_od / 2.0;
-    draw_pipe_parallel_circle_connections(vlfree, vhead, &start_circle, &end_circle,
+    draw_pipe_parallel_circle_connections(sink, &start_circle, &end_circle,
 					  num_connections);
 
     /* connect inner circles */
     if (startpt->pp_id > 0.0 && endpt->pp_id > 0.0) {
 	start_circle.radius = startpt->pp_id / 2.0;
 	end_circle.radius = endpt->pp_id / 2.0;
-	draw_pipe_parallel_circle_connections(vlfree, vhead, &start_circle, &end_circle,
+	draw_pipe_parallel_circle_connections(sink, &start_circle, &end_circle,
 					      num_connections);
     }
 }
@@ -2016,8 +2073,7 @@ draw_pipe_connect_points_linearly(
 
 static void
 draw_pipe_linear_seg(
-    struct bu_list *vlfree,
-    struct bu_list *vhead,
+    struct pipe_line_sink *sink,
     struct pipe_segment *seg)
 {
     struct wdb_pipe_pnt startpt, endpt;
@@ -2026,7 +2082,7 @@ draw_pipe_linear_seg(
     startpt = *BU_LIST_PREV(wdb_pipe_pnt, &seg->cur->l);
     VMOVE(startpt.pp_coord, seg->last_drawn);
 
-    draw_pipe_connect_points_linearly(vlfree, vhead, &startpt, &endpt, &seg->orient,
+    draw_pipe_connect_points_linearly(sink, &startpt, &endpt, &seg->orient,
 				      seg->connecting_arcs);
 
     VMOVE(seg->last_drawn, endpt.pp_coord);
@@ -2039,8 +2095,7 @@ draw_pipe_linear_seg(
  */
 static void
 draw_pipe_arc(
-    struct bu_list *vlfree,
-    struct bu_list *vhead,
+    struct pipe_line_sink *sink,
     struct pipe_circle arc_circle,
     const point_t arc_end,
     int num_segments)
@@ -2049,8 +2104,6 @@ draw_pipe_arc(
     point_t pt;
     vect_t center_to_start, center_to_end, axis_a, axis_b;
     fastf_t radians_from_start_to_end, radian, radian_step;
-
-    BU_CK_LIST_HEAD(vhead);
 
     VSCALE(axis_a, arc_circle.orient.v1, arc_circle.radius);
     VSCALE(axis_b, arc_circle.orient.v2, arc_circle.radius);
@@ -2062,12 +2115,12 @@ draw_pipe_arc(
     radian_step = radians_from_start_to_end / num_segments;
 
     ellipse_point_at_radian(pt, arc_circle.center, axis_a, axis_b, 0.0);
-    BV_ADD_VLIST(vlfree, vhead, pt, BV_VLIST_LINE_MOVE);
+    pipe_line_sink_append(sink, pt, RT_PRIMITIVE_LINE_MOVE);
 
     radian = radian_step;
     for (i = 0; i < num_segments; ++i) {
 	ellipse_point_at_radian(pt, arc_circle.center, axis_a, axis_b, radian);
-	BV_ADD_VLIST(vlfree, vhead, pt, BV_VLIST_LINE_DRAW);
+	pipe_line_sink_append(sink, pt, RT_PRIMITIVE_LINE_DRAW);
 
 	radian += radian_step;
     }
@@ -2109,8 +2162,7 @@ pipe_seg_bend(struct pipe_bend *out_bend, const struct pipe_segment *seg)
 
 static struct pipe_orientation
 draw_pipe_connect_circular_segs(
-    struct bu_list *vlfree,
-    struct bu_list *vhead,
+    struct pipe_line_sink *sink,
     const struct pipe_bend *bend,
     int num_arcs,
     int segs_per_arc)
@@ -2123,8 +2175,6 @@ draw_pipe_connect_circular_segs(
     vect_t bend_norm, center_to_start;
     vect_t pipe_axis_a, pipe_axis_b, pipe_r, end_pipe_r;
     fastf_t pipe_radius, bend_circle_offset, radian_step, radian;
-
-    BU_CK_LIST_HEAD(vhead);
 
     /* short names */
     VMOVE(bend_center, bend->bend_circle.center);
@@ -2170,7 +2220,7 @@ draw_pipe_connect_circular_segs(
 	VADD2(arc_end, bend_end, end_pipe_r);
 	VSUB2(center_to_start, arc_start, arc_circle.center);
 	arc_circle.radius = MAGNITUDE(center_to_start);
-	draw_pipe_arc(vlfree, vhead, arc_circle, arc_end, segs_per_arc);
+	draw_pipe_arc(sink, arc_circle, arc_end, segs_per_arc);
 
 	radian += radian_step;
     }
@@ -2187,7 +2237,7 @@ draw_pipe_connect_circular_segs(
 
 
 static void
-draw_pipe_circular_seg(struct bu_list *vlfree, struct bu_list *vhead, struct pipe_segment *seg)
+draw_pipe_circular_seg(struct pipe_line_sink *sink, struct pipe_segment *seg)
 {
     struct pipe_bend bend;
     struct wdb_pipe_pnt *prevpt, *curpt, startpt, endpt;
@@ -2203,19 +2253,19 @@ draw_pipe_circular_seg(struct bu_list *vlfree, struct bu_list *vhead, struct pip
     VMOVE(startpt.pp_coord, seg->last_drawn);
     VMOVE(endpt.pp_coord, bend.bend_start);
 
-    draw_pipe_connect_points_linearly(vlfree, vhead, &startpt, &endpt, &seg->orient,
+    draw_pipe_connect_points_linearly(sink, &startpt, &endpt, &seg->orient,
 				      PIPE_CONNECTING_ARCS);
 
     VMOVE(seg->last_drawn, bend.bend_start);
 
     /* draw circular bend */
     bend.pipe_circle.radius = curpt->pp_od / 2.0;
-    seg->orient = draw_pipe_connect_circular_segs(vlfree, vhead, &bend,
+    seg->orient = draw_pipe_connect_circular_segs(sink, &bend,
 						  PIPE_CONNECTING_ARCS, PIPE_CIRCLE_SEGS);
 
     if (prevpt->pp_id > 0.0 && curpt->pp_id > 0.0) {
 	bend.pipe_circle.radius = curpt->pp_id / 2.0;
-	seg->orient = draw_pipe_connect_circular_segs(vlfree, vhead, &bend,
+	seg->orient = draw_pipe_connect_circular_segs(sink, &bend,
 						      PIPE_CONNECTING_ARCS, PIPE_CIRCLE_SEGS);
     }
 
@@ -2225,8 +2275,7 @@ draw_pipe_circular_seg(struct bu_list *vlfree, struct bu_list *vhead, struct pip
 
 static void
 draw_pipe_circular_seg_adaptive(
-    struct bu_list *vlfree,
-    struct bu_list *vhead,
+    struct pipe_line_sink *sink,
     struct pipe_segment *seg,
     fastf_t point_spacing)
 {
@@ -2245,7 +2294,7 @@ draw_pipe_circular_seg_adaptive(
     VMOVE(startpt.pp_coord, seg->last_drawn);
     VMOVE(endpt.pp_coord, bend.bend_start);
 
-    draw_pipe_connect_points_linearly(vlfree, vhead, &startpt, &endpt, &seg->orient,
+    draw_pipe_connect_points_linearly(sink, &startpt, &endpt, &seg->orient,
 				      seg->connecting_arcs);
 
     VMOVE(seg->last_drawn, bend.bend_start);
@@ -2253,13 +2302,13 @@ draw_pipe_circular_seg_adaptive(
     /* draw circular bend */
     bend.pipe_circle.radius = curpt->pp_od / 2.0;
     num_segments = pipe_bend_segments(point_spacing, &bend);
-    seg->orient = draw_pipe_connect_circular_segs(vlfree, vhead, &bend,
+    seg->orient = draw_pipe_connect_circular_segs(sink, &bend,
 						  seg->connecting_arcs, num_segments);
 
     if (prevpt->pp_id > 0.0 && curpt->pp_id > 0.0) {
 	bend.pipe_circle.radius = curpt->pp_id / 2.0;
 	num_segments = pipe_bend_segments(point_spacing, &bend);
-	seg->orient = draw_pipe_connect_circular_segs(vlfree, vhead, &bend,
+	seg->orient = draw_pipe_connect_circular_segs(sink, &bend,
 						      seg->connecting_arcs, num_segments);
     }
 
@@ -2268,7 +2317,7 @@ draw_pipe_circular_seg_adaptive(
 
 
 static void
-draw_pipe_end(struct bu_list *vlfree, struct bu_list *vhead, struct pipe_segment *seg)
+draw_pipe_end(struct pipe_line_sink *sink, struct pipe_segment *seg)
 {
     struct wdb_pipe_pnt *endpt;
     struct pipe_circle pipe_circle;
@@ -2280,12 +2329,12 @@ draw_pipe_end(struct bu_list *vlfree, struct bu_list *vhead, struct pipe_segment
 
     /* draw outer circle */
     pipe_circle.radius = endpt->pp_od / 2.0;
-    draw_pipe_circle(vlfree, vhead, &pipe_circle, PIPE_CIRCLE_SEGS);
+    draw_pipe_circle(sink, &pipe_circle, PIPE_CIRCLE_SEGS);
 
     /* draw inner circle */
     if (endpt->pp_id > 0.0) {
 	pipe_circle.radius = endpt->pp_id / 2.0;
-	draw_pipe_circle(vlfree, vhead, &pipe_circle, PIPE_CIRCLE_SEGS);
+	draw_pipe_circle(sink, &pipe_circle, PIPE_CIRCLE_SEGS);
     }
 
     VMOVE(seg->last_drawn, endpt->pp_coord);
@@ -2294,8 +2343,7 @@ draw_pipe_end(struct bu_list *vlfree, struct bu_list *vhead, struct pipe_segment
 
 static void
 draw_pipe_end_adaptive(
-    struct bu_list *vlfree,
-    struct bu_list *vhead,
+    struct pipe_line_sink *sink,
     struct pipe_segment *seg,
     fastf_t point_spacing)
 {
@@ -2311,28 +2359,28 @@ draw_pipe_end_adaptive(
     /* draw outer circle */
     pipe_circle.radius = endpt->pp_od / 2.0;
     num_segments = pipe_circle_segments(point_spacing, pipe_circle.radius);
-    draw_pipe_circle(vlfree, vhead, &pipe_circle, num_segments);
+    draw_pipe_circle(sink, &pipe_circle, num_segments);
 
     /* draw inner circle */
     if (endpt->pp_id > 0.0) {
 	pipe_circle.radius = endpt->pp_id / 2.0;
 	num_segments = pipe_circle_segments(point_spacing, pipe_circle.radius);
-	draw_pipe_circle(vlfree, vhead, &pipe_circle, num_segments);
+	draw_pipe_circle(sink, &pipe_circle, num_segments);
     }
 
     VMOVE(seg->last_drawn, endpt->pp_coord);
 }
 
 
-C_DECL int
-rt_pipe_adaptive_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bn_tol *UNUSED(tol), const struct bview *v, fastf_t s_size)
+static int
+rt_pipe_lod_line_set(struct rt_primitive_lod_realization *realization, struct rt_db_internal *ip, const struct bn_tol *UNUSED(tol), const struct bv_view_info *v, fastf_t s_size)
 {
     struct rt_pipe_internal *pipeobj;
     struct pipe_segment *cur_seg;
 
-    BU_CK_LIST_HEAD(vhead);
+    if (!realization)
+	return -1;
     RT_CK_DB_INTERNAL(ip);
-    struct bu_list *vlfree = &rt_vlfree;
     pipeobj = (struct rt_pipe_internal *)ip->idb_ptr;
     RT_PIPE_CK_MAGIC(pipeobj);
 
@@ -2341,47 +2389,58 @@ rt_pipe_adaptive_plot(struct bu_list *vhead, struct rt_db_internal *ip, const st
 	return 0;
     }
 
-    fastf_t point_spacing = solid_point_spacing(v, s_size);
+    fastf_t point_spacing = bv_view_solid_point_spacing(v, s_size);
 
-    cur_seg->connecting_arcs = pipe_connecting_arcs(pipeobj, vhead, v->gv_s->curve_scale, s_size);
+    cur_seg->connecting_arcs = pipe_connecting_arcs(pipeobj,
+	    bv_view_lod_curve_scale(v), s_size);
 
-    draw_pipe_end_adaptive(vlfree, vhead, cur_seg, point_spacing);
+    struct pipe_line_sink sink;
+    sink.vlfree = NULL;
+    sink.vhead = NULL;
+    sink.realization = realization;
+    sink.ok = 1;
+
+    draw_pipe_end_adaptive(&sink, cur_seg, point_spacing);
     pipe_seg_advance(cur_seg);
 
     while (!pipe_seg_is_last(cur_seg)) {
 	if (pipe_seg_is_bend(cur_seg)) {
-	    draw_pipe_circular_seg_adaptive(vlfree, vhead, cur_seg, point_spacing);
+	    draw_pipe_circular_seg_adaptive(&sink, cur_seg, point_spacing);
 	} else {
-	    draw_pipe_linear_seg(vlfree, vhead, cur_seg);
+	    draw_pipe_linear_seg(&sink, cur_seg);
 	}
 
 	pipe_seg_advance(cur_seg);
     }
 
-    draw_pipe_linear_seg(vlfree, vhead, cur_seg);
-    draw_pipe_end_adaptive(vlfree, vhead, cur_seg, point_spacing);
+    draw_pipe_linear_seg(&sink, cur_seg);
+    draw_pipe_end_adaptive(&sink, cur_seg, point_spacing);
 
     BU_PUT(cur_seg, struct pipe_segment);
 
-    return 0;
+    return sink.ok ? 0 : -1;
 }
 
 
-C_DECL int
-rt_pipe_plot(
-    struct bu_list *vhead,
-    struct rt_db_internal *ip,
-    const struct bg_tess_tol *UNUSED(ttol),
-    const struct bn_tol *UNUSED(tol),
-    const struct bview *UNUSED(info))
+int
+rt_pipe_lod_realize(struct rt_primitive_lod_realization *realization, struct rt_db_internal *ip, const struct bn_tol *tol, const struct bv_view_info *v, fastf_t s_size)
 {
-    struct rt_pipe_internal *pip;
+    if (!primitive_lod_line_set_begin(realization))
+	return -1;
+
+    int ret = rt_pipe_lod_line_set(realization, ip, tol, v, s_size);
+    if (ret < 0)
+	return ret;
+    return primitive_lod_line_set_finish(realization) ? ret : -1;
+}
+
+static int
+rt_pipe_standard_line_set(struct pipe_line_sink *sink, struct rt_pipe_internal *pip)
+{
     struct pipe_segment *cur_seg;
 
-    BU_CK_LIST_HEAD(vhead);
-    RT_CK_DB_INTERNAL(ip);
-    struct bu_list *vlfree = &rt_vlfree;
-    pip = (struct rt_pipe_internal *)ip->idb_ptr;
+    if (!sink || !pip)
+	return -1;
     RT_PIPE_CK_MAGIC(pip);
 
     cur_seg = pipe_seg_first(pip);
@@ -2391,25 +2450,77 @@ rt_pipe_plot(
 
     cur_seg->connecting_arcs = PIPE_CONNECTING_ARCS;
 
-    draw_pipe_end(vlfree, vhead, cur_seg);
+    draw_pipe_end(sink, cur_seg);
     pipe_seg_advance(cur_seg);
 
     while (!pipe_seg_is_last(cur_seg)) {
 	if (pipe_seg_is_bend(cur_seg)) {
-	    draw_pipe_circular_seg(vlfree, vhead, cur_seg);
+	    draw_pipe_circular_seg(sink, cur_seg);
 	} else {
-	    draw_pipe_linear_seg(vlfree, vhead, cur_seg);
+	    draw_pipe_linear_seg(sink, cur_seg);
 	}
 
 	pipe_seg_advance(cur_seg);
     }
 
-    draw_pipe_linear_seg(vlfree, vhead, cur_seg);
-    draw_pipe_end(vlfree, vhead, cur_seg);
+    draw_pipe_linear_seg(sink, cur_seg);
+    draw_pipe_end(sink, cur_seg);
 
     BU_PUT(cur_seg, struct pipe_segment);
 
-    return 0;
+    return sink->ok ? 0 : -1;
+}
+
+
+int
+rt_pipe_wireframe_line_set(struct rt_primitive_lod_realization *realization,
+			   struct rt_db_internal *ip,
+			   const struct bg_tess_tol *UNUSED(ttol),
+			   const struct bn_tol *UNUSED(tol))
+{
+    struct rt_pipe_internal *pip;
+
+    if (!primitive_lod_line_set_begin(realization))
+	return -1;
+    RT_CK_DB_INTERNAL(ip);
+    pip = (struct rt_pipe_internal *)ip->idb_ptr;
+    RT_PIPE_CK_MAGIC(pip);
+
+    struct pipe_line_sink sink;
+    sink.vlfree = NULL;
+    sink.vhead = NULL;
+    sink.realization = realization;
+    sink.ok = 1;
+
+    int ret = rt_pipe_standard_line_set(&sink, pip);
+    if (ret < 0)
+	return ret;
+    return primitive_lod_line_set_finish(realization) ? ret : -1;
+}
+
+
+C_DECL int
+rt_pipe_plot(
+    struct bu_list *vhead,
+    struct rt_db_internal *ip,
+    const struct bg_tess_tol *UNUSED(ttol),
+    const struct bn_tol *UNUSED(tol),
+    const struct bv_view_info *UNUSED(info))
+{
+    struct rt_pipe_internal *pip;
+
+    BU_CK_LIST_HEAD(vhead);
+    RT_CK_DB_INTERNAL(ip);
+    pip = (struct rt_pipe_internal *)ip->idb_ptr;
+    RT_PIPE_CK_MAGIC(pip);
+
+    struct pipe_line_sink sink;
+    sink.vlfree = &rt_vlfree;
+    sink.vhead = vhead;
+    sink.realization = NULL;
+    sink.ok = 1;
+
+    return rt_pipe_standard_line_set(&sink, pip);
 }
 
 

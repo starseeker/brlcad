@@ -213,7 +213,8 @@ struct pnt_normal_thickness {
 };
 
 static struct pnt_normal_thickness *
-pnthickness_create() {
+pnthickness_create()
+{
     struct pnt_normal_thickness *p;
     BU_GET(p, struct pnt_normal_thickness);
     BU_ALLOC(p->pt, struct pnt_normal);
@@ -222,7 +223,8 @@ pnthickness_create() {
 
 /* p->pt may be  used to construct the final pnts object */
 static void
-pnthickness_free(struct pnt_normal_thickness *p, int free_pnt) {
+pnthickness_free(struct pnt_normal_thickness *p, int free_pnt)
+{
     if (!p) return;
     if (free_pnt) {
 	bu_free(p->pt, "free pnt");
@@ -231,7 +233,8 @@ pnthickness_free(struct pnt_normal_thickness *p, int free_pnt) {
 }
 
 static void
-_tgc_hack_fix(struct partition *part, struct soltab *stp) {
+_tgc_hack_fix(struct partition *part, struct soltab *stp)
+{
     /* hack fix for bad tgc surfaces - avoids a logging crash, which is probably something else altogether... */
     if (bu_strncmp("rec", stp->st_meth->ft_label, 3) == 0 || bu_strncmp("tgc", stp->st_meth->ft_label, 3) == 0) {
 
@@ -340,8 +343,8 @@ all_pnts_hit(struct application *app, struct partition *partH, struct seg *UNUSE
 
 static int
 op_overlap(struct application *ap, struct partition *UNUSED(pp),
-		struct region *UNUSED(reg1), struct region *UNUSED(reg2),
-		struct partition *UNUSED(hp))
+	   struct region *UNUSED(reg1), struct region *UNUSED(reg2),
+	   struct partition *UNUSED(hp))
 {
     RT_CK_APPLICATION(ap);
     return 0;
@@ -435,7 +438,7 @@ rt_gen_obj_pnts(struct rt_pnts_internal *rpnts, fastf_t *avg_thickness, struct d
     double avgt = 0.0;
     struct rt_i *rtip = NULL;
     size_t ncpus = bu_avail_cpus();
-    struct rt_gen_worker_vars *state = (struct rt_gen_worker_vars *)bu_calloc(ncpus+1, sizeof(struct rt_gen_worker_vars ), "state");
+    struct rt_gen_worker_vars *state = (struct rt_gen_worker_vars *)bu_calloc(ncpus+1, sizeof(struct rt_gen_worker_vars), "state");
     struct bu_ptbl **grid_pnts = NULL;
     struct bu_ptbl **rand_pnts = NULL;
     struct bu_ptbl **sobol_pnts = NULL;
@@ -694,7 +697,8 @@ rt_gen_obj_pnts(struct rt_pnts_internal *rpnts, fastf_t *avg_thickness, struct d
 	ret = 0;
 
 	avgt = thickness_total / (double)total_pnts;
-	if (avg_thickness) (*avg_thickness) = avgt;
+	if (avg_thickness)
+	    *avg_thickness = avgt;
     }
 
 
@@ -747,4 +751,3 @@ memfree:
 // c-file-style: "stroustrup"
 // End:
 // ex: shiftwidth=4 tabstop=8
-

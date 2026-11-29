@@ -11,6 +11,45 @@
 #include "bu/app.h"
 #include "raytrace.h"
 
+static int
+wireframe_providers_registered(void)
+{
+    static const int provider_ids[] = {
+	ID_TOR,
+	ID_ELL,
+	ID_SPH,
+	ID_BSPLINE,
+	ID_EBM,
+	ID_VOL,
+	ID_PIPE,
+	ID_RPC,
+	ID_RHC,
+	ID_EPA,
+	ID_EHY,
+	ID_ETO,
+	ID_HF,
+	ID_DSP,
+	ID_SKETCH,
+	ID_EXTRUDE,
+	ID_SUPERELL,
+	ID_BREP,
+	ID_REVOLVE,
+	ID_HRT,
+	ID_DATUM
+    };
+
+    for (size_t i = 0; i < sizeof(provider_ids) / sizeof(provider_ids[0]); i++) {
+	const struct rt_functab *ft = &OBJ[provider_ids[i]];
+
+	if (!ft->ft_wireframe_line_set) {
+	    bu_log("missing canonical wireframe provider for %s\n", ft->ft_name);
+	    return 0;
+	}
+    }
+
+    return 1;
+}
+
 int
 main(int UNUSED(argc), const char **argv)
 {
@@ -19,6 +58,13 @@ main(int UNUSED(argc), const char **argv)
     struct bu_list vhead;
 
     bu_setprogname(argv[0]);
+
+    if (!wireframe_providers_registered())
+	return 1;
+    if (!OBJ[ID_VOL].ft_indexed_face_set) {
+	bu_log("missing canonical indexed-face provider for vol\n");
+	return 1;
+    }
 
     RT_DB_INTERNAL_INIT(&intern);
     intern.idb_major_type = DB5_MAJORTYPE_BINARY_UNIF;

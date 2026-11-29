@@ -172,6 +172,7 @@
 #include "nmg.h"
 #include "rt/geom.h"
 #include "raytrace.h"
+#include "rt/vlist.h"
 
 #include "../../librt_private.h"
 
@@ -1014,8 +1015,7 @@ rhc_hyperbolic_curve(fastf_t mag_b, fastf_t c, fastf_t r, int num_points)
  */
 static void
 rhc_plot_hyperbolic_curve(
-    struct bu_list *vlfree,
-    struct bu_list *vhead,
+    struct rt_primitive_lod_realization *realization,
     struct rhc_specific *rhc,
     struct rt_pnt_node *pts,
     vect_t rhc_H,
@@ -1030,12 +1030,14 @@ rhc_plot_hyperbolic_curve(
     VMOVE(Bu, rhc->rhc_Bunit);
 
     VJOIN2(p, t, rscale * pts->p[Y], Ru, -pts->p[Z], Bu);
-    BV_ADD_VLIST(vlfree, vhead, p, BV_VLIST_LINE_MOVE);
+    (void)primitive_lod_line_set_append(realization, p,
+	    RT_PRIMITIVE_LINE_MOVE);
 
     node = pts->next;
     while (node != NULL) {
 	VJOIN2(p, t, rscale * node->p[Y], Ru, -node->p[Z], Bu);
-	BV_ADD_VLIST(vlfree, vhead, p, BV_VLIST_LINE_DRAW);
+	(void)primitive_lod_line_set_append(realization, p,
+		RT_PRIMITIVE_LINE_DRAW);
 
 	node = node->next;
     }
@@ -1044,8 +1046,7 @@ rhc_plot_hyperbolic_curve(
 
 static void
 rhc_plot_hyperbolas(
-    struct bu_list *vlfree,
-    struct bu_list *vhead,
+    struct rt_primitive_lod_realization *realization,
     struct rt_rhc_internal *rhc,
     struct rt_pnt_node *pts)
 {
@@ -1061,20 +1062,19 @@ rhc_plot_hyperbolas(
     VUNITIZE(rhc_s.rhc_Runit);
 
     /* plot hyperbolic contour curve of face containing V */
-    rhc_plot_hyperbolic_curve(vlfree, vhead, &rhc_s, pts, rhc_H, 1.0);
-    rhc_plot_hyperbolic_curve(vlfree, vhead, &rhc_s, pts, rhc_H, -1.0);
+    rhc_plot_hyperbolic_curve(realization, &rhc_s, pts, rhc_H, 1.0);
+    rhc_plot_hyperbolic_curve(realization, &rhc_s, pts, rhc_H, -1.0);
 
     /* plot hyperbolic contour curve of opposing face */
     VMOVE(rhc_H, rhc->rhc_H);
-    rhc_plot_hyperbolic_curve(vlfree, vhead, &rhc_s, pts, rhc_H, 1.0);
-    rhc_plot_hyperbolic_curve(vlfree, vhead, &rhc_s, pts, rhc_H, -1.0);
+    rhc_plot_hyperbolic_curve(realization, &rhc_s, pts, rhc_H, 1.0);
+    rhc_plot_hyperbolic_curve(realization, &rhc_s, pts, rhc_H, -1.0);
 }
 
 
 static void
 rhc_plot_curve_connections(
-    struct bu_list *vlfree,
-    struct bu_list *vhead,
+    struct rt_primitive_lod_realization *realization,
     const struct rt_rhc_internal *rhc,
     int num_connections)
 {
@@ -1106,17 +1106,21 @@ rhc_plot_curve_connections(
 
 	/* connect faces on one side of the curve */
 	VJOIN2(p, rhc->rhc_V, z, Zu, -y, Yu);
-	BV_ADD_VLIST(vlfree, vhead, p, BV_VLIST_LINE_MOVE);
+	(void)primitive_lod_line_set_append(realization, p,
+		RT_PRIMITIVE_LINE_MOVE);
 
 	VADD2(p, p, rhc->rhc_H);
-	BV_ADD_VLIST(vlfree, vhead, p, BV_VLIST_LINE_DRAW);
+	(void)primitive_lod_line_set_append(realization, p,
+		RT_PRIMITIVE_LINE_DRAW);
 
 	/* connect the faces on the other side */
 	VJOIN2(p, rhc->rhc_V, z, Zu, y, Yu);
-	BV_ADD_VLIST(vlfree, vhead, p, BV_VLIST_LINE_MOVE);
+	(void)primitive_lod_line_set_append(realization, p,
+		RT_PRIMITIVE_LINE_MOVE);
 
 	VADD2(p, p, rhc->rhc_H);
-	BV_ADD_VLIST(vlfree, vhead, p, BV_VLIST_LINE_DRAW);
+	(void)primitive_lod_line_set_append(realization, p,
+		RT_PRIMITIVE_LINE_DRAW);
     }
 }
 
@@ -1141,8 +1145,8 @@ rhc_curve_points(
 }
 
 
-C_DECL int
-rt_rhc_adaptive_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bn_tol *tol, const struct bview *v, fastf_t s_size)
+static int
+rt_rhc_lod_line_set(struct rt_primitive_lod_realization *realization, struct rt_db_internal *ip, const struct bn_tol *tol, const struct bv_view_info *v, fastf_t s_size)
 {
     point_t p;
     vect_t rhc_R;
@@ -1150,16 +1154,16 @@ rt_rhc_adaptive_plot(struct bu_list *vhead, struct rt_db_internal *ip, const str
     struct rt_rhc_internal *rhc;
     struct rt_pnt_node *pts, *node, *tmp;
 
-    BU_CK_LIST_HEAD(vhead);
+    if (!realization)
+	return -1;
     RT_CK_DB_INTERNAL(ip);
 
-    struct bu_list *vlfree = &rt_vlfree;
     rhc = (struct rt_rhc_internal *)ip->idb_ptr;
     if (!rhc_is_valid(rhc)) {
 	return -2;
     }
 
-    fastf_t point_spacing = solid_point_spacing(v, s_size);
+    fastf_t point_spacing = bv_view_solid_point_spacing(v, s_size);
 
     num_curve_points = rhc_curve_points(rhc, point_spacing);
 
@@ -1172,7 +1176,7 @@ rt_rhc_adaptive_plot(struct bu_list *vhead, struct rt_db_internal *ip, const str
     VSCALE(rhc_R, rhc_R, rhc->rhc_r);
 
     pts = rhc_hyperbolic_curve(MAGNITUDE(rhc->rhc_B), rhc->rhc_c, rhc->rhc_r, num_curve_points);
-    rhc_plot_hyperbolas(vlfree, vhead, rhc, pts);
+    rhc_plot_hyperbolas(realization, rhc, pts);
 
     node = pts;
     while (node != NULL) {
@@ -1183,35 +1187,94 @@ rt_rhc_adaptive_plot(struct bu_list *vhead, struct rt_db_internal *ip, const str
     }
 
     /* connect both halves of the hyperbolic contours of the opposing faces */
-    num_connections = primitive_curve_count(ip, tol, v->gv_s->curve_scale, s_size);
+    num_connections = primitive_curve_count(ip, tol, bv_view_lod_curve_scale(v), s_size);
     if (num_connections < 2) {
 	num_connections = 2;
     }
 
-    rhc_plot_curve_connections(vlfree, vhead, rhc, num_connections);
+    rhc_plot_curve_connections(realization, rhc, num_connections);
 
     /* plot rectangular face */
     VADD2(p, rhc->rhc_V, rhc_R);
-    BV_ADD_VLIST(vlfree, vhead, p, BV_VLIST_LINE_MOVE);
+    if (!primitive_lod_line_set_append(realization, p,
+		RT_PRIMITIVE_LINE_MOVE))
+	return -1;
 
     VADD2(p, p, rhc->rhc_H);
-    BV_ADD_VLIST(vlfree, vhead, p, BV_VLIST_LINE_DRAW);
+    if (!primitive_lod_line_set_append(realization, p,
+		RT_PRIMITIVE_LINE_DRAW))
+	return -1;
 
     VJOIN1(p, p, -2.0, rhc_R);
-    BV_ADD_VLIST(vlfree, vhead, p, BV_VLIST_LINE_DRAW);
+    if (!primitive_lod_line_set_append(realization, p,
+		RT_PRIMITIVE_LINE_DRAW))
+	return -1;
 
     VJOIN1(p, p, -1.0, rhc->rhc_H);
-    BV_ADD_VLIST(vlfree, vhead, p, BV_VLIST_LINE_DRAW);
+    if (!primitive_lod_line_set_append(realization, p,
+		RT_PRIMITIVE_LINE_DRAW))
+	return -1;
 
     VJOIN1(p, p, 2.0, rhc_R);
-    BV_ADD_VLIST(vlfree, vhead, p, BV_VLIST_LINE_DRAW);
+    if (!primitive_lod_line_set_append(realization, p,
+		RT_PRIMITIVE_LINE_DRAW))
+	return -1;
 
     return 0;
 }
 
 
-C_DECL int
-rt_rhc_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_tess_tol *ttol, const struct bn_tol *UNUSED(tol), const struct bview *UNUSED(info))
+int
+rt_rhc_lod_realize(struct rt_primitive_lod_realization *realization, struct rt_db_internal *ip, const struct bn_tol *tol, const struct bv_view_info *v, fastf_t s_size)
+{
+    if (!primitive_lod_line_set_begin(realization))
+	return -1;
+
+    int ret = rt_rhc_lod_line_set(realization, ip, tol, v, s_size);
+    if (ret < 0)
+	return ret;
+    return primitive_lod_line_set_finish(realization) ? ret : -1;
+}
+
+struct rhc_line_sink {
+    struct bu_list *vlfree;
+    struct bu_list *vhead;
+    struct rt_primitive_lod_realization *realization;
+    int ok;
+};
+
+
+static void
+rt_rhc_line_sink_append(struct rhc_line_sink *sink, const point_t p, int command)
+{
+    if (!sink || !sink->ok)
+	return;
+
+    if (sink->realization) {
+	if (!primitive_lod_line_set_append(sink->realization, p, command))
+	    sink->ok = 0;
+	return;
+    }
+
+    if (!sink->vlfree || !sink->vhead) {
+	sink->ok = 0;
+	return;
+    }
+
+    if (command == RT_PRIMITIVE_LINE_MOVE) {
+	RT_ADD_VLIST(sink->vlfree, sink->vhead, p, RT_VLIST_LINE_MOVE);
+    } else if (command == RT_PRIMITIVE_LINE_DRAW) {
+	RT_ADD_VLIST(sink->vlfree, sink->vhead, p, RT_VLIST_LINE_DRAW);
+    } else {
+	sink->ok = 0;
+    }
+}
+
+
+static int
+rt_rhc_standard_line_set(struct rhc_line_sink *sink,
+			 struct rt_db_internal *ip,
+			 const struct bg_tess_tol *ttol)
 {
     int i, n;
     fastf_t b, c, *back, *front, rh;
@@ -1222,10 +1285,10 @@ rt_rhc_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_te
     struct rt_rhc_internal *xip;
     struct rt_pnt_node *old, *pos, *pts;
 
-    BU_CK_LIST_HEAD(vhead);
+    if (!sink || !ttol)
+	return -1;
     RT_CK_DB_INTERNAL(ip);
 
-    struct bu_list *vlfree = &rt_vlfree;
     xip = (struct rt_rhc_internal *)ip->idb_ptr;
     if (!rhc_is_valid(xip)) {
 	return -2;
@@ -1304,31 +1367,73 @@ rt_rhc_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_te
     }
 
     /* Draw the front */
-    BV_ADD_VLIST(vlfree, vhead, &front[(n - 1)*ELEMENTS_PER_VECT],
-		 BV_VLIST_LINE_MOVE);
+    rt_rhc_line_sink_append(sink, &front[(n - 1)*ELEMENTS_PER_VECT],
+	    RT_PRIMITIVE_LINE_MOVE);
 
     for (i = 0; i < n; i++) {
-	BV_ADD_VLIST(vlfree, vhead, &front[i * ELEMENTS_PER_VECT], BV_VLIST_LINE_DRAW);
+	rt_rhc_line_sink_append(sink, &front[i * ELEMENTS_PER_VECT],
+		RT_PRIMITIVE_LINE_DRAW);
     }
 
     /* Draw the back */
-    BV_ADD_VLIST(vlfree, vhead, &back[(n - 1)*ELEMENTS_PER_VECT], BV_VLIST_LINE_MOVE);
+    rt_rhc_line_sink_append(sink, &back[(n - 1)*ELEMENTS_PER_VECT],
+	    RT_PRIMITIVE_LINE_MOVE);
 
     for (i = 0; i < n; i++) {
-	BV_ADD_VLIST(vlfree, vhead, &back[i * ELEMENTS_PER_VECT], BV_VLIST_LINE_DRAW);
+	rt_rhc_line_sink_append(sink, &back[i * ELEMENTS_PER_VECT],
+		RT_PRIMITIVE_LINE_DRAW);
     }
 
     /* Draw connections */
     for (i = 0; i < n; i++) {
-	BV_ADD_VLIST(vlfree, vhead, &front[i * ELEMENTS_PER_VECT], BV_VLIST_LINE_MOVE);
-	BV_ADD_VLIST(vlfree, vhead, &back[i * ELEMENTS_PER_VECT], BV_VLIST_LINE_DRAW);
+	rt_rhc_line_sink_append(sink, &front[i * ELEMENTS_PER_VECT],
+		RT_PRIMITIVE_LINE_MOVE);
+	rt_rhc_line_sink_append(sink, &back[i * ELEMENTS_PER_VECT],
+		RT_PRIMITIVE_LINE_DRAW);
     }
 
     /* free mem */
     bu_free((char *)front, "fastf_t");
     bu_free((char *)back, "fastf_t");
 
-    return 0;
+    return sink->ok ? 0 : -1;
+}
+
+
+int
+rt_rhc_wireframe_line_set(struct rt_primitive_lod_realization *realization,
+			  struct rt_db_internal *ip,
+			  const struct bg_tess_tol *ttol,
+			  const struct bn_tol *UNUSED(tol))
+{
+    if (!primitive_lod_line_set_begin(realization))
+	return -1;
+
+    struct rhc_line_sink sink;
+    sink.vlfree = NULL;
+    sink.vhead = NULL;
+    sink.realization = realization;
+    sink.ok = 1;
+
+    int ret = rt_rhc_standard_line_set(&sink, ip, ttol);
+    if (ret < 0)
+	return ret;
+    return primitive_lod_line_set_finish(realization) ? ret : -1;
+}
+
+
+C_DECL int
+rt_rhc_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_tess_tol *ttol, const struct bn_tol *UNUSED(tol), const struct bv_view_info *UNUSED(info))
+{
+    BU_CK_LIST_HEAD(vhead);
+
+    struct rhc_line_sink sink;
+    sink.vlfree = &rt_vlfree;
+    sink.vhead = vhead;
+    sink.realization = NULL;
+    sink.ok = 1;
+
+    return rt_rhc_standard_line_set(&sink, ip, ttol);
 }
 
 

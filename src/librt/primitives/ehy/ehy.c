@@ -159,7 +159,9 @@
 #include "rt/db4.h"
 #include "nmg.h"
 #include "rt/geom.h"
+#include "rt/primitives/ehy.h"
 #include "raytrace.h"
+#include "rt/vlist.h"
 
 #include "../../librt_private.h"
 
@@ -905,8 +907,7 @@ ehy_hyperbola_y(fastf_t mag_H, fastf_t c, fastf_t r, fastf_t z)
  */
 static void
 ehy_plot_ellipse(
-    struct bu_list *vlfree,
-    struct bu_list *vhead,
+    struct rt_primitive_lod_realization *realization,
     struct rt_ehy_internal *ehy,
     fastf_t h,
     fastf_t num_points)
@@ -929,14 +930,14 @@ ehy_plot_ellipse(
     VSCALE(B, Bu, ehy_hyperbola_y(mag_H, ehy->ehy_c, ehy->ehy_r2, h));
     VJOIN1(cross_section_plane, V, h, Hu);
 
-    plot_ellipse(vlfree, vhead, cross_section_plane, A, B, num_points);
+    (void)primitive_lod_append_ellipse(realization, cross_section_plane, A, B,
+	    num_points);
 }
 
 
 static void
 ehy_plot_hyperbola(
-    struct bu_list *vlfree,
-    struct bu_list *vhead,
+    struct rt_primitive_lod_realization *realization,
     struct rt_ehy_internal *ehy,
     struct rt_pnt_node *pts,
     vect_t Ru,
@@ -954,14 +955,16 @@ ehy_plot_hyperbola(
 
     z = pts->p[Z];
     VJOIN2(p, ehy_V, ehy_hyperbola_y(mag_H, c, r, -z), Ru, -z, Hu);
-    BV_ADD_VLIST(vlfree, vhead, p, BV_VLIST_LINE_MOVE);
+    (void)primitive_lod_line_set_append(realization, p,
+	    RT_PRIMITIVE_LINE_MOVE);
 
     node = pts->next;
     while (node != NULL) {
 	z = node->p[Z];
 	VJOIN2(p, ehy_V, ehy_hyperbola_y(mag_H, c, r, -z), Ru, -z, Hu);
 
-	BV_ADD_VLIST(vlfree, vhead, p, BV_VLIST_LINE_DRAW);
+	(void)primitive_lod_line_set_append(realization, p,
+		RT_PRIMITIVE_LINE_DRAW);
 
 	node = node->next;
     }
@@ -1001,19 +1004,19 @@ ehy_ellipse_points(
 }
 
 
-C_DECL int
-rt_ehy_adaptive_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bn_tol *UNUSED(tol), const struct bview *v, fastf_t s_size)
+static int
+rt_ehy_lod_line_set(struct rt_primitive_lod_realization *realization, struct rt_db_internal *ip, const struct bn_tol *UNUSED(tol), const struct bv_view_info *v, fastf_t s_size)
 {
     vect_t ehy_H, Hu, Au, Bu;
     fastf_t mag_H, z, z_step, c, r1, r2;
     int i, num_curve_points, num_ellipse_points, num_curves;
     struct rt_ehy_internal *ehy;
     struct rt_pnt_node *pts_r1, *pts_r2, *node, *node1, *node2;
-    struct bu_list *vlfree = &rt_vlfree;
 
-    fastf_t point_spacing = solid_point_spacing(v, s_size);
+    fastf_t point_spacing = bv_view_solid_point_spacing(v, s_size);
 
-    BU_CK_LIST_HEAD(vhead);
+    if (!realization)
+	return -1;
     RT_CK_DB_INTERNAL(ip);
     ehy = (struct rt_ehy_internal *)ip->idb_ptr;
     RT_EHY_CK_MAGIC(ehy);
@@ -1050,7 +1053,7 @@ rt_ehy_adaptive_plot(struct bu_list *vhead, struct rt_db_internal *ip, const str
     }
 
     fastf_t curve_spacing = s_size / 2.0;
-    curve_spacing /= v->gv_s->curve_scale;
+    curve_spacing /= bv_view_lod_curve_scale(v);
     num_curves = mag_H / curve_spacing;
     if (num_curves < 2) {
 	num_curves = 2;
@@ -1059,14 +1062,14 @@ rt_ehy_adaptive_plot(struct bu_list *vhead, struct rt_db_internal *ip, const str
     z_step = mag_H / num_curves;
     z = 0.0;
     for (i = 0; i < num_curves; ++i) {
-	ehy_plot_ellipse(vlfree, vhead, ehy, z, num_ellipse_points);
+	ehy_plot_ellipse(realization, ehy, z, num_ellipse_points);
 	z += z_step;
     }
 
-    ehy_plot_hyperbola(vlfree, vhead, ehy, pts_r1, Au, r1);
-    ehy_plot_hyperbola(vlfree, vhead, ehy, pts_r1, Au, -r1);
-    ehy_plot_hyperbola(vlfree, vhead, ehy, pts_r1, Bu, r2);
-    ehy_plot_hyperbola(vlfree, vhead, ehy, pts_r1, Bu, -r2);
+    ehy_plot_hyperbola(realization, ehy, pts_r1, Au, r1);
+    ehy_plot_hyperbola(realization, ehy, pts_r1, Au, -r1);
+    ehy_plot_hyperbola(realization, ehy, pts_r1, Bu, r2);
+    ehy_plot_hyperbola(realization, ehy, pts_r1, Bu, -r2);
 
     node1 = pts_r1;
     node2 = pts_r2;
@@ -1084,10 +1087,57 @@ rt_ehy_adaptive_plot(struct bu_list *vhead, struct rt_db_internal *ip, const str
 }
 
 
-C_DECL int
-rt_ehy_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_tess_tol *ttol, const struct bn_tol *UNUSED(tol), const struct bview *UNUSED(info))
+int
+rt_ehy_lod_realize(struct rt_primitive_lod_realization *realization, struct rt_db_internal *ip, const struct bn_tol *tol, const struct bv_view_info *v, fastf_t s_size)
 {
-    struct bu_list *vlfree = &rt_vlfree;
+    if (!primitive_lod_line_set_begin(realization))
+	return -1;
+
+    int ret = rt_ehy_lod_line_set(realization, ip, tol, v, s_size);
+    if (ret < 0)
+	return ret;
+    return primitive_lod_line_set_finish(realization) ? ret : -1;
+}
+
+struct ehy_line_sink {
+    struct bu_list *vlfree;
+    struct bu_list *vhead;
+    struct rt_primitive_lod_realization *realization;
+    int ok;
+};
+
+
+static void
+rt_ehy_line_sink_append(struct ehy_line_sink *sink, const point_t p, int command)
+{
+    if (!sink || !sink->ok)
+	return;
+
+    if (sink->realization) {
+	if (!primitive_lod_line_set_append(sink->realization, p, command))
+	    sink->ok = 0;
+	return;
+    }
+
+    if (!sink->vlfree || !sink->vhead) {
+	sink->ok = 0;
+	return;
+    }
+
+    if (command == RT_PRIMITIVE_LINE_MOVE) {
+	RT_ADD_VLIST(sink->vlfree, sink->vhead, p, RT_VLIST_LINE_MOVE);
+    } else if (command == RT_PRIMITIVE_LINE_DRAW) {
+	RT_ADD_VLIST(sink->vlfree, sink->vhead, p, RT_VLIST_LINE_DRAW);
+    } else {
+	sink->ok = 0;
+    }
+}
+
+
+static int
+rt_ehy_standard_line_set(struct ehy_line_sink *sink, struct rt_db_internal *ip,
+			 const struct bg_tess_tol *ttol)
+{
     fastf_t c, dtol, mag_h, ntol, r1, r2;
     fastf_t min_abs;
     fastf_t **ellipses;
@@ -1099,7 +1149,8 @@ rt_ehy_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_te
     struct rt_ehy_internal *xip;
     vect_t A, Au, B, Bu, Hu, V, Work;
 
-    BU_CK_LIST_HEAD(vhead);
+    if (!sink || !ttol)
+	return -1;
     RT_CK_DB_INTERNAL(ip);
     xip = (struct rt_ehy_internal *)ip->idb_ptr;
 
@@ -1292,13 +1343,13 @@ rt_ehy_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_te
     }
 
     /* Draw the top ellipse */
-    BV_ADD_VLIST(vlfree, vhead,
-		 &ellipses[nell-1][(nseg-1)*ELEMENTS_PER_VECT],
-		 BV_VLIST_LINE_MOVE);
+    rt_ehy_line_sink_append(sink,
+	    &ellipses[nell-1][(nseg-1)*ELEMENTS_PER_VECT],
+	    RT_PRIMITIVE_LINE_MOVE);
     for (i = 0; i < nseg; i++) {
-	BV_ADD_VLIST(vlfree, vhead,
-		     &ellipses[nell-1][i*ELEMENTS_PER_VECT],
-		     BV_VLIST_LINE_DRAW);
+	rt_ehy_line_sink_append(sink,
+		&ellipses[nell-1][i*ELEMENTS_PER_VECT],
+		RT_PRIMITIVE_LINE_DRAW);
     }
 
     /* connect ellipses */
@@ -1312,13 +1363,13 @@ rt_ehy_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_te
 	    nseg /= 2;	/* # segs in 'bottom' ellipse */
 
 	/* Draw the current ellipse */
-	BV_ADD_VLIST(vlfree, vhead,
-		     &ellipses[bottom][(nseg-1)*ELEMENTS_PER_VECT],
-		     BV_VLIST_LINE_MOVE);
+	rt_ehy_line_sink_append(sink,
+		&ellipses[bottom][(nseg-1)*ELEMENTS_PER_VECT],
+		RT_PRIMITIVE_LINE_MOVE);
 	for (j = 0; j < nseg; j++) {
-	    BV_ADD_VLIST(vlfree, vhead,
-			 &ellipses[bottom][j*ELEMENTS_PER_VECT],
-			 BV_VLIST_LINE_DRAW);
+	    rt_ehy_line_sink_append(sink,
+		    &ellipses[bottom][j*ELEMENTS_PER_VECT],
+		    RT_PRIMITIVE_LINE_DRAW);
 	}
 
 	/* make connections between ellipses */
@@ -1327,22 +1378,22 @@ rt_ehy_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_te
 		jj = j + j;	/* top ellipse index */
 	    else
 		jj = j;
-	    BV_ADD_VLIST(vlfree, vhead,
-			 &ellipses[bottom][j*ELEMENTS_PER_VECT],
-			 BV_VLIST_LINE_MOVE);
-	    BV_ADD_VLIST(vlfree, vhead,
-			 &ellipses[top][jj*ELEMENTS_PER_VECT],
-			 BV_VLIST_LINE_DRAW);
+	    rt_ehy_line_sink_append(sink,
+		    &ellipses[bottom][j*ELEMENTS_PER_VECT],
+		    RT_PRIMITIVE_LINE_MOVE);
+	    rt_ehy_line_sink_append(sink,
+		    &ellipses[top][jj*ELEMENTS_PER_VECT],
+		    RT_PRIMITIVE_LINE_DRAW);
 	}
     }
 
     VADD2(Work, xip->ehy_V, xip->ehy_H);
     for (i = 0; i < nseg; i++) {
 	/* Draw connector */
-	BV_ADD_VLIST(vlfree, vhead, Work, BV_VLIST_LINE_MOVE);
-	BV_ADD_VLIST(vlfree, vhead,
-		     &ellipses[0][i*ELEMENTS_PER_VECT],
-		     BV_VLIST_LINE_DRAW);
+	rt_ehy_line_sink_append(sink, Work, RT_PRIMITIVE_LINE_MOVE);
+	rt_ehy_line_sink_append(sink,
+		&ellipses[0][i*ELEMENTS_PER_VECT],
+		RT_PRIMITIVE_LINE_DRAW);
     }
 
     /* free mem */
@@ -1353,7 +1404,48 @@ rt_ehy_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_te
     bu_free((char *)pts_dbl, "dbl ints");
     bu_free((char *)segs_per_ell, "segs_per_ell");
 
-    return 0;
+    return sink->ok ? 0 : -1;
+}
+
+
+int
+rt_ehy_wireframe_line_set(struct rt_primitive_lod_realization *realization,
+			  struct rt_db_internal *ip,
+			  const struct bg_tess_tol *ttol,
+			  const struct bn_tol *UNUSED(tol))
+{
+    struct ehy_line_sink sink;
+
+    if (!primitive_lod_line_set_begin(realization))
+	return -1;
+
+    sink.vlfree = NULL;
+    sink.vhead = NULL;
+    sink.realization = realization;
+    sink.ok = 1;
+
+    int ret = rt_ehy_standard_line_set(&sink, ip, ttol);
+    if (ret < 0)
+	return ret;
+    return primitive_lod_line_set_finish(realization) ? ret : -1;
+}
+
+
+C_DECL int
+rt_ehy_plot(struct bu_list *vhead, struct rt_db_internal *ip,
+	    const struct bg_tess_tol *ttol, const struct bn_tol *UNUSED(tol),
+	    const struct bv_view_info *UNUSED(info))
+{
+    struct ehy_line_sink sink;
+
+    BU_CK_LIST_HEAD(vhead);
+
+    sink.vlfree = &rt_vlfree;
+    sink.vhead = vhead;
+    sink.realization = NULL;
+    sink.ok = 1;
+
+    return rt_ehy_standard_line_set(&sink, ip, ttol);
 }
 
 

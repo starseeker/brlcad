@@ -693,14 +693,18 @@ endif(MSVC)
 
 # Link-time checks used by BRL-CAD library validation.  These must be probed
 # before use so platforms without GNU/LLVM-style linker options are skipped.
-brlcad_check_linker_flag(C "LINKER:--no-undefined" BRLCAD_LINKER_NO_UNDEFINED_C_FLAG_FOUND)
-brlcad_check_linker_flag(CXX "LINKER:--no-undefined" BRLCAD_LINKER_NO_UNDEFINED_CXX_FLAG_FOUND)
-if(BRLCAD_LINKER_NO_UNDEFINED_C_FLAG_FOUND AND BRLCAD_LINKER_NO_UNDEFINED_CXX_FLAG_FOUND
-   AND NOT BRLCAD_ENABLE_ADDRESS_SANITIZER)
-  set(BRLCAD_LINKER_NO_UNDEFINED_FLAG "LINKER:--no-undefined" CACHE STRING "Linker flag requiring resolved shared library symbols" FORCE)
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang|AppleClang" AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang|AppleClang")
+  brlcad_check_linker_flag(C "LINKER:--no-undefined" BRLCAD_LINKER_NO_UNDEFINED_C_FLAG_FOUND)
+  brlcad_check_linker_flag(CXX "LINKER:--no-undefined" BRLCAD_LINKER_NO_UNDEFINED_CXX_FLAG_FOUND)
+  if(BRLCAD_LINKER_NO_UNDEFINED_C_FLAG_FOUND AND BRLCAD_LINKER_NO_UNDEFINED_CXX_FLAG_FOUND
+     AND NOT BRLCAD_ENABLE_ADDRESS_SANITIZER)
+    set(BRLCAD_LINKER_NO_UNDEFINED_FLAG "LINKER:--no-undefined" CACHE STRING "Linker flag requiring resolved shared library symbols" FORCE)
+  else()
+    # Clang links the AddressSanitizer runtime into executables, leaving its
+    # shared-library instrumentation symbols unresolved until then.
+    set(BRLCAD_LINKER_NO_UNDEFINED_FLAG "" CACHE STRING "Linker flag requiring resolved shared library symbols" FORCE)
+  endif()
 else()
-  # Clang links the AddressSanitizer runtime into executables, leaving its
-  # shared-library instrumentation symbols unresolved until then.
   set(BRLCAD_LINKER_NO_UNDEFINED_FLAG "" CACHE STRING "Linker flag requiring resolved shared library symbols" FORCE)
 endif()
 brlcad_check_linker_flags(C BRLCAD_LINKER_WHOLE_ARCHIVE_GROUP_C_FLAG_FOUND "LINKER:--whole-archive" "LINKER:--no-whole-archive")
@@ -3120,6 +3124,12 @@ endif(BRLCAD_EXTRADOCS)
 # variable.)
 include(CTest)
 mark_as_advanced(BUILD_TESTING)
+brlcad_add_test(
+  NAME BObol_pivot_guard
+  COMMAND ${CMAKE_COMMAND}
+  -DBRLCAD_SOURCE_DIR=${BRLCAD_SOURCE_DIR}
+  -P ${BRLCAD_CMAKE_DIR}/BObol_pivot_guard.cmake
+)
 
 # Set up the BRL-CAD wrapper around find_package
 include(BRLCAD_Find_Package)
@@ -3253,6 +3263,11 @@ endif()
 set(BRLCAD_HAVE_OSMESA FALSE)
 if(BRLCAD_ENABLE_OSMESA)
   set(BRLCAD_HAVE_OSMESA TRUE)
+endif()
+
+set(BRLCAD_HAVE_BOBOL FALSE)
+if(TARGET libBObol)
+  set(BRLCAD_HAVE_BOBOL TRUE)
 endif()
 
 # Build-tree package files support BRLCAD_DIR=<build_dir> consumers.

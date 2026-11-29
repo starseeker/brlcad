@@ -76,6 +76,10 @@ set(
   RPath_Setup.cmake
   ResetCache.cmake
   TrackFiles.cmake
+  BObol_pivot_guard.cmake
+  BObol_pivot_guard_rules.cmake
+  RunTLA.cmake
+  ValidateBObolConformance.cmake
   static_link_test_main.cpp
   compat/README
   compat/README.compat
@@ -120,6 +124,8 @@ set(
   package_bundle_test.cmake
   bext_manifest_test.cmake
   macho_rpath_test.cmake
+
+  scripts/xvfb_test.sh
 )
 cmakefiles(${cmake_ignore_files})
 

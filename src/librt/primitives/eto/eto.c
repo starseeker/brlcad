@@ -37,7 +37,9 @@
 #include "rt/db4.h"
 #include "nmg.h"
 #include "rt/geom.h"
+#include "rt/primitives/eto.h"
 #include "raytrace.h"
+#include "rt/vlist.h"
 
 #include "../../librt_private.h"
 
@@ -1116,8 +1118,8 @@ eto_ellipse_points(
     return circumference / point_spacing;
 }
 
-C_DECL int
-rt_eto_adaptive_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bn_tol *tol, const struct bview *v, fastf_t s_size)
+static int
+rt_eto_lod_line_set(struct rt_primitive_lod_realization *realization, struct rt_db_internal *ip, const struct bn_tol *tol, const struct bv_view_info *v, fastf_t s_size)
 {
     struct rt_eto_internal *eto;
     fastf_t radian, radian_step;
@@ -1126,16 +1128,16 @@ rt_eto_adaptive_plot(struct bu_list *vhead, struct rt_db_internal *ip, const str
     fastf_t mag_ai, mag_aj, mag_bi, mag_bj;
     int i, num_cross_sections, points_per_ellipse;
 
-    BU_CK_LIST_HEAD(vhead);
+    if (!realization)
+	return -1;
     RT_CK_DB_INTERNAL(ip);
-    struct bu_list *vlfree = &rt_vlfree;
 
     eto = (struct rt_eto_internal *)ip->idb_ptr;
     if (!eto_is_valid(eto)) {
 	return -1;
     }
 
-    fastf_t point_spacing = solid_point_spacing(v, s_size);
+    fastf_t point_spacing = bv_view_solid_point_spacing(v, s_size);
 
     VMOVE(eto_V, eto->eto_V);
 
@@ -1190,13 +1192,15 @@ rt_eto_adaptive_plot(struct bu_list *vhead, struct rt_db_internal *ip, const str
     }
 
     VJOIN1(center, eto_V, mag_aj, J);
-    plot_ellipse(vlfree, vhead, center, contour_A,
-		contour_B, points_per_ellipse);
+    if (!primitive_lod_append_ellipse(realization, center, contour_A,
+		contour_B, points_per_ellipse))
+	return -1;
 
     eto_contour_axes(contour_A, contour_B, eto_A, eto_B, -mag_ai);
     VJOIN1(center, eto_V, -mag_aj, J);
-    plot_ellipse(vlfree, vhead, center, contour_A,
-		contour_B, points_per_ellipse);
+    if (!primitive_lod_append_ellipse(realization, center, contour_A,
+		contour_B, points_per_ellipse))
+	return -1;
 
     /* plot elliptical contour showing extent of ellipse +B/-B */
     eto_contour_axes(contour_A, contour_B, eto_A, eto_B, mag_bi);
@@ -1208,16 +1212,18 @@ rt_eto_adaptive_plot(struct bu_list *vhead, struct rt_db_internal *ip, const str
     }
 
     VJOIN1(center, eto_V, mag_bj, J);
-    plot_ellipse(vlfree, vhead, center, contour_A,
-		contour_B, points_per_ellipse);
+    if (!primitive_lod_append_ellipse(realization, center, contour_A,
+		contour_B, points_per_ellipse))
+	return -1;
 
     eto_contour_axes(contour_A, contour_B, eto_A, eto_B, -mag_bi);
     VJOIN1(center, eto_V, -mag_bj, J);
-    plot_ellipse(vlfree, vhead, center, contour_A,
-		contour_B, points_per_ellipse);
+    if (!primitive_lod_append_ellipse(realization, center, contour_A,
+		contour_B, points_per_ellipse))
+	return -1;
 
     /* draw elliptical radial cross sections */
-    num_cross_sections = primitive_curve_count(ip, tol, v->gv_s->curve_scale, s_size);
+    num_cross_sections = primitive_curve_count(ip, tol, bv_view_lod_curve_scale(v), s_size);
 
     if (num_cross_sections < 3) {
 	num_cross_sections = 3;
@@ -1241,14 +1247,62 @@ rt_eto_adaptive_plot(struct bu_list *vhead, struct rt_db_internal *ip, const str
 	VCOMB2(ellipse_A, mag_ai, I, mag_aj, J);
 	VCOMB2(ellipse_B, mag_bi, I, mag_bj, J);
 
-	plot_ellipse(vlfree, vhead, center, ellipse_A,
-		    ellipse_B, points_per_ellipse);
+	if (!primitive_lod_append_ellipse(realization, center, ellipse_A,
+		    ellipse_B, points_per_ellipse))
+	    return -1;
 
 	radian += radian_step;
     }
 
     return 0;
 }
+
+int
+rt_eto_lod_realize(struct rt_primitive_lod_realization *realization, struct rt_db_internal *ip, const struct bn_tol *tol, const struct bv_view_info *v, fastf_t s_size)
+{
+    if (!primitive_lod_line_set_begin(realization))
+	return -1;
+
+    int ret = rt_eto_lod_line_set(realization, ip, tol, v, s_size);
+    if (ret < 0)
+	return ret;
+    return primitive_lod_line_set_finish(realization) ? ret : -1;
+}
+
+struct eto_line_sink {
+    struct bu_list *vlfree;
+    struct bu_list *vhead;
+    struct rt_primitive_lod_realization *realization;
+    int ok;
+};
+
+
+static void
+rt_eto_line_sink_append(struct eto_line_sink *sink, const point_t p, int command)
+{
+    if (!sink || !sink->ok)
+	return;
+
+    if (sink->realization) {
+	if (!primitive_lod_line_set_append(sink->realization, p, command))
+	    sink->ok = 0;
+	return;
+    }
+
+    if (!sink->vlfree || !sink->vhead) {
+	sink->ok = 0;
+	return;
+    }
+
+    if (command == RT_PRIMITIVE_LINE_MOVE) {
+	RT_ADD_VLIST(sink->vlfree, sink->vhead, p, RT_VLIST_LINE_MOVE);
+    } else if (command == RT_PRIMITIVE_LINE_DRAW) {
+	RT_ADD_VLIST(sink->vlfree, sink->vhead, p, RT_VLIST_LINE_DRAW);
+    } else {
+	sink->ok = 0;
+    }
+}
+
 
 /**
  * The ETO has the following input fields:
@@ -1259,22 +1313,23 @@ rt_eto_adaptive_plot(struct bu_list *vhead, struct rt_db_internal *ip, const str
  * eto_C Semimajor axis (vector) of eto cross section
  * eto_rd Semiminor axis length (scalar) of eto cross section
  */
-C_DECL int
-rt_eto_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_tess_tol *ttol, const struct bn_tol *UNUSED(tol), const struct bview *UNUSED(info))
+static int
+rt_eto_standard_line_set(struct eto_line_sink *sink, struct rt_db_internal *ip,
+			 const struct bg_tess_tol *ttol)
 {
     fastf_t a, b;	/* axis lengths of ellipse */
     fastf_t ang, ch, cv, dh, dv, cos_phi, sin_phi, ntol, dtol, theta;
-    fastf_t *eto_ells;
+    fastf_t *eto_ells = NULL;
     int i, j, npts, nells;
-    point_t *ell;	/* array of ellipse points */
+    point_t *ell = NULL;	/* array of ellipse points */
     point_t Ell_V;	/* vertex of an ellipse */
     struct rt_eto_internal *tip;
     vect_t Au, Bu, Nu, Cp, Dp, Xu;
 
-    BU_CK_LIST_HEAD(vhead);
+    if (!sink || !ttol)
+	return -1;
     RT_CK_DB_INTERNAL(ip);
 
-    struct bu_list *vlfree = &rt_vlfree;
     tip = (struct rt_eto_internal *)ip->idb_ptr;
     if (!eto_is_valid(tip)) {
 	return -1;
@@ -1336,6 +1391,7 @@ rt_eto_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_te
     /* make sure ellipse doesn't overlap itself when revolved */
     if (ch > tip->eto_r || dh > tip->eto_r) {
 	bu_log("eto_plot: revolved ellipse overlaps itself\n");
+	bu_free((char *)ell, "make_ellipse pts");
 	return -1;
     }
 
@@ -1369,20 +1425,66 @@ rt_eto_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_te
 
     /* draw ellipses */
     for (i = 0; i < nells; i++) {
-	BV_ADD_VLIST(vlfree, vhead, ETO_PTA(i, npts-1), BV_VLIST_LINE_MOVE);
+	rt_eto_line_sink_append(sink, ETO_PTA(i, npts-1),
+		RT_PRIMITIVE_LINE_MOVE);
 	for (j = 0; j < npts; j++)
-	    BV_ADD_VLIST(vlfree, vhead, ETO_PTA(i, j), BV_VLIST_LINE_DRAW);
+	    rt_eto_line_sink_append(sink, ETO_PTA(i, j),
+		    RT_PRIMITIVE_LINE_DRAW);
     }
 
     /* draw connecting circles */
     for (i = 0; i < npts; i++) {
-	BV_ADD_VLIST(vlfree, vhead, ETO_PTA(nells-1, i), BV_VLIST_LINE_MOVE);
+	rt_eto_line_sink_append(sink, ETO_PTA(nells-1, i),
+		RT_PRIMITIVE_LINE_MOVE);
 	for (j = 0; j < nells; j++)
-	    BV_ADD_VLIST(vlfree, vhead, ETO_PTA(j, i), BV_VLIST_LINE_DRAW);
+	    rt_eto_line_sink_append(sink, ETO_PTA(j, i),
+		    RT_PRIMITIVE_LINE_DRAW);
     }
 
     bu_free((char *)eto_ells, "ells[]");
-    return 0;
+    bu_free((char *)ell, "make_ellipse pts");
+    return sink->ok ? 0 : -1;
+}
+
+
+int
+rt_eto_wireframe_line_set(struct rt_primitive_lod_realization *realization,
+			  struct rt_db_internal *ip,
+			  const struct bg_tess_tol *ttol,
+			  const struct bn_tol *UNUSED(tol))
+{
+    struct eto_line_sink sink;
+
+    if (!primitive_lod_line_set_begin(realization))
+	return -1;
+
+    sink.vlfree = NULL;
+    sink.vhead = NULL;
+    sink.realization = realization;
+    sink.ok = 1;
+
+    int ret = rt_eto_standard_line_set(&sink, ip, ttol);
+    if (ret < 0)
+	return ret;
+    return primitive_lod_line_set_finish(realization) ? ret : -1;
+}
+
+
+C_DECL int
+rt_eto_plot(struct bu_list *vhead, struct rt_db_internal *ip,
+	    const struct bg_tess_tol *ttol, const struct bn_tol *UNUSED(tol),
+	    const struct bv_view_info *UNUSED(info))
+{
+    struct eto_line_sink sink;
+
+    BU_CK_LIST_HEAD(vhead);
+
+    sink.vlfree = &rt_vlfree;
+    sink.vhead = vhead;
+    sink.realization = NULL;
+    sink.ok = 1;
+
+    return rt_eto_standard_line_set(&sink, ip, ttol);
 }
 
 

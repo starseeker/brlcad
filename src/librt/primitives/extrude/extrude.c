@@ -39,7 +39,9 @@
 #include "nmg.h"
 #include "rt/db4.h"
 #include "rt/geom.h"
+#include "rt/primitives/extrude.h"
 #include "raytrace.h"
+#include "rt/vlist.h"
 
 #include "../../librt_private.h"
 
@@ -1414,27 +1416,38 @@ rt_extrude_free(struct soltab *stp)
 }
 
 
-C_DECL int
-rt_extrude_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_tess_tol *ttol, const struct bn_tol *UNUSED(tol), const struct bview *UNUSED(info))
+static int
+rt_extrude_append_degenerate_line(struct rt_primitive_lod_realization *realization,
+				  const point_t p)
+{
+    return primitive_lod_line_set_append(realization, p,
+	    RT_PRIMITIVE_LINE_MOVE) &&
+	primitive_lod_line_set_append(realization, p, RT_PRIMITIVE_LINE_DRAW);
+}
+
+
+int
+rt_extrude_wireframe_line_set(struct rt_primitive_lod_realization *realization,
+			      struct rt_db_internal *ip,
+			      const struct bg_tess_tol *ttol,
+			      const struct bn_tol *UNUSED(tol))
 {
     struct rt_extrude_internal *extrude_ip;
     struct rt_curve *crv = NULL;
     struct rt_sketch_internal *sketch_ip;
     point_t end_of_h;
-    size_t i1, i2, nused1, nused2;
-    struct bv_vlist *vp1, *vp2, *vp2_start;
+    size_t bottom_start, bottom_count, top_start, top_count;
 
-    BU_CK_LIST_HEAD(vhead);
+    if (!primitive_lod_line_set_begin(realization))
+	return -1;
     RT_CK_DB_INTERNAL(ip);
-    struct bu_list *vlfree = &rt_vlfree;
     extrude_ip = (struct rt_extrude_internal *)ip->idb_ptr;
     RT_EXTRUDE_CK_MAGIC(extrude_ip);
 
     if (!extrude_ip->skt) {
 	bu_log("ERROR: no sketch to extrude!\n");
-	BV_ADD_VLIST(vlfree, vhead, extrude_ip->V, BV_VLIST_LINE_MOVE);
-	BV_ADD_VLIST(vlfree, vhead, extrude_ip->V, BV_VLIST_LINE_DRAW);
-	return 0;
+	return rt_extrude_append_degenerate_line(realization, extrude_ip->V) &&
+	    primitive_lod_line_set_finish(realization) ? 0 : -1;
     }
 
     sketch_ip = extrude_ip->skt;
@@ -1449,56 +1462,91 @@ rt_extrude_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct b
 	} else {
 	    bu_log("Unnamed sketch is empty, nothing to draw\n");
 	}
-	BV_ADD_VLIST(vlfree, vhead, extrude_ip->V, BV_VLIST_LINE_MOVE);
-	BV_ADD_VLIST(vlfree, vhead, extrude_ip->V, BV_VLIST_LINE_DRAW);
-	return 0;
+	return rt_extrude_append_degenerate_line(realization, extrude_ip->V) &&
+	    primitive_lod_line_set_finish(realization) ? 0 : -1;
     }
 
     /* plot bottom curve */
-    vp1 = BU_LIST_LAST(bv_vlist, vhead);
-    nused1 = vp1->nused;
-    if (curve_to_vlist(vlfree, vhead, ttol, extrude_ip->V, extrude_ip->u_vec, extrude_ip->v_vec, sketch_ip, crv)) {
+    bottom_start = realization->line_count;
+    if (curve_to_line_set(realization, ttol, extrude_ip->V,
+		extrude_ip->u_vec, extrude_ip->v_vec, sketch_ip, crv)) {
 	bu_log("ERROR: sketch (%s) references non-existent vertices!\n",
-	       extrude_ip->sketch_name);
+	       extrude_ip->sketch_name ? extrude_ip->sketch_name : "<unnamed>");
 	return -1;
     }
+    bottom_count = realization->line_count - bottom_start;
 
     /* plot top curve */
     VADD2(end_of_h, extrude_ip->V, extrude_ip->h);
-    vp2 = BU_LIST_LAST(bv_vlist, vhead);
-    nused2 = vp2->nused;
-    curve_to_vlist(vlfree, vhead, ttol, end_of_h, extrude_ip->u_vec, extrude_ip->v_vec, sketch_ip, crv);
+    top_start = realization->line_count;
+    if (curve_to_line_set(realization, ttol, end_of_h, extrude_ip->u_vec,
+		extrude_ip->v_vec, sketch_ip, crv)) {
+	bu_log("ERROR: sketch (%s) references non-existent vertices!\n",
+	       extrude_ip->sketch_name ? extrude_ip->sketch_name : "<unnamed>");
+	return -1;
+    }
+    top_count = realization->line_count - top_start;
 
     /* plot connecting lines */
-    vp2_start = vp2;
-    i1 = nused1;
-    if (i1 >= vp1->nused) {
-	i1 = 0;
-	vp1 = BU_LIST_NEXT(bv_vlist, &vp1->l);
-    }
-    i2 = nused2;
-    if (i2 >= vp2->nused) {
-	i2 = 0;
-	vp2 = BU_LIST_NEXT(bv_vlist, &vp2->l);
-	nused2--;
+    if (bottom_count != top_count)
+	return -1;
+    for (size_t i = 0; i < bottom_count; i++) {
+	point_t bottom_point;
+	point_t top_point;
+
+	VMOVE(bottom_point, realization->line_points[bottom_start + i]);
+	VMOVE(top_point, realization->line_points[top_start + i]);
+	if (!primitive_lod_line_set_append(realization, bottom_point,
+		    RT_PRIMITIVE_LINE_MOVE) ||
+		!primitive_lod_line_set_append(realization, top_point,
+		    RT_PRIMITIVE_LINE_DRAW))
+	    return -1;
     }
 
-    while (vp1 != vp2_start || (i1 < BV_VLIST_CHUNK && i2 < BV_VLIST_CHUNK && i1 != nused2)) {
-	BV_ADD_VLIST(vlfree, vhead, vp1->pt[i1], BV_VLIST_LINE_MOVE);
-	BV_ADD_VLIST(vlfree, vhead, vp2->pt[i2], BV_VLIST_LINE_DRAW);
-	i1++;
-	if (i1 >= vp1->nused) {
-	    i1 = 0;
-	    vp1 = BU_LIST_NEXT(bv_vlist, &vp1->l);
-	}
-	i2++;
-	if (i2 >= vp2->nused) {
-	    i2 = 0;
-	    vp2 = BU_LIST_NEXT(bv_vlist, &vp2->l);
+    return primitive_lod_line_set_finish(realization) ? 0 : -1;
+}
+
+
+C_DECL int
+rt_extrude_plot(struct bu_list *vhead, struct rt_db_internal *ip,
+		const struct bg_tess_tol *ttol,
+		const struct bn_tol *tol,
+		const struct bv_view_info *UNUSED(info))
+{
+    struct rt_primitive_lod_realization realization;
+    memset(&realization, 0, sizeof(realization));
+    int ret;
+
+    BU_CK_LIST_HEAD(vhead);
+
+    ret = rt_extrude_wireframe_line_set(&realization, ip, ttol, tol);
+    if (ret >= 0) {
+	struct bu_list *vlfree = &rt_vlfree;
+
+	for (size_t i = 0; i < realization.line_count; i++) {
+	    int vlist_cmd;
+
+	    switch (realization.line_commands[i]) {
+		case RT_PRIMITIVE_LINE_MOVE:
+		    vlist_cmd = RT_VLIST_LINE_MOVE;
+		    break;
+		case RT_PRIMITIVE_LINE_DRAW:
+		    vlist_cmd = RT_VLIST_LINE_DRAW;
+		    break;
+		case RT_PRIMITIVE_POINT_DRAW:
+		    vlist_cmd = RT_VLIST_POINT_DRAW;
+		    break;
+		default:
+		    primitive_lod_line_set_free(&realization);
+		    return -1;
+	    }
+	    RT_ADD_VLIST(vlfree, vhead, realization.line_points[i],
+		    vlist_cmd);
 	}
     }
 
-    return 0;
+    primitive_lod_line_set_free(&realization);
+    return ret;
 }
 
 C_DECL void
@@ -2175,7 +2223,7 @@ rt_extrude_tess(struct nmgregion **r, struct model *m, struct rt_db_internal *ip
     int *used_seg;
     size_t i, j, k;
     size_t vert_count = 0;
-    struct bv_vlist *vlp;
+    rt_vlist *vlp;
 
     RT_CK_DB_INTERNAL(ip);
     struct bu_list *vlfree = &rt_vlfree;
@@ -2346,9 +2394,9 @@ rt_extrude_tess(struct nmgregion **r, struct model *m, struct rt_db_internal *ip
 
     /* count vertices */
     vert_count = 0;
-    for (BU_LIST_FOR (vlp, bv_vlist, &vhead)) {
+    for (BU_LIST_FOR (vlp, bg_vlist, &vhead)) {
 	for (i = 0; i < vlp->nused; i++) {
-	    if (vlp->cmd[i] == BV_VLIST_LINE_DRAW)
+	    if (vlp->cmd[i] == RT_VLIST_LINE_DRAW)
 		vert_count++;
 	}
     }
@@ -2364,15 +2412,15 @@ rt_extrude_tess(struct nmgregion **r, struct model *m, struct rt_db_internal *ip
 
     fu = nmg_cmface(s, verts, vert_count);
     j = 0;
-    for (BU_LIST_FOR (vlp, bv_vlist, &vhead)) {
+    for (BU_LIST_FOR (vlp, bg_vlist, &vhead)) {
 	for (i = 0; i < vlp->nused; i++) {
-	    if (vlp->cmd[i] == BV_VLIST_LINE_DRAW) {
+	    if (vlp->cmd[i] == RT_VLIST_LINE_DRAW) {
 		nmg_vertex_gv(*verts[j], vlp->pt[i]);
 		j++;
 	    }
 	}
     }
-    BV_FREE_VLIST(vlfree, &vhead);
+    RT_FREE_VLIST(vlfree, &vhead);
 
     /* make sure face normal is in correct direction */
     bu_free((char *)verts, "verts");
@@ -2415,9 +2463,9 @@ rt_extrude_tess(struct nmgregion **r, struct model *m, struct rt_db_internal *ip
 
 	/* calculate plane of this loop */
 	VSETALLN(pl, 0.0, 4);
-	for (BU_LIST_FOR (vlp, bv_vlist, &vhead)) {
+	for (BU_LIST_FOR (vlp, bg_vlist, &vhead)) {
 	    for (j = 0; j < vlp->nused; j++) {
-		if (vlp->cmd[j] == BV_VLIST_LINE_DRAW) {
+		if (vlp->cmd[j] == RT_VLIST_LINE_DRAW) {
 		    VCROSS(cross, vlp->pt[j-1], vlp->pt[j]);
 		    VADD2(pl, pl, cross);
 		}
@@ -2426,9 +2474,9 @@ rt_extrude_tess(struct nmgregion **r, struct model *m, struct rt_db_internal *ip
 
 	VUNITIZE(pl);
 
-	for (BU_LIST_FOR (vlp, bv_vlist, &vhead)) {
+	for (BU_LIST_FOR (vlp, bg_vlist, &vhead)) {
 	    for (j = 0; j < vlp->nused; j++) {
-		if (vlp->cmd[j] == BV_VLIST_LINE_DRAW) {
+		if (vlp->cmd[j] == RT_VLIST_LINE_DRAW) {
 		    pl[W] += VDOT(pl, vlp->pt[j]);
 		    pt_count++;
 		}
@@ -2448,9 +2496,9 @@ rt_extrude_tess(struct nmgregion **r, struct model *m, struct rt_db_internal *ip
 	fu = nmg_add_loop_to_face(s, fu, vertsa, (int)pt_count, fdir);
 
 	k = 0;
-	for (BU_LIST_FOR (vlp, bv_vlist, &vhead)) {
+	for (BU_LIST_FOR (vlp, bg_vlist, &vhead)) {
 	    for (j = 0; j < vlp->nused; j++) {
-		if (vlp->cmd[j] == BV_VLIST_LINE_DRAW) {
+		if (vlp->cmd[j] == RT_VLIST_LINE_DRAW) {
 		    if (rev) {
 			nmg_vertex_gv(vertsa[(int)(pt_count) - k - 1], vlp->pt[j]);
 		    } else {
@@ -2460,7 +2508,7 @@ rt_extrude_tess(struct nmgregion **r, struct model *m, struct rt_db_internal *ip
 		}
 	    }
 	}
-	BV_FREE_VLIST(vlfree, &vhead);
+	RT_FREE_VLIST(vlfree, &vhead);
     }
 
     /* extrude this face */

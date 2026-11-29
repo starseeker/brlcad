@@ -53,7 +53,7 @@
 #endif
 
 #include "bu/log.h"
-#include "dm.h"
+#include "imgstream/fb_compat.h"
 
 
 ArtTileCallback::~ArtTileCallback()
@@ -65,7 +65,7 @@ ArtTileCallback::~ArtTileCallback()
 bool
 ArtTileCallback::flush()
 {
-    if (m_framebuffer && fb_flush(m_framebuffer) < 0) {
+    if (m_framebuffer && imgstream_fb_flush(m_framebuffer) < 0) {
 	bu_log("art: could not flush framebuffer\n");
 	m_failed = true;
     }
@@ -77,11 +77,11 @@ bool
 ArtTileCallback::finish()
 {
     if (m_framebuffer) {
-	if (fb_close(m_framebuffer) < 0) {
+	if (imgstream_fb_close_checked(m_framebuffer) < 0) {
 	    bu_log("art: could not close framebuffer\n");
 	    m_failed = true;
 	}
-	m_framebuffer = FB_NULL;
+	m_framebuffer = NULL;
     }
     return !m_failed;
 }
@@ -111,7 +111,7 @@ ArtTileCallback::on_tile_end(const renderer::Frame* frame, const size_t tile_x, 
     const size_t y_origin = tile_y * properties.m_tile_height;
     for (size_t y = 0; y < rgb.get_height(); ++y) {
 	const size_t fb_y = properties.m_canvas_height - 1 - (y_origin + y);
-	const ssize_t written = fb_write(m_framebuffer, static_cast<int>(x_origin),
+	const ssize_t written = imgstream_fb_write(m_framebuffer, static_cast<int>(x_origin),
 	    static_cast<int>(fb_y), rgb.pixel(0, y), rgb.get_width());
 	if (written != static_cast<ssize_t>(rgb.get_width())) {
 	    bu_log("art: could not write framebuffer scanline\n");

@@ -45,10 +45,16 @@
 #include "rt/func.h"
 #include "rt/functab.h"
 
+#include "ged/db_index.h"
 #include "ged/edit.h"
+#include "ged/event.h"
+#include "ged/scene.h"
+#include "ged/view_edit.h"
+#include "ged/view_feature.h"
+#include "ged/view_types.h"
 
 #include "./ged_private.h"
-#include "ged/database.h"
+#include "./ged_scene_backend_private.h"
 
 static void _edit_database_changed(struct db_i *, struct directory *, int,
     void *);
@@ -66,7 +72,9 @@ Ged_Internal::~Ged_Internal()
 	db_free_full_path(&kv.second.dfp);
     }
     edit_buf.clear();
-    ged_scene_legacy_destroy_private(gedp);
+    ged_scene_services_destroy_private(gedp);
+    ged_scene_backend_detach_private(gedp);
+    ged_draw_frontier_state_destroy(gedp);
     ged_db_change_service_destroy(db_changes);
 }
 
@@ -142,6 +150,163 @@ _edit_ref(Ged_Internal *internal,
     return ref;
 }
 
+static constexpr size_t edit_feature_name_capacity = 96;
+
+static void
+_edit_feature_name(char *name, size_t capacity, Ged_Internal *gi,
+	const Ged_Internal::ged_edit_buf_entry &entry)
+{
+    const ged_edit_session_ref ref = _edit_ref(gi, entry);
+    snprintf(name, capacity, "_ged_edit_preview_%016llx_%016llx",
+	(unsigned long long)ref.owner, (unsigned long long)ref.id);
+}
+
+
+static int
+_edit_visible_in_view(struct ged *gedp, struct ged_view_context *view_ctx,
+	const std::string &path,
+	const Ged_Internal::ged_edit_buf_entry &entry)
+{
+    for (const std::string &occurrence : entry.presentation_paths) {
+	if (ged_draw_frontier_path_state(gedp, view_ctx,
+		occurrence.c_str(), -1) > 0)
+	    return 1;
+    }
+    return entry.presentation_paths.empty() &&
+	ged_draw_frontier_path_state(gedp, view_ctx, path.c_str(), -1) > 0;
+}
+
+
+static void
+_edit_sync_visibility_in_view(struct ged *gedp,
+	struct ged_view_context *view_ctx)
+{
+    if (!gedp || !gedp->i || !gedp->i->i || !view_ctx)
+	return;
+
+    Ged_Internal *gi = gedp->i->i;
+    for (const auto &session : gi->edit_buf) {
+	char feature_name[edit_feature_name_capacity] = {0};
+	_edit_feature_name(feature_name, sizeof(feature_name), gi,
+	    session.second);
+	if (!ged_view_feature_exists(view_ctx, feature_name))
+	    continue;
+	const int visible = _edit_visible_in_view(gedp, view_ctx,
+	    session.second.path, session.second);
+	const int current_visible = ged_view_feature_visible(view_ctx,
+	    feature_name);
+	if (current_visible != visible) {
+	    (void)ged_view_feature_visible_set(view_ctx, feature_name, visible);
+	}
+    }
+}
+
+
+void
+ged_edit_buf_sync_visibility(struct ged *gedp)
+{
+    if (!gedp || !gedp->i || !gedp->i->i ||
+	gedp->i->i->edit_buf.empty())
+	return;
+
+    struct bu_ptbl *views = ged_view_set_views_ctx(gedp);
+    struct ged_view_context *active_view = ged_view_active_ctx(gedp);
+    int active_seen = 0;
+    if (views) {
+	for (size_t i = 0; i < BU_PTBL_LEN(views); ++i) {
+	    struct ged_view_context *view_ctx =
+		(struct ged_view_context *)BU_PTBL_GET(views, i);
+	    if (!view_ctx)
+		continue;
+	    active_seen = active_seen || view_ctx == active_view;
+	    _edit_sync_visibility_in_view(gedp, view_ctx);
+	}
+    }
+    if (active_view && !active_seen)
+	_edit_sync_visibility_in_view(gedp, active_view);
+}
+
+
+/* Publish the client-independent edit wireframe.  GUI plugins may add richer
+ * labels and manipulators, but every GED host must show the same authoritative
+ * intermediate geometry without installing a toolkit-specific observer. */
+static void
+_edit_present(struct ged *gedp, enum ged_edit_session_event_kind kind,
+	const std::string &path,
+	const Ged_Internal::ged_edit_buf_entry &entry)
+{
+    if (!gedp || !gedp->i || !gedp->i->i)
+	return;
+    if (!ged_draw_frontier_root_count(gedp))
+	return;
+    if (entry.target == GED_EDIT_TARGET_OCCURRENCE)
+	return;
+
+    char feature_name[edit_feature_name_capacity] = {0};
+    _edit_feature_name(feature_name, sizeof(feature_name), gedp->i->i,
+	entry);
+
+    struct ged_view_edit_transaction transaction =
+	ged_view_edit_transaction_default();
+    transaction.feature_name = feature_name;
+    transaction.source_path = path.c_str();
+
+    switch (kind) {
+	case GED_EDIT_SESSION_BEGIN:
+	    transaction.event = GED_VIEW_EDIT_PREVIEW_BEGIN;
+	    break;
+	case GED_EDIT_SESSION_UPDATE:
+	case GED_EDIT_SESSION_REVERT:
+	    transaction.event = GED_VIEW_EDIT_PREVIEW_UPDATE;
+	    break;
+	case GED_EDIT_SESSION_COMMIT:
+	    transaction.event = GED_VIEW_EDIT_PREVIEW_COMMIT;
+	    (void)ged_view_edit_transaction_apply_all(gedp, &transaction);
+	    return;
+	case GED_EDIT_SESSION_CANCEL:
+	    transaction.event = GED_VIEW_EDIT_PREVIEW_CANCEL;
+	    (void)ged_view_edit_transaction_apply_all(gedp, &transaction);
+	    return;
+	case GED_EDIT_SESSION_INVALIDATE:
+	    transaction.event = GED_VIEW_EDIT_PREVIEW_DISCARD;
+	    (void)ged_view_edit_transaction_apply_all(gedp, &transaction);
+	    return;
+	case GED_EDIT_SESSION_CHECKPOINT:
+	default:
+	    return;
+    }
+
+    if (!entry.s)
+	return;
+
+    mat_t path_matrix;
+    MAT_IDN(path_matrix);
+    const fastf_t *matrix = NULL;
+    if (entry.dfp.fp_len && gedp->dbip &&
+	    db_path_to_mat(gedp->dbip,
+		(struct db_full_path *)&entry.dfp, path_matrix,
+		(int)entry.dfp.fp_len - 1))
+	matrix = path_matrix;
+
+    struct rt_wdb *wdbp = gedp->dbip ?
+	wdb_dbopen(gedp->dbip, RT_WDB_TYPE_DB_DEFAULT) : NULL;
+    struct bn_tol tolerance = BN_TOL_INIT_TOL;
+    transaction.dbip = gedp->dbip;
+    transaction.internal = &entry.s->es_int;
+    transaction.matrix = matrix;
+    transaction.ttol = wdbp ? &wdbp->wdb_ttol : NULL;
+    transaction.tol = &tolerance;
+    transaction.color_valid = 1;
+    transaction.color[0] = 255;
+    transaction.color[1] = 255;
+    transaction.color[2] = 255;
+    transaction.source_revision = (uint32_t)entry.revision;
+    transaction.inputs_revision = (uint32_t)entry.revision;
+    (void)ged_view_edit_transaction_apply_all(gedp, &transaction);
+    ged_edit_buf_sync_visibility(gedp);
+}
+
+
 static void
 _edit_notify(struct ged *gedp, enum ged_edit_session_event_kind kind,
 	const std::string &path,
@@ -154,6 +319,7 @@ _edit_notify(struct ged *gedp, enum ged_edit_session_event_kind kind,
 	return;
 
     Ged_Internal *internal = gedp->i->i;
+    _edit_present(gedp, kind, path, entry);
     Ged_Internal::ged_edit_pending_event pending;
     pending.kind = kind;
     pending.session = _edit_ref(internal, entry);
@@ -241,6 +407,15 @@ _edit_renamed_path(const Ged_Internal::ged_edit_buf_entry &entry,
 }
 
 static void
+_edit_buf_release_scope(struct ged *gedp, ged_scene_edit_scope_ref scope,
+	enum ged_scene_edit_outcome outcome)
+{
+    if (!gedp || ged_scene_edit_scope_ref_is_null(scope))
+	return;
+    (void)ged_scene_edit_release(gedp, scope, outcome, NULL);
+}
+
+static void
 _edit_release_key(struct ged *gedp, const std::string &key,
 	enum ged_edit_session_event_kind kind,
 	const std::string *replacement_path = nullptr,
@@ -254,11 +429,13 @@ _edit_release_key(struct ged *gedp, const std::string &key,
     if (entry == internal->edit_buf.end())
 	return;
 
+    const ged_scene_edit_scope_ref scope = entry->second.edit_scope;
     const Ged_Internal::ged_edit_buf_entry final_entry = entry->second;
     rt_edit_destroy(entry->second.s);
     db_free_full_path(&entry->second.dfp);
     _edit_forget_defaults(internal, key);
     internal->edit_buf.erase(entry);
+    _edit_buf_release_scope(gedp, scope, GED_SCENE_EDIT_CANCEL);
     _edit_notify(gedp, kind, final_entry.path, final_entry, replacement_path,
 	invalidation_reason);
 }
@@ -397,6 +574,32 @@ _edit_store(struct ged *gedp, const struct db_full_path *dfp,
     if (!entry.id)
 	entry.id = internal->edit_next_id++;
     const std::string storage_key = std::to_string(entry.id);
+
+    if (ged_draw_frontier_root_count(gedp)) {
+	struct ged_scene_edit_request request;
+	ged_scene_edit_request_init(&request);
+	request.path = path.c_str();
+	request.view = ged_view_active_ctx(gedp);
+	request.occurrences = target == GED_EDIT_TARGET_OCCURRENCE ?
+	    GED_SCENE_EDIT_EXACT_OCCURRENCE :
+	    GED_SCENE_EDIT_ALL_DRAWN_OCCURRENCES;
+	request.draw_if_absent = 0;
+	request.purpose = "libged-edit-session";
+	struct ged_scene_result *edit_result = ged_scene_result_create();
+	(void)ged_scene_edit_acquire(gedp, &request, &entry.edit_scope,
+	    edit_result);
+	if (edit_result) {
+	    const size_t path_count = ged_scene_result_path_count(edit_result);
+	    entry.presentation_paths.reserve(path_count);
+	    for (size_t i = 0; i < path_count; ++i) {
+		const char *presentation_path =
+		    ged_scene_result_path_at(edit_result, i);
+		if (presentation_path && presentation_path[0])
+		    entry.presentation_paths.emplace_back(presentation_path);
+	    }
+	    ged_scene_result_destroy(edit_result);
+	}
+    }
     auto stored = internal->edit_buf.emplace(storage_key, entry).first;
     if (make_default)
 	internal->edit_defaults[_edit_default_key(path, target)] = storage_key;
@@ -429,20 +632,14 @@ ged_edit_buf_set(struct ged *gedp, const struct db_full_path *dfp, struct rt_edi
     if (!gedp || !dfp || !s || !gedp->i || !gedp->i->i)
 	return;
     _edit_database_observer_ensure(gedp);
-    Ged_Internal *gi = gedp->i->i;
-    std::string key = _edit_buf_key(dfp);
-    auto it = _edit_find_default(gi, key, GED_EDIT_TARGET_OBJECT);
-    if (it != gi->edit_buf.end()) {
-	const std::string storage_key = it->first;
-	rt_edit_destroy(it->second.s);
-	db_free_full_path(&it->second.dfp);
-	_edit_forget_defaults(gi, storage_key);
-	gi->edit_buf.erase(it);
-    }
-    (void)_edit_store(gedp, dfp, s, GED_EDIT_TARGET_OBJECT, key,
+    Ged_Internal *internal = gedp->i->i;
+    const std::string path = _edit_buf_key(dfp);
+    auto entry = _edit_find_default(internal, path, GED_EDIT_TARGET_OBJECT);
+    if (entry != internal->edit_buf.end())
+	_edit_release_key(gedp, entry->first, GED_EDIT_SESSION_CANCEL);
+    (void)_edit_store(gedp, dfp, s, GED_EDIT_TARGET_OBJECT, path,
 	DB_FULL_PATH_CUR_DIR(dfp), NULL, 0, true);
 }
-
 
 static void
 _edit_buf_notify_update(struct ged *gedp, const struct db_full_path *dfp,
@@ -514,42 +711,35 @@ ged_edit_buf_promote(struct ged *gedp, const struct db_full_path *dfp)
     if (!gedp || !dfp || !gedp->i || !gedp->i->i)
 	return BRLCAD_ERROR;
 
-    Ged_Internal *gi = gedp->i->i;
-    std::string key = _edit_buf_key(dfp);
-    auto it = _edit_find_default(gi, key, GED_EDIT_TARGET_OBJECT);
-    if (it == gi->edit_buf.end())
+    Ged_Internal *internal = gedp->i->i;
+    const std::string path = _edit_buf_key(dfp);
+    auto entry = _edit_find_default(internal, path, GED_EDIT_TARGET_OBJECT);
+    if (entry == internal->edit_buf.end())
 	return BRLCAD_ERROR;
 
-    const Ged_Internal::ged_edit_buf_entry final_entry = it->second;
-    struct rt_edit *s = it->second.s;
-    struct directory *dp = it->second.write_dp;
+    const std::string storage_key = entry->first;
+    const ged_scene_edit_scope_ref scope = entry->second.edit_scope;
+    const Ged_Internal::ged_edit_buf_entry final_entry = entry->second;
+    struct directory *write_dp = entry->second.write_dp;
 
-    int ret = BRLCAD_ERROR;
-    if (dp && gedp->dbip) {
-	/* rt_db_put_internal frees es_int internals and re-initializes it
-	 * via RT_DB_INTERNAL_INIT, so the subsequent rt_edit_destroy is safe. */
-	it->second.committing = true;
-	int put_ret = rt_db_put_internal(dp, gedp->dbip, &s->es_int);
-	it->second.committing = false;
-	ret = (put_ret < 0) ? BRLCAD_ERROR : BRLCAD_OK;
-    }
+    entry->second.committing = true;
+    const int result = write_dp && gedp->dbip ?
+	rt_db_put_internal(write_dp, gedp->dbip, &entry->second.s->es_int) : -1;
+    entry->second.committing = false;
+    rt_edit_destroy(entry->second.s);
+    db_free_full_path(&entry->second.dfp);
+    _edit_forget_defaults(internal, storage_key);
+    internal->edit_buf.erase(entry);
 
-    rt_edit_destroy(s);
-    db_free_full_path(&it->second.dfp);
-    const std::string storage_key = it->first;
-    _edit_forget_defaults(gi, storage_key);
-    gi->edit_buf.erase(it);
-
-    if (ret == BRLCAD_OK)
-	_edit_notify(gedp, GED_EDIT_SESSION_COMMIT, final_entry.path,
-	    final_entry);
-
-    if (ret == BRLCAD_OK)
-	(void)ged_db_change_reconcile(gedp);
-
-    return ret;
+    const bool committed = result >= 0;
+    _edit_buf_release_scope(gedp, scope, committed ?
+	GED_SCENE_EDIT_COMMIT : GED_SCENE_EDIT_CANCEL);
+    _edit_notify(gedp, committed ? GED_EDIT_SESSION_COMMIT :
+	GED_EDIT_SESSION_CANCEL, final_entry.path, final_entry);
+    if (committed)
+	ged_db_index_refresh(gedp);
+    return committed ? BRLCAD_OK : BRLCAD_ERROR;
 }
-
 
 void
 ged_edit_buf_abandon(struct ged *gedp, const struct db_full_path *dfp)
@@ -573,49 +763,45 @@ ged_edit_buf_flush(struct ged *gedp)
     if (!gedp || !gedp->i || !gedp->i->i)
 	return;
 
-    Ged_Internal *gi = gedp->i->i;
-    if (gi->edit_buf.empty())
-	return;
-
-    /* Collect keys up front to avoid iterator invalidation during erase */
+    Ged_Internal *internal = gedp->i->i;
     std::vector<std::string> keys;
-    keys.reserve(gi->edit_defaults.size());
-    for (const auto &selected : gi->edit_defaults) {
+    keys.reserve(internal->edit_defaults.size());
+    for (const auto &selected : internal->edit_defaults) {
 	if (std::find(keys.begin(), keys.end(), selected.second) == keys.end())
 	    keys.push_back(selected.second);
     }
 
-    bool any_written = false;
+    const bool event_batch_opened =
+	ged_event_batch_begin(gedp) == GED_EVENT_OK;
+    bool any_committed = false;
     for (const std::string &key : keys) {
-	auto it = gi->edit_buf.find(key);
-	if (it == gi->edit_buf.end())
+	auto entry = internal->edit_buf.find(key);
+	if (entry == internal->edit_buf.end())
 	    continue;
 
-	const Ged_Internal::ged_edit_buf_entry final_entry = it->second;
-	struct rt_edit *s = it->second.s;
-	struct directory *dp = it->second.write_dp;
-
-	bool written = false;
-	if (dp && gedp->dbip) {
-	    it->second.committing = true;
-	    written = rt_db_put_internal(dp, gedp->dbip, &s->es_int) >= 0;
-	    it->second.committing = false;
-	    any_written = any_written || written;
-	}
-
-	rt_edit_destroy(s);
-	db_free_full_path(&it->second.dfp);
-	_edit_forget_defaults(gi, key);
-	gi->edit_buf.erase(it);
-	if (written)
-	    _edit_notify(gedp, GED_EDIT_SESSION_COMMIT, final_entry.path,
-		final_entry);
+	const ged_scene_edit_scope_ref scope = entry->second.edit_scope;
+	const Ged_Internal::ged_edit_buf_entry final_entry = entry->second;
+	struct directory *write_dp = entry->second.write_dp;
+	entry->second.committing = true;
+	const bool committed = write_dp && gedp->dbip &&
+	    rt_db_put_internal(write_dp, gedp->dbip,
+		&entry->second.s->es_int) >= 0;
+	entry->second.committing = false;
+	rt_edit_destroy(entry->second.s);
+	db_free_full_path(&entry->second.dfp);
+	_edit_forget_defaults(internal, key);
+	internal->edit_buf.erase(entry);
+	_edit_buf_release_scope(gedp, scope, committed ?
+	    GED_SCENE_EDIT_COMMIT : GED_SCENE_EDIT_CANCEL);
+	_edit_notify(gedp, committed ? GED_EDIT_SESSION_COMMIT :
+	    GED_EDIT_SESSION_CANCEL, final_entry.path, final_entry);
+	any_committed = any_committed || committed;
     }
-
-    if (any_written)
-	(void)ged_db_change_reconcile(gedp);
+    if (event_batch_opened)
+	(void)ged_event_batch_end(gedp, NULL);
+    if (any_committed)
+	ged_db_index_refresh(gedp);
 }
-
 
 static void
 _edit_sessions_close(struct ged *gedp, bool permanent)
@@ -1096,6 +1282,12 @@ ged_edit_session_apply(struct ged *gedp, ged_edit_session_ref session,
 		input->strings[parameter->index]);
     }
 
+    if (input->view) {
+	struct rt_edit_view edit_view;
+	rt_edit_view_from_context(&edit_view, ged_view_context_bv(input->view));
+	rt_edit_set_view(state, &edit_view);
+    }
+
     rt_edit_set_edflag(state, command->cmd_id);
     const int process_result = rt_edit_process(state);
     if (process_result != BRLCAD_OK) {
@@ -1217,19 +1409,21 @@ ged_edit_session_commit(struct ged *gedp, ged_edit_session_ref session)
     if (entry == internal->edit_buf.end())
 	return session.owner == _edit_owner(internal) ? GED_EDIT_STALE :
 	    GED_EDIT_INVALID;
+
+    const std::string key = entry->first;
+    const ged_scene_edit_scope_ref scope = entry->second.edit_scope;
+    const Ged_Internal::ged_edit_buf_entry final_entry = entry->second;
     if (!entry->second.dirty) {
-	const std::string key = entry->first;
-	const Ged_Internal::ged_edit_buf_entry final_entry = entry->second;
 	rt_edit_destroy(entry->second.s);
 	db_free_full_path(&entry->second.dfp);
 	_edit_forget_defaults(internal, key);
 	internal->edit_buf.erase(entry);
+	_edit_buf_release_scope(gedp, scope, GED_SCENE_EDIT_CANCEL);
 	_edit_notify(gedp, GED_EDIT_SESSION_COMMIT, final_entry.path,
 	    final_entry);
 	return GED_EDIT_OK;
     }
-    const std::string key = entry->first;
-    const Ged_Internal::ged_edit_buf_entry final_entry = entry->second;
+
     entry->second.committing = true;
     const int result = rt_db_put_internal(entry->second.write_dp, gedp->dbip,
 	&entry->second.s->es_int);
@@ -1238,14 +1432,17 @@ ged_edit_session_commit(struct ged *gedp, ged_edit_session_ref session)
     db_free_full_path(&entry->second.dfp);
     _edit_forget_defaults(internal, key);
     internal->edit_buf.erase(entry);
-    if (result < 0)
+
+    const bool committed = result >= 0;
+    _edit_buf_release_scope(gedp, scope, committed ?
+	GED_SCENE_EDIT_COMMIT : GED_SCENE_EDIT_CANCEL);
+    _edit_notify(gedp, committed ? GED_EDIT_SESSION_COMMIT :
+	GED_EDIT_SESSION_CANCEL, final_entry.path, final_entry);
+    if (!committed)
 	return GED_EDIT_ERROR;
-    _edit_notify(gedp, GED_EDIT_SESSION_COMMIT, final_entry.path,
-	final_entry);
-    (void)ged_db_change_reconcile(gedp);
+    ged_db_index_refresh(gedp);
     return GED_EDIT_OK;
 }
-
 
 enum ged_edit_status
 ged_edit_session_cancel(struct ged *gedp, ged_edit_session_ref session)

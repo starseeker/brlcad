@@ -23,6 +23,7 @@
 #include "ged/database.h"
 #include "ged/event.h"
 #include "ged/scene.h"
+#include "ged/view.h"
 
 static std::atomic<int> failures{0};
 #define CHECK(condition, message) do { \
@@ -117,7 +118,7 @@ main(int UNUSED(argc), const char *argv[])
 	return 1;
     }
     owner_loop loop;
-    ged_view_context *view = gedp->ged_gvp;
+    ged_view_context *view = ged_view_active_ctx(gedp);
     CHECK(ged_exec_owner_dispatch_set(gedp, dispatch, &loop), "owner dispatcher installs");
     CHECK(ged_clbk_set(gedp, "in", BU_CLBK_PRE, before_command, &loop) == BRLCAD_OK,
 	"command callback installs");

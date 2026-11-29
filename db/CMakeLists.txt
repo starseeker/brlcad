@@ -253,6 +253,41 @@ foreach(g_input ${G_SAMPLE_MODELS})
   g_target(${g_input} "BRL-CAD Geometry Models/Sample")
 endforeach(g_input ${G_SAMPLE_MODELS})
 
+# These test targets are declared before the sample geometry generators.
+foreach(model pinewood.g havoc.g)
+  if(TARGET test_bobol_prototype AND TARGET ${model})
+    add_dependencies(test_bobol_prototype ${model})
+  endif()
+endforeach()
+if(TARGET m35.g)
+  foreach(test_target ged_test_annotate tclcad_check_multi_interp)
+    if(TARGET ${test_target})
+      add_dependencies(${test_target} m35.g)
+    endif()
+  endforeach()
+endif()
+
+if(BUILD_TESTING AND TARGET qged AND TARGET m35.g)
+  brlcad_add_test(NAME qged_autoview_progressive_replay
+    COMMAND qged --swrast --test-script
+    "${CMAKE_SOURCE_DIR}/src/qged/test_qged_autoview_progressive.json"
+    "${CMAKE_BINARY_DIR}/${DATA_DIR}/db/m35.g")
+  set_tests_properties(qged_autoview_progressive_replay PROPERTIES
+    ENVIRONMENT "BRLCAD_ROOT=${CMAKE_BINARY_DIR};QT_QPA_PLATFORM=offscreen;QTCAD_OBOL_FORCE_OSMESA=1"
+    LABELS drawing_baseline
+    TIMEOUT 30)
+  add_dependencies(unit m35.g)
+  add_dependencies(check m35.g)
+endif()
+
+# gtools is configured before the sample database targets exist.  Add the
+# performance fixtures here, after both the root and FAA conversions have been
+# declared, so a direct qualification build cannot silently skip every case.
+if(TARGET bobol_performance_qualification)
+  add_dependencies(bobol_performance_qualification
+    moss.g m35.g havoc.g Generic_Twin.g)
+endif()
+
 if(BRLCAD_INSTALL_EXAMPLE_GEOMETRY AND TARGET gcv)
   brlcad_adddata(1647260.dsp db)
   brlcad_adddata(ebm_logo.bw db)

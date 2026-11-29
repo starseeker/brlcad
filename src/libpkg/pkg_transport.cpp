@@ -39,6 +39,7 @@
 #include <cinttypes>
 #include <cstddef>
 #include <ctime>
+#include <atomic>
 #include <vector>
 
 #ifdef HAVE_SYS_TYPES_H
@@ -813,6 +814,82 @@ pkg_connect_addr(const char *addr, const struct pkg_switch *switchp, pkg_errlog 
         }
         return PKC_ERROR;
     }
+
+#ifndef _WIN32
+    if (strncmp(addr, "fifo:", 5) == 0) {
+	static std::atomic<unsigned long> counter(0);
+	const char *base = addr + 5;
+	time_t now = time(NULL);
+	const unsigned long sequence = counter.fetch_add(1, std::memory_order_relaxed);
+	char c2s[MAXPATHLEN] = {0};
+	char s2c[MAXPATHLEN] = {0};
+	char msg[MAXPATHLEN * 2 + 8] = {0};
+	int cfd = -1;
+	int rfd = -1;
+	int wfd = -1;
+	int need;
+
+	if (base[0] == '\0')
+	    return PKC_ERROR;
+
+	need = snprintf(c2s, sizeof(c2s), "%s.%ld.%lld.%lu.c2s",
+			base, (long)getpid(), (long long)now, sequence);
+	if (need < 0 || (size_t)need >= sizeof(c2s))
+	    return PKC_ERROR;
+	need = snprintf(s2c, sizeof(s2c), "%s.%ld.%lld.%lu.s2c",
+			base, (long)getpid(), (long long)now, sequence);
+	if (need < 0 || (size_t)need >= sizeof(s2c))
+	    return PKC_ERROR;
+
+	if (mkfifo(c2s, 0600) < 0)
+	    return PKC_ERROR;
+	if (mkfifo(s2c, 0600) < 0) {
+	    (void)unlink(c2s);
+	    return PKC_ERROR;
+	}
+
+	cfd = open(base, O_WRONLY);
+	if (cfd < 0) {
+	    (void)unlink(c2s);
+	    (void)unlink(s2c);
+	    return PKC_ERROR;
+	}
+
+	need = snprintf(msg, sizeof(msg), "%s\n%s\n", c2s, s2c);
+	if (need < 0 || (size_t)need >= sizeof(msg) ||
+		write(cfd, msg, strlen(msg)) != (ssize_t)strlen(msg)) {
+	    close(cfd);
+	    (void)unlink(c2s);
+	    (void)unlink(s2c);
+	    return PKC_ERROR;
+	}
+	close(cfd);
+
+	wfd = open(c2s, O_WRONLY);
+	if (wfd < 0) {
+	    (void)unlink(c2s);
+	    (void)unlink(s2c);
+	    return PKC_ERROR;
+	}
+	rfd = open(s2c, O_RDONLY);
+	if (rfd < 0) {
+	    close(wfd);
+	    (void)unlink(c2s);
+	    (void)unlink(s2c);
+	    return PKC_ERROR;
+	}
+
+	(void)unlink(c2s);
+	(void)unlink(s2c);
+
+	struct pkg_conn *pc = pkg_adopt_fds(rfd, wfd, switchp, errlog);
+	if (pc != PKC_ERROR && pc != PKC_NULL) {
+	    snprintf(pc->pkc_addr, sizeof(pc->pkc_addr), "%s", addr);
+	    _pkg_build_addr_env(pc);
+	}
+	return pc;
+    }
+#endif
 
 #if defined(HAVE_SYS_UN_H) && !defined(_WIN32)
     if (strncmp(addr, "unix-abstract:", 14) == 0) {

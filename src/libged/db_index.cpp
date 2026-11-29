@@ -38,8 +38,9 @@
 #include <vector>
 
 #include "bu/hash.h"
-#include "ged/event.h"
 #include "raytrace.h"
+#include "rt/db_discovery.h"
+#include "rt/view.h"
 #include "ged/db_index.h"
 
 #include "./ged_private.h"
@@ -58,7 +59,6 @@ struct ged_db_index_use_native {
 struct ged_db_index {
     struct ged *gedp = nullptr;
     struct db_i *dbip = nullptr;
-    ged_event_observer_token event_observer = 0;
     ged_db_index_change_func_t change_callback = nullptr;
     void *change_data = nullptr;
     uint64_t revision = 0;
@@ -413,6 +413,26 @@ ged_db_index_database_set_private(struct ged *gedp, struct db_i *dbip)
 }
 
 
+static void
+ged_db_index_publish_snapshot(struct ged_db_index *index, struct ged_db_index &staged)
+{
+    for (const auto &removed : index->removed_names) {
+	if (!staged.records.count(removed.first))
+	    ged_db_index_record_put(&staged, removed.first, removed.first,
+		removed.second, nullptr, 0);
+    }
+    index->records.swap(staged.records);
+    index->names.swap(staged.names);
+    index->children.swap(staged.children);
+    index->child_rows.swap(staged.child_rows);
+    index->parents.swap(staged.parents);
+    index->tops_cache_valid = false;
+    index->revision++;
+    index->needs_rebuild = 0;
+    index->dirty_objects.clear();
+}
+
+
 static int
 ged_db_index_rebuild(struct ged_db_index *index)
 {
@@ -430,20 +450,7 @@ ged_db_index_rebuild(struct ged_db_index *index)
 	    return 0;
     }
     FOR_ALL_DIRECTORY_END;
-    for (const auto &removed : index->removed_names) {
-	if (!staged.records.count(removed.first))
-	    ged_db_index_record_put(&staged, removed.first, removed.first,
-		removed.second, nullptr, 0);
-    }
-    index->records.swap(staged.records);
-    index->names.swap(staged.names);
-    index->children.swap(staged.children);
-    index->child_rows.swap(staged.child_rows);
-    index->parents.swap(staged.parents);
-    index->tops_cache_valid = false;
-    index->revision++;
-    index->needs_rebuild = 0;
-    index->dirty_objects.clear();
+    ged_db_index_publish_snapshot(index, staged);
     return 1;
 }
 
@@ -595,6 +602,137 @@ ged_db_index_update_dirty(struct ged_db_index *index)
     index->revision++;
     return true;
 }
+
+/* Discovery's flat operation labels follow librt's existing traversal rules.
+ * Uniform unions can be adopted directly; explicit Boolean expressions need
+ * GED's complement-parity collector.  Inspect only the validated v5 prefix,
+ * leaving expression decoding and evaluation to the normal librt importer. */
+static bool
+ged_db_index_uniform_union(struct db_i *dbip, struct directory *dp)
+{
+    if (db_version(dbip) != 5)
+	return false;
+    size_t bytes = 0;
+    const unsigned char *external = db_external_view(dbip, dp, &bytes);
+    if (!external || bytes < sizeof(struct db5_ondisk_header))
+	return false;
+    struct db5_raw_internal raw;
+    if (!db5_get_raw_internal_ptr(&raw, external) ||
+	!raw.body.ext_buf || !raw.body.ext_nbytes)
+	return false;
+    const unsigned int width = raw.body.ext_buf[0];
+    if (width > DB5HDR_WIDTHCODE_64BIT)
+	return false;
+    const size_t width_bytes = size_t(1) << width;
+    /* The combination header stores matrix count, leaf count, leaf bytes,
+     * then expression bytes, all using the leading width code. */
+    constexpr size_t expression_field = 3;
+    constexpr size_t fields_through_expression = expression_field + 1;
+    if (raw.body.ext_nbytes - 1 < fields_through_expression * width_bytes)
+	return false;
+    size_t expression_bytes = 0;
+    (void)db5_decode_length(&expression_bytes,
+	raw.body.ext_buf + 1 + expression_field * width_bytes, width);
+    return expression_bytes == 0;
+}
+
+
+int
+ged_db_index_adopt_discovery(struct ged *gedp,
+	const struct rt_db_hierarchy *hierarchy)
+{
+    struct ged_db_index *index = ged_db_index_state(gedp);
+    if (!index || !gedp || !gedp->dbip || !hierarchy)
+	return 0;
+
+    ged_db_index_database_set_private(gedp, gedp->dbip);
+    index->needs_rebuild = 1;
+    try {
+	struct ged_db_index staged;
+	staged.gedp = gedp;
+	staged.dbip = gedp->dbip;
+	const size_t arc_count = rt_db_hierarchy_arc_count(hierarchy);
+	staged.records.reserve(arc_count + 1);
+	staged.names.reserve(arc_count + 1);
+	staged.parents.reserve(arc_count + 1);
+
+	struct directory *dp = RT_DIR_NULL;
+	FOR_ALL_DIRECTORY_START(dp, gedp->dbip) {
+	    ged_db_index_add_object(&staged, dp);
+	} FOR_ALL_DIRECTORY_END;
+
+	std::unordered_set<struct directory *> explicit_trees;
+	FOR_ALL_DIRECTORY_START(dp, gedp->dbip) {
+	    if ((dp->d_flags & RT_DIR_COMB) && !(dp->d_flags & DB_LS_HIDDEN) &&
+		!ged_db_index_uniform_union(gedp->dbip, dp))
+		explicit_trees.insert(dp);
+	} FOR_ALL_DIRECTORY_END;
+
+	struct directory *instance_parent = RT_DIR_NULL;
+	std::unordered_map<ged_db_index_id, unsigned long long> instance_counts;
+	std::unordered_map<ged_db_index_id, size_t> parent_counts;
+	std::unordered_map<ged_db_index_id, size_t> child_use_counts;
+	parent_counts.reserve(std::min<size_t>(arc_count, 16384));
+	child_use_counts.reserve(arc_count + 1);
+	for (size_t i = 0; i < arc_count; ++i) {
+	    struct rt_db_hierarchy_arc arc;
+	    if (!rt_db_hierarchy_arc_get(hierarchy, i, &arc) ||
+		!arc.parent || !(arc.parent->d_flags & RT_DIR_COMB) ||
+		(arc.parent->d_flags & DB_LS_HIDDEN) ||
+		explicit_trees.count(arc.parent) ||
+		!arc.parent->d_namep || !arc.child_name)
+		continue;
+	    parent_counts[ged_db_index_name_hash(arc.parent->d_namep)]++;
+	    child_use_counts[ged_db_index_name_hash(arc.child_name)]++;
+	}
+	staged.children.reserve(parent_counts.size());
+	staged.child_rows.reserve(parent_counts.size());
+	for (const auto &entry : parent_counts) {
+	    staged.children[entry.first].reserve(entry.second);
+	    staged.child_rows[entry.first].reserve(entry.second);
+	}
+	for (const auto &entry : child_use_counts)
+	    staged.parents[entry.first].reserve(entry.second);
+	for (struct directory *parent : explicit_trees)
+	    if (!ged_db_index_add_comb_children(&staged, parent))
+		return 0;
+
+	for (size_t i = 0; i < arc_count; ++i) {
+	    struct rt_db_hierarchy_arc arc;
+	    if (!rt_db_hierarchy_arc_get(hierarchy, i, &arc) ||
+		!arc.parent || !(arc.parent->d_flags & RT_DIR_COMB) ||
+		(arc.parent->d_flags & DB_LS_HIDDEN) ||
+		explicit_trees.count(arc.parent) ||
+		!arc.parent->d_namep || !arc.child_name)
+		continue;
+	    if (instance_parent != arc.parent) {
+		instance_parent = arc.parent;
+		instance_counts.clear();
+	    }
+	    const ged_db_index_id parent_id =
+		ged_db_index_name_hash(arc.parent->d_namep);
+	    const ged_db_index_id child_object_id =
+		ged_db_index_name_hash(arc.child_name);
+	    const unsigned long long count = ++instance_counts[child_object_id];
+	    int operation = OP_UNION;
+	    if (arc.operation == DB_OP_SUBTRACT)
+		operation = OP_SUBTRACT;
+	    else if (arc.operation == DB_OP_INTERSECT)
+		operation = OP_INTERSECT;
+	    ged_db_index_add_child(&staged, parent_id, arc.child_name, operation,
+		count, arc.matrix_valid != 0, arc.matrix, arc.child);
+	}
+
+	ged_db_index_publish_snapshot(index, staged);
+	index->nref_dirty = false;
+	index->pending_flags = 0;
+	return 1;
+    } catch (const std::bad_alloc &) {
+	bu_log("GED hierarchy adoption ran out of memory; index remains pending\n");
+	return 0;
+    }
+}
+
 
 static struct ged_db_index *
 ged_db_index_ready(struct ged *gedp)
@@ -898,51 +1036,15 @@ ged_db_index_change_callback_set_private(struct ged *gedp,
     index->change_data = callback ? data : nullptr;
 }
 
-static void
-ged_db_index_event_callback(struct ged *gedp,
-	const struct ged_event *events, size_t event_count,
-	const struct ged_event_result *UNUSED(result), void *client_data)
+void
+ged_db_index_invalidate_private(struct ged *gedp)
 {
-    struct ged_db_index *index = static_cast<struct ged_db_index *>(client_data);
-    for (size_t i = 0; i < event_count; ++i) {
-	const struct ged_event &event = events[i];
-	switch (event.kind) {
-	    case GED_EVENT_OBJECT_REMOVED:
-		(void)ged_db_index_note_object_name_change(gedp, event.name,
-		    GED_DB_INDEX_OBJECT_REMOVED);
-		break;
-	    case GED_EVENT_OBJECT_RENAMED:
-		(void)ged_db_index_note_object_name_change(gedp, event.name,
-		    GED_DB_INDEX_OBJECT_REMOVED);
-		(void)ged_db_index_note_object_name_change(gedp, event.new_name,
-		    GED_DB_INDEX_OBJECT_ADDED);
-		break;
-	    case GED_EVENT_OBJECT_ADDED:
-		(void)ged_db_index_note_object_name_change(gedp, event.name,
-		    GED_DB_INDEX_OBJECT_ADDED);
-		break;
-	    case GED_EVENT_COMB_INSTANCE_REMOVED:
-	    case GED_EVENT_OBJECT_REFERENCES_REMOVED:
-		(void)ged_db_index_note_object_name_change(gedp,
-		    event.parent_name, GED_DB_INDEX_OBJECT_CHANGED);
-		break;
-	    case GED_EVENT_NONE:
-		break;
-	    case GED_EVENT_BATCH_REBUILD:
-	    case GED_EVENT_DATABASE_METADATA_CHANGED:
-		index->needs_rebuild = 1;
-		index->nref_dirty = true;
-		index->pending_flags |= GED_DB_INDEX_REFRESH_DB_CHANGE;
-		break;
-	    default:
-		if (!ged_db_index_note_object_name_change(gedp, event.name,
-		    GED_DB_INDEX_OBJECT_CHANGED)) {
-		    index->needs_rebuild = 1;
-		    index->pending_flags |= GED_DB_INDEX_REFRESH_DB_CHANGE;
-		}
-		break;
-	}
-    }
+    struct ged_db_index *index = ged_db_index_state(gedp);
+    if (!index)
+	return;
+    index->needs_rebuild = 1;
+    index->nref_dirty = true;
+    index->pending_flags |= GED_DB_INDEX_REFRESH_DB_CHANGE;
 }
 
 
@@ -951,8 +1053,6 @@ ged_db_index_create(struct ged *gedp)
 {
     struct ged_db_index *index = new ged_db_index;
     index->gedp = gedp;
-    index->event_observer = ged_event_observer_add(gedp,
-	GED_EVENT_OBSERVER_INTERNAL, ged_db_index_event_callback, index);
     return index;
 }
 
@@ -960,8 +1060,6 @@ ged_db_index_create(struct ged *gedp)
 void
 ged_db_index_destroy(struct ged_db_index *index)
 {
-    if (index && index->gedp && index->event_observer)
-	ged_event_observer_remove(index->gedp, index->event_observer);
     delete index;
 }
 

@@ -44,6 +44,12 @@ brlcad_add_test(NAME bg_polygon_sort COMMAND bg_polygon_sort)
 # Temporary testing program
 brlcad_addexec(bgpoly2tri poly2tri.c "${BG_TEST_LIBS}" TEST)
 
+brlcad_addexec(bg_vlist vlist.c "${BG_TEST_LIBS}" TEST)
+brlcad_add_test(NAME bg_vlist_basic COMMAND bg_vlist)
+
+brlcad_addexec(bg_line_layer line_layer.c "${BG_TEST_LIBS}" TEST)
+brlcad_add_test(NAME bg_line_layer_basic COMMAND bg_line_layer)
+
 #  ************ obr.c tests *************
 
 brlcad_addexec(bg_obr obr.c "${BG_TEST_LIBS}" TEST)
@@ -316,12 +322,6 @@ brlcad_addexec(bg_plane_coordinates plane_coordinates.c "${BG_TEST_LIBS}" TEST)
 
 brlcad_add_test(NAME bg_plane_coordinates COMMAND bg_plane_coordinates)
 
-#  ************ pca.c tests ***********
-
-brlcad_addexec(bg_pca pca.c "${BG_TEST_LIBS}" TEST)
-
-brlcad_add_test(NAME bg_pca COMMAND bg_pca)
-
 #  ************ polygon.c tests ***********
 
 brlcad_addexec(bg_polygon polygon.c "${BG_TEST_LIBS}" TEST)
@@ -329,19 +329,19 @@ brlcad_addexec(bg_polygon polygon.c "${BG_TEST_LIBS}" TEST)
 brlcad_add_test(NAME bg_polygon COMMAND bg_polygon)
 
 brlcad_addexec(bg_polygon_triangulate polygon_triangulate.c "${BG_TEST_LIBS}" TEST)
-brlcad_addexec(bg_polygon_triangulate_clean polygon_triangulate_clean.c "${BG_TEST_LIBS}" TEST)
-brlcad_addexec(bg_polygon_triangulate_strict polygon_triangulate_strict.c "${BG_TEST_LIBS}" TEST)
 
 brlcad_add_test(NAME bg_polygon_triangulate	    COMMAND bg_polygon_triangulate)
+
+brlcad_addexec(bg_polygon_triangulate_clean polygon_triangulate_clean.c "${BG_TEST_LIBS}" TEST)
 brlcad_add_test(NAME bg_polygon_triangulate_clean COMMAND bg_polygon_triangulate_clean)
+brlcad_addexec(bg_polygon_triangulate_strict polygon_triangulate_strict.c "${BG_TEST_LIBS}" TEST)
 brlcad_add_test(NAME bg_polygon_triangulate_strict COMMAND bg_polygon_triangulate_strict)
 brlcad_addexec(bg_polygon_triangulate_value polygon_triangulate_value.c "${BG_TEST_LIBS}" TEST)
 brlcad_add_test(NAME bg_polygon_triangulate_value COMMAND bg_polygon_triangulate_value)
 
-#  ************ RTree tests *************
 brlcad_addexec(bg_rtree rtree.cpp "${BG_TEST_LIBS}" TEST)
-
 brlcad_add_test(NAME bg_rtree_large_identical_rects COMMAND bg_rtree)
+
 
 #  ************ chull.c tests ***********
 # 2D Convex Hull tests
@@ -468,6 +468,27 @@ brlcad_add_test(NAME bg_trimesh_split COMMAND bg_trimesh_split_test)
 brlcad_addexec(bg_trimesh_decimate_test trimesh_decimate.cpp "${BG_TEST_LIBS}" TEST)
 
 brlcad_add_test(NAME bg_trimesh_decimate COMMAND bg_trimesh_decimate_test)
+#  ************ trimesh_diff.cpp tests ***********
+
+brlcad_addexec(bg_trimesh_diff trimesh_diff.cpp "${BG_TEST_LIBS}" TEST)
+
+brlcad_add_test(NAME bg_trimesh_diff  COMMAND bg_trimesh_diff)
+
+#  ************ pca.cpp tests ***********
+
+brlcad_addexec(bg_pca_extended pca.cpp "${BG_TEST_LIBS}" TEST)
+
+brlcad_add_test(NAME bg_pca_extended COMMAND bg_pca_extended)
+
+brlcad_addexec(bg_pca_accuracy pca_accuracy.cpp "${BG_TEST_LIBS}" TEST)
+if(TARGET bg_pca_accuracy)
+  target_include_directories(bg_pca_accuracy SYSTEM PRIVATE "${EIGEN3_INCLUDE_DIR}")
+  target_compile_definitions(bg_pca_accuracy PRIVATE EIGEN_DONT_VECTORIZE)
+endif()
+brlcad_add_test(NAME bg_pca_accuracy COMMAND bg_pca_accuracy)
+
+brlcad_addexec(bg_pca pca.c "${BG_TEST_LIBS}" TEST)
+brlcad_add_test(NAME bg_pca COMMAND bg_pca)
 
 #  ************ triangle area tests ***********
 
@@ -510,6 +531,12 @@ if(BUILD_TESTING AND TARGET bg_trimesh_repair)
   set_tests_properties(bg_trimesh_repair PROPERTIES TIMEOUT 30)
 endif()
 
+#  ************ trimesh topology tests ***********
+
+brlcad_addexec(bg_trimesh_topology trimesh_topology.cpp "${BG_TEST_LIBS}" TEST)
+
+brlcad_add_test(NAME bg_trimesh_topology  COMMAND bg_trimesh_topology)
+
 #  ************ trimesh_remesh tests ***********
 
 brlcad_addexec(bg_trimesh_remesh trimesh_remesh.cpp "${BG_TEST_LIBS}" TEST)
@@ -525,30 +552,19 @@ endif()
 
 brlcad_add_test(NAME bg_geogram_optimizer COMMAND bg_geogram_optimizer)
 
-brlcad_addexec(bg_trimesh_topology trimesh_topology.cpp "${BG_TEST_LIBS}" TEST)
-brlcad_add_test(NAME bg_trimesh_topology COMMAND bg_trimesh_topology)
-
-brlcad_addexec(bg_pca_extended pca.cpp "${BG_TEST_LIBS}" TEST)
-brlcad_add_test(NAME bg_pca_extended COMMAND bg_pca_extended)
-
-brlcad_addexec(bg_pca_accuracy pca_accuracy.cpp "${BG_TEST_LIBS}" TEST)
-if(TARGET bg_pca_accuracy)
-  target_include_directories(bg_pca_accuracy SYSTEM PRIVATE "${EIGEN3_INCLUDE_DIR}")
-  target_compile_definitions(bg_pca_accuracy PRIVATE EIGEN_DONT_VECTORIZE)
-endif()
-brlcad_add_test(NAME bg_pca_accuracy COMMAND bg_pca_accuracy)
-
-brlcad_addexec(bg_trimesh_diff trimesh_diff.cpp "${BG_TEST_LIBS}" TEST)
-brlcad_add_test(NAME bg_trimesh_diff COMMAND bg_trimesh_diff)
-
 cmakefiles(
   bg_test.c.in
   geogram_optimizer.cpp
   plane_dist.c
   plane_isect.c
   plane_pt.c
+  pca.cpp
+  pca.c
   polygon_triangulate_strict.c
   rtree.cpp
+  trimesh_diff.cpp
+  trimesh_topology.cpp
+  vlist.c
   CMakeLists.txt
 )
 

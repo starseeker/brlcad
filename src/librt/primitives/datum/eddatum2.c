@@ -367,7 +367,6 @@ datum_current_numbers(struct rt_edit *s, int cmd_id, fastf_t *vals)
     }
 }
 
-
 C_DECL int
 rt_edit_datum_get_values(struct rt_edit *s, int cmd_id,
 	struct rt_edit_cmd_values *result)
@@ -375,6 +374,7 @@ rt_edit_datum_get_values(struct rt_edit *s, int cmd_id,
     return edit_current_values_from_numbers(s, cmd_id, result,
 	datum_current_numbers);
 }
+
 
 /*
  * Local Variables:

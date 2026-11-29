@@ -41,7 +41,9 @@
 #include "rt/db4.h"
 #include "nmg.h"
 #include "rt/geom.h"
+#include "rt/primitives/superell.h"
 #include "raytrace.h"
+#include "rt/vlist.h"
 
 #include "../../librt_private.h"
 
@@ -792,18 +794,70 @@ rt_superell_16pts(fastf_t *ov,
 }
 
 
-C_DECL int
-rt_superell_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_tess_tol *UNUSED(ttol), const struct bn_tol *UNUSED(tol), const struct bview *UNUSED(info))
+struct superell_line_sink {
+    struct bu_list *vlfree;
+    struct bu_list *vhead;
+    struct rt_primitive_lod_realization *realization;
+    int ok;
+};
+
+
+static void
+rt_superell_line_sink_append(struct superell_line_sink *sink, const point_t p,
+			     int command)
 {
-    int i;
+    if (!sink || !sink->ok)
+	return;
+
+    if (sink->realization) {
+	if (!primitive_lod_line_set_append(sink->realization, p, command))
+	    sink->ok = 0;
+	return;
+    }
+
+    if (!sink->vlfree || !sink->vhead) {
+	sink->ok = 0;
+	return;
+    }
+
+    if (command == RT_PRIMITIVE_LINE_MOVE) {
+	RT_ADD_VLIST(sink->vlfree, sink->vhead, p, RT_VLIST_LINE_MOVE);
+    } else if (command == RT_PRIMITIVE_LINE_DRAW) {
+	RT_ADD_VLIST(sink->vlfree, sink->vhead, p, RT_VLIST_LINE_DRAW);
+    } else {
+	sink->ok = 0;
+    }
+}
+
+
+static void
+rt_superell_line_sink_append_16_point_ring(struct superell_line_sink *sink,
+					   const fastf_t *ring)
+{
+    if (!sink || !ring)
+	return;
+
+    rt_superell_line_sink_append(sink, &ring[15 * ELEMENTS_PER_VECT],
+	    RT_PRIMITIVE_LINE_MOVE);
+    for (int i = 0; i < 16; i++) {
+	rt_superell_line_sink_append(sink, &ring[i * ELEMENTS_PER_VECT],
+		RT_PRIMITIVE_LINE_DRAW);
+    }
+}
+
+
+static int
+rt_superell_standard_line_set(struct superell_line_sink *sink,
+			      struct rt_db_internal *ip)
+{
     struct rt_superell_internal *eip;
     fastf_t top[16*3];
     fastf_t middle[16*3];
     fastf_t bottom[16*3];
 
-    BU_CK_LIST_HEAD(vhead);
+    if (!sink)
+	return -1;
     RT_CK_DB_INTERNAL(ip);
-    struct bu_list *vlfree = &rt_vlfree;
     eip = (struct rt_superell_internal *)ip->idb_ptr;
     RT_SUPERELL_CK_MAGIC(eip);
 
@@ -811,21 +865,53 @@ rt_superell_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct 
     rt_superell_16pts(bottom, eip->v, eip->b, eip->c);
     rt_superell_16pts(middle, eip->v, eip->a, eip->c);
 
-    BV_ADD_VLIST(vlfree, vhead, &top[15*ELEMENTS_PER_VECT], BV_VLIST_LINE_MOVE);
-    for (i=0; i<16; i++) {
-	BV_ADD_VLIST(vlfree, vhead, &top[i*ELEMENTS_PER_VECT], BV_VLIST_LINE_DRAW);
-    }
+    rt_superell_line_sink_append_16_point_ring(sink, top);
+    rt_superell_line_sink_append_16_point_ring(sink, bottom);
+    rt_superell_line_sink_append_16_point_ring(sink, middle);
 
-    BV_ADD_VLIST(vlfree, vhead, &bottom[15*ELEMENTS_PER_VECT], BV_VLIST_LINE_MOVE);
-    for (i=0; i<16; i++) {
-	BV_ADD_VLIST(vlfree, vhead, &bottom[i*ELEMENTS_PER_VECT], BV_VLIST_LINE_DRAW);
-    }
+    return sink->ok ? 0 : -1;
+}
 
-    BV_ADD_VLIST(vlfree, vhead, &middle[15*ELEMENTS_PER_VECT], BV_VLIST_LINE_MOVE);
-    for (i=0; i<16; i++) {
-	BV_ADD_VLIST(vlfree, vhead, &middle[i*ELEMENTS_PER_VECT], BV_VLIST_LINE_DRAW);
-    }
-    return 0;
+
+int
+rt_superell_wireframe_line_set(struct rt_primitive_lod_realization *realization,
+			       struct rt_db_internal *ip,
+			       const struct bg_tess_tol *UNUSED(ttol),
+			       const struct bn_tol *UNUSED(tol))
+{
+    struct superell_line_sink sink;
+
+    if (!primitive_lod_line_set_begin(realization))
+	return -1;
+
+    sink.vlfree = NULL;
+    sink.vhead = NULL;
+    sink.realization = realization;
+    sink.ok = 1;
+
+    int ret = rt_superell_standard_line_set(&sink, ip);
+    if (ret < 0)
+	return ret;
+    return primitive_lod_line_set_finish(realization) ? ret : -1;
+}
+
+
+C_DECL int
+rt_superell_plot(struct bu_list *vhead, struct rt_db_internal *ip,
+		 const struct bg_tess_tol *UNUSED(ttol),
+		 const struct bn_tol *UNUSED(tol),
+		 const struct bv_view_info *UNUSED(info))
+{
+    struct superell_line_sink sink;
+
+    BU_CK_LIST_HEAD(vhead);
+
+    sink.vlfree = &rt_vlfree;
+    sink.vhead = vhead;
+    sink.realization = NULL;
+    sink.ok = 1;
+
+    return rt_superell_standard_line_set(&sink, ip);
 }
 
 
@@ -884,7 +970,6 @@ rt_superell_tess(struct nmgregion **r, struct model *m, struct rt_db_internal *i
     if (m) NMG_CK_MODEL(m);
     if (ip) RT_CK_DB_INTERNAL(ip);
 
-    bu_log("called rt_superell_tess()\n");
     return -1;
 }
 

@@ -1,17 +1,3 @@
-brlcad_addexec(ged_test_draw_cache test_draw_cache.cpp libbu TEST)
-brlcad_add_test(NAME ged_test_draw_cache COMMAND ged_test_draw_cache)
-
-brlcad_addexec(ged_test_scene_topology test_scene_topology.cpp "libged;libwdb;librt;libbu" TEST)
-if(TARGET ged_test_scene_topology)
-  add_dependencies(ged_test_scene_topology ged_plugins)
-endif()
-brlcad_add_test(NAME ged_test_scene_topology COMMAND ged_test_scene_topology)
-brlcad_add_test(NAME ged_test_scene_without_cache COMMAND ged_test_scene_topology cache-unavailable)
-if(TARGET ged_test_scene_topology)
-  set_property(TEST ged_test_scene_topology ged_test_scene_without_cache APPEND PROPERTY ENVIRONMENT
-    BRLCAD_ROOT=${CMAKE_BINARY_DIR})
-endif()
-
 brlcad_addexec(ged_test_scene_owner test_scene_owner.cpp "libged;Threads::Threads" TEST)
 if(TARGET ged_test_scene_owner)
   add_dependencies(ged_test_scene_owner ged_plugins)
@@ -53,17 +39,6 @@ if(TARGET ged_test_event)
     BU_DIR_CACHE=${CMAKE_CURRENT_BINARY_DIR}/ged_event_cache
   )
 endif()
-
-brlcad_addexec(ged_test_scene test_scene.cpp
-  "libged;libwdb;librt;libbu" TEST)
-if(TARGET ged_test_scene)
-  add_dependencies(ged_test_scene ged_plugins)
-endif(TARGET ged_test_scene)
-brlcad_add_test(NAME ged_test_scene COMMAND ged_test_scene)
-if(TARGET ged_test_scene)
-  set_property(TEST ged_test_scene APPEND PROPERTY
-    ENVIRONMENT BRLCAD_ROOT=${CMAKE_BINARY_DIR})
-endif(TARGET ged_test_scene)
 
 brlcad_addexec(ged_test_tops test_tops.c libged TEST)
 if(TARGET ged_test_tops)
@@ -171,6 +146,30 @@ if(TARGET ged_test_plugins)
   add_dependencies(ged_test_plugins ged_plugins)
 endif(TARGET ged_test_plugins)
 
+# A real dynamic-only command verifies the installed Obol plugin extension,
+# custom-node publication, input ownership, and teardown contract together.
+brlcad_addexec(ged_test_navigation_gizmo_plugin
+  test_navigation_gizmo_plugin.cpp "libged;libBObol;libbv;libbu" TEST ALL_CXX)
+if(TARGET ged_test_navigation_gizmo_plugin)
+  add_dependencies(ged_test_navigation_gizmo_plugin ged_plugins ged-navgizmo)
+endif()
+brlcad_add_test(NAME ged_test_navigation_gizmo_plugin
+  COMMAND ged_test_navigation_gizmo_plugin
+    "${CMAKE_CURRENT_SOURCE_DIR}/draw")
+if(TARGET ged_test_navigation_gizmo_plugin)
+  set_property(TEST ged_test_navigation_gizmo_plugin APPEND PROPERTY
+    ENVIRONMENT BRLCAD_ROOT=${CMAKE_BINARY_DIR})
+endif()
+
+brlcad_addexec(ged_test_cmd_schemas test_cmd_schemas.cpp libged TEST)
+if(TARGET ged_test_cmd_schemas)
+  add_dependencies(ged_test_cmd_schemas ged_plugins)
+endif(TARGET ged_test_cmd_schemas)
+brlcad_add_test(NAME ged_test_cmd_schemas COMMAND ged_test_cmd_schemas "${CMAKE_CURRENT_SOURCE_DIR}/ged_tests.g")
+if(TARGET ged_test_cmd_schemas)
+  set_property(TEST ged_test_cmd_schemas APPEND PROPERTY ENVIRONMENT BRLCAD_ROOT=${CMAKE_BINARY_DIR})
+endif(TARGET ged_test_cmd_schemas)
+
 brlcad_addexec(ged_test_material test_material.c libged TEST)
 if(TARGET ged_test_material)
   add_dependencies(ged_test_material ged_plugins)
@@ -185,6 +184,28 @@ brlcad_addexec(ged_test_select test_select.cpp libged TEST)
 if(TARGET ged_test_select)
   add_dependencies(ged_test_select ged_plugins)
 endif(TARGET ged_test_select)
+
+# Public GED state-service coverage plus one white-box recording-backend
+# contract.  The backend installer is the sole audited private adapter hook;
+# reducer apply/snapshot/selection helpers remain hidden from the shared ABI.
+brlcad_addexec(ged_test_state_services test_state_services.cpp
+  "libged;libBObol" TEST)
+if(TARGET ged_test_state_services)
+  add_dependencies(ged_test_state_services ged_plugins)
+endif(TARGET ged_test_state_services)
+brlcad_add_test(NAME ged_test_state_services COMMAND ged_test_state_services "${CMAKE_CURRENT_SOURCE_DIR}/draw")
+if(TARGET ged_test_state_services)
+  set_property(TEST ged_test_state_services APPEND PROPERTY ENVIRONMENT BRLCAD_ROOT=${CMAKE_BINARY_DIR})
+endif(TARGET ged_test_state_services)
+brlcad_add_test(NAME slow-ged_test_state_services_100k COMMAND ged_test_state_services "${CMAKE_CURRENT_SOURCE_DIR}/draw" 100000)
+if(TEST slow-ged_test_state_services_100k)
+  set_property(TEST slow-ged_test_state_services_100k PROPERTY SKIP_RETURN_CODE 123)
+  set_property(TEST slow-ged_test_state_services_100k APPEND PROPERTY ENVIRONMENT BRLCAD_ROOT=${CMAKE_BINARY_DIR})
+endif(TEST slow-ged_test_state_services_100k)
+distclean(${CMAKE_CURRENT_BINARY_DIR}/ged_state_services_tmp.g)
+distclean(${CMAKE_CURRENT_BINARY_DIR}/ged_state_services_100000_tmp.g)
+distclean(${CMAKE_CURRENT_BINARY_DIR}/ged_state_services_test_cache)
+distclean(${CMAKE_CURRENT_BINARY_DIR}/ged_state_services_test_cache_100000)
 
 brlcad_addexec(ged_test_search test_search.c libged TEST)
 if(TARGET ged_test_search)
@@ -212,6 +233,10 @@ add_subdirectory(create)
 add_subdirectory(draw)
 add_subdirectory(edit)
 
+if(TEST ged_test_state_services)
+  set_property(TEST ged_test_state_services APPEND PROPERTY LABELS drawing_baseline)
+endif()
+
 # Note: it is particularly important that the lint tests in particular are kept
 # in a separate file, since its bad input examples stand an excellent chance of
 # breaking commands.
@@ -221,13 +246,12 @@ cmakefiles(
   search_tests.g
   obb_tests.g
   ged_tests.g
+  test_cmd_schemas.cpp
+  test_navigation_gizmo_plugin.cpp
   pnts_in_out.g
   test_bo.c
   test_db_index.cpp
   test_scene_owner.cpp
-  test_scene_topology.cpp
-  test_draw_cache.cpp
-  test_scene.cpp
 )
 
 cmakefiles(CMakeLists.txt)

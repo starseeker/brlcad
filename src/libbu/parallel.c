@@ -483,7 +483,6 @@ parallel_mapping(parallel_action_t action, int id, size_t max)
     }
 
     bu_semaphore_release(BU_SEM_THREAD);
-
     if (action == PARALLEL_GET && !result) {
 	bu_log("Compile-time parallelism limit reached (%d >= %d).\n", got_cpu, MAX_PSW*MAX_PSW);
 	bu_bomb("Unable to track threading.\n");

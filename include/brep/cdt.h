@@ -31,7 +31,8 @@
 
 #include "common.h"
 
-#include "bv/vlist.h"
+#include "bu/vls.h"
+#include "bg/line_layer.h"
 #include "bn/tol.h"
 #include "bg/defines.h"
 #include "bg/trimesh.h"
@@ -41,6 +42,11 @@ __BEGIN_DECLS
 
 /* Container that holds the state of a triangulation */
 struct ON_Brep_CDT_State;
+
+/* Return nonzero once the caller no longer needs the result and keep
+ * returning nonzero for the rest of the operation. Fast tessellation calls
+ * this from its face workers. */
+typedef int (*brep_cdt_cancel_func_t)(void *data);
 
 /* Conversion-quality tessellation result categories.  These supplement the
  * legacy integer return from ON_Brep_CDT_Tessellate with a stable reason for
@@ -62,6 +68,7 @@ struct ON_Brep_CDT_State;
 #define BREP_CDT_RESULT_GEOMETRIC_FAILED -12
 #define BREP_CDT_RESULT_REPAIRED 3
 #define BREP_CDT_RESULT_REPAIR_FAILED -13
+#define BREP_CDT_RESULT_CANCELLED -14
 
 #define BREP_CDT_STAGE_NONE 0
 #define BREP_CDT_STAGE_INPUT 1
@@ -345,6 +352,12 @@ extern BREP_EXPORT void
 ON_Brep_CDT_Face_Time_Limit_Set(struct ON_Brep_CDT_State *s,
 	long max_time_ms);
 
+/** Install a cooperative cancellation callback. Set it before tessellation
+ * or repair begins and retain its data until the operation returns. */
+extern BREP_EXPORT void
+ON_Brep_CDT_Cancel_Set(struct ON_Brep_CDT_State *s,
+	brep_cdt_cancel_func_t cancel, void *data);
+
 /** Return the ON_Brep associated with state s. */
 extern BREP_EXPORT void *
 ON_Brep_CDT_Brep(struct ON_Brep_CDT_State *s);
@@ -411,22 +424,19 @@ extern BREP_EXPORT int
 ON_Brep_CDT_Face_Diagnostic(struct brep_cdt_diagnostic *diagnostic,
 	int face_index, const struct ON_Brep_CDT_State *s);
 
-/** Construct a vlist plot from the tessellation.  Modes are:
+/** Append a typed line-layer plot from the tessellation.  Modes are:
  *
- * 0 - shaded 3D triangles
+ * 0 - 3D triangle preview
  * 1 - 3D triangle wireframe
  * 2 - 2D triangle wireframe (from parametric space)
  *
- * Returns 0 if vlist was successfully generated, else -1
+ * Returns 0 if the plot was successfully generated, else -1.
  */
 extern BREP_EXPORT int
-ON_Brep_CDT_VList(
-    struct bv_vlblock *vbp,
-    struct bu_list *vlfree,
-    struct bu_color *c,
+ON_Brep_CDT_Plot(
+    struct bg_line_layer *layer,
     int mode,
     struct ON_Brep_CDT_State *s);
-
 /** Given two or more triangulation states, refine them to clear any face
  * overlaps introduced by the triangulation.  If any of the states are
  * un-tessellated, first perform the tessellation indicated by the state
@@ -468,10 +478,8 @@ ON_Brep_CDT_Mesh(
 extern BREP_EXPORT int
 brep_facecdt_plot(struct bu_vls *vls, const char *solid_name,
 	const struct bg_tess_tol *ttol, const struct bn_tol *tol,
-	const ON_Brep *brep, struct bu_list *p_vhead,
-	struct bv_vlblock *vbp, struct bu_list *vlfree,
-      	int index, int plottype, int num_points);
-
+	const ON_Brep *brep, struct bg_line_layer *layer,
+	int index, int plottype, int num_points);
 /* Routine to capture the triangles from the fast CDT process
  * for caching */
 extern BREP_EXPORT int
@@ -582,6 +590,7 @@ struct brep_cdt_fast_report {
 #define BREP_CDT_FAST_PARTIAL 1
 #define BREP_CDT_FAST_ERROR -1
 #define BREP_CDT_FAST_LIMIT -2
+#define BREP_CDT_FAST_CANCELLED -3
 
 /**
  * Initialize display-quality CDT options with library defaults.
@@ -635,6 +644,16 @@ brep_cdt_fast_ex(int **faces, int *face_cnt, vect_t **pnt_norms,
 	const struct bg_tess_tol *ttol, const struct bn_tol *tol,
 	const struct brep_cdt_fast_options *options,
 	struct brep_cdt_fast_report *report);
+
+/** As above, with a cooperative cancellation callback. Cancellation returns
+ * BREP_CDT_FAST_CANCELLED without publishing mesh output. */
+extern BREP_EXPORT int
+brep_cdt_fast_ex_cancellable(int **faces, int *face_cnt, vect_t **pnt_norms,
+	point_t **pnts, int *pntcnt, const ON_Brep *brep, int index,
+	const struct bg_tess_tol *ttol, const struct bn_tol *tol,
+	const struct brep_cdt_fast_options *options,
+	struct brep_cdt_fast_report *report, brep_cdt_cancel_func_t cancel,
+	void *data);
 #endif
 
 __END_DECLS

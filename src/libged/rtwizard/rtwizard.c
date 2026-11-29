@@ -35,7 +35,8 @@
 #include "bu/app.h"
 #include "bu/process.h"
 #include "bu/str.h"
-#include "dm.h"
+#include "bv.h"
+#include "imgstream/fbserv.h"
 
 
 #include "../ged_private.h"
@@ -119,7 +120,7 @@ ged_rtwizard_core(struct ged *gedp, int argc, const char *argv[])
     int size_supplied = 0;
     int using_ipc = 0;
     struct fbserv_obj *fbs;
-    struct fb *framebuffer = FB_NULL;
+    struct fbserv_fb_info fbinfo = {0};
     char rtscript[MAXPATHLEN] = {0};
 
     GED_CHECK_DATABASE_OPEN(gedp, BRLCAD_ERROR);
@@ -163,30 +164,33 @@ ged_rtwizard_core(struct ged *gedp, int argc, const char *argv[])
 	return BRLCAD_ERROR;
     }
 
+    struct ged_view_context *view_ctx = ged_view_active_ctx(gedp);
+    const struct bv *view = bv_context_view_const((const struct bv_context *)view_ctx);
+    const fastf_t view_perspective = bv_perspective_get(view);
     fbs = gedp->ged_fbs;
-    if (use_embedded_fb && fbs && (fbs->fbs_open_ipc_client_handler ||
-	    (fbs->fbs_is_listening && fbs->fbs_listen_on_port && fbs->fbs_open_server_handler)))
-	framebuffer = dm_get_fb((struct dm *)gedp->ged_gvp->dmp);
-    use_embedded_fb = framebuffer != FB_NULL;
-    int use_fb_dimensions = use_embedded_fb && !size_supplied;
+    use_embedded_fb = use_embedded_fb && fbs &&
+	(fbs_can_open_ipc(fbs) || fbs_can_open_network(fbs)) &&
+	ged_view_framebuffer_backend_ensure(gedp, view_ctx) == BRLCAD_OK &&
+	fbs_framebuffer_info(fbs, &fbinfo) == 0;
+    const int use_fb_dimensions = use_embedded_fb && !size_supplied;
 
     struct bu_process_create_info create_info = {0};
     const char *env_overrides[3] = {NULL, NULL, NULL};
     int inherit_fds[2] = {-1, -1};
     char auth_env[sizeof("FBSERV_TOKEN=") + sizeof(fbs->fbs_auth_token)] = {0};
     if (use_embedded_fb) {
-	fbs->fbs_fbp = framebuffer;
-	if (fbs->fbs_open_ipc_client_handler &&
+	if (_ged_enable_framebuffer_underlay(gedp, view_ctx) != BRLCAD_OK)
+	    return BRLCAD_ERROR;
+	if (fbs_can_open_ipc(fbs) &&
 	    _ged_open_fbs_ipc(gedp, &create_info, env_overrides, inherit_fds) == BRLCAD_OK) {
 	    using_ipc = 1;
 	    bu_strlcpy(port, "0", sizeof(port));
 	} else {
-	    if (!fbs->fbs_is_listening || !fbs->fbs_listen_on_port ||
-		!fbs->fbs_open_server_handler || fbs_open(fbs, 0) != BRLCAD_OK) {
+	    if (!fbs_can_open_network(fbs) || fbs_open(fbs, 0) != BRLCAD_OK) {
 		bu_vls_printf(gedp->ged_result_str, "could not open embedded framebuffer server\n");
 		return BRLCAD_ERROR;
 	    }
-	    snprintf(port, sizeof(port), "%d", fbs->fbs_listener.fbsl_port);
+	    snprintf(port, sizeof(port), "%d", fbs_listener_port(fbs));
 	    if (_ged_configure_fbs_auth(gedp, &create_info, env_overrides,
 		auth_env, sizeof(auth_env)) != BRLCAD_OK) {
 		bu_vls_printf(gedp->ged_result_str, "could not configure embedded framebuffer authentication\n");
@@ -198,7 +202,7 @@ ged_rtwizard_core(struct ged *gedp, int argc, const char *argv[])
     /* The executable replaces argv[0]. Reserve space for injected options
      * and one terminating NULL. */
     args = argc + 1 + 2 + 2 + 2 + 2 + 1;
-    if (gedp->ged_gvp->gv_perspective > 0)
+    if (view_perspective > 0)
 	args += 2;
     if (use_embedded_fb)
 	args += 2;
@@ -210,9 +214,9 @@ ged_rtwizard_core(struct ged *gedp, int argc, const char *argv[])
     bu_dir(rtscript, sizeof(rtscript), BU_DIR_BIN, "rtwizard", BU_DIR_EXT, NULL);
 
     _ged_rt_set_eye_model(gedp, eye_model);
-    quat_mat2quat(quat, gedp->ged_gvp->gv_rotation);
+    bv_orientation_quat_get(quat, view);
 
-    bu_vls_printf(&size_vls, "%.15e", gedp->ged_gvp->gv_size);
+    bu_vls_printf(&size_vls, "%.15e", bv_size_get(view));
     bu_vls_printf(&orient_vls, "%.15e %.15e %.15e %.15e", V4ARGS(quat));
     bu_vls_printf(&eye_vls, "%.15e %.15e %.15e", V3ARGS(eye_model));
 
@@ -227,9 +231,9 @@ ged_rtwizard_core(struct ged *gedp, int argc, const char *argv[])
 	*vp++ = "--eye_pt";
 	*vp++ = bu_vls_addr(&eye_vls);
 
-	if (gedp->ged_gvp->gv_perspective > 0) {
+	if (view_perspective > 0) {
 	    *vp++ = "--perspective";
-	    snprintf(perspective, sizeof(perspective), "%g", gedp->ged_gvp->gv_perspective);
+	    snprintf(perspective, sizeof(perspective), "%g", view_perspective);
 	    *vp++ = perspective;
 	}
 	*vp++ = "-i";
@@ -241,8 +245,8 @@ ged_rtwizard_core(struct ged *gedp, int argc, const char *argv[])
 	*vp++ = port;
     }
     if (use_fb_dimensions) {
-	snprintf(width, sizeof(width), "%d", fb_getwidth(framebuffer));
-	snprintf(height, sizeof(height), "%d", fb_getheight(framebuffer));
+	snprintf(width, sizeof(width), "%d", fbinfo.width);
+	snprintf(height, sizeof(height), "%d", fbinfo.height);
 	*vp++ = "-w";
 	*vp++ = width;
 	*vp++ = "-n";
@@ -274,8 +278,6 @@ ged_rtwizard_core(struct ged *gedp, int argc, const char *argv[])
 
     if (using_ipc)
 	fbs_close_ipc_child(fbs);
-    if (ret == BRLCAD_OK && use_embedded_fb && !gedp->ged_gvp->gv_s->gv_fb_mode)
-	gedp->ged_gvp->gv_s->gv_fb_mode = 2;
 
     bu_free(gd_rt_cmd, "free gd_rt_cmd");
 
