@@ -32,7 +32,7 @@
 
 #define ADIFF_THRES 0.99
 
-#include "../../dbi.h"
+#include "ged/scene.h"
 
 extern "C" int img_cmp(int id, struct ged *gedp, const char *cdir, bool clear_scene, bool clear_image, int soft_fail, fastf_t approximate_check, const char *clear_root, const char *img_root);
 extern "C" int unpack_apng(const char *src_dir, const char *apng_name, const char *out_dir, const char *prefix);
@@ -257,8 +257,7 @@ main(int ac, char *av[]) {
     gedp = ged_open("db", "moss_tmp.g", 1);
 
     // Set up new cmd data (not yet done by default in ged_open
-    gedp->dbi_state = new DbiState(gedp);
-    DbiState *dbis = (DbiState *)gedp->dbi_state;
+    (void)ged_scene_initialize(gedp);
     gedp->new_cmd_forms = 1;
     bu_setenv("DM_SWRAST", "1", 1);
 
@@ -310,18 +309,19 @@ main(int ac, char *av[]) {
     s_av[2] = NULL;
     ged_exec_draw(gedp, 2, s_av);
 
-    BViewState *view_state = dbis->get_view_state(v);
     const int wireframe_mode = 0;
     const int shaded_mode = 1;
-    size_t wireframe_count = view_state->count_drawn_paths(wireframe_mode, true);
-    if (!wireframe_count || wireframe_count != view_state->list_drawn_paths(wireframe_mode, true).size()) {
+    struct bu_vls listed_paths = BU_VLS_INIT_ZERO;
+    size_t wireframe_count = ged_scene_paths_visit(gedp, v, static_cast<enum ged_scene_draw_mode>(wireframe_mode), GED_SCENE_PATHS_DRAW_INTENTS, NULL, NULL);
+    if (!wireframe_count || wireframe_count != ged_scene_paths_append(gedp, v, static_cast<enum ged_scene_draw_mode>(wireframe_mode), GED_SCENE_PATHS_DRAW_INTENTS, &listed_paths)) {
 	bu_log("Collapsed wireframe path count does not match the drawn paths.\n");
 	ret += BRLCAD_ERROR;
     }
-    if (view_state->count_drawn_paths(shaded_mode, true)) {
+    if (ged_scene_paths_visit(gedp, v, static_cast<enum ged_scene_draw_mode>(shaded_mode), GED_SCENE_PATHS_DRAW_INTENTS, NULL, NULL)) {
 	bu_log("Collapsed path count for the undrawn shaded mode should be zero.\n");
 	ret += BRLCAD_ERROR;
     }
+    bu_vls_free(&listed_paths);
 
     s_av[0] = "autoview";
     s_av[1] = NULL;
@@ -636,7 +636,7 @@ main(int ac, char *av[]) {
     s_av[3] = "all.bot";
     s_av[4] = NULL;
     ged_exec_facetize(gedp, 4, s_av);
-    dbis->update();
+    (void)ged_db_change_update(gedp);
 
 
     s_av[0] = "draw";

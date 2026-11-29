@@ -1,4 +1,4 @@
-/*                          D B I . H
+/*                          G E D _ S C E N E _ L E G A C Y _ I M P L . H P P
  * BRL-CAD
  *
  * Copyright (c) 2008-2026 United States Government as represented by
@@ -17,33 +17,17 @@
  * License along with this file; see the file named COPYING for more
  * information.
  */
-/** @addtogroup ged_defines
- *
- * Experimental
- *
- * Geometry EDiting Library structures for reflecting the state of
- * the database and views.
- *
- * These are used to provide a fast, explicit expression in memory of the
- * database and view states, to allow applications to quickly display
- * hierarchical information and manipulate view data.
- *
- * We want this to be visible to C++ APIs like libqtcad, so they can reflect
- * the state of the .g hierarchy in their own structures without us or them
- * having to make copies of the data.  Pattern this on how we handle ON_Brep
+/** @file ged_scene_legacy_impl.hpp
+ * Private rendering caches and view realization for the current scene backend.
+ * Database queries, selection intent, and change history belong to GED services.
  */
-/** @{ */
-/** @file ged/defines.h */
-
-#ifndef GED_DBI_H
-#define GED_DBI_H
-
+#ifndef LIBGED_SCENE_LEGACY_IMPL_HPP
+#define LIBGED_SCENE_LEGACY_IMPL_HPP
 #include "common.h"
 #include "vmath.h"
 #include "bu/vls.h"
-#include "ged/event.h"
+#include "ged/database.h"
 
-#ifdef __cplusplus
 #include <set>
 #include <map>
 #include <unordered_map>
@@ -54,14 +38,14 @@
 #include "ged/defines.h"
 #include "./ged_db_change_private.h"
 
-class GED_EXPORT DbiState;
+class GedLegacyScene;
 
-class GED_EXPORT BViewState {
+class GedLegacyView {
     public:
-	BViewState(DbiState *);
+	GedLegacyView(GedLegacyScene *);
 
 
-	// Adds path to the BViewState container, but doesn't trigger a re-draw - that
+	// Adds path to the GedLegacyView container, but doesn't trigger a re-draw - that
 	// should be done once all paths to be added in a given draw cycle are added.
 	// The actual drawing (and mode specifications) are done with redraw and a
 	// supplied bv_obj_settings structure.
@@ -100,13 +84,6 @@ class GED_EXPORT BViewState {
 	// with otherwise common objects - we must update accordingly.
 	unsigned long long redraw(struct bv_obj_settings *vs, std::unordered_set<struct bview *> &views, int no_autoview);
 
-	// Allow callers to calculate the drawing hash of a path
-	unsigned long long path_hash(std::vector<unsigned long long> &path, size_t max_len);
-
-	// Debugging methods for printing out current states - the use of hashes
-	// means direct inspection of most data isn't informative, so we provide
-	// convenience methods that decode it to user-comprehensible info.
-	void print_view_state(struct bu_vls *o = NULL);
 
     private:
 	// Sets defining all drawn solid paths (including invalid paths).  The
@@ -122,11 +99,10 @@ class GED_EXPORT BViewState {
 
 	// Called when the parent Db context is getting ready to update the data
 	// structures - we may need to redraw, so we save any necessary information
-	// ahead of the changes.  Although this is a public function of the BViewState,
-	// it is practically speaking an implementation detail
+	// ahead of the changes.  this preserves the draw intents across the hierarchy update
 	void cache_collapsed();
 
-	DbiState *dbis;
+	GedLegacyScene *dbis;
 
 	int check_status(
 		std::unordered_set<unsigned long long> *invalid_objects,
@@ -202,34 +178,24 @@ class GED_EXPORT BViewState {
 	bool sync_illumination(
 		const std::unordered_set<unsigned long long> &active_paths);
 
-	friend class DbiState;
+	friend class GedLegacyScene;
 };
 
-#define GED_DBISTATE_DB_CHANGE   0x01
-#define GED_DBISTATE_VIEW_CHANGE 0x02
 
 struct ged_draw_cache;
 
-using DbiStateChange = ged_db_change_batch;
 
-class GED_EXPORT DbiState {
+class GedLegacyScene {
     public:
-	DbiState(struct ged *);
-	~DbiState();
+	GedLegacyScene(struct ged *);
+	~GedLegacyScene();
 
-	/** Reconcile and consume pending events. */
-	unsigned long long update();
-	/** Reconcile each recorded event revision once, without discarding it. */
-	unsigned long long reconcile_changes();
-	/** Return the most recently assigned change revision. */
-	uint64_t change_revision() const;
-	/** Copy all retained snapshots newer than @p after_revision. */
-	std::vector<DbiStateChange> change_snapshots(
-		uint64_t after_revision = 0) const;
-	/** Discard reconciled snapshots through @p revision. */
-	void acknowledge_changes(uint64_t revision);
+	std::vector<unsigned long long> digest_path(const char *path);
+	unsigned long long path_hash(std::vector<unsigned long long> &path, size_t max_len);
+	GedLegacyView *get_view_state(struct bview *);
 
-	std::vector<unsigned long long> tops(bool show_cyclic);
+    private:
+
 
 	bool path_color(struct bu_color *c, std::vector<unsigned long long> &elements);
 
@@ -250,11 +216,6 @@ class GED_EXPORT DbiState {
 	const char *pathstr(std::vector<unsigned long long> &path, size_t pmax = 0);
 	const char *hashstr(unsigned long long);
 
-	std::vector<unsigned long long> digest_path(const char *path);
-
-	unsigned long long path_hash(std::vector<unsigned long long> &path, size_t max_len);
-
-	BViewState *get_view_state(struct bview *);
 
 	// These maps are the ".g ground truth" of the comb structures - the set
 	// associated with each hash contains all the child hashes from the comb
@@ -311,27 +272,21 @@ class GED_EXPORT DbiState {
 	// For other associated views (if any), we track their drawn states
 	// separately, but they too need to update in response to database
 	// changes (as well as draw/erase commands).
-	BViewState *shared_vs = NULL;
-	std::unordered_map<struct bview *, BViewState *> view_states;
+	GedLegacyView *shared_vs = NULL;
+	std::unordered_map<struct bview *, GedLegacyView *> view_states;
 
-	// We have a "default" selection state that is always available,
-	// and applications may define other named selection states.
 
 	// Database Instance associated with this container
 	struct ged *gedp = NULL;
 	struct db_i *dbip = NULL;
 
-	// Debugging methods for printing out current states - the use of hashes
-	// means direct inspection of most data isn't informative, so we provide
-	// convenience methods that decode it to user-comprehensible info.
-	void print_dbi_state(struct bu_vls *o = NULL, bool report_view_states = false);
 
     private:
 	static int selection_present(struct ged *, void *);
 	bool selection_sync();
 	static unsigned int reconcile_callback(struct ged *,
 		const ged_db_change_batch &, void *);
-	unsigned long long reconcile(const DbiStateChange &);
+	unsigned long long reconcile(const ged_db_change_batch &);
 
 	// Change markers used while rebuilding the hierarchy and views.
 	std::unordered_set<unsigned long long> changed_hashes;
@@ -339,18 +294,10 @@ class GED_EXPORT DbiState {
 	std::unordered_map<unsigned long long, std::string> old_names;
 	bool need_update_nref = true;
 
-	friend class BViewState;
-	void gather_cyclic(
-		std::unordered_set<unsigned long long> &cyclic,
-		unsigned long long c_hash,
-		std::vector<unsigned long long> &path_hashes
-		);
-	void print_leaves(
-		std::set<std::string> &leaves,
-		unsigned long long c_hash,
-		std::vector<unsigned long long> &path_hashes
-		);
+	friend class GedLegacyView;
 
+
+	static void populate_leaf(void *, const char *, matp_t, int);
 	void populate_maps(struct directory *dp, unsigned long long phash, int reset);
 	void clear_cache(unsigned long long);
 	void clear_lod_cache(const std::string &);
@@ -373,29 +320,4 @@ class GED_EXPORT DbiState {
 };
 
 
-#else
-
-/* Placeholders to allow for compilation when we're included in a C file */
-typedef struct _dbi_state {
-    int dummy; /* MS Visual C hack which can be removed if the struct contains something meaningful */
-} DbiState;
-typedef struct _bview_state {
-    int dummy; /* MS Visual C hack which can be removed if the struct contains something meaningful */
-} BViewState;
-
-
-#endif
-
-#endif /* GED_DBI_H */
-
-/** @} */
-
-/*
- * Local Variables:
- * tab-width: 8
- * mode: C
- * indent-tabs-mode: t
- * c-file-style: "stroustrup"
- * End:
- * ex: shiftwidth=4 tabstop=8
- */
+#endif /* LIBGED_SCENE_LEGACY_IMPL_HPP */

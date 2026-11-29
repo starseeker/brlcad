@@ -335,7 +335,7 @@ set(
   columns.c
   db_change.cpp
   db_index.cpp
-  dbi_state.cpp
+  ged_scene_legacy.cpp
   display_list.c
   draw.cpp
   ged.cpp
@@ -763,7 +763,8 @@ set(
   bot/ged_bot.h
   brep/ged_brep.h
   check/check_private.h
-  dbi.h
+  ged_scene_legacy_impl.hpp
+  ged_scene_legacy_private.h
   ged_cmd_scanner.cpp
   ged_private.h
   ged_db_change_private.h

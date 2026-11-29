@@ -33,7 +33,7 @@
 #include <dm.h>
 #include <ged.h>
 
-#include "../../dbi.h"
+#include "ged/scene.h"
 
 extern "C" int img_cmp(int id, struct ged *gedp, const char *cdir, bool clear_scene, bool clear_image, int soft_fail, fastf_t approximate_check, const char *clear_root, const char *img_root);
 extern "C" int unpack_apng(const char *src_dir, const char *apng_name, const char *out_dir, const char *prefix);
@@ -98,7 +98,7 @@ main(int ac, char *av[]) {
     gedp = ged_open("db", bu_vls_cstr(&fname), 1);
 
     // Set up new cmd data (not yet done by default in ged_open
-    gedp->dbi_state = new DbiState(gedp);
+    (void)ged_scene_initialize(gedp);
     gedp->new_cmd_forms = 1;
     bu_setenv("DM_SWRAST", "1", 1);
 

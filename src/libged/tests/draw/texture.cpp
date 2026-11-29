@@ -37,7 +37,7 @@
 #include "ged.h"
 #include "wdb.h"
 
-#include "../../dbi.h"
+#include "ged/scene.h"
 
 static const int image_size = 192;
 static const fastf_t view_scale = 120.0;
@@ -268,8 +268,7 @@ main(int argc, char **argv)
     struct ged *gedp = ged_open("db", path, 1);
     if (!gedp)
 	bu_exit(EXIT_FAILURE, "Could not open the texture fixture\n");
-    auto *dbis = new DbiState(gedp);
-    gedp->dbi_state = dbis;
+    (void)ged_scene_initialize(gedp);
     gedp->new_cmd_forms = 1;
     gedp->ged_lod = bv_mesh_lod_context_create(path);
 
@@ -327,7 +326,7 @@ main(int argc, char **argv)
     // Rewrite the image without changing geometry or the material string.
     auto *wdbp = wdb_dbopen(gedp->dbip, RT_WDB_TYPE_DB_DEFAULT);
     ok &= write_image(wdbp, "image_a", image_b);
-    dbis->update();
+    (void)ged_db_change_update(gedp);
     ok &= check_frame(view, "Updated image with cached geometry", true);
 
     ok &= ged_exec_view(gedp, 4, disable) == BRLCAD_OK;

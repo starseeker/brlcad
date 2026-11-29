@@ -37,7 +37,7 @@
 #include <rt/primitives/annot.h>
 #include <wdb.h>
 
-#include "../../dbi.h"
+#include "ged/scene.h"
 #include "../../ged_private.h"
 
 #define ADIFF_THRESHOLD 0.99
@@ -429,7 +429,7 @@ main(int argc, const char **argv)
     if (!gedp)
 	bu_exit(EXIT_FAILURE, "Unable to open annotation test database\n");
     verify_legacy_annotation_coloring(gedp);
-    gedp->dbi_state = new DbiState(gedp);
+    (void)ged_scene_initialize(gedp);
     gedp->new_cmd_forms = 1;
 
     verify_help_output(gedp);
@@ -703,8 +703,6 @@ main(int argc, const char **argv)
 
     verify_geometry_update(gedp);
 
-    delete static_cast<DbiState *>(gedp->dbi_state);
-    gedp->dbi_state = NULL;
     ged_close(gedp);
     bu_file_delete(working_db);
     return ret ? EXIT_FAILURE : EXIT_SUCCESS;

@@ -18,11 +18,13 @@
 
 #include "bu/app.h"
 #include "bu/file.h"
+#include "bu/malloc.h"
 #include "ged.h"
 #include "ged/scene.h"
+#include "ged/db_index.h"
 #include "wdb.h"
 
-#include "../dbi.h"
+#include "ged/scene.h"
 
 static int failures = 0;
 
@@ -87,8 +89,7 @@ main(int argc, char **argv)
     struct ged *gedp = ged_open("db", path, 1);
     CHECK(gedp != NULL, "fixture opens in a GED context");
     if (gedp) {
-	gedp->dbi_state = new DbiState(gedp);
-	gedp->new_cmd_forms = 1;
+	CHECK(ged_scene_initialize(gedp), "scene initialization is renderer-neutral");
 	CHECK(ged_scene_available(gedp), "semantic scene is available");
 	CHECK(ged_scene_path_state_get(gedp, gedp->ged_gvp, "sphere.s",
 	    GED_SCENE_DRAW_DEFAULT) == GED_SCENE_PATH_NOT_DRAWN,
@@ -132,8 +133,10 @@ main(int argc, char **argv)
 	    "drawn path listing is available without implementation types");
 	bu_vls_free(&drawn_paths);
 
-	std::vector<unsigned long long> ids =
-	    static_cast<DbiState *>(gedp->dbi_state)->digest_path("sphere.s");
+	const size_t depth = ged_db_index_path_resolve(gedp, "sphere.s", NULL, 0);
+	std::vector<ged_db_index_id> ids(depth);
+	CHECK(ged_db_index_path_resolve(gedp, "sphere.s", ids.data(), ids.size()) == depth,
+	    "scene identities come from the GED database index");
 	CHECK(ged_scene_path_state_ids(gedp, gedp->ged_gvp, ids.data(),
 	    ids.size(), GED_SCENE_DRAW_DEFAULT) == GED_SCENE_PATH_DRAWN,
 	    "indexed query reports the drawn path");
@@ -205,7 +208,6 @@ main(int argc, char **argv)
 	CHECK(ged_scene_draw(gedp, &draw_request, result) == GED_SCENE_INVALID &&
 	    ged_scene_revision(gedp) == revision_before_invalid,
 	    "non-finite styles are rejected without changing the scene");
-
 	ged_scene_redraw_request_init(&redraw_request);
 	redraw_request.view = gedp->ged_gvp;
 	CHECK(ged_scene_refresh(gedp, &redraw_request, result) == GED_SCENE_OK &&
@@ -220,6 +222,51 @@ main(int argc, char **argv)
 	    geometry->s_os->color[2] == 56,
 	    "a full geometry refresh retains object styles");
 
+	const char *invalid_paths[] = {"sphere.s/missing.s"};
+	redraw_request.paths = invalid_paths;
+	redraw_request.path_count = 1;
+	CHECK(ged_scene_refresh(gedp, &redraw_request, result) == GED_SCENE_OK &&
+	    !ged_scene_result_changed(result),
+	    "invalid refresh paths leave unrelated drawn geometry untouched");
+
+	struct bview *independent;
+	BU_GET(independent, struct bview);
+	bv_init(independent, &gedp->ged_views);
+	bv_set_add_view(&gedp->ged_views, independent);
+	independent->independent = 1;
+	bu_ptbl_ins(&gedp->ged_free_views, reinterpret_cast<long *>(independent));
+	struct bv_scene_obj *overlay = bv_obj_get(independent, BV_VIEW_OBJS);
+	CHECK(overlay != NULL, "independent view owns an application overlay");
+	draw_request.style.opacity = 1.0;
+	draw_request.view = independent;
+	CHECK(ged_scene_draw(gedp, &draw_request, result) == GED_SCENE_OK,
+	    "an independent view can draw the same database source");
+	struct ged_scene_clear_request clear_request;
+	ged_scene_clear_request_init(&clear_request);
+	clear_request.scope = GED_SCENE_CLEAR_VIEW;
+	clear_request.view = independent;
+	CHECK(ged_scene_clear(gedp, &clear_request, result) == GED_SCENE_OK &&
+	    ged_scene_result_changed(result) &&
+	    ged_scene_path_state_get(gedp, independent, "sphere.s", GED_SCENE_DRAW_DEFAULT) ==
+		GED_SCENE_PATH_NOT_DRAWN &&
+	    ged_scene_path_state_get(gedp, gedp->ged_gvp, "sphere.s", GED_SCENE_DRAW_DEFAULT) ==
+		GED_SCENE_PATH_DRAWN, "clearing independent drawing preserves the shared scene");
+	CHECK(BU_PTBL_LEN(bv_view_objs(independent, BV_VIEW_OBJS | BV_LOCAL_OBJS)) == 1,
+	    "clearing database drawing preserves application overlays");
+	CHECK(ged_scene_clear(gedp, &clear_request, result) == GED_SCENE_OK &&
+	    !ged_scene_result_changed(result), "clearing an empty scope is idempotent");
+	clear_request.view = NULL;
+	CHECK(ged_scene_clear(gedp, &clear_request, result) == GED_SCENE_INVALID,
+	    "a view-scoped clear requires a view");
+	clear_request.scope = GED_SCENE_CLEAR_ALL;
+	CHECK(ged_scene_clear(gedp, &clear_request, result) == GED_SCENE_OK &&
+	    ged_scene_path_state_get(gedp, gedp->ged_gvp, "sphere.s", GED_SCENE_DRAW_DEFAULT) ==
+		GED_SCENE_PATH_NOT_DRAWN, "whole-scene clear removes shared draw intent");
+	draw_request.view = gedp->ged_gvp;
+	CHECK(ged_scene_draw(gedp, &draw_request, result) == GED_SCENE_OK,
+	    "drawing can resume after whole-scene clear");
+
+
 	const char *kill[] = {"kill", "sphere.s"};
 	CHECK(ged_exec(gedp, 2, kill) == BRLCAD_OK,
 	    "delete a displayed primitive");
@@ -232,8 +279,6 @@ main(int argc, char **argv)
 	    "reconciliation removes the deleted primitive from the view");
 	ged_scene_result_destroy(result);
 
-	delete static_cast<DbiState *>(gedp->dbi_state);
-	gedp->dbi_state = NULL;
 	ged_close(gedp);
     }
 

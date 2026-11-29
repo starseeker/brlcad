@@ -32,7 +32,7 @@
 #include <dm.h>
 #include <ged.h>
 
-#include "../../dbi.h"
+#include "ged/scene.h"
 
 #define ADIFF_THRES 0.99
 
@@ -108,8 +108,7 @@ main(int ac, char *av[]) {
     gedp = ged_open("db", "moss_lod_tmp.g", 1);
 
     // Set up new cmd data (not yet done by default in ged_open
-    gedp->dbi_state = new DbiState(gedp);
-    DbiState *dbis = (DbiState *)gedp->dbi_state;
+    (void)ged_scene_initialize(gedp);
     gedp->new_cmd_forms = 1;
     gedp->ged_lod = bv_mesh_lod_context_create(gedp->dbip->dbi_filename);
     bu_setenv("DM_SWRAST", "1", 1);
@@ -173,7 +172,7 @@ main(int ac, char *av[]) {
     s_av[3] = "all.bot";
     s_av[4] = NULL;
     ged_exec_facetize(gedp, 4, s_av);
-    dbis->update();
+    (void)ged_db_change_update(gedp);
 
     s_av[0] = "ae";
     s_av[1] = "35";
@@ -257,7 +256,7 @@ main(int ac, char *av[]) {
     s_av[3] = "all.brep";
     s_av[4] = NULL;
     ged_exec_brep(gedp, 4, s_av);
-    dbis->update();
+    (void)ged_db_change_update(gedp);
 
     bu_log("Sanity - testing shaded mode 1 (triangle only) drawing, Level-of-Detail disabled...\n");
     s_av[0] = "view";

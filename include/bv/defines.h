@@ -214,7 +214,7 @@ struct bv_scene_obj  {
      * internally in its s_i_data container.
      *
      * BV_DEPRECATED: do not use s_v for view-policy control flow;
-     * scene data should not drive rendering decisions.  Use BViewState::redraw()
+     * scene data should not drive rendering decisions.  Use the scene backend
      * or bv_view_get/set_* accessors instead. */
     struct bview *s_v;
 
@@ -223,7 +223,7 @@ struct bv_scene_obj  {
     void *s_i_data;  /**< @brief custom view data (bv_line_seg, bv_label, bv_polyon, etc) */
 
     /* BV_DEPRECATED: LoD and CSG adaptive-wireframe update callbacks will be
-     * triggered by BViewState::redraw() rather than being registered here.
+     * triggered by the scene backend rather than being registered here.
      */
     int (*s_update_callback)(struct bv_scene_obj *, struct bview *, int);  /**< @brief custom update/generator for s_vlist */
     void (*s_free_callback)(struct bv_scene_obj *);  /**< @brief free any info stored in s_i_data, s_path and draw_data */
@@ -274,10 +274,8 @@ struct bv_scene_obj  {
      *
      * BV_DEPRECATED: adaptive_wireframe, view_scale, bot_threshold,
      * curve_scale, and point_scale are snapshot values used to detect when a
-     * redraw is needed.  The owning decision logic is being moved to
-     * BViewState::redraw().
-     * These fields will be removed after one release cycle once BViewState
-     * owns the full redraw trigger. */
+     * redraw is needed.  The scene backend owns that decision; these values
+     * do not provide application view-policy controls. */
     int     adaptive_wireframe;
     int     csg_obj;
     int     mesh_obj;

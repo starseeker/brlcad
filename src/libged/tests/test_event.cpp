@@ -23,7 +23,9 @@
 #include "bv/lod.h"
 #include "ged.h"
 
-#include "../dbi.h"
+#include "ged/scene.h"
+#include "ged/db_index.h"
+#include <memory>
 
 static int failures = 0;
 
@@ -33,6 +35,27 @@ static int failures = 0;
 	failures++; \
     } \
 } while (0)
+
+using OwnedChanges = std::unique_ptr<struct ged_db_change_set,
+    decltype(&ged_db_change_set_destroy)>;
+
+static OwnedChanges
+changes_since(struct ged *gedp, uint64_t revision = 0)
+{
+    return OwnedChanges(ged_db_change_set_create(gedp, revision), ged_db_change_set_destroy);
+}
+
+static bool
+changes_contain(const struct ged_db_change_set *changes,
+    enum ged_db_change_object_kind kind, const char *name)
+{
+    const size_t count = ged_db_change_set_object_count(changes, kind);
+    for (size_t i = 0; i < count; ++i) {
+	if (BU_STR_EQUAL(ged_db_change_set_object_at(changes, kind, i), name))
+	    return true;
+    }
+    return false;
+}
 
 struct observation {
     std::vector<std::string> calls;
@@ -356,8 +379,7 @@ test_librt_bridge(void)
 	return;
     }
 
-    DbiState *dbis = new DbiState(gedp);
-    gedp->dbi_state = dbis;
+    (void)ged_scene_initialize(gedp);
 
     observation state;
     ged_event_observer_token observer = ged_event_observer_add(gedp,
@@ -371,6 +393,7 @@ test_librt_bridge(void)
 	state.names[0] == "direct.s",
 	"direct librt addition publishes a GED event");
 
+    const uint64_t added_revision = ged_db_change_set_revision(changes_since(gedp).get());
     if (dp != RT_DIR_NULL)
 	CHECK(db_dirdelete(gedp->dbip, dp) == 0,
 	    "direct librt directory removal succeeds");
@@ -402,39 +425,33 @@ test_librt_bridge(void)
     ged_db_change_set_destroy(later_changes);
     ged_db_change_set_destroy(public_changes);
 
-    std::vector<DbiStateChange> changes = dbis->change_snapshots();
-    CHECK(changes.size() == 2 &&
-	changes[0].added.count("direct.s") == 1 &&
-	changes[1].removed.count("direct.s") == 1,
-	"DbiState retains value-based add and removal snapshots");
-    CHECK(dbis->reconcile_changes() == GED_DBISTATE_DB_CHANGE,
-	"pending DbiState snapshots reconcile explicitly");
-    CHECK(dbis->reconcile_changes() == 0,
-	"each DbiState revision reconciles only once");
-
-    dbis->acknowledge_changes(changes[0].revision);
-    changes = dbis->change_snapshots();
-    CHECK(changes.size() == 1 &&
-	changes[0].removed.count("direct.s") == 1,
+    CHECK(public_revision == added_revision + 1,
+	"each delivered batch gets its own journal revision");
+    CHECK(ged_db_change_reconcile(gedp) == GED_DB_CHANGE_EFFECT_DATABASE,
+	"pending snapshots reconcile explicitly");
+    CHECK(ged_db_change_reconcile(gedp) == 0, "each revision reconciles only once");
+    (void)ged_db_change_acknowledge(gedp, added_revision);
+    OwnedChanges remaining = changes_since(gedp);
+    CHECK(ged_db_change_set_revision(remaining.get()) == public_revision &&
+	ged_db_change_set_object_count(remaining.get(), GED_DB_CHANGE_OBJECT_ADDED) == 0 &&
+	changes_contain(remaining.get(), GED_DB_CHANGE_OBJECT_REMOVED, "direct.s"),
 	"acknowledging one revision preserves later snapshots");
-    dbis->acknowledge_changes(changes[0].revision);
-    CHECK(dbis->change_snapshots().empty(),
+    (void)ged_db_change_acknowledge(gedp, public_revision);
+    CHECK(ged_db_change_set_revision(changes_since(gedp).get()) == 0,
 	"acknowledging the latest reconciled revision clears history");
 
     struct ged_event rebuild = {};
     rebuild.kind = GED_EVENT_BATCH_REBUILD;
     CHECK(ged_event_publish(gedp, &rebuild, 1, nullptr) == GED_EVENT_OK &&
-	dbis->reconcile_changes() == GED_DBISTATE_DB_CHANGE,
+	ged_db_change_reconcile(gedp) == GED_DB_CHANGE_EFFECT_DATABASE,
 	"an inventory rebuild reconciles without individual object events");
 
     ged_event_observer_remove(gedp, observer);
-    gedp->dbi_state = nullptr;
-    delete dbis;
     ged_close(gedp);
 }
 
 static void
-test_dbi_change_inventory(void)
+test_change_inventory(void)
 {
     struct db_i *dbip = db_open_inmem();
     CHECK(dbip != DBI_NULL, "inventory database opens");
@@ -451,8 +468,7 @@ test_dbi_change_inventory(void)
 	return;
     }
 
-    DbiState *dbis = new DbiState(gedp);
-    gedp->dbi_state = dbis;
+    (void)ged_scene_initialize(gedp);
     gedp->ged_lod = bv_mesh_lod_context_create("event_inventory.g");
     CHECK(gedp->ged_lod != nullptr, "inventory LoD context opens");
     constexpr unsigned long long added_lod_key = 1001;
@@ -501,23 +517,16 @@ test_dbi_change_inventory(void)
 	    "parent.c/child.s"),
 	"public change set preserves flags, renames, and paths");
     ged_db_change_set_destroy(public_changes);
-    std::vector<DbiStateChange> changes = dbis->change_snapshots();
-    CHECK(changes.size() == 1, "one event batch creates one revision");
-    if (changes.size() == 1) {
-	const DbiStateChange &change = changes[0];
-	CHECK(change.added.count("added.s") == 1 &&
-	    change.modified.count("changed.s") == 1 &&
-	    change.modified.count("parent.c") == 1 &&
-	    change.removed.count("removed.s") == 1 &&
-	    change.renamed.at("old.s") == "new.s",
-	    "snapshot classifies object mutations");
-	CHECK(change.paths.count("parent.c/child.s") == 1 &&
-	    change.structural && change.nref_dirty,
-	    "snapshot preserves paths and structural state");
-	dbis->acknowledge_changes(change.revision);
-	CHECK(dbis->change_snapshots().size() == 1,
-	    "unreconciled revisions cannot be acknowledged");
-    }
+    OwnedChanges changes = changes_since(gedp);
+    const uint64_t revision = ged_db_change_set_revision(changes.get());
+    CHECK(changes_contain(changes.get(), GED_DB_CHANGE_OBJECT_ADDED, "added.s") &&
+	changes_contain(changes.get(), GED_DB_CHANGE_OBJECT_MODIFIED, "changed.s") &&
+	changes_contain(changes.get(), GED_DB_CHANGE_OBJECT_MODIFIED, "parent.c") &&
+	changes_contain(changes.get(), GED_DB_CHANGE_OBJECT_REMOVED, "removed.s"),
+	"snapshot classifies every object mutation");
+    (void)ged_db_change_acknowledge(gedp, revision);
+    CHECK(ged_db_change_set_revision(changes_since(gedp).get()) == revision,
+	"unreconciled revisions cannot be acknowledged");
 
     if (gedp->ged_lod) {
 	CHECK(bv_mesh_lod_key_get(gedp->ged_lod, "changed.s") ==
@@ -525,7 +534,7 @@ test_dbi_change_inventory(void)
 	    "recording changes does not invalidate LoD data prematurely");
     }
 
-    dbis->reconcile_changes();
+    (void)ged_db_change_reconcile(gedp);
     if (gedp->ged_lod) {
 	CHECK(bv_mesh_lod_key_get(gedp->ged_lod, "added.s") == 0 &&
 	    bv_mesh_lod_key_get(gedp->ged_lod, "changed.s") == 0 &&
@@ -533,10 +542,8 @@ test_dbi_change_inventory(void)
 	    bv_mesh_lod_key_get(gedp->ged_lod, "old.s") == 0,
 	    "reconciliation invalidates LoD names for every mutation class");
     }
-    changes = dbis->change_snapshots();
-    if (!changes.empty())
-	dbis->acknowledge_changes(changes.back().revision);
-    CHECK(dbis->change_snapshots().empty(),
+    (void)ged_db_change_acknowledge(gedp, revision);
+    CHECK(ged_db_change_set_revision(changes_since(gedp).get()) == 0,
 	"reconciled inventory can be acknowledged");
 
     observation followup;
@@ -549,23 +556,21 @@ test_dbi_change_inventory(void)
     first.name = "first";
     CHECK(ged_event_publish(gedp, &first, 1, nullptr) == GED_EVENT_OK,
 	"followup inventory events publish");
-    changes = dbis->change_snapshots();
-    CHECK(changes.size() == 2 &&
-	changes[0].modified.count("first") == 1 &&
-	changes[1].modified.count("second") == 1,
+    changes = changes_since(gedp);
+    CHECK(ged_db_change_set_revision(changes.get()) == revision + 2 &&
+	changes_contain(changes.get(), GED_DB_CHANGE_OBJECT_MODIFIED, "first") &&
+	changes_contain(changes.get(), GED_DB_CHANGE_OBJECT_MODIFIED, "second"),
 	"changes during dispatch become a later revision");
-    dbis->update();
-    CHECK(dbis->change_snapshots().empty(),
-	"legacy update consumes reconciled snapshot history");
+    (void)ged_db_change_update(gedp);
+    CHECK(ged_db_change_set_revision(changes_since(gedp).get()) == 0,
+	"update consumes reconciled snapshot history");
     ged_event_observer_remove(gedp, observer);
 
-    gedp->dbi_state = nullptr;
-    delete dbis;
     ged_close(gedp);
 }
 
 static void
-test_dbi_duplicate_instances(void)
+test_duplicate_instances(void)
 {
     struct db_i *dbip = db_open_inmem();
     CHECK(dbip != DBI_NULL, "duplicate instance database opens");
@@ -582,8 +587,7 @@ test_dbi_duplicate_instances(void)
 	return;
     }
 
-    DbiState *dbis = new DbiState(gedp);
-    gedp->dbi_state = dbis;
+    (void)ged_scene_initialize(gedp);
     const char *make_args[] = {"make", "duplicate.s", "sph"};
     CHECK(ged_exec(gedp, 3, make_args) == BRLCAD_OK,
 	"duplicate instance solid is created");
@@ -592,23 +596,37 @@ test_dbi_duplicate_instances(void)
     };
     CHECK(ged_exec(gedp, 4, group_args) == BRLCAD_OK,
 	"combination with duplicate members is created");
-    dbis->reconcile_changes();
+    (void)ged_db_change_reconcile(gedp);
 
-    unsigned long long group_hash = bu_data_hash("duplicate.g",
-	std::strlen("duplicate.g"));
-    auto children_it = dbis->p_v.find(group_hash);
-    CHECK(children_it != dbis->p_v.end() && children_it->second.size() == 2,
-	"DbiState records both duplicate members");
-    if (children_it != dbis->p_v.end()) {
-	for (unsigned long long child_hash : children_it->second)
-	    CHECK(dbis->valid_hash(child_hash),
-		"duplicate member hash remains resolvable");
-    }
-    CHECK(dbis->i_map.size() == 1 && dbis->i_str.size() == 1,
-	"used duplicate instance metadata survives garbage collection");
+    ged_db_index_id group = 0;
+    CHECK(ged_db_index_path_resolve(gedp, "duplicate.g", &group, 1) == 1 &&
+	ged_db_index_child_count(gedp, group) == 2, "index retains both duplicate members");
+    struct ged_db_index_child first = {}, second = {};
+    CHECK(ged_db_index_child_at(gedp, group, 0, &first) &&
+	ged_db_index_child_at(gedp, group, 1, &second) &&
+	first.record.id != second.record.id && first.record.object_id == second.record.object_id &&
+	ged_db_index_valid_id(gedp, first.record.id) && ged_db_index_valid_id(gedp, second.record.id),
+	"duplicate occurrences keep distinct, resolvable identities");
+    const char *paths[] = {"duplicate.g"};
+    struct ged_scene_draw_request request;
+    ged_scene_draw_request_init(&request);
+    request.view = gedp->ged_gvp;
+    request.paths = paths;
+    request.path_count = 1;
+    request.autoview = 0;
+    CHECK(ged_scene_draw(gedp, &request, NULL) == GED_SCENE_OK &&
+	ged_scene_paths_visit(gedp, gedp->ged_gvp, GED_SCENE_DRAW_DEFAULT,
+	    GED_SCENE_PATHS_REALIZED_OCCURRENCES, NULL, NULL) == 2,
+	"the renderer realizes both duplicate occurrences after reconciliation");
+    const ged_db_index_id first_path[] = {group, first.record.id};
+    const ged_db_index_id second_path[] = {group, second.record.id};
+    CHECK(ged_scene_path_state_ids(gedp, gedp->ged_gvp, first_path, 2,
+	GED_SCENE_DRAW_DEFAULT) == GED_SCENE_PATH_DRAWN &&
+	ged_scene_path_state_ids(gedp, gedp->ged_gvp, second_path, 2,
+	    GED_SCENE_DRAW_DEFAULT) == GED_SCENE_PATH_DRAWN,
+	"public index identities address the exact rendered duplicate occurrences");
 
-    gedp->dbi_state = nullptr;
-    delete dbis;
+
     ged_close(gedp);
 }
 
@@ -741,8 +759,8 @@ main(int argc, char **argv)
     test_concurrent_publication(&context);
     test_reentrant_batch(&context);
     test_librt_bridge();
-    test_dbi_change_inventory();
-    test_dbi_duplicate_instances();
+    test_change_inventory();
+    test_duplicate_instances();
     test_move_all_events();
 
     CHECK(ged_event_batch_end(&context, nullptr) == GED_EVENT_INVALID,

@@ -159,7 +159,8 @@ struct ged {
     struct ged_impl             *i;
     struct bu_vls               go_name;
     struct db_i                 *dbip;
-    void			*dbi_state; // for experimental state work
+    /* Reserved to retain the public structure layout; rendering state is private. */
+    void                       *ged_reserved_scene_state;
 
     /*************************************************************/
     /* Information pertaining to views and view objects .        */

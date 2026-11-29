@@ -2204,6 +2204,8 @@ cmdline(struct mged_state *s, struct bu_vls *vp, int record)
     }
 
 end:
+    if (s->gedp)
+	(void)ged_db_change_update(s->gedp);
     bu_vls_free(&globbed);
     bu_vls_free(&tmp_vls);
     bu_vls_free(&save_vp);
