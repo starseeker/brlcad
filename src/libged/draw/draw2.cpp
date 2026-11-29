@@ -41,6 +41,8 @@
 
 #include "ged/view.h"
 #include "../ged_private.h"
+#include "ged/scene.h"
+#include "ged/db_index.h"
 
 static int
 draw_opt_color(struct bu_vls *msg, size_t argc, const char **argv, void *data)
@@ -202,16 +204,33 @@ ged_draw2_core(struct ged *gedp, int argc, const char *argv[])
 	vs.s_dmode = drawing_modes[0];
     }
 
-    return ged_scene_draw_backend_private(gedp, cv, &vs, argc, argv,
-	!no_autoview);
-}
-
-static int
-_ged_redraw_view(struct ged *gedp, struct bview *v, int argc, const char **argv)
-{
-    if (!gedp || !gedp->dbi_state || !v)
-	return BRLCAD_ERROR;
-    return ged_scene_redraw_backend_private(gedp, v, argc, argv);
+    if (bot_threshold >= 0)
+	cv->gv_s->bot_threshold = bot_threshold;
+    std::vector<const char *> paths;
+    paths.reserve(static_cast<size_t>(argc));
+    for (int i = 0; i < argc; ++i) {
+	if (ged_db_index_path_exists(gedp, argv[i]))
+	    paths.push_back(argv[i]);
+    }
+    if (paths.empty())
+	return BRLCAD_OK;
+    struct ged_scene_draw_request request;
+    ged_scene_draw_request_init(&request);
+    request.view = cv;
+    request.paths = paths.data();
+    request.path_count = paths.size();
+    request.autoview = !no_autoview;
+    request.style.draw_mode = static_cast<enum ged_scene_draw_mode>(vs.s_dmode);
+    request.style.opacity = vs.transparency;
+    request.style.color_override = vs.color_override;
+    VMOVE(request.style.color, vs.color);
+    request.style.line_width = vs.s_line_width;
+    request.style.mixed_modes = vs.mixed_modes;
+    if (vs.draw_solid_lines_only)
+	request.style.flags |= GED_SCENE_STYLE_SOLID_LINES_ONLY;
+    if (vs.draw_non_subtract_only)
+	request.style.flags |= GED_SCENE_STYLE_NON_SUBTRACT_ONLY;
+    return ged_scene_draw(gedp, &request, NULL) == GED_SCENE_OK ? BRLCAD_OK : BRLCAD_ERROR;
 }
 
 extern "C" int
@@ -245,27 +264,12 @@ ged_redraw2_core(struct ged *gedp, int argc, const char *argv[])
     }
     bu_vls_free(&cvls);
 
-    int ret = BRLCAD_OK;
-    if (cv) {
-	return _ged_redraw_view(gedp, cv, argc, argv);
-    } else {
-	struct bu_ptbl *views = bv_set_views(&gedp->ged_views);
-	if (!BU_PTBL_LEN(views)) {
-	    bu_vls_printf(gedp->ged_result_str, "No views defined\n");
-	    return BRLCAD_OK;
-	}
-	for (size_t i = 0; i < BU_PTBL_LEN(views); i++) {
-	    struct bview *v = (struct bview *)BU_PTBL_GET(views, i);
-	    if (!v) {
-		bu_log("WARNING, draw2.cpp:%d - null view stored in ged_views index %zu, skipping\n", __LINE__, i);
-		continue;
-	    }
-	    int nret = _ged_redraw_view(gedp, v, argc, argv);
-	    if (nret != BRLCAD_OK)
-		ret = nret;
-	}
-    }
-    return ret;
+    struct ged_scene_redraw_request request;
+    ged_scene_redraw_request_init(&request);
+    request.view = cv;
+    request.paths = argv;
+    request.path_count = static_cast<size_t>(argc);
+    return ged_scene_redraw(gedp, &request, NULL) == GED_SCENE_OK ? BRLCAD_OK : BRLCAD_ERROR;
 }
 
 // Local Variables:
