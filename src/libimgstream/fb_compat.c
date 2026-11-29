@@ -1043,18 +1043,21 @@ imgstream_fb_detach_display_host(imgstream_fb_t *fb)
 }
 
 
-void
-imgstream_fb_close(imgstream_fb_t *fb)
+int
+imgstream_fb_close_checked(imgstream_fb_t *fb)
 {
+    int status = 0;
+
     if (!fb)
-	return;
+	return 0;
 
     if (fb->child_count) {
 	for (size_t i = 0; i < fb->child_count; i++)
-	    imgstream_fb_close(fb->children[i]);
+	    if (imgstream_fb_close_checked(fb->children[i]) < 0)
+		status = -1;
 	bu_free(fb->children, "imgstream fb fanout children");
     } else if (fb->file_backed) {
-	(void)fb_stream_flush_file(fb);
+	status = fb_stream_flush_file(fb);
     } else if (fb->display_backed && fb->display_host.close) {
 	fb->display_host.close(fb, fb->display_host_data);
     }
@@ -1068,8 +1071,16 @@ imgstream_fb_close(imgstream_fb_t *fb)
     if (fb->name)
 	bu_free(fb->name, "imgstream fb name");
     BU_FREE(fb, struct imgstream_fb);
+    return status;
 }
 
+
+
+void
+imgstream_fb_close(imgstream_fb_t *fb)
+{
+    (void)imgstream_fb_close_checked(fb);
+}
 
 int
 imgstream_fb_remote_shutdown(imgstream_fb_t *fb)

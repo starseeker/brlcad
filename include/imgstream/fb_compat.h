@@ -173,6 +173,9 @@ IMGSTREAM_EXPORT imgstream_fb_t *imgstream_fb_open_display(const char *spec, siz
  * pixel stream remains usable.  Later framebuffer close does not call it.
  */
 IMGSTREAM_EXPORT int imgstream_fb_detach_display_host(imgstream_fb_t *fb);
+/* Close and release the framebuffer even when flushing fails.  Returns zero
+ * on success (including NULL) and -1 if a file or fanout child fails to flush. */
+IMGSTREAM_EXPORT int imgstream_fb_close_checked(imgstream_fb_t *fb);
 IMGSTREAM_EXPORT void imgstream_fb_close(imgstream_fb_t *fb);
 /*
  * Request that a remote framebuffer service release its resources and exit.
