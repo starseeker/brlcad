@@ -42,6 +42,7 @@
 #include "ged/db_index.h"
 
 #include "./ged_private.h"
+#include "./ged_db_index_private.h"
 
 
 struct ged_db_index_record_native {
@@ -84,6 +85,8 @@ struct ged_db_index {
     struct ged *gedp = nullptr;
     struct db_i *dbip = nullptr;
     ged_event_observer_token event_observer = 0;
+    ged_db_index_change_func_t change_callback = nullptr;
+    void *change_data = nullptr;
     uint64_t revision = 0;
     /* Change notification and index dirtiness are deliberately separate.
      * Clients consume pending_flags to update their own derived state, while
@@ -780,6 +783,154 @@ ged_db_index_affected_paths(struct ged_db_index *index,
 }
 
 
+static int
+ged_db_index_canonical_path(struct ged_db_index *index,
+			    const std::vector<ged_db_index_id> &path,
+			    std::string &key)
+{
+    key.clear();
+    if (!index || path.empty())
+	return 0;
+
+    for (ged_db_index_id id : path) {
+	ged_db_index_id canonical_id =
+	    ged_db_index_canonical_object_id(index, id);
+	auto record_it = index->records.find(canonical_id);
+	if (record_it == index->records.end() ||
+	    record_it->second.name.empty())
+	    return 0;
+	if (!key.empty())
+	    key.append("/");
+	key.append(record_it->second.name);
+    }
+
+    return !key.empty();
+}
+
+
+static void
+ged_db_index_collect_descendant_paths(
+    struct ged_db_index *index,
+    ged_db_index_id object_id,
+    std::vector<ged_db_index_id> &stack,
+    std::vector<std::vector<ged_db_index_id>> &paths)
+{
+    if (!index || !object_id)
+	return;
+
+    object_id = ged_db_index_canonical_object_id(index, object_id);
+    if (!object_id)
+	return;
+
+    if (std::find(stack.begin(), stack.end(), object_id) != stack.end())
+	return;
+
+    paths.push_back({object_id});
+
+    auto child_it = index->children.find(object_id);
+    if (child_it == index->children.end() || child_it->second.empty())
+	return;
+
+    stack.push_back(object_id);
+    for (const ged_db_index_child_native &child : child_it->second) {
+	ged_db_index_id child_object_id =
+	    ged_db_index_canonical_object_id(index, child.id);
+	if (!child_object_id)
+	    continue;
+	std::vector<std::vector<ged_db_index_id>> child_paths;
+	ged_db_index_collect_descendant_paths(index, child_object_id,
+					     stack, child_paths);
+	for (const std::vector<ged_db_index_id> &child_path : child_paths) {
+	    if (child_path.empty())
+		continue;
+	    std::vector<ged_db_index_id> path;
+	    path.reserve(child_path.size() + 1);
+	    path.push_back(object_id);
+	    path.insert(path.end(), child_path.begin(), child_path.end());
+	    paths.push_back(path);
+	}
+    }
+    stack.pop_back();
+}
+
+
+static std::vector<std::vector<ged_db_index_id>>
+ged_db_index_descendant_paths(struct ged_db_index *index,
+			      ged_db_index_id object_id)
+{
+    std::vector<std::vector<ged_db_index_id>> paths;
+    std::vector<ged_db_index_id> stack;
+    ged_db_index_collect_descendant_paths(index, object_id, stack, paths);
+    return paths;
+}
+
+
+static std::set<std::string>
+ged_db_index_affected_subtree_paths(struct ged_db_index *index,
+	ged_db_index_id object_id)
+{
+    std::set<std::string> keys;
+    if (!index || !object_id)
+	return keys;
+
+    std::vector<std::vector<ged_db_index_id>> prefixes =
+	ged_db_index_affected_paths(index, object_id, 0);
+    std::vector<std::vector<ged_db_index_id>> suffixes =
+	ged_db_index_descendant_paths(index, object_id);
+    if (prefixes.empty() || suffixes.empty())
+	return keys;
+
+    for (const std::vector<ged_db_index_id> &prefix : prefixes) {
+	if (prefix.empty())
+	    continue;
+	for (const std::vector<ged_db_index_id> &suffix : suffixes) {
+	    std::vector<ged_db_index_id> full_path = prefix;
+	    if (suffix.size() > 1)
+		full_path.insert(full_path.end(), suffix.begin() + 1,
+				 suffix.end());
+
+	    std::string key;
+	    if (ged_db_index_canonical_path(index, full_path, key))
+		keys.insert(key);
+	}
+    }
+
+    return keys;
+}
+
+
+static void
+ged_db_index_notify_change(struct ged_db_index *index,
+    const char *name, int kind)
+{
+    if (!index || !index->change_callback)
+	return;
+    ged_db_index_change change = {name, kind, {}, {}};
+    if (index->revision) {
+	const ged_db_index_id object_id = ged_db_index_name_hash(name);
+	for (const auto &path : ged_db_index_affected_paths(index, object_id, 0)) {
+	    for (ged_db_index_id id : path) {
+		auto record = index->records.find(ged_db_index_canonical_object_id(index, id));
+		if (record != index->records.end() && !record->second.name.empty())
+		    change.ancestors.insert(record->second.name);
+	    }
+	}
+	change.paths = ged_db_index_affected_subtree_paths(index, object_id);
+    }
+    index->change_callback(index->gedp, change, index->change_data);
+}
+
+void
+ged_db_index_change_callback_set_private(struct ged *gedp,
+    ged_db_index_change_func_t callback, void *data)
+{
+    struct ged_db_index *index = ged_db_index_state(gedp);
+    if (!index)
+	return;
+    index->change_callback = callback;
+    index->change_data = callback ? data : nullptr;
+}
+
 static void
 ged_db_index_event_callback(struct ged *gedp,
 	const struct ged_event *events, size_t event_count,
@@ -896,6 +1047,7 @@ ged_db_index_note_object_change(struct ged *gedp,
     if (!index)
 	return 0;
 
+    ged_db_index_notify_change(index, dp->d_namep, change_kind);
     index->needs_rebuild = 1;
     index->pending_flags |= GED_DB_INDEX_REFRESH_DB_CHANGE;
 
@@ -932,6 +1084,7 @@ ged_db_index_note_object_name_change(struct ged *gedp,
 	ged_db_index_id id = ged_db_index_name_hash(name);
 	if (!id)
 	    return 0;
+	ged_db_index_notify_change(index, name, change_kind);
 	index->removed_names[id] = std::string(name);
 	index->needs_rebuild = 1;
 	index->pending_flags |= GED_DB_INDEX_REFRESH_DB_CHANGE;

@@ -1,0 +1,33 @@
+/*              G E D _ D B _ I N D E X _ P R I V A T E . H
+ * BRL-CAD
+ *
+ * Copyright (c) 2026 United States Government as represented by
+ * the U.S. Army Research Laboratory.
+ */
+/** @file ged_db_index_private.h
+ * Snapshot-based invalidation notification for derived database consumers.
+ */
+#ifndef LIBGED_DB_INDEX_PRIVATE_H
+#define LIBGED_DB_INDEX_PRIVATE_H
+
+#include "common.h"
+#include <set>
+#include <string>
+#include "ged/db_index.h"
+
+/* These values describe the old index, before a mutation is queued.  Paths
+ * use canonical database names; consumers own their derived representations.
+ * Delivery neither rebuilds a dirty index nor opens geometry records. */
+struct ged_db_index_change {
+    const char *name;
+    int kind;
+    std::set<std::string> ancestors;
+    std::set<std::string> paths;
+};
+typedef void (*ged_db_index_change_func_t)(struct ged *,
+    const ged_db_index_change &, void *);
+
+void ged_db_index_change_callback_set_private(struct ged *gedp,
+    ged_db_index_change_func_t callback, void *data);
+
+#endif /* LIBGED_DB_INDEX_PRIVATE_H */
