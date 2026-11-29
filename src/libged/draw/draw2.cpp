@@ -269,7 +269,7 @@ ged_redraw2_core(struct ged *gedp, int argc, const char *argv[])
     request.view = cv;
     request.paths = argv;
     request.path_count = static_cast<size_t>(argc);
-    return ged_scene_redraw(gedp, &request, NULL) == GED_SCENE_OK ? BRLCAD_OK : BRLCAD_ERROR;
+    return ged_scene_refresh(gedp, &request, NULL) == GED_SCENE_OK ? BRLCAD_OK : BRLCAD_ERROR;
 }
 
 // Local Variables:
