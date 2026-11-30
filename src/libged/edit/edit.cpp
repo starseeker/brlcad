@@ -2061,7 +2061,7 @@ cmd_perturb::exec(struct ged *gedp, void *u_data, int argc, const char **argv)
     }
     bu_ptbl_free(&objs);
 
-    (void)ged_db_change_update(ctx->gedp);
+    (void)ged_db_change_reconcile(ctx->gedp);
 
     return ret;
 }

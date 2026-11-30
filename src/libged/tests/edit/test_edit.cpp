@@ -43,6 +43,7 @@
 #include "wdb.h"
 #include "ged.h"
 #include "ged/edit.h"
+#include "ged/database.h"
 #include "ged/selection.h"
 #include "brep/util.h"
 
@@ -1367,6 +1368,28 @@ test_p1_edit_session_api(struct ged *gedp)
 	GED_EDIT_INVALID, "typed apply rejects extra string slots");
     CHECK(ged_edit_session_cancel(gedp, combination) == GED_EDIT_OK,
 	"typed string session cancels without changing the database");
+    const char *copy_args[] = {"cp", "tor.s", "_journal_edit.s"};
+    CHECK(ged_exec(gedp, 3, copy_args) == BRLCAD_OK,
+	"journal edit fixture copies an existing primitive");
+    (void)ged_db_change_update(gedp);
+    ged_edit_session_ref journal_edit = GED_EDIT_SESSION_REF_NULL;
+    CHECK(ged_edit_session_begin(gedp, copy_args[2], GED_EDIT_TARGET_OBJECT,
+	&journal_edit) == GED_EDIT_OK &&
+	ged_edit_session_apply(gedp, journal_edit, &typed_input) == GED_EDIT_OK &&
+	ged_edit_session_commit(gedp, journal_edit) == GED_EDIT_OK,
+	"dirty edit commits before its application consumes changes");
+    struct ged_db_change_set *changes = ged_db_change_set_create(gedp, 0);
+    CHECK(changes && ged_db_change_set_revision(changes) > 0 &&
+	ged_db_change_set_object_count(changes, GED_DB_CHANGE_OBJECT_MODIFIED) == 1 &&
+	BU_STR_EQUAL(ged_db_change_set_object_at(changes,
+	    GED_DB_CHANGE_OBJECT_MODIFIED, 0), copy_args[2]),
+	"edit commit leaves owned change information available to model consumers");
+    ged_db_change_set_destroy(changes);
+    (void)ged_db_change_update(gedp);
+    const char *kill_args[] = {"kill", copy_args[2]};
+    CHECK(ged_exec(gedp, 2, kill_args) == BRLCAD_OK,
+	"journal edit fixture removes its temporary primitive");
+    (void)ged_db_change_update(gedp);
     CHECK(ged_edit_observer_remove(gedp, observer_token) == 1, __func__);
 }
 

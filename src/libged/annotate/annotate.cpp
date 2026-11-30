@@ -596,7 +596,7 @@ draw_created(struct ged *gedp, const char *name, const create_options &opts)
 	return BRLCAD_OK;
 
     /* Reconcile the new directory entry before drawing can resolve it. */
-    (void)ged_db_change_update(gedp);
+    (void)ged_db_change_reconcile(gedp);
 
     struct bu_vls color = BU_VLS_INIT_ZERO;
     const char *draw_argv[5] = {"draw", name, NULL, NULL, NULL};
@@ -2393,7 +2393,7 @@ update_leader(struct ged *gedp, const char *name, bool view_only)
 	bu_avs_free(&avs);
 	return BRLCAD_ERROR;
     }
-    (void)ged_db_change_update(gedp);
+    (void)ged_db_change_reconcile(gedp);
     if (!replacement_is_ready(gedp, name, temporary_name)) {
 	bu_avs_free(&avs);
 	remove_update_temporary(gedp, {temporary_name});
@@ -2514,7 +2514,7 @@ update_autodim(struct ged *gedp, const char *name, bool view_only)
 	return BRLCAD_ERROR;
     /* Creation callbacks retain directory pointers until the view-state index
      * consumes them.  Flush additions before removing the temporary objects. */
-    (void)ged_db_change_update(gedp);
+    (void)ged_db_change_reconcile(gedp);
 
     const char axis_names[] = {'x', 'y', 'z'};
     bool replacements_ready = replacement_is_ready(gedp, name, temporary_name);

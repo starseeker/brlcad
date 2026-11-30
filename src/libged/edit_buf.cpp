@@ -545,7 +545,7 @@ ged_edit_buf_promote(struct ged *gedp, const struct db_full_path *dfp)
 	    final_entry);
 
     if (ret == BRLCAD_OK)
-	(void)ged_db_change_update(gedp);
+	(void)ged_db_change_reconcile(gedp);
 
     return ret;
 }
@@ -613,7 +613,7 @@ ged_edit_buf_flush(struct ged *gedp)
     }
 
     if (any_written)
-	(void)ged_db_change_update(gedp);
+	(void)ged_db_change_reconcile(gedp);
 }
 
 
@@ -1242,7 +1242,7 @@ ged_edit_session_commit(struct ged *gedp, ged_edit_session_ref session)
 	return GED_EDIT_ERROR;
     _edit_notify(gedp, GED_EDIT_SESSION_COMMIT, final_entry.path,
 	final_entry);
-    (void)ged_db_change_update(gedp);
+    (void)ged_db_change_reconcile(gedp);
     return GED_EDIT_OK;
 }
 
