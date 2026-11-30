@@ -2566,11 +2566,10 @@ GedLegacyView::count_drawn_paths(int mode, bool list_collapsed)
 	return s_keys.size();
 
     if (mode != -1 && !list_collapsed) {
-	std::unordered_map<unsigned long long, std::unordered_map<int, struct bv_scene_obj *>>::iterator sm_it;
-	sm_it = s_map.find(mode);
-	if (sm_it != s_map.end())
-	    return sm_it->second.size();
-	return 0;
+	size_t count = 0;
+	for (const auto &path : s_map)
+	    count += path.second.count(mode);
+	return count;
     }
 
     return 0;

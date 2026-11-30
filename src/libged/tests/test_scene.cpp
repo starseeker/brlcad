@@ -133,6 +133,21 @@ main(int argc, char **argv)
 	    "drawn path listing is available without implementation types");
 	bu_vls_free(&drawn_paths);
 
+	for (int mode = GED_SCENE_DRAW_DEFAULT; mode <= GED_SCENE_DRAW_EVALUATED_POINTS; ++mode) {
+	    for (int listing = GED_SCENE_PATHS_DRAW_INTENTS;
+		listing <= GED_SCENE_PATHS_REALIZED_OCCURRENCES; ++listing) {
+		const auto draw_mode = static_cast<enum ged_scene_draw_mode>(mode);
+		const auto path_listing = static_cast<enum ged_scene_path_listing>(listing);
+		const size_t counted = ged_scene_paths_visit(gedp, gedp->ged_gvp,
+		    draw_mode, path_listing, NULL, NULL);
+		const size_t visited = ged_scene_paths_visit(gedp, gedp->ged_gvp,
+		    draw_mode, path_listing,
+		    [](const char *, void *) -> int { return 1; }, NULL);
+		CHECK(counted == visited,
+		    "filtered path counting agrees with traversal in every listing mode");
+	    }
+	}
+
 	const size_t depth = ged_db_index_path_resolve(gedp, "sphere.s", NULL, 0);
 	std::vector<ged_db_index_id> ids(depth);
 	CHECK(ged_db_index_path_resolve(gedp, "sphere.s", ids.data(), ids.size()) == depth,
