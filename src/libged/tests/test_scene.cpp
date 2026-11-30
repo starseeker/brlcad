@@ -304,6 +304,14 @@ main(int argc, char **argv)
 	const char *kill[] = {"kill", "sphere.s"};
 	CHECK(ged_exec(gedp, 2, kill) == BRLCAD_OK,
 	    "delete a displayed primitive");
+	struct ged_event metadata = {};
+	metadata.kind = GED_EVENT_DATABASE_METADATA_CHANGED;
+	for (size_t i = 0; i < 5000; ++i)
+	    ged_event_publish(gedp, &metadata, 1, NULL);
+	struct ged_db_change_set *overflow = ged_db_change_set_create(gedp, 0);
+	CHECK(ged_db_change_set_flags(overflow) & GED_DB_CHANGE_REBUILD,
+	    "idle scene history requests a full rebuild on overflow");
+	ged_db_change_set_destroy(overflow);
 	const unsigned int effects = ged_db_change_reconcile(gedp);
 	CHECK((effects & (GED_DB_CHANGE_EFFECT_DATABASE | GED_DB_CHANGE_EFFECT_VIEW)) ==
 	    (GED_DB_CHANGE_EFFECT_DATABASE | GED_DB_CHANGE_EFFECT_VIEW),

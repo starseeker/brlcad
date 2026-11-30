@@ -12,6 +12,7 @@
  * Public change snapshots must not depend on an attached drawing backend.
  */
 #include "common.h"
+#include <string>
 #include "bu/app.h"
 #include "bu/str.h"
 #include "bu/log.h"
@@ -94,6 +95,32 @@ main(int UNUSED(argc), const char *argv[])
     CHECK(newer && ged_db_change_set_revision(newer) == 0,
 	"headless owner update releases consumed history");
     ged_db_change_set_destroy(newer);
+    const size_t pending_revisions = 10000;
+    struct ged_event repeated;
+    ged_event_init(&repeated);
+    repeated.kind = GED_EVENT_OBJECT_MODIFIED;
+    repeated.name = "repeated.s";
+    for (size_t i = 0; i < pending_revisions; ++i)
+	CHECK(ged_event_publish(gedp, &repeated, 1, NULL) == GED_EVENT_OK,
+	    "unconsumed edits publish without a drawing backend");
+    newer = ged_db_change_set_create(gedp, revision);
+    CHECK(newer && (ged_db_change_set_flags(newer) & GED_DB_CHANGE_REBUILD) &&
+	ged_db_change_set_revision(newer) >= pending_revisions,
+	"retention overflow tells an old reader to rebuild through the latest revision");
+    ged_db_change_set_destroy(newer);
+    (void)ged_db_change_update(gedp);
+
+    const size_t oversized_path_bytes = 2 * 1024 * 1024;
+    const std::string oversized_path(oversized_path_bytes, 'x');
+    repeated.path = oversized_path.c_str();
+    CHECK(ged_event_publish(gedp, &repeated, 1, NULL) == GED_EVENT_OK,
+	"a large change payload publishes successfully");
+    newer = ged_db_change_set_create(gedp, 0);
+    CHECK(newer && (ged_db_change_set_flags(newer) & GED_DB_CHANGE_REBUILD) &&
+	ged_db_change_set_path_count(newer) == 0,
+	"an oversized payload is retained as a rebuild marker instead of its path text");
+    ged_db_change_set_destroy(newer);
+    (void)ged_db_change_update(gedp);
     ged_close(gedp);
     CHECK(ged_db_change_set_rename_count(snapshot) == 1 &&
 	BU_STR_EQUAL(ged_db_change_set_rename_old_at(snapshot, 0), "old.s") &&

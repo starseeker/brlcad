@@ -70,6 +70,11 @@ GED_EXPORT extern int ged_db_change_available(struct ged *gedp);
  * reconciliation or acknowledgement.  An available tracker returns an empty
  * set when there are no matching changes; NULL indicates that tracking is not
  * available.  Destroy the result with ged_db_change_set_destroy().
+ *
+ * Retained history is bounded.  If detailed changes exceed the retention budget,
+ * GED substitutes a GED_DB_CHANGE_REBUILD marker at the latest revision.  A
+ * consumer seeing that flag must resynchronize from the database rather than
+ * rely on the listed names and paths.  Previously owned sets remain valid.
  */
 GED_EXPORT extern struct ged_db_change_set *
 ged_db_change_set_create(struct ged *gedp, uint64_t after_revision);
@@ -132,6 +137,8 @@ GED_EXPORT extern unsigned int ged_db_change_reconcile(struct ged *gedp);
 /**
  * Reconcile pending changes and acknowledge the applied revisions.  Owned
  * snapshots remain valid.  Returns the same effect flags as reconciliation.
+ * Application owners use this after consuming pending changes; library helpers
+ * must use ged_db_change_reconcile() so they do not discard their caller's journal.
  */
 GED_EXPORT extern unsigned int ged_db_change_update(struct ged *gedp);
 
