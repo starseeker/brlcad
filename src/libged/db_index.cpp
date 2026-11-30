@@ -783,139 +783,32 @@ ged_db_index_affected_paths(struct ged_db_index *index,
 }
 
 
-static int
-ged_db_index_canonical_path(struct ged_db_index *index,
-			    const std::vector<ged_db_index_id> &path,
-			    std::string &key)
-{
-    key.clear();
-    if (!index || path.empty())
-	return 0;
-
-    for (ged_db_index_id id : path) {
-	ged_db_index_id canonical_id =
-	    ged_db_index_canonical_object_id(index, id);
-	auto record_it = index->records.find(canonical_id);
-	if (record_it == index->records.end() ||
-	    record_it->second.name.empty())
-	    return 0;
-	if (!key.empty())
-	    key.append("/");
-	key.append(record_it->second.name);
-    }
-
-    return !key.empty();
-}
-
-
-static void
-ged_db_index_collect_descendant_paths(
-    struct ged_db_index *index,
-    ged_db_index_id object_id,
-    std::vector<ged_db_index_id> &stack,
-    std::vector<std::vector<ged_db_index_id>> &paths)
-{
-    if (!index || !object_id)
-	return;
-
-    object_id = ged_db_index_canonical_object_id(index, object_id);
-    if (!object_id)
-	return;
-
-    if (std::find(stack.begin(), stack.end(), object_id) != stack.end())
-	return;
-
-    paths.push_back({object_id});
-
-    auto child_it = index->children.find(object_id);
-    if (child_it == index->children.end() || child_it->second.empty())
-	return;
-
-    stack.push_back(object_id);
-    for (const ged_db_index_child_native &child : child_it->second) {
-	ged_db_index_id child_object_id =
-	    ged_db_index_canonical_object_id(index, child.id);
-	if (!child_object_id)
-	    continue;
-	std::vector<std::vector<ged_db_index_id>> child_paths;
-	ged_db_index_collect_descendant_paths(index, child_object_id,
-					     stack, child_paths);
-	for (const std::vector<ged_db_index_id> &child_path : child_paths) {
-	    if (child_path.empty())
-		continue;
-	    std::vector<ged_db_index_id> path;
-	    path.reserve(child_path.size() + 1);
-	    path.push_back(object_id);
-	    path.insert(path.end(), child_path.begin(), child_path.end());
-	    paths.push_back(path);
-	}
-    }
-    stack.pop_back();
-}
-
-
-static std::vector<std::vector<ged_db_index_id>>
-ged_db_index_descendant_paths(struct ged_db_index *index,
-			      ged_db_index_id object_id)
-{
-    std::vector<std::vector<ged_db_index_id>> paths;
-    std::vector<ged_db_index_id> stack;
-    ged_db_index_collect_descendant_paths(index, object_id, stack, paths);
-    return paths;
-}
-
-
-static std::set<std::string>
-ged_db_index_affected_subtree_paths(struct ged_db_index *index,
-	ged_db_index_id object_id)
-{
-    std::set<std::string> keys;
-    if (!index || !object_id)
-	return keys;
-
-    std::vector<std::vector<ged_db_index_id>> prefixes =
-	ged_db_index_affected_paths(index, object_id, 0);
-    std::vector<std::vector<ged_db_index_id>> suffixes =
-	ged_db_index_descendant_paths(index, object_id);
-    if (prefixes.empty() || suffixes.empty())
-	return keys;
-
-    for (const std::vector<ged_db_index_id> &prefix : prefixes) {
-	if (prefix.empty())
-	    continue;
-	for (const std::vector<ged_db_index_id> &suffix : suffixes) {
-	    std::vector<ged_db_index_id> full_path = prefix;
-	    if (suffix.size() > 1)
-		full_path.insert(full_path.end(), suffix.begin() + 1,
-				 suffix.end());
-
-	    std::string key;
-	    if (ged_db_index_canonical_path(index, full_path, key))
-		keys.insert(key);
-	}
-    }
-
-    return keys;
-}
-
-
 static void
 ged_db_index_notify_change(struct ged_db_index *index,
     const char *name, int kind)
 {
     if (!index || !index->change_callback)
 	return;
-    ged_db_index_change change = {name, kind, {}, {}};
+    ged_db_index_change change = {name, kind, {}};
     if (index->revision) {
-	const ged_db_index_id object_id = ged_db_index_name_hash(name);
-	for (const auto &path : ged_db_index_affected_paths(index, object_id, 0)) {
-	    for (ged_db_index_id id : path) {
-		auto record = index->records.find(ged_db_index_canonical_object_id(index, id));
-		if (record != index->records.end() && !record->second.name.empty())
-		    change.ancestors.insert(record->second.name);
+	/* Invalidate existing cache dependencies, not every possible occurrence.
+	 * Repeated child instances must not multiply the ancestor traversal. */
+	std::vector<ged_db_index_id> pending = {ged_db_index_name_hash(name)};
+	std::unordered_set<ged_db_index_id> visited;
+	while (!pending.empty()) {
+	    const ged_db_index_id id = ged_db_index_canonical_object_id(index, pending.back());
+	    pending.pop_back();
+	    if (!id || !visited.insert(id).second)
+		continue;
+	    auto record = index->records.find(id);
+	    if (record != index->records.end() && !record->second.name.empty())
+		change.ancestors.insert(record->second.name);
+	    auto parents = index->parents.find(id);
+	    if (parents != index->parents.end()) {
+		for (const ged_db_index_use_native &use : parents->second)
+		    pending.push_back(use.parent_id);
 	    }
 	}
-	change.paths = ged_db_index_affected_subtree_paths(index, object_id);
     }
     index->change_callback(index->gedp, change, index->change_data);
 }
