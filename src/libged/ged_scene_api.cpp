@@ -26,6 +26,7 @@
 #include "./ged_scene_legacy_private.h"
 #include "ged/db_index.h"
 #include "./ged_private.h"
+#include "./ged_owner_private.h"
 
 struct ged_scene_result {
     enum ged_scene_status status = GED_SCENE_OK;
@@ -256,14 +257,14 @@ ged_scene_result_diagnostic(const struct ged_scene_result *result)
     return result ? result->diagnostic.c_str() : "";
 }
 
-int
-ged_scene_available(const struct ged *gedp)
+static int
+ged_scene_available_on_owner(const struct ged *gedp)
 {
     return ged_scene_legacy_available_private(gedp);
 }
 
-int
-ged_scene_initialize(struct ged *gedp)
+static int
+ged_scene_initialize_on_owner(struct ged *gedp)
 {
     ged_scene_legacy_create_private(gedp);
     if (!ged_scene_available(gedp))
@@ -272,8 +273,8 @@ ged_scene_initialize(struct ged *gedp)
     return 1;
 }
 
-enum ged_scene_path_state
-ged_scene_path_state_ids(struct ged *gedp, ged_view_context *view,
+static enum ged_scene_path_state
+ged_scene_path_state_ids_on_owner(struct ged *gedp, ged_view_context *view,
     const unsigned long long *ids, size_t count, enum ged_scene_draw_mode mode)
 {
     if (mode < GED_SCENE_DRAW_DEFAULT || mode > GED_SCENE_DRAW_EVALUATED_POINTS)
@@ -281,8 +282,8 @@ ged_scene_path_state_ids(struct ged *gedp, ged_view_context *view,
     return ged_scene_legacy_path_state_private(gedp, view, ids, count, mode);
 }
 
-enum ged_scene_path_state
-ged_scene_path_state_get(struct ged *gedp, ged_view_context *view,
+static enum ged_scene_path_state
+ged_scene_path_state_get_on_owner(struct ged *gedp, ged_view_context *view,
     const char *path, enum ged_scene_draw_mode mode)
 {
     if (!ged_scene_available(gedp) || !path || !path[0] ||
@@ -297,8 +298,8 @@ ged_scene_path_state_get(struct ged *gedp, ged_view_context *view,
     return ged_scene_path_state_ids(gedp, view, ids.data(), ids.size(), mode);
 }
 
-enum ged_scene_status
-ged_scene_draw(struct ged *gedp, const struct ged_scene_draw_request *request,
+static enum ged_scene_status
+ged_scene_draw_on_owner(struct ged *gedp, const struct ged_scene_draw_request *request,
 	struct ged_scene_result *result)
 {
     ged_scene_result_reset(result);
@@ -314,6 +315,9 @@ ged_scene_draw(struct ged *gedp, const struct ged_scene_draw_request *request,
     const uint64_t revision_before = ged_scene_revision(gedp);
     if (result)
 	result->revision_before = revision_before;
+    const enum ged_scene_draw_mode draw_mode =
+	request->style.draw_mode == GED_SCENE_DRAW_DEFAULT ?
+	GED_SCENE_DRAW_WIRE : request->style.draw_mode;
     std::vector<enum ged_scene_path_state> before(request->path_count);
     for (size_t i = 0; i < request->path_count; i++) {
 	if (!request->paths[i] || !request->paths[i][0]) {
@@ -327,7 +331,7 @@ ged_scene_draw(struct ged *gedp, const struct ged_scene_draw_request *request,
 	    return GED_SCENE_NOT_FOUND;
 	}
 	before[i] = ged_scene_path_state_get(gedp, request->view,
-	    request->paths[i], GED_SCENE_DRAW_DEFAULT);
+	    request->paths[i], draw_mode);
     }
 
     const unsigned long long backend_changes = ged_scene_legacy_draw_private(gedp, request);
@@ -336,7 +340,7 @@ ged_scene_draw(struct ged *gedp, const struct ged_scene_draw_request *request,
     for (size_t i = 0; i < request->path_count; i++) {
 	if ((backend_changes & GED_DB_CHANGE_EFFECT_VIEW) ||
 	    ged_scene_path_state_get(gedp, request->view, request->paths[i],
-		GED_SCENE_DRAW_DEFAULT) != before[i])
+		draw_mode) != before[i])
 	    changed_paths.emplace_back(request->paths[i]);
     }
     const uint64_t revision_after = changed_paths.empty() ? revision_before :
@@ -351,8 +355,8 @@ ged_scene_draw(struct ged *gedp, const struct ged_scene_draw_request *request,
     return GED_SCENE_OK;
 }
 
-enum ged_scene_status
-ged_scene_erase(struct ged *gedp,
+static enum ged_scene_status
+ged_scene_erase_on_owner(struct ged *gedp,
 	const struct ged_scene_erase_request *request,
 	struct ged_scene_result *result)
 {
@@ -439,15 +443,15 @@ ged_scene_update(struct ged *gedp,
     return GED_SCENE_OK;
 }
 
-enum ged_scene_status
-ged_scene_redraw(struct ged *gedp, const struct ged_scene_redraw_request *request,
+static enum ged_scene_status
+ged_scene_redraw_on_owner(struct ged *gedp, const struct ged_scene_redraw_request *request,
     struct ged_scene_result *result)
 {
     return ged_scene_update(gedp, request, result, false);
 }
 
-enum ged_scene_status
-ged_scene_refresh(struct ged *gedp, const struct ged_scene_redraw_request *request,
+static enum ged_scene_status
+ged_scene_refresh_on_owner(struct ged *gedp, const struct ged_scene_redraw_request *request,
     struct ged_scene_result *result)
 {
     return ged_scene_update(gedp, request, result, true);
@@ -462,8 +466,8 @@ ged_scene_clear_request_init(struct ged_scene_clear_request *request)
     }
 }
 
-enum ged_scene_status
-ged_scene_clear(struct ged *gedp, const struct ged_scene_clear_request *request,
+static enum ged_scene_status
+ged_scene_clear_on_owner(struct ged *gedp, const struct ged_scene_clear_request *request,
     struct ged_scene_result *result)
 {
     ged_scene_result_reset(result);
@@ -495,8 +499,8 @@ ged_scene_clear(struct ged *gedp, const struct ged_scene_clear_request *request,
     return GED_SCENE_OK;
 }
 
-size_t
-ged_scene_paths_visit(struct ged *gedp, ged_view_context *view,
+static size_t
+ged_scene_paths_visit_on_owner(struct ged *gedp, ged_view_context *view,
     enum ged_scene_draw_mode mode, enum ged_scene_path_listing listing,
     ged_scene_path_func_t callback, void *data)
 {
@@ -522,24 +526,8 @@ ged_scene_paths_append(struct ged *gedp, ged_view_context *view,
 	ged_scene_path_append, result) : 0;
 }
 
-static int
-ged_scene_path_collect(const char *path, void *data)
-{
-    static_cast<std::vector<std::string> *>(data)->emplace_back(path);
-    return 1;
-}
-
-std::vector<std::string>
-ged_scene_paths_collect_private(struct ged *gedp, ged_view_context *view,
-    enum ged_scene_draw_mode mode, enum ged_scene_path_listing listing)
-{
-    std::vector<std::string> paths;
-    (void)ged_scene_paths_visit(gedp, view, mode, listing, ged_scene_path_collect, &paths);
-    return paths;
-}
-
-uint64_t
-ged_scene_revision(const struct ged *gedp)
+static uint64_t
+ged_scene_revision_on_owner(const struct ged *gedp)
 {
     return gedp && gedp->i && gedp->i->i ? gedp->i->i->scene_revision : 0;
 }
@@ -611,8 +599,8 @@ ged_scene_delta_diagnostic(const struct ged_scene_delta *delta)
     return delta ? delta->diagnostic.c_str() : "";
 }
 
-ged_scene_observer_token
-ged_scene_observer_add(struct ged *gedp, ged_scene_observer_func_t callback,
+static ged_scene_observer_token
+ged_scene_observer_add_on_owner(struct ged *gedp, ged_scene_observer_func_t callback,
 	void *client_data)
 {
     if (!gedp || !gedp->i || !gedp->i->i || !callback)
@@ -623,12 +611,157 @@ ged_scene_observer_add(struct ged *gedp, ged_scene_observer_func_t callback,
     return token;
 }
 
-int
-ged_scene_observer_remove(struct ged *gedp, ged_scene_observer_token token)
+static int
+ged_scene_observer_remove_on_owner(struct ged *gedp, ged_scene_observer_token token)
 {
     if (!gedp || !gedp->i || !gedp->i->i || !token)
 	return 0;
     return gedp->i->i->scene_observers.erase(token) ? 1 : 0;
+}
+
+template <typename Value, typename Work>
+static Value
+ged_scene_owner_value(struct ged *gedp, Value fallback, Work work)
+{
+    Value value = fallback;
+    if (!ged_owner_invoke_private(gedp, [&]() { value = work(); }))
+	return fallback;
+    return value;
+}
+
+template <typename Work>
+static enum ged_scene_status
+ged_scene_owner_status(struct ged *gedp, struct ged_scene_result *result, Work work)
+{
+    enum ged_scene_status status = GED_SCENE_ERROR;
+    if (!ged_owner_invoke_private(gedp, [&]() { status = work(); })) {
+	ged_scene_result_reset(result);
+	ged_scene_result_fail(result, GED_SCENE_ERROR, "owner-context scene dispatch failed");
+	return GED_SCENE_ERROR;
+    }
+    return status;
+}
+
+int
+ged_scene_available(const struct ged *gedp)
+{
+    return ged_scene_owner_value<int>(
+	const_cast<struct ged *>(gedp), 0, [&]() {
+	    return ged_scene_available_on_owner(gedp);
+	});
+}
+
+int
+ged_scene_initialize(struct ged *gedp)
+{
+    return ged_scene_owner_value<int>(
+	gedp, 0, [&]() {
+	    return ged_scene_initialize_on_owner(gedp);
+	});
+}
+
+enum ged_scene_path_state
+ged_scene_path_state_ids(struct ged *gedp, ged_view_context *view,
+    const unsigned long long *ids, size_t count, enum ged_scene_draw_mode mode)
+{
+    return ged_scene_owner_value<enum ged_scene_path_state>(
+	gedp, GED_SCENE_PATH_NOT_DRAWN, [&]() {
+	    return ged_scene_path_state_ids_on_owner(gedp, view, ids, count, mode);
+	});
+}
+
+enum ged_scene_path_state
+ged_scene_path_state_get(struct ged *gedp, ged_view_context *view,
+    const char *path, enum ged_scene_draw_mode mode)
+{
+    return ged_scene_owner_value<enum ged_scene_path_state>(
+	gedp, GED_SCENE_PATH_NOT_DRAWN, [&]() {
+	    return ged_scene_path_state_get_on_owner(gedp, view, path, mode);
+	});
+}
+
+enum ged_scene_status
+ged_scene_draw(struct ged *gedp, const struct ged_scene_draw_request *request,
+    struct ged_scene_result *result)
+{
+    return ged_scene_owner_status(gedp, result, [&]() {
+	return ged_scene_draw_on_owner(gedp, request, result);
+    });
+}
+
+enum ged_scene_status
+ged_scene_erase(struct ged *gedp, const struct ged_scene_erase_request *request,
+    struct ged_scene_result *result)
+{
+    return ged_scene_owner_status(gedp, result, [&]() {
+	return ged_scene_erase_on_owner(gedp, request, result);
+    });
+}
+
+enum ged_scene_status
+ged_scene_redraw(struct ged *gedp, const struct ged_scene_redraw_request *request,
+    struct ged_scene_result *result)
+{
+    return ged_scene_owner_status(gedp, result, [&]() {
+	return ged_scene_redraw_on_owner(gedp, request, result);
+    });
+}
+
+enum ged_scene_status
+ged_scene_refresh(struct ged *gedp, const struct ged_scene_redraw_request *request,
+    struct ged_scene_result *result)
+{
+    return ged_scene_owner_status(gedp, result, [&]() {
+	return ged_scene_refresh_on_owner(gedp, request, result);
+    });
+}
+
+enum ged_scene_status
+ged_scene_clear(struct ged *gedp, const struct ged_scene_clear_request *request,
+    struct ged_scene_result *result)
+{
+    return ged_scene_owner_status(gedp, result, [&]() {
+	return ged_scene_clear_on_owner(gedp, request, result);
+    });
+}
+
+size_t
+ged_scene_paths_visit(struct ged *gedp, ged_view_context *view,
+    enum ged_scene_draw_mode mode, enum ged_scene_path_listing listing,
+    ged_scene_path_func_t callback, void *data)
+{
+    return ged_scene_owner_value<size_t>(
+	gedp, 0, [&]() {
+	    return ged_scene_paths_visit_on_owner(gedp, view, mode, listing, callback, data);
+	});
+}
+
+uint64_t
+ged_scene_revision(const struct ged *gedp)
+{
+    return ged_scene_owner_value<uint64_t>(
+	const_cast<struct ged *>(gedp), 0, [&]() {
+	    return ged_scene_revision_on_owner(gedp);
+	});
+}
+
+ged_scene_observer_token
+ged_scene_observer_add(struct ged *gedp, ged_scene_observer_func_t callback,
+    void *client_data)
+{
+    return ged_scene_owner_value<ged_scene_observer_token>(
+	gedp, 0, [&]() {
+	    return ged_scene_observer_add_on_owner(gedp, callback, client_data);
+	});
+}
+
+int
+ged_scene_observer_remove(struct ged *gedp, ged_scene_observer_token token)
+{
+    return ged_scene_owner_value<int>(
+	gedp, 0, [&]() {
+	    return ged_scene_observer_remove_on_owner(gedp, token);
+	});
 }
 
 /*
