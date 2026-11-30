@@ -20,6 +20,11 @@
 
 __BEGIN_DECLS
 
+/** Operations accessing GED scene state run synchronously through the GED
+ * owner dispatcher, including path visitors and scene observers.  Request
+ * arguments and views must remain valid until the call returns.  Query APIs
+ * return their empty value if dispatch fails; status APIs return GED_SCENE_ERROR.
+ * Value-only request, result and delta helpers do not require owner dispatch. */
 struct ged_scene_result;
 
 GED_EXPORT void ged_scene_style_init(struct ged_scene_style *style);

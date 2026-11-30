@@ -1,3 +1,14 @@
+brlcad_addexec(ged_test_scene_owner test_scene_owner.cpp "libged;Threads::Threads" TEST)
+if(TARGET ged_test_scene_owner)
+  add_dependencies(ged_test_scene_owner ged_plugins)
+endif()
+brlcad_add_test(NAME ged_test_scene_owner COMMAND ged_test_scene_owner)
+if(TARGET ged_test_scene_owner)
+  set_tests_properties(ged_test_scene_owner PROPERTIES TIMEOUT 60)
+  set_property(TEST ged_test_scene_owner APPEND PROPERTY ENVIRONMENT
+    BRLCAD_ROOT=${CMAKE_BINARY_DIR})
+endif()
+
 brlcad_addexec(ged_test_exec_owner test_exec_owner.cpp libged TEST)
 if(TARGET ged_test_exec_owner)
   add_dependencies(ged_test_exec_owner ged_plugins)
@@ -199,6 +210,7 @@ cmakefiles(
   pnts_in_out.g
   test_bo.c
   test_db_index.cpp
+  test_scene_owner.cpp
   test_scene.cpp
 )
 

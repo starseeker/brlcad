@@ -1069,7 +1069,8 @@ to_cmd(ClientData clientData,
     {
 	Tcl_SavedResult saved;
 	Tcl_SaveResult(interp, &saved);
-	(void)ged_db_change_update(top->to_gedp);
+	if (ged_db_change_update(top->to_gedp) & GED_DB_CHANGE_EFFECT_ERROR)
+	    ret |= BRLCAD_ERROR;
 	Tcl_RestoreResult(interp, &saved);
     }
 

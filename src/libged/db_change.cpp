@@ -28,6 +28,7 @@
 
 #include "./ged_private.h"
 #include "./ged_db_change_private.h"
+#include "./ged_owner_private.h"
 
 struct ged_db_change_set {
     uint64_t revision = 0;
@@ -378,8 +379,8 @@ ged_db_change_set_path_at(const struct ged_db_change_set *changes,
 	changes->paths[index].c_str() : nullptr;
 }
 
-unsigned int
-ged_db_change_reconcile(struct ged *gedp)
+static unsigned int
+ged_db_change_reconcile_on_owner(struct ged *gedp)
 {
     ged_db_change_service *state = ged_db_change_state(gedp);
     if (!state)
@@ -406,7 +407,10 @@ ged_db_change_reconcile(struct ged *gedp)
     }
     unsigned int effects = GED_DB_CHANGE_EFFECT_NONE;
     for (const ged_db_change_batch &change : pending) {
-	effects |= reconcile(gedp, change, data);
+	const unsigned int applied = reconcile(gedp, change, data);
+	effects |= applied;
+	if (applied & GED_DB_CHANGE_EFFECT_ERROR)
+	    break;
 	std::lock_guard<std::mutex> guard(state->mutex);
 	state->reconciled_revision = change.revision;
     }
@@ -418,10 +422,22 @@ ged_db_change_reconcile(struct ged *gedp)
 }
 
 unsigned int
+ged_db_change_reconcile(struct ged *gedp)
+{
+    unsigned int effects = GED_DB_CHANGE_EFFECT_NONE;
+    if (!ged_owner_invoke_private(gedp, [&]() {
+	effects = ged_db_change_reconcile_on_owner(gedp);
+    }))
+	return GED_DB_CHANGE_EFFECT_ERROR;
+    return effects;
+}
+
+unsigned int
 ged_db_change_update(struct ged *gedp)
 {
     const unsigned int effects = ged_db_change_reconcile(gedp);
-    (void)ged_db_change_acknowledge(gedp, ged_db_change_revision_private(gedp));
+    if (!(effects & GED_DB_CHANGE_EFFECT_ERROR))
+	(void)ged_db_change_acknowledge(gedp, ged_db_change_revision_private(gedp));
     return effects;
 }
 

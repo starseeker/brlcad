@@ -52,7 +52,8 @@ enum ged_db_change_flag {
 enum ged_db_change_effect {
     GED_DB_CHANGE_EFFECT_NONE = 0x00,
     GED_DB_CHANGE_EFFECT_DATABASE = 0x01,
-    GED_DB_CHANGE_EFFECT_VIEW = 0x02
+    GED_DB_CHANGE_EFFECT_VIEW = 0x02,
+    GED_DB_CHANGE_EFFECT_ERROR = 0x04
 };
 
 __BEGIN_DECLS
@@ -130,7 +131,9 @@ ged_db_change_set_path_at(const struct ged_db_change_set *changes,
  *
  * Returns ORed ged_db_change_effect values, or zero when no work was needed
  * or change tracking is unavailable.  Reconciliation does not discard the
- * retained snapshots.
+ * retained snapshots.  Work runs through the configured GED owner dispatcher.
+ * GED_DB_CHANGE_EFFECT_ERROR indicates failure; unapplied revisions remain
+ * pending and must be retried before acknowledgement.
  */
 GED_EXPORT extern unsigned int ged_db_change_reconcile(struct ged *gedp);
 

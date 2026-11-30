@@ -767,6 +767,7 @@ set(
   ged_scene_legacy_private.h
   ged_cmd_scanner.cpp
   ged_private.h
+  ged_owner_private.h
   ged_db_change_private.h
   ged_event_private.h
   ged_db_index_private.h

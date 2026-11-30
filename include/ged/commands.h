@@ -43,7 +43,16 @@ typedef int (*ged_exec_owner_task_t)(void *task_data);
 /**
  * Synchronously run @p task on the thread which owns application display
  * state.  The dispatcher must wait until the task has completed and return
- * the task's result.
+ * the task's result.  When already on the owner thread it must execute the
+ * task directly, including nested requests.
+ *
+ * A GED context supports one command at a time.  Installing a dispatcher does
+ * not make arbitrary GED operations concurrent or make every command safe to
+ * execute on a worker.  Command callbacks, database event delivery, scene API
+ * operations and database reconciliation use this dispatcher.  Database and
+ * view creation, replacement and destruction remain owner-thread operations;
+ * callers must serialize other operations and retain all borrowed arguments
+ * until synchronous dispatch returns.
  */
 typedef int (*ged_exec_owner_dispatch_t)(void *client_data,
 	ged_exec_owner_task_t task, void *task_data);
