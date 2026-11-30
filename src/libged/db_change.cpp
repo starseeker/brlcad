@@ -39,9 +39,36 @@ struct ged_db_change_set {
     std::vector<std::string> paths;
 };
 
+/* Bound idle clients by both record overhead and retained string payload. */
+static constexpr size_t GED_DB_CHANGE_MAX_RECORDS = 4096;
+static constexpr size_t GED_DB_CHANGE_MAX_TEXT_BYTES = 1024 * 1024;
+
+struct ged_db_change_usage {
+    size_t records = 1;
+    size_t text_bytes = 0;
+};
+
+static ged_db_change_usage
+ged_db_change_batch_usage(const ged_db_change_batch &change)
+{
+    ged_db_change_usage usage;
+    for (const auto *names : {&change.added, &change.modified,
+	    &change.removed, &change.paths}) {
+	usage.records += names->size();
+	for (const std::string &name : *names)
+	    usage.text_bytes += name.size();
+    }
+    usage.records += change.renamed.size();
+    for (const auto &rename : change.renamed)
+	usage.text_bytes += rename.first.size() + rename.second.size();
+    return usage;
+}
+
 struct ged_db_change_service {
     std::mutex mutex;
     std::deque<ged_db_change_batch> history;
+    size_t retained_records = 0;
+    size_t retained_text_bytes = 0;
     uint64_t next_revision = 1;
     uint64_t reconciled_revision = 0;
     bool reconciling = false;
@@ -100,6 +127,8 @@ ged_db_change_database_reset_private(struct ged *gedp)
 	return;
     std::lock_guard<std::mutex> guard(state->mutex);
     state->history.clear();
+    state->retained_records = 0;
+    state->retained_text_bytes = 0;
     state->next_revision = 1;
     state->reconciled_revision = 0;
 }
@@ -169,6 +198,22 @@ ged_db_change_record_private(struct ged *gedp,
 
     std::lock_guard<std::mutex> guard(state->mutex);
     change.revision = state->next_revision++;
+    const ged_db_change_usage usage = ged_db_change_batch_usage(change);
+    state->retained_records += usage.records;
+    state->retained_text_bytes += usage.text_bytes;
+    if (state->retained_records > GED_DB_CHANGE_MAX_RECORDS ||
+	state->retained_text_bytes > GED_DB_CHANGE_MAX_TEXT_BYTES) {
+	/* A rebuild supersedes lost detail without losing the latest revision. */
+	const uint64_t revision = change.revision;
+	state->history.clear();
+	change = ged_db_change_batch{};
+	change.revision = revision;
+	change.structural = true;
+	change.nref_dirty = true;
+	change.rebuild = true;
+	state->retained_records = 1;
+	state->retained_text_bytes = 0;
+    }
     state->history.push_back(std::move(change));
 }
 
@@ -388,8 +433,12 @@ ged_db_change_acknowledge(struct ged *gedp, uint64_t revision)
 	return 0;
     std::lock_guard<std::mutex> guard(state->mutex);
     revision = std::min(revision, state->reconciled_revision);
-    while (!state->history.empty() && state->history.front().revision <= revision)
+    while (!state->history.empty() && state->history.front().revision <= revision) {
+	const ged_db_change_usage usage = ged_db_change_batch_usage(state->history.front());
+	state->retained_records -= usage.records;
+	state->retained_text_bytes -= usage.text_bytes;
 	state->history.pop_front();
+    }
     return 1;
 }
 

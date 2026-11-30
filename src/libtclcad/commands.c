@@ -57,6 +57,7 @@
 #include "wdb.h"
 #include "raytrace.h"
 #include "ged.h"
+#include "ged/database.h"
 #include "ged/edit.h"
 #include "tclcad.h"
 
@@ -1061,6 +1062,14 @@ to_cmd(ClientData clientData,
 
     Tcl_DStringAppend(&ds, bu_vls_addr(top->to_gedp->ged_result_str), -1);
     Tcl_DStringResult(interp, &ds);
+
+    /* Reconciliation can invoke Tcl view callbacks; preserve the command result. */
+    {
+	Tcl_SavedResult saved;
+	Tcl_SaveResult(interp, &saved);
+	(void)ged_db_change_update(top->to_gedp);
+	Tcl_RestoreResult(interp, &saved);
+    }
 
     if (ret & BRLCAD_ERROR)
 	return TCL_ERROR;
