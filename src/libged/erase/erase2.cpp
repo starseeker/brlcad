@@ -38,7 +38,6 @@
 #include "ged/view.h"
 
 #include "ged/scene.h"
-#include "ged/db_index.h"
 
 /*
  * Erase objects from the scene.  In many ways this is the most complex
@@ -113,10 +112,9 @@ ged_erase2_core(struct ged *gedp, int argc, const char *argv[])
     request.view = v;
     request.draw_mode = static_cast<enum ged_scene_draw_mode>(mode);
     for (int i = 0; i < argc; ++i) {
-	if (!ged_db_index_path_exists(gedp, argv[i]))
-	    continue;
 	request.path = argv[i];
-	if (ged_scene_erase(gedp, &request, NULL) != GED_SCENE_OK)
+	const enum ged_scene_status status = ged_scene_erase(gedp, &request, NULL);
+	if (status != GED_SCENE_OK && status != GED_SCENE_NOT_FOUND)
 	    return BRLCAD_ERROR;
     }
 

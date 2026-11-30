@@ -65,8 +65,13 @@ create_fixture(const char *path)
 	return 0;
     point_t center = VINIT_ZERO;
     const int ret = mk_sph(wdbp, "sphere.s", center, 1.0);
+    struct wmember members;
+    BU_LIST_INIT(&members.l);
+    const bool added = mk_addmember("sphere.s", &members.l, NULL, WMOP_UNION) != NULL;
+    const int combination = mk_comb(wdbp, "group.c", &members.l, 0, NULL, NULL,
+	NULL, 0, 0, 0, 0, 0, 0, 0);
     db_close(wdbp->dbip);
-    return ret == 0;
+    return ret == 0 && added && combination == 0;
 }
 
 int
@@ -147,6 +152,16 @@ main(int argc, char **argv)
 		    "filtered path counting agrees with traversal in every listing mode");
 	    }
 	}
+
+	const char *invalid_draw_paths[] = {"not-there.s", "/", "sphere.s/not-there.s"};
+	for (const char *invalid_path : invalid_draw_paths) {
+	    const char *invalid[] = {invalid_path};
+	    draw_request.paths = invalid;
+	    CHECK(ged_scene_draw(gedp, &draw_request, result) == GED_SCENE_NOT_FOUND &&
+		!ged_scene_result_changed(result),
+		"typed draw rejects missing and malformed database paths");
+	}
+	draw_request.paths = paths;
 
 	const size_t depth = ged_db_index_path_resolve(gedp, "sphere.s", NULL, 0);
 	std::vector<ged_db_index_id> ids(depth);
@@ -282,6 +297,10 @@ main(int argc, char **argv)
 	    "drawing can resume after whole-scene clear");
 
 
+	const char *group_paths[] = {"group.c"};
+	draw_request.paths = group_paths;
+	CHECK(ged_scene_draw(gedp, &draw_request, result) == GED_SCENE_OK,
+	    "draw a combination before its child becomes a dangling reference");
 	const char *kill[] = {"kill", "sphere.s"};
 	CHECK(ged_exec(gedp, 2, kill) == BRLCAD_OK,
 	    "delete a displayed primitive");
@@ -292,6 +311,17 @@ main(int argc, char **argv)
 	CHECK(ged_scene_path_state_get(gedp, gedp->ged_gvp, "sphere.s",
 	    GED_SCENE_DRAW_DEFAULT) == GED_SCENE_PATH_NOT_DRAWN,
 	    "reconciliation removes the deleted primitive from the view");
+	CHECK(ged_scene_path_state_get(gedp, gedp->ged_gvp, "group.c/sphere.s",
+	    GED_SCENE_DRAW_DEFAULT) != GED_SCENE_PATH_NOT_DRAWN,
+	    "dangling child keeps its retained draw intent");
+	ged_scene_erase_request_init(&erase_request);
+	erase_request.view = gedp->ged_gvp;
+	erase_request.path = "group.c/sphere.s";
+	CHECK(ged_scene_erase(gedp, &erase_request, result) == GED_SCENE_OK &&
+	    ged_scene_result_changed(result) &&
+	    ged_scene_path_state_get(gedp, gedp->ged_gvp, erase_request.path,
+		GED_SCENE_DRAW_DEFAULT) == GED_SCENE_PATH_NOT_DRAWN,
+	    "retained dangling references remain erasable without a live directory entry");
 	ged_scene_result_destroy(result);
 
 	ged_close(gedp);

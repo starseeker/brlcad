@@ -691,6 +691,8 @@ GedLegacyScene::digest_path(const char *path)
     // Digest the string into individual path elements
     std::vector<std::string> elements;
     path_elements(elements, path);
+    if (elements.empty())
+	return {};
 
     // Convert the string elements into hash elements
     std::vector<unsigned long long> phe;
@@ -2989,12 +2991,6 @@ ged_scene_legacy_available_private(const struct ged *gedp)
     return gedp && gedp->dbip && gedp->i && gedp->i->i && gedp->i->i->legacy_scene;
 }
 
-int
-ged_scene_legacy_path_exists_private(struct ged *gedp, const char *path)
-{
-    GedLegacyScene *state = ged_scene_legacy_state(gedp);
-    return state && path && path[0] && !state->digest_path(path).empty();
-}
 
 enum ged_scene_path_state
 ged_scene_legacy_path_state_private(struct ged *gedp, ged_view_context *view,
@@ -3009,6 +3005,18 @@ ged_scene_legacy_path_state_private(struct ged *gedp, ged_view_context *view,
     return drawn == 1 ? GED_SCENE_PATH_DRAWN : drawn == 2 ?
 	GED_SCENE_PATH_PARTIALLY_DRAWN : GED_SCENE_PATH_NOT_DRAWN;
 }
+
+enum ged_scene_path_state
+ged_scene_legacy_path_state_name_private(struct ged *gedp, ged_view_context *view,
+    const char *path, enum ged_scene_draw_mode mode)
+{
+    GedLegacyScene *state = ged_scene_legacy_state(gedp);
+    if (!state || !path || !path[0])
+	return GED_SCENE_PATH_NOT_DRAWN;
+    const auto ids = state->digest_path(path);
+    return ged_scene_legacy_path_state_private(gedp, view, ids.data(), ids.size(), mode);
+}
+
 
 size_t
 ged_scene_legacy_paths_visit_private(struct ged *gedp, ged_view_context *view,
