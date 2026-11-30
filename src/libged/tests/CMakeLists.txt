@@ -69,6 +69,15 @@ if(LIBGED_STATIC_CORE)
 endif()
 cmakefiles(dm_plugin.cpp labels.cpp init_plugin.cpp plugin_init.cpp view_rect.cpp)
 
+brlcad_addexec(ged_test_scene_topology test_scene_topology.cpp "libged;libwdb;librt;libbu" TEST)
+if(TARGET ged_test_scene_topology)
+  add_dependencies(ged_test_scene_topology ged_plugins)
+endif()
+brlcad_add_test(NAME ged_test_scene_topology COMMAND ged_test_scene_topology)
+if(TARGET ged_test_scene_topology)
+  set_property(TEST ged_test_scene_topology APPEND PROPERTY ENVIRONMENT
+    BRLCAD_ROOT=${CMAKE_BINARY_DIR})
+endif()
 brlcad_addexec(ged_test_scene_owner test_scene_owner.cpp "libged;Threads::Threads" TEST)
 if(TARGET ged_test_scene_owner)
   add_dependencies(ged_test_scene_owner ged_plugins)
@@ -302,6 +311,7 @@ cmakefiles(
   test_db_index.cpp
   test_dbi_cache.cpp
   test_scene_owner.cpp
+  test_scene_topology.cpp
   test_scene.cpp
 )
 
