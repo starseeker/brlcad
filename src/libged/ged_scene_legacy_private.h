@@ -20,10 +20,11 @@ __BEGIN_DECLS
 GED_EXPORT void ged_scene_legacy_create_private(struct ged *gedp);
 GED_EXPORT void ged_scene_legacy_destroy_private(struct ged *gedp);
 int ged_scene_legacy_available_private(const struct ged *gedp);
-int ged_scene_legacy_path_exists_private(struct ged *gedp, const char *path);
 enum ged_scene_path_state ged_scene_legacy_path_state_private(struct ged *gedp,
     ged_view_context *view, const unsigned long long *ids, size_t count,
     enum ged_scene_draw_mode mode);
+enum ged_scene_path_state ged_scene_legacy_path_state_name_private(struct ged *gedp,
+    ged_view_context *view, const char *path, enum ged_scene_draw_mode mode);
 size_t ged_scene_legacy_paths_visit_private(struct ged *gedp, ged_view_context *view,
     enum ged_scene_draw_mode mode, enum ged_scene_path_listing listing,
     ged_scene_path_func_t callback, void *data);

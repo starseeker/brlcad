@@ -285,11 +285,12 @@ enum ged_scene_path_state
 ged_scene_path_state_get(struct ged *gedp, ged_view_context *view,
     const char *path, enum ged_scene_draw_mode mode)
 {
-    if (!ged_scene_available(gedp) || !path || !path[0])
+    if (!ged_scene_available(gedp) || !path || !path[0] ||
+	mode < GED_SCENE_DRAW_DEFAULT || mode > GED_SCENE_DRAW_EVALUATED_POINTS)
 	return GED_SCENE_PATH_NOT_DRAWN;
     const size_t count = ged_db_index_path_resolve(gedp, path, nullptr, 0);
     if (!count)
-	return GED_SCENE_PATH_NOT_DRAWN;
+	return ged_scene_legacy_path_state_name_private(gedp, view, path, mode);
     std::vector<ged_db_index_id> ids(count);
     if (ged_db_index_path_resolve(gedp, path, ids.data(), count) != count)
 	return GED_SCENE_PATH_NOT_DRAWN;
@@ -320,7 +321,7 @@ ged_scene_draw(struct ged *gedp, const struct ged_scene_draw_request *request,
 		"draw path is empty");
 	    return GED_SCENE_INVALID;
 	}
-	if (!ged_scene_legacy_path_exists_private(gedp, request->paths[i])) {
+	if (!ged_db_index_path_exists(gedp, request->paths[i])) {
 	    ged_scene_result_fail(result, GED_SCENE_NOT_FOUND,
 		"draw path was not found");
 	    return GED_SCENE_NOT_FOUND;
@@ -365,7 +366,10 @@ ged_scene_erase(struct ged *gedp,
 	return GED_SCENE_INVALID;
     }
 
-    if (!ged_scene_legacy_path_exists_private(gedp, request->path)) {
+    const enum ged_scene_path_state before = ged_scene_path_state_get(gedp,
+	request->view, request->path, request->draw_mode);
+    if (before == GED_SCENE_PATH_NOT_DRAWN &&
+	!ged_db_index_path_exists(gedp, request->path)) {
 	ged_scene_result_fail(result, GED_SCENE_NOT_FOUND,
 	    "erase path was not found");
 	return GED_SCENE_NOT_FOUND;
@@ -373,8 +377,6 @@ ged_scene_erase(struct ged *gedp,
     const uint64_t revision_before = ged_scene_revision(gedp);
     if (result)
 	result->revision_before = revision_before;
-    const enum ged_scene_path_state before = ged_scene_path_state_get(gedp,
-	request->view, request->path, request->draw_mode);
 
     ged_scene_legacy_erase_private(gedp, request);
 
