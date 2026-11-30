@@ -328,6 +328,7 @@ set(
   cache.h
   cut_private.h
   librt_private.h
+  tree_draw_private.h
   material/materialX.cpp
   material/materialX.h
   cut_hlbvh.h
