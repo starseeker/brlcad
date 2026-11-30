@@ -16,7 +16,7 @@
 #include "common.h"
 #include <string>
 #include <vector>
-#include "bu/log.h"
+#include "../librt/tree_draw_private.h"
 #include "rt/op.h"
 #include "rt/tree.h"
 #include "vmath.h"
@@ -35,43 +35,17 @@ inline void
 ged_db_index_collect_leaves(union tree *tree, int operation, bool negative,
     std::vector<ged_db_index_tree_leaf> &leaves)
 {
-    if (!tree)
-	return;
-    RT_CK_TREE(tree);
-    switch (tree->tr_op) {
-	case OP_DB_LEAF:
-	    if (tree->tr_l.tl_name) {
-		ged_db_index_tree_leaf leaf;
-		leaf.name = tree->tr_l.tl_name;
-		leaf.bool_op = negative ? OP_SUBTRACT :
-		    operation == OP_SUBTRACT ? OP_UNION : operation;
-		if (tree->tr_l.tl_mat) {
-		    leaf.matrix_valid = true;
-		    MAT_COPY(leaf.matrix, tree->tr_l.tl_mat);
-		}
-		leaves.push_back(leaf);
-	    }
-	    return;
-	case OP_UNION:
-	case OP_INTERSECT:
-	case OP_SUBTRACT:
-	case OP_XOR:
-	    ged_db_index_collect_leaves(tree->tr_b.tb_left, OP_UNION, negative, leaves);
-	    ged_db_index_collect_leaves(tree->tr_b.tb_right,
-		tree->tr_op == OP_XOR ? operation : tree->tr_op,
-		negative != (tree->tr_op == OP_SUBTRACT), leaves);
-	    return;
-	case OP_NOT:
-	    ged_db_index_collect_leaves(tree->tr_b.tb_left, OP_UNION, !negative, leaves);
-	    return;
-	case OP_GUARD:
-	case OP_XNOP:
-	    ged_db_index_collect_leaves(tree->tr_b.tb_left, OP_UNION, negative, leaves);
-	    return;
-	default:
-	    bu_log("ged_db_index: skipping unsupported tree operator %d\n", tree->tr_op);
-	    return;
-    }
+    auto append = [&](const char *name, const matp_t matrix, int bool_op) {
+	ged_db_index_tree_leaf leaf;
+	leaf.name = name;
+	leaf.bool_op = bool_op;
+	if (matrix) {
+	    leaf.matrix_valid = true;
+	    MAT_COPY(leaf.matrix, matrix);
+	}
+	leaves.push_back(leaf);
+    };
+    rt_tree_draw_leaves(tree, operation, negative, append);
 }
 
 
