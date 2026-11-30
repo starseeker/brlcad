@@ -29,6 +29,12 @@
  * containers.  Callers must not rely on private maps, Qt item storage, or any
  * particular backend layout.
  *
+ * Child-operation labels describe ordinary drawing traversal.  Subtraction
+ * labels follow odd complement parity (right subtraction operands and NOT);
+ * XOR remains a drawing convention, not an evaluated inside/outside claim.
+ * Nested Boolean grouping, unary operators and evaluated geometry remain defined by the full
+ * librt combination tree; flattened child rows cannot be used to evaluate CSG.
+ *
  * Complexity expectations:
  *   - object lookup by id is expected O(1);
  *   - direct child count/row lookup is expected O(1) after the parent object
@@ -56,6 +62,11 @@
 
 struct directory;
 
+/** Name lookup key within one GED database session.  This is not an object
+ * incarnation handle: deleting/recreating a name can reuse its key.  Retained
+ * intent owns path names; renderer caches must invalidate on database changes.
+ * Numbered children are positional selectors in GED left-to-right leaf order,
+ * scoped by their parent.  Resolve them again after the parent tree changes. */
 typedef unsigned long long ged_db_index_id;
 
 #define GED_DB_INDEX_REFRESH_DB_CHANGE   0x01
@@ -78,7 +89,7 @@ struct ged_db_index_record {
 
 struct ged_db_index_child {
     struct ged_db_index_record record;
-    int bool_op;               /**< DB_OP_* value from raytrace.h/db_op_t */
+    int bool_op;               /**< drawing-edge label, not a complete Boolean expression */
     size_t row;                /**< row in index-presented child order */
     int matrix_valid;          /**< non-zero when matrix is an explicit leaf transform */
     mat_t matrix;              /**< direct child-to-parent transform */

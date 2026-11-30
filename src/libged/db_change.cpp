@@ -29,6 +29,7 @@
 #include "./ged_private.h"
 #include "./ged_db_change_private.h"
 #include "./ged_owner_private.h"
+#include "./ged_db_index_private.h"
 
 struct ged_db_change_set {
     uint64_t revision = 0;
@@ -73,6 +74,7 @@ struct ged_db_change_service {
     uint64_t next_revision = 1;
     uint64_t reconciled_revision = 0;
     bool reconciling = false;
+    bool nref_dirty = true;
     ged_db_change_reconcile_func_t reconcile = nullptr;
     void *data = nullptr;
 };
@@ -132,6 +134,7 @@ ged_db_change_database_reset_private(struct ged *gedp)
     state->retained_text_bytes = 0;
     state->next_revision = 1;
     state->reconciled_revision = 0;
+    state->nref_dirty = true;
 }
 
 void
@@ -184,6 +187,15 @@ ged_db_change_record_private(struct ged *gedp,
 		change.rebuild = true;
 		break;
 	    case GED_EVENT_OBJECT_MODIFIED:
+		if (event.name)
+		    change.modified.insert(event.name);
+		/* Replacing a combination with a primitive makes the completed
+		 * librt notification look like an ordinary primitive edit. */
+		if (ged_db_index_type_change_private(gedp, event.name)) {
+		    change.structural = true;
+		    change.nref_dirty = true;
+		}
+		break;
 	    case GED_EVENT_OBJECT_VISIBILITY_CHANGED:
 	    case GED_EVENT_ATTRIBUTE_CHANGED:
 	    case GED_EVENT_MATERIAL_CHANGED:
@@ -215,6 +227,7 @@ ged_db_change_record_private(struct ged *gedp,
 	state->retained_records = 1;
 	state->retained_text_bytes = 0;
     }
+    state->nref_dirty = state->nref_dirty || change.nref_dirty;
     state->history.push_back(std::move(change));
 }
 
@@ -389,6 +402,7 @@ ged_db_change_reconcile_on_owner(struct ged *gedp)
     std::vector<ged_db_change_batch> pending;
     ged_db_change_reconcile_func_t reconcile = nullptr;
     void *data = nullptr;
+    bool update_nref = false;
     {
 	std::lock_guard<std::mutex> guard(state->mutex);
 	if (state->reconciling)
@@ -405,6 +419,13 @@ ged_db_change_reconcile_on_owner(struct ged *gedp)
 		pending.push_back(change);
 	}
     }
+    if (!pending.empty()) {
+	std::lock_guard<std::mutex> guard(state->mutex);
+	update_nref = state->nref_dirty;
+	state->nref_dirty = false;
+    }
+    if (update_nref)
+	ged_db_index_nref_private(gedp);
     unsigned int effects = GED_DB_CHANGE_EFFECT_NONE;
     for (const ged_db_change_batch &change : pending) {
 	const unsigned int applied = reconcile(gedp, change, data);
