@@ -15,14 +15,14 @@
 #include <string>
 #include "ged/db_index.h"
 
-/* These values describe the old index, before a mutation is queued.  Paths
- * use canonical database names; consumers own their derived representations.
+/* These values describe the old index, before a mutation is queued.
+ * Ancestors use canonical names, including the changed object when indexed.
+ * Consumers invalidate cached paths by their object-name dependencies.
  * Delivery neither rebuilds a dirty index nor opens geometry records. */
 struct ged_db_index_change {
     const char *name;
     int kind;
     std::set<std::string> ancestors;
-    std::set<std::string> paths;
 };
 typedef void (*ged_db_index_change_func_t)(struct ged *,
     const ged_db_index_change &, void *);
