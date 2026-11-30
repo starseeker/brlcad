@@ -43,26 +43,7 @@
 
 #include "./ged_private.h"
 #include "./ged_db_index_private.h"
-
-
-struct ged_db_index_record_native {
-    ged_db_index_id id = 0;
-    ged_db_index_id object_id = 0;
-    std::string name;
-    struct directory *dp = RT_DIR_NULL;
-    int valid = 0;
-    int is_instance = 0;
-    int is_comb = 0;
-};
-
-
-struct ged_db_index_child_native {
-    ged_db_index_id id = 0;
-    int bool_op = OP_UNION;
-    size_t row = 0;
-    bool matrix_valid = false;
-    mat_t matrix = MAT_INIT_IDN;
-};
+#include "./ged_db_index_tree_private.h"
 
 
 struct ged_db_index_use_native {
@@ -70,14 +51,6 @@ struct ged_db_index_use_native {
     ged_db_index_id child_id = 0;
     int bool_op = OP_UNION;
     size_t child_row = 0;
-};
-
-
-struct ged_db_index_tree_leaf {
-    std::string name;
-    int bool_op = OP_UNION;
-    bool matrix_valid = false;
-    mat_t matrix = MAT_INIT_IDN;
 };
 
 
@@ -96,10 +69,12 @@ struct ged_db_index {
     std::unordered_map<ged_db_index_id, ged_db_index_record_native> records;
     std::unordered_map<ged_db_index_id, std::vector<ged_db_index_child_native>> children;
     std::unordered_map<ged_db_index_id,
-	std::unordered_map<std::string, ged_db_index_id>> child_names;
+	std::unordered_map<ged_db_index_id, size_t>> child_rows;
+    std::set<std::string> dirty_objects;
     std::unordered_map<ged_db_index_id, std::vector<ged_db_index_use_native>> parents;
     std::unordered_map<std::string, ged_db_index_id> names;
     std::unordered_map<ged_db_index_id, std::string> removed_names;
+    bool nref_dirty = true;
     bool tops_cache_valid = false;
     std::vector<ged_db_index_id> standard_tops_cache;
     std::vector<ged_db_index_id> cyclic_tops_cache;
@@ -253,21 +228,6 @@ ged_db_index_record_put(struct ged_db_index *index,
 }
 
 
-static void
-ged_db_index_record_remove(struct ged_db_index *index, ged_db_index_id id)
-{
-    if (!index || !id)
-	return;
-
-    auto record_it = index->records.find(id);
-    if (record_it != index->records.end() && !record_it->second.name.empty())
-	index->names.erase(record_it->second.name);
-    index->records.erase(id);
-    index->children.erase(id);
-    index->child_names.erase(id);
-}
-
-
 static ged_db_index_id
 ged_db_index_canonical_object_id(struct ged_db_index *index,
 				 ged_db_index_id id)
@@ -287,57 +247,6 @@ static struct ged_db_index *
 ged_db_index_state(struct ged *gedp)
 {
     return (gedp && gedp->i) ? gedp->i->ged_db_indexp : nullptr;
-}
-
-
-static void
-ged_db_index_collect_leaves(union tree *tp,
-			    int bool_op,
-			    std::vector<ged_db_index_tree_leaf> &leaves)
-{
-    if (!tp)
-	return;
-
-    RT_CK_TREE(tp);
-
-    switch (tp->tr_op) {
-	case OP_DB_LEAF:
-	    if (tp->tr_l.tl_name) {
-		ged_db_index_tree_leaf leaf;
-		leaf.name = tp->tr_l.tl_name;
-		leaf.bool_op = bool_op;
-		if (tp->tr_l.tl_mat) {
-		    leaf.matrix_valid = true;
-		    MAT_COPY(leaf.matrix, tp->tr_l.tl_mat);
-		}
-		leaves.push_back(leaf);
-	    }
-	    return;
-	case OP_UNION:
-	    ged_db_index_collect_leaves(tp->tr_b.tb_left, OP_UNION, leaves);
-	    ged_db_index_collect_leaves(tp->tr_b.tb_right, OP_UNION, leaves);
-	    return;
-	case OP_INTERSECT:
-	    ged_db_index_collect_leaves(tp->tr_b.tb_left, OP_UNION, leaves);
-	    ged_db_index_collect_leaves(tp->tr_b.tb_right, OP_INTERSECT, leaves);
-	    return;
-	case OP_SUBTRACT:
-	    ged_db_index_collect_leaves(tp->tr_b.tb_left, OP_UNION, leaves);
-	    ged_db_index_collect_leaves(tp->tr_b.tb_right, OP_SUBTRACT, leaves);
-	    return;
-	case OP_XOR:
-	    ged_db_index_collect_leaves(tp->tr_b.tb_left, OP_UNION, leaves);
-	    ged_db_index_collect_leaves(tp->tr_b.tb_right, bool_op, leaves);
-	    return;
-	case OP_NOT:
-	case OP_GUARD:
-	case OP_XNOP:
-	    ged_db_index_collect_leaves(tp->tr_b.tb_left, OP_UNION, leaves);
-	    return;
-	default:
-	    bu_log("ged_db_index: skipping unsupported tree operator %d\n", tp->tr_op);
-	    return;
-    }
 }
 
 
@@ -420,7 +329,7 @@ ged_db_index_add_child(struct ged_db_index *index,
     if (matrix_valid && matrix)
 	MAT_COPY(child.matrix, matrix);
     children.push_back(child);
-    index->child_names[parent_id][instance_name] = child_id;
+    index->child_rows[parent_id][child_id] = child.row;
 
     ged_db_index_use_native use;
     use.parent_id = parent_id;
@@ -451,7 +360,7 @@ ged_db_index_add_comb_children(struct ged_db_index *index, struct directory *dp)
     }
 
     std::vector<ged_db_index_tree_leaf> leaves;
-    ged_db_index_collect_leaves(comb->tree, OP_UNION, leaves);
+    ged_db_index_collect_leaves(comb->tree, OP_UNION, false, leaves);
 
     ged_db_index_id parent_id = ged_db_index_name_hash(dp->d_namep);
     std::unordered_map<ged_db_index_id, unsigned long long> instance_counts;
@@ -487,7 +396,7 @@ ged_db_index_clear_snapshot(struct ged_db_index *index)
 {
     index->records.clear();
     index->children.clear();
-    index->child_names.clear();
+    index->child_rows.clear();
     index->parents.clear();
     index->names.clear();
     index->tops_cache_valid = false;
@@ -505,7 +414,9 @@ ged_db_index_database_set_private(struct ged *gedp, struct db_i *dbip)
 
     ged_db_index_clear_snapshot(index);
     index->removed_names.clear();
+    index->dirty_objects.clear();
     index->dbip = dbip;
+    index->nref_dirty = true;
     index->needs_rebuild = 1;
     index->pending_flags = 0;
 }
@@ -534,9 +445,97 @@ ged_db_index_rebuild(struct ged_db_index *index)
     ged_db_index_add_removed_names(index);
     index->revision++;
     index->needs_rebuild = 0;
+    index->dirty_objects.clear();
     return 1;
 }
 
+
+/* Only outgoing uses of edited combinations need replacing.  Primitive edits
+ * refresh borrowed directory/type data without reopening unrelated combinations. */
+static void
+ged_db_index_update_dirty(struct ged_db_index *index)
+{
+    if (index->dirty_objects.empty())
+	return;
+    std::unordered_set<ged_db_index_id> old_instances;
+    std::unordered_set<ged_db_index_id> changed_sources;
+    for (const std::string &name : index->dirty_objects) {
+	const ged_db_index_id id = ged_db_index_string_hash(name);
+	auto children = index->children.find(id);
+	if (children != index->children.end()) {
+	    std::unordered_set<ged_db_index_id> objects;
+	    for (const auto &child : children->second) {
+		objects.insert(ged_db_index_canonical_object_id(index, child.id));
+		if (child.id != ged_db_index_canonical_object_id(index, child.id))
+		    old_instances.insert(child.id);
+	    }
+	    for (ged_db_index_id object : objects) {
+		auto uses = index->parents.find(object);
+		if (uses == index->parents.end())
+		    continue;
+		auto &rows = uses->second;
+		rows.erase(std::remove_if(rows.begin(), rows.end(),
+		    [id](const ged_db_index_use_native &use) { return use.parent_id == id; }), rows.end());
+		if (rows.empty())
+		    index->parents.erase(uses);
+	    }
+	    index->children.erase(children);
+	    index->child_rows.erase(id);
+	}
+	struct directory *dp = db_lookup(index->dbip, name.c_str(), LOOKUP_QUIET);
+	if (dp && (dp->d_flags & DB_LS_HIDDEN))
+	    dp = nullptr;
+	auto previous = index->records.find(id);
+	if (previous == index->records.end() || previous->second.dp != dp ||
+	    previous->second.is_comb != static_cast<int>(dp && (dp->d_flags & RT_DIR_COMB)))
+	    changed_sources.insert(id);
+	ged_db_index_record_put(index, id, id, name, dp, 0);
+    }
+    for (const std::string &name : index->dirty_objects) {
+	const ged_db_index_id id = ged_db_index_string_hash(name);
+	auto &record = index->records.at(id);
+	if (record.dp && record.is_comb)
+	    ged_db_index_add_comb_children(index, record.dp);
+	/* Numbered records share canonical object data, but edge transforms
+	 * and operation labels belong exclusively to their parent rows. */
+	auto uses = index->parents.find(id);
+	if (changed_sources.count(id) && uses != index->parents.end()) {
+	    std::unordered_set<ged_db_index_id> instances;
+	    for (const auto &use : uses->second) {
+		if (use.child_id == id || !instances.insert(use.child_id).second)
+		    continue;
+		auto child = index->records.find(use.child_id);
+		if (child != index->records.end()) {
+		    child->second.dp = record.dp;
+		    child->second.is_comb = record.is_comb;
+		}
+	    }
+	}
+    }
+    std::unordered_set<ged_db_index_id> checked_objects;
+    std::unordered_set<ged_db_index_id> retained_instances;
+    for (ged_db_index_id id : old_instances) {
+	auto record = index->records.find(id);
+	if (record == index->records.end() ||
+	    !checked_objects.insert(record->second.object_id).second)
+	    continue;
+	auto uses = index->parents.find(record->second.object_id);
+	if (uses != index->parents.end()) {
+	    for (const auto &use : uses->second)
+		retained_instances.insert(use.child_id);
+	}
+    }
+    for (ged_db_index_id id : old_instances) {
+	auto record = index->records.find(id);
+	if (record != index->records.end() && !retained_instances.count(id)) {
+	    index->names.erase(record->second.name);
+	    index->records.erase(record);
+	}
+    }
+    index->dirty_objects.clear();
+    index->tops_cache_valid = false;
+    index->revision++;
+}
 
 static struct ged_db_index *
 ged_db_index_ready(struct ged *gedp)
@@ -548,6 +547,7 @@ ged_db_index_ready(struct ged *gedp)
     ged_db_index_database_set_private(gedp, gedp->dbip);
     if (index->needs_rebuild && !ged_db_index_rebuild(index))
 	return nullptr;
+    ged_db_index_update_dirty(index);
     return index;
 }
 
@@ -622,7 +622,7 @@ ged_db_index_standard_tops(struct ged_db_index *index)
 
     // Native reference counts include sketch and data dependencies that
     // do not appear as combination children.  Cache tops for this revision.
-    db_update_nref(index->gedp->dbip);
+    ged_db_index_nref_private(index->gedp);
     std::vector<std::pair<std::string, ged_db_index_id>> named_tops;
     named_tops.reserve(index->records.size());
     for (const auto &entry : index->records) {
@@ -857,6 +857,7 @@ ged_db_index_event_callback(struct ged *gedp,
 	    case GED_EVENT_BATCH_REBUILD:
 	    case GED_EVENT_DATABASE_METADATA_CHANGED:
 		index->needs_rebuild = 1;
+		index->nref_dirty = true;
 		index->pending_flags |= GED_DB_INDEX_REFRESH_DB_CHANGE;
 		break;
 	    default:
@@ -923,76 +924,51 @@ ged_db_index_refresh_flags(struct ged *gedp)
 }
 
 
-int
-ged_db_index_note_object_change(struct ged *gedp,
-				struct directory *dp,
-				int change_kind)
+static void
+ged_db_index_queue_change(struct ged_db_index *index, const char *name, int kind)
 {
-    if (!gedp || !dp || !dp->d_namep)
-	return 0;
-
-    if (change_kind != GED_DB_INDEX_OBJECT_CHANGED &&
-	change_kind != GED_DB_INDEX_OBJECT_ADDED &&
-	change_kind != GED_DB_INDEX_OBJECT_REMOVED)
-	return 0;
-
-    struct ged_db_index *index = ged_db_index_state(gedp);
-    if (!index)
-	return 0;
-
-    ged_db_index_notify_change(index, dp->d_namep, change_kind);
-    index->needs_rebuild = 1;
+    ged_db_index_notify_change(index, name, kind);
+    index->dirty_objects.insert(name);
+    index->nref_dirty = true;
     index->pending_flags |= GED_DB_INDEX_REFRESH_DB_CHANGE;
-
-    if (change_kind == GED_DB_INDEX_OBJECT_REMOVED) {
-	ged_db_index_id id = ged_db_index_name_hash(dp->d_namep);
-	if (!id)
-	    return 0;
-	index->removed_names[id] = std::string(dp->d_namep);
-	ged_db_index_record_remove(index, id);
+    if (kind != GED_DB_INDEX_OBJECT_REMOVED)
+	return;
+    const ged_db_index_id id = ged_db_index_name_hash(name);
+    index->removed_names[id] = name;
+    auto record = index->records.find(id);
+    if (record != index->records.end())
+	record->second.dp = nullptr;
+    auto uses = index->parents.find(id);
+    if (uses != index->parents.end()) {
+	for (const auto &use : uses->second) {
+	    auto child = index->records.find(use.child_id);
+	    if (child != index->records.end())
+		child->second.dp = nullptr;
+	}
     }
-
-    return 1;
 }
 
+int
+ged_db_index_note_object_change(struct ged *gedp, struct directory *dp, int kind)
+{
+    if (!dp || !dp->d_namep)
+	return 0;
+    return ged_db_index_note_object_name_change(gedp, dp->d_namep, kind);
+}
 
 int
-ged_db_index_note_object_name_change(struct ged *gedp,
-				     const char *name,
-				     int change_kind)
+ged_db_index_note_object_name_change(struct ged *gedp, const char *name, int kind)
 {
-    if (!gedp || !name || !name[0])
-	return 0;
-
-    if (change_kind != GED_DB_INDEX_OBJECT_CHANGED &&
-	change_kind != GED_DB_INDEX_OBJECT_ADDED &&
-	change_kind != GED_DB_INDEX_OBJECT_REMOVED)
-	return 0;
-
     struct ged_db_index *index = ged_db_index_state(gedp);
-    if (!index)
+    if (!index || !gedp->dbip || !name || !name[0] ||
+	(kind != GED_DB_INDEX_OBJECT_CHANGED && kind != GED_DB_INDEX_OBJECT_ADDED &&
+	 kind != GED_DB_INDEX_OBJECT_REMOVED))
 	return 0;
-
-    if (change_kind == GED_DB_INDEX_OBJECT_REMOVED) {
-	ged_db_index_id id = ged_db_index_name_hash(name);
-	if (!id)
-	    return 0;
-	ged_db_index_notify_change(index, name, change_kind);
-	index->removed_names[id] = std::string(name);
-	index->needs_rebuild = 1;
-	index->pending_flags |= GED_DB_INDEX_REFRESH_DB_CHANGE;
-	ged_db_index_record_remove(index, id);
-	return 1;
-    }
-
-    if (!gedp->dbip)
+    if (kind != GED_DB_INDEX_OBJECT_REMOVED &&
+	db_lookup(gedp->dbip, name, LOOKUP_QUIET) == RT_DIR_NULL)
 	return 0;
-
-    struct directory *dp = db_lookup(gedp->dbip, name, LOOKUP_QUIET);
-    if (dp == RT_DIR_NULL)
-	return 0;
-
-    return ged_db_index_note_object_change(gedp, dp, change_kind);
+    ged_db_index_queue_change(index, name, kind);
+    return 1;
 }
 
 
@@ -1204,14 +1180,12 @@ ged_db_index_path_resolve_native(struct ged_db_index *index,
 	if (!ged_db_index_record_find(index, path_vec.back(), &parent))
 	    return 0;
 
-	auto child_names_it = index->child_names.find(parent.object_id);
-	if (child_names_it == index->child_names.end())
+	auto rows = index->child_rows.find(parent.object_id);
+	auto named = index->names.find(elements[i]);
+	if (rows == index->child_rows.end() || named == index->names.end() ||
+	    !rows->second.count(named->second))
 	    return 0;
-
-	auto child_it = child_names_it->second.find(elements[i]);
-	if (child_it == child_names_it->second.end())
-	    return 0;
-	path_vec.push_back(child_it->second);
+	path_vec.push_back(named->second);
     }
 
     if (ged_db_index_path_cyclic(path_vec))
@@ -1280,4 +1254,77 @@ ged_db_index_path_hash(struct ged *UNUSED(gedp),
 		       size_t max_len)
 {
     return ged_db_index_path_hash_ids(path, path_len, max_len);
+}
+
+const ged_db_index_record_native *
+ged_db_index_record_private(struct ged *gedp, ged_db_index_id id)
+{
+    auto *index = ged_db_index_ready(gedp);
+    if (!index)
+	return nullptr;
+    auto record = index->records.find(id);
+    return record == index->records.end() ? nullptr : &record->second;
+}
+
+const std::vector<ged_db_index_child_native> &
+ged_db_index_children_private(struct ged *gedp, ged_db_index_id parent)
+{
+    static const std::vector<ged_db_index_child_native> empty;
+    auto *index = ged_db_index_ready(gedp);
+    if (!index)
+	return empty;
+    parent = ged_db_index_canonical_object_id(index, parent);
+    auto children = index->children.find(parent);
+    return children == index->children.end() ? empty : children->second;
+}
+
+const ged_db_index_child_native *
+ged_db_index_child_private(struct ged *gedp, ged_db_index_id parent, ged_db_index_id child)
+{
+    auto *index = ged_db_index_ready(gedp);
+    if (!index)
+	return nullptr;
+    parent = ged_db_index_canonical_object_id(index, parent);
+    auto rows = index->child_rows.find(parent);
+    if (rows == index->child_rows.end())
+	return nullptr;
+    auto row = rows->second.find(child);
+    if (row == rows->second.end())
+	return nullptr;
+    return &index->children.at(parent)[row->second];
+}
+
+std::vector<ged_db_index_id>
+ged_db_index_path_digest_private(const char *path)
+{
+    std::vector<std::string> names;
+    std::vector<ged_db_index_id> ids;
+    if (path && ged_db_index_path_elements(names, path)) {
+	for (const std::string &name : names)
+	    ids.push_back(ged_db_index_string_hash(name));
+    }
+    return ids;
+}
+
+void
+ged_db_index_nref_private(struct ged *gedp)
+{
+    auto *index = ged_db_index_state(gedp);
+    if (!index || !gedp->dbip || !index->nref_dirty)
+	return;
+    index->nref_dirty = false;
+    db_update_nref(gedp->dbip);
+}
+
+bool
+ged_db_index_type_change_private(struct ged *gedp, const char *name)
+{
+    auto *index = ged_db_index_state(gedp);
+    if (!index || !gedp->dbip || !name)
+	return false;
+    auto previous = index->records.find(ged_db_index_name_hash(name));
+    if (previous == index->records.end())
+	return false;
+    const struct directory *dp = db_lookup(gedp->dbip, name, LOOKUP_QUIET);
+    return previous->second.is_comb != static_cast<int>(dp && (dp->d_flags & RT_DIR_COMB));
 }

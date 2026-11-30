@@ -35,6 +35,7 @@
 #include "ged/event.h"
 #include "ged/selection.h"
 #include "wdb.h"
+#include "../ged_db_index_tree_private.h"
 
 static int failures = 0;
 
@@ -240,6 +241,129 @@ check_updates(struct ged *gedp)
 	"a path miss does not rebuild a current index");
 }
 
+static union tree *
+leaf_node(const char *name)
+{
+    union tree *node;
+    BU_ALLOC(node, union tree);
+    RT_TREE_INIT(node);
+    node->tr_l.tl_op = OP_DB_LEAF;
+    node->tr_l.tl_name = bu_strdup(name);
+    return node;
+}
+
+static union tree *
+operation_node(int operation, union tree *left, union tree *right = nullptr)
+{
+    union tree *node;
+    BU_ALLOC(node, union tree);
+    RT_TREE_INIT(node);
+    node->tr_b.tb_op = operation;
+    node->tr_b.tb_left = left;
+    node->tr_b.tb_right = right;
+    return node;
+}
+
+static void
+check_boolean_labels(struct ged *gedp)
+{
+    const int expected[] = {DB_OP_UNION, DB_OP_SUBTRACT, DB_OP_UNION};
+    CHECK(ged_db_index_child_count(gedp, name_id("polarity.g")) == 3,
+	"index exposes all nested Boolean leaves");
+    for (size_t row = 0; row < 3; ++row) {
+	struct ged_db_index_child child = {};
+	CHECK(ged_db_index_child_at(gedp, name_id("polarity.g"), row, &child) &&
+	    child.bool_op == expected[row],
+	    "drawing polarity handles nested complement parity");
+    }
+}
+
+static void
+check_boolean_contract(struct ged *gedp)
+{
+    struct rt_wdb *writer = wdb_dbopen(gedp->dbip, RT_WDB_TYPE_DB_DISK);
+    struct rt_comb_internal *comb;
+    BU_ALLOC(comb, struct rt_comb_internal);
+    RT_COMB_INTERNAL_INIT(comb);
+    comb->tree = operation_node(OP_SUBTRACT, leaf_node("leaf.s"),
+	operation_node(OP_SUBTRACT, leaf_node("leaf.s"), leaf_node("leaf.s")));
+    CHECK(wdb_export(writer, "polarity.g", comb, ID_COMBINATION, 1.0) == 0,
+	"nested subtraction fixture writes its original Boolean grouping");
+    check_boolean_labels(gedp);
+    struct rt_db_internal intern = RT_DB_INTERNAL_INIT_ZERO;
+    struct directory *dp = db_lookup(gedp->dbip, "polarity.g", LOOKUP_QUIET);
+    CHECK(rt_db_get_internal(&intern, dp, gedp->dbip, nullptr) >= 0,
+	"librt can still read the original Boolean expression");
+    const auto *tree = static_cast<const struct rt_comb_internal *>(intern.idb_ptr)->tree;
+    CHECK(tree->tr_op == OP_SUBTRACT && tree->tr_b.tb_left->tr_op == OP_DB_LEAF &&
+	tree->tr_b.tb_right->tr_op == OP_SUBTRACT,
+	"index queries preserve the complete right-nested Boolean expression");
+    rt_db_free_internal(&intern);
+
+    union tree *complement = operation_node(OP_NOT, leaf_node("leaf.s"));
+    std::vector<ged_db_index_tree_leaf> leaves;
+    ged_db_index_collect_leaves(complement, OP_UNION, false, leaves);
+    CHECK(leaves.size() == 1 && leaves[0].bool_op == OP_SUBTRACT &&
+	complement->tr_op == OP_NOT,
+	"GED classifies unary complement without rewriting librt's tree");
+    db_free_tree(complement);
+
+    BU_ALLOC(comb, struct rt_comb_internal);
+    RT_COMB_INTERNAL_INIT(comb);
+    comb->tree = operation_node(OP_XOR, leaf_node("leaf.s"), leaf_node("leaf.s"));
+    CHECK(wdb_export(writer, "exclusive.g", comb, ID_COMBINATION, 1.0) == 0,
+	"exclusive-or fixture writes successfully");
+    CHECK(ged_db_index_child_count(gedp, name_id("exclusive.g")) == 2,
+	"index can describe exclusive-or leaves without evaluating their expression");
+    dp = db_lookup(gedp->dbip, "exclusive.g", LOOKUP_QUIET);
+    CHECK(rt_db_get_internal(&intern, dp, gedp->dbip, nullptr) >= 0,
+	"exclusive-or expression remains readable");
+    tree = static_cast<const struct rt_comb_internal *>(intern.idb_ptr)->tree;
+    CHECK(tree->tr_op == OP_XOR, "index traversal preserves librt exclusive-or evaluation");
+    rt_db_free_internal(&intern);
+}
+
+static void
+check_name_lifetimes(struct ged *gedp)
+{
+    struct directory *parent = db_lookup(gedp->dbip, "inner.g", LOOKUP_QUIET);
+    struct rt_db_internal original = RT_DB_INTERNAL_INIT_ZERO;
+    CHECK(rt_db_get_internal(&original, parent, gedp->dbip, nullptr) >= 0,
+	"save the original occurrence fixture");
+    struct rt_wdb *writer = wdb_dbopen(gedp->dbip, RT_WDB_TYPE_DB_DISK);
+    struct wmember members;
+    BU_LIST_INIT(&members.l);
+    CHECK(mk_addmember("leaf.s", &members.l, nullptr, WMOP_UNION) &&
+	mk_comb(writer, "inner.g", &members.l, 0, nullptr, nullptr, nullptr,
+	    0, 0, 0, 0, 0, 0, 0) == 0,
+	"replace a parent with a single child occurrence");
+    CHECK(ged_db_index_child_count(gedp, name_id("inner.g")) == 1,
+	"changed parent replaces only its outgoing indexed uses");
+    struct ged_db_index_record duplicate = {};
+    CHECK((!ged_db_index_record_get(gedp, name_id("leaf.s@1"), &duplicate) || !duplicate.dp),
+	"a retired numbered selector retains no live directory pointer");
+    const char *kill[] = {"kill", "leaf.s"};
+    CHECK(ged_exec(gedp, 2, kill) == BRLCAD_OK,
+	"remove the formerly duplicated primitive");
+    CHECK((!ged_db_index_record_get(gedp, name_id("leaf.s@1"), &duplicate) || !duplicate.dp),
+	"retired instance records cannot retain a freed directory pointer");
+    point_t center = {17.0, 0.0, 0.0};
+    CHECK(mk_sph(writer, "leaf.s", center, 2.0) == 0,
+	"recreate a symbolic object name with new geometry");
+    struct ged_db_index_record leaf = {};
+    CHECK(ged_db_index_record_get(gedp, name_id("leaf.s"), &leaf) && leaf.dp &&
+	leaf.dp == db_lookup(gedp->dbip, "leaf.s", LOOKUP_QUIET),
+	"name lookup resolves the current object incarnation");
+    CHECK((!ged_db_index_record_get(gedp, name_id("leaf.s@1"), &duplicate) || !duplicate.dp),
+	"recreating an object does not recreate an absent parent occurrence");
+    CHECK(rt_db_put_internal(parent, gedp->dbip, &original) == 0,
+	"restore the duplicate parent occurrences");
+    CHECK(ged_db_index_record_get(gedp, name_id("leaf.s@1"), &duplicate) &&
+	duplicate.dp == leaf.dp,
+	"reinstated occurrence resolves to the current primitive incarnation");
+    check_children(gedp);
+}
+
 static void
 check_inmem_writes(struct ged *gedp)
 {
@@ -391,10 +515,13 @@ main(int argc, char **argv)
 	check_updates(gedp);
 	check_inmem_writes(gedp);
 	check_primitive_reference_tops(gedp);
+	check_name_lifetimes(gedp);
+	check_boolean_contract(gedp);
 	CHECK(ged_selection_select_path(gedp, NULL, "leaf.s", 1) &&
 	    ged_selection_select_path(gedp, "retained", "leaf.s", 1),
 	    "default and named selections exist before switching databases");
 	check_index_lifecycle(gedp, path);
+	check_boolean_labels(gedp);
 	CHECK(!ged_selection_count(gedp, NULL) &&
 	    !ged_selection_count(gedp, "retained"),
 	    "selections are discarded even when the next database has the same paths");

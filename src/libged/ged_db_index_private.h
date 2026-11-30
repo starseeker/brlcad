@@ -13,7 +13,42 @@
 #include "common.h"
 #include <set>
 #include <string>
+#include <vector>
 #include "ged/db_index.h"
+#include "rt/op.h"
+
+/* Borrowed records for owner-thread drawing walks.  Any index update ends
+ * their lifetime; callers retain ids/names, never these pointers. */
+struct ged_db_index_record_native {
+    ged_db_index_id id = 0;
+    ged_db_index_id object_id = 0;
+    std::string name;
+    struct directory *dp = nullptr;
+    int valid = 0;
+    int is_instance = 0;
+    int is_comb = 0;
+};
+
+struct ged_db_index_child_native {
+    ged_db_index_id id = 0;
+    int bool_op = OP_UNION;
+    size_t row = 0;
+    bool matrix_valid = false;
+    mat_t matrix = MAT_INIT_IDN;
+};
+
+/* Syntax-only keys for resolving retained intent after topology removal. */
+std::vector<ged_db_index_id> ged_db_index_path_digest_private(const char *path);
+
+bool ged_db_index_type_change_private(struct ged *gedp, const char *name);
+void ged_db_index_nref_private(struct ged *gedp);
+
+const ged_db_index_record_native *ged_db_index_record_private(struct ged *gedp,
+    ged_db_index_id id);
+const std::vector<ged_db_index_child_native> &ged_db_index_children_private(
+    struct ged *gedp, ged_db_index_id parent);
+const ged_db_index_child_native *ged_db_index_child_private(struct ged *gedp,
+    ged_db_index_id parent, ged_db_index_id child);
 
 /* These values describe the old index, before a mutation is queued.
  * Ancestors use canonical names, including the changed object when indexed.

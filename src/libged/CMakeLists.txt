@@ -770,6 +770,7 @@ set(
   ged_owner_private.h
   ged_db_change_private.h
   ged_event_private.h
+  ged_db_index_tree_private.h
   ged_db_index_private.h
   include/plugin.h
   joint/joint.h
