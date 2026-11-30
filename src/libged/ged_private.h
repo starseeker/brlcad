@@ -50,6 +50,7 @@
 #ifdef __cplusplus
 
 #include <atomic>
+#include "./ged_scene_coverage_private.h"
 #include <map>
 #include <stack>
 #include <string>
@@ -118,6 +119,7 @@ class Ged_Internal {
 
 	struct ged *gedp = nullptr;
 	GedLegacyScene *legacy_scene = nullptr;
+	std::map<const struct bview *, GedSceneCoverage> scene_coverage;
 	struct ged_db_change_service *db_changes = ged_db_change_service_create();
 	ged_exec_owner_dispatch_t owner_dispatch = nullptr;
 	void *owner_dispatch_data = nullptr;

@@ -37,12 +37,14 @@
 
 #include "ged/defines.h"
 #include "./ged_db_change_private.h"
+#include "./ged_scene_coverage_private.h"
 
 class GedLegacyScene;
+struct ged_db_index_change;
 
 class GedLegacyView {
     public:
-	GedLegacyView(GedLegacyScene *);
+	GedLegacyView(GedLegacyScene *, GedSceneCoverage &);
 
 
 	// Adds path to the GedLegacyView container, but doesn't trigger a re-draw - that
@@ -86,21 +88,14 @@ class GedLegacyView {
 
 
     private:
-	// Sets defining all drawn solid paths (including invalid paths).  The
-	// s_keys holds the ordered individual keys of each drawn solid path - it
-	// is the latter that allows for the collapse operation to populate
-	// drawn_paths.  s_map uses the same key as s_keys to map instances to
-	// actual scene objects.  Because objects may be represented by more than
-	// one type of scene object (shaded, wireframe, evaluated, etc.) the mapping of
-	// key to scene object is not unique - we must also take scene object type
-	// into account.
 	std::unordered_map<unsigned long long, std::unordered_map<int, struct bv_scene_obj *>> s_map;
-	std::unordered_map<unsigned long long, std::vector<unsigned long long>> s_keys;
 
 	// Called when the parent Db context is getting ready to update the data
 	// structures - we may need to redraw, so we save any necessary information
 	// ahead of the changes.  this preserves the draw intents across the hierarchy update
 	void cache_collapsed();
+	void retire_geometry();
+	void invalidate_directories(const std::unordered_set<unsigned long long> &objects);
 
 	GedLegacyScene *dbis;
 
@@ -149,31 +144,7 @@ class GedLegacyView {
 
 	int leaf_check(unsigned long long chash, std::vector<unsigned long long> &path_hashes);
 
-	// Paths supplied by commands to be incorporated into the drawn state by redraw method
-	std::vector<std::vector<unsigned long long>> staged;
-
-	// The collapsed drawn paths from the previous db state, organized
-	// by drawn mode
-	void depth_group_collapse(
-		std::vector<std::vector<unsigned long long>> &collapsed,
-		std::unordered_set<unsigned long long> &d_paths,
-		std::unordered_set<unsigned long long> &p_d_paths,
-	       	std::map<size_t, std::unordered_set<unsigned long long>> &depth_groups
-		);
-	std::unordered_map<int, std::vector<std::vector<unsigned long long>>> mode_collapsed;
-	std::vector<std::vector<unsigned long long>> all_collapsed;
-
-	// Set of hashes of all drawn paths and subpaths, constructed during the collapse
-	// operation from the set of drawn solid paths.  This allows calling codes to
-	// spot check any path to see if it is active, without having to interrogate
-	// other data structures or walk down the tree.
-	std::unordered_map<int, std::unordered_set<unsigned long long>> drawn_paths;
-	std::unordered_set<unsigned long long> all_drawn_paths;
-
-	// Set of partially drawn paths, constructed during the collapse operation.
-	// This holds the paths that should return 2 for is_hdrawn
-	std::unordered_map<int, std::unordered_set<unsigned long long>> partially_drawn_paths;
-	std::unordered_set<unsigned long long> all_partially_drawn_paths;
+	GedSceneCoverage &coverage;
 
 	bool sync_illumination(
 		const std::unordered_set<unsigned long long> &active_paths);
@@ -200,12 +171,12 @@ class GedLegacyScene {
 	bool path_color(struct bu_color *c, std::vector<unsigned long long> &elements);
 
 	bool path_is_subtraction(std::vector<unsigned long long> &elements);
-	db_op_t bool_op(unsigned long long, unsigned long long);
 
 	bool get_matrix(matp_t m, unsigned long long p_key, unsigned long long i_key);
 	bool get_path_matrix(matp_t m, std::vector<unsigned long long> &elements);
 
-	bool get_bbox(point_t *bbmin, point_t *bbmax, matp_t curr_mat, unsigned long long hash);
+	bool get_bbox(point_t *bbmin, point_t *bbmax, const mat_t curr_mat, unsigned long long hash,
+	    std::unordered_set<unsigned long long> &active, bool &cyclic);
 	bool get_path_bbox(point_t *bbmin, point_t *bbmax, std::vector<unsigned long long> &elements);
 
 	bool valid_hash(unsigned long long phash);
@@ -214,42 +185,10 @@ class GedLegacyScene {
 	void print_path(struct bu_vls *opath, std::vector<unsigned long long> &path, size_t pmax = 0, int verbsose = 0);
 
 	const char *pathstr(std::vector<unsigned long long> &path, size_t pmax = 0);
-	const char *hashstr(unsigned long long);
+	unsigned long long canonical_id(unsigned long long);
 
 
-	// These maps are the ".g ground truth" of the comb structures - the set
-	// associated with each hash contains all the child hashes from the comb
-	// definition in the database for quick lookup, and the vector preserves
-	// the comb ordering for listing.
-	std::unordered_map<unsigned long long, std::unordered_set<unsigned long long>> p_c;
-	// Note: to match MGED's 'l' printing you need to use a reverse_iterator
-	std::unordered_map<unsigned long long, std::vector<unsigned long long>> p_v;
-
-	// Translate individual object hashes to their directory names.  This map must
-	// be updated any time a database object changes to remain valid.
 	struct directory *get_hdp(unsigned long long);
-	std::unordered_map<unsigned long long, struct directory *> d_map;
-
-	// For invalid comb entry strings, we can't point to a directory pointer.  This
-	// map must also be updated after every db change - if a directory pointer hash
-	// maps to an entry in this map it needs to be removed, and newly invalid entries
-	// need to be added.
-	std::unordered_map<unsigned long long, std::string> invalid_entry_map;
-
-	// This is a map of non-uniquely named child instances (i.e. instances that must be
-	// numbered) to the .g database name associated with those instances.  Allows for
-	// one unique entry in p_c rather than requiring per-instance duplication
-	std::unordered_map<unsigned long long, unsigned long long> i_map;
-	std::unordered_map<unsigned long long, std::string> i_str;
-
-	// Matrices above comb instances are critical to geometry placement.  For non-identity
-	// matrices, we store them locally so they may be accessed without having to unpack
-	// the comb from disk.
-	std::unordered_map<unsigned long long, std::unordered_map<unsigned long long, std::vector<fastf_t>>> matrices;
-
-	// Similar to matrices, store non-union bool ops for instances
-	std::unordered_map<unsigned long long, std::unordered_map<unsigned long long, size_t>> i_bool;
-
 
 	// Bounding boxes for each solid.  To calculate the bbox for a comb, the
 	// children are walked combining the bboxes.  The idea is to be able to
@@ -257,6 +196,7 @@ class GedLegacyScene {
 	// the disk beyond the initial per-solid calculations, which may be done
 	// once per load and/or dimensional change.
 	std::unordered_map<unsigned long long, std::vector<fastf_t>> bboxes;
+	std::unordered_set<unsigned long long> compound_bounds;
 
 
 	// We also have a number of standard attributes that can impact drawing,
@@ -282,6 +222,10 @@ class GedLegacyScene {
 
 
     private:
+	ged_event_observer_token database_observer = 0;
+	static void database_changed(struct ged *, const struct ged_event *, size_t,
+	    const struct ged_event_result *, void *);
+	static void index_changing(struct ged *, const ged_db_index_change &, void *);
 	static int selection_present(struct ged *, void *);
 	bool selection_sync();
 	static unsigned int reconcile_callback(struct ged *,
@@ -292,17 +236,14 @@ class GedLegacyScene {
 	std::unordered_set<unsigned long long> changed_hashes;
 	std::unordered_set<unsigned long long> removed;
 	std::unordered_map<unsigned long long, std::string> old_names;
-	bool need_update_nref = true;
 
 	friend class GedLegacyView;
 
 
-	static void populate_leaf(void *, const char *, matp_t, int);
-	void populate_maps(struct directory *dp, unsigned long long phash, int reset);
 	void clear_cache(unsigned long long);
 	void clear_lod_cache(const std::string &);
 	unsigned long long invalidate_caches(const std::string &);
-	unsigned long long update_dp(struct directory *dp, int reset);
+	unsigned long long update_dp(struct directory *dp);
 	unsigned int color_int(struct bu_color *);
 	int int_color(struct bu_color *c, unsigned int);
 	const struct bv_texture *path_texture(const std::vector<unsigned long long> &path);
@@ -315,7 +256,6 @@ class GedLegacyScene {
 	std::unordered_map<unsigned long long, std::pair<std::string, bool>> shaders;
 	struct resource *res = NULL;
 	struct ged_draw_cache *dcache = NULL;
-	struct bu_vls hash_string = BU_VLS_INIT_ZERO;
 	struct bu_vls path_string = BU_VLS_INIT_ZERO;
 };
 

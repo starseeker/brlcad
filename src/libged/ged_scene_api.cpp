@@ -322,7 +322,10 @@ ged_scene_draw_on_owner(struct ged *gedp, const struct ged_scene_draw_request *r
 		"draw path is empty");
 	    return GED_SCENE_INVALID;
 	}
-	if (!ged_db_index_path_exists(gedp, request->paths[i])) {
+	ged_db_index_id root = 0;
+	struct ged_db_index_record root_record = {};
+	if (!ged_db_index_path_resolve(gedp, request->paths[i], &root, 1) ||
+	    !ged_db_index_record_get(gedp, root, &root_record) || !root_record.dp) {
 	    ged_scene_result_fail(result, GED_SCENE_NOT_FOUND,
 		"draw path was not found");
 	    return GED_SCENE_NOT_FOUND;

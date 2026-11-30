@@ -22,11 +22,12 @@
 /** @file libged/ged_scene_legacy.cpp
  *
  * Realize GED scene requests with the current display-list renderer.
- * Hierarchy, material, and bounds caches here serve rendering only; application
- * queries and change history use the independent GED services.
+ * Geometry, material, and bounds caches here serve rendering only.  Topology,
+ * retained coverage, selection, and change history belong to GED services.
  */
 
 #include "common.h"
+#include "./ged_db_index_private.h"
 
 #include <algorithm>
 #include <map>
@@ -60,7 +61,7 @@ extern "C" {
 
 extern "C" void draw_free_data(struct bv_scene_obj *);
 
-// Subdirectory in BRL-CAD cache to Dbi state data
+// Preserve the existing native drawing-cache directory and format.
 #define LEGACY_SCENE_CACHEDIR ".Dbi"
 
 // Maximum database size.
@@ -314,154 +315,48 @@ bool alphanum_cmp(const std::string &a, const std::string &b)
     return alphanum_impl(a.c_str(), b.c_str(), NULL) < 0;
 }
 
-struct walk_data {
-    GedLegacyScene *dbis = NULL;
-    std::unordered_map<unsigned long long, unsigned long long> i_count;
-    mat_t *curr_mat = NULL;
-    unsigned long long phash = 0;
-};
-
-void
-GedLegacyScene::populate_leaf(void *client_data, const char *name, matp_t c_m, int op)
-{
-    struct walk_data *d = (struct walk_data *)client_data;
-    struct db_i *dbip = d->dbis->dbip;
-    RT_CHECK_DBI(dbip);
-
-    std::unordered_map<unsigned long long, unsigned long long> &i_count = d->i_count;
-    struct directory *dp = db_lookup(dbip, name, LOOKUP_QUIET);
-    unsigned long long chash = bu_data_hash(name, strlen(name)*sizeof(char));
-    i_count[chash] += 1;
-    if (i_count[chash] > 1) {
-	// If we've got multiple instances of the same object in the tree,
-	// hash the string labeling the instance and map it to the correct
-	// parent comb so we can associate it with the tree contents
-	struct bu_vls iname = BU_VLS_INIT_ZERO;
-	bu_vls_sprintf(&iname, "%s@%llu", name, i_count[chash] - 1);
-	unsigned long long ihash = bu_data_hash(bu_vls_cstr(&iname), bu_vls_strlen(&iname)*sizeof(char));
-	d->dbis->i_map[ihash] = chash;
-	d->dbis->i_str[ihash] = std::string(bu_vls_cstr(&iname));
-	d->dbis->p_c[d->phash].insert(ihash);
-	d->dbis->p_v[d->phash].push_back(ihash);
-	if (dp == RT_DIR_NULL) {
-	    // Invalid comb reference - goes into map
-	    d->dbis->invalid_entry_map[ihash] = std::string(bu_vls_cstr(&iname));
-	} else {
-	    // In case this was previously invalid, remove
-	    d->dbis->invalid_entry_map.erase(ihash);
-	}
-	bu_vls_free(&iname);
-
-	// For the next stages, if we have an ihash use it
-	chash = ihash;
-
-    } else {
-
-	d->dbis->p_v[d->phash].push_back(chash);
-	d->dbis->p_c[d->phash].insert(chash);
-	if (dp == RT_DIR_NULL) {
-	    // Invalid comb reference - goes into map
-	    d->dbis->invalid_entry_map[chash] = std::string(name);
-	} else {
-	    // In case this was previously invalid, remove
-	    d->dbis->invalid_entry_map.erase(chash);
-	}
-
-    }
-
-    // If we have a non-IDN matrix, store it
-    if (c_m) {
-	for (int i = 0; i < 16; i++)
-	    d->dbis->matrices[d->phash][chash].push_back(c_m[i]);
-    }
-
-    // If we have a non-UNION op, store it
-    d->dbis->i_bool[d->phash][chash] = op;
-}
-
-static void
-populate_walk_tree(union tree *tp, void *d, int subtract_skip, int p_op,
-	void (*leaf_func)(void *, const char *, matp_t, int)
-	)
-{
-    if (!tp)
-	return;
-
-    RT_CK_TREE(tp);
-
-    int op = p_op;
-    switch (tp->tr_op) {
-	case OP_SUBTRACT:
-	    op = OP_SUBTRACT;
-	    break;
-	case OP_INTERSECT:
-	    op = OP_INTERSECT;
-	    break;
-    };
-
-
-    switch (tp->tr_op) {
-	case OP_SUBTRACT:
-	    if (subtract_skip)
-		return;
-	    /* fall through */
-	case OP_UNION:
-	case OP_INTERSECT:
-	case OP_XOR:
-	    populate_walk_tree(tp->tr_b.tb_right, d, subtract_skip, op, leaf_func);
-	    /* fall through */
-	case OP_NOT:
-	case OP_GUARD:
-	case OP_XNOP:
-	    populate_walk_tree(tp->tr_b.tb_left, d, subtract_skip, OP_UNION, leaf_func);
-	    break;
-	case OP_DB_LEAF:
-	    (*leaf_func)(d, tp->tr_l.tl_name, tp->tr_l.tl_mat, op);
-	    break;
-	default:
-	    bu_log("unrecognized operator %d\n", tp->tr_op);
-	    bu_bomb("draw walk\n");
-    }
-}
-
-
 GedLegacyScene::GedLegacyScene(struct ged *ged_p)
 {
     bu_vls_init(&path_string);
-    bu_vls_init(&hash_string);
     BU_GET(res, struct resource);
     rt_init_resource(res, 0, NULL);
-    shared_vs = new GedLegacyView(this);
     gedp = ged_p;
     if (!gedp)
 	return;
     dbip = gedp->dbip;
     if (!dbip)
 	return;
+    shared_vs = new GedLegacyView(this, gedp->i->i->scene_coverage[nullptr]);
     ged_db_change_reconciler_set_private(gedp,
 	GedLegacyScene::reconcile_callback, this);
     ged_selection_presenter_set_private(gedp, GedLegacyScene::selection_present,
 	this);
+
+    database_observer = ged_event_observer_add(gedp, GED_EVENT_OBSERVER_INTERNAL,
+	GedLegacyScene::database_changed, this);
 
     // Set up cache
     dcache = dbi_cache_open(dbip->dbi_filename);
 
     struct directory *dp;
     FOR_ALL_DIRECTORY_START(dp, dbip)
-	update_dp(dp, 0);
+	update_dp(dp);
     FOR_ALL_DIRECTORY_END;
 }
 
 
 GedLegacyScene::~GedLegacyScene()
 {
+    if (gedp && database_observer)
+	ged_event_observer_remove(gedp, database_observer);
+    if (gedp)
+	ged_db_index_change_callback_set_private(gedp, nullptr, nullptr);
     if (gedp)
 	ged_selection_presenter_clear_private(gedp,
 	    GedLegacyScene::selection_present, this);
     if (gedp)
 	ged_db_change_reconciler_clear_private(gedp, this);
     bu_vls_free(&path_string);
-    bu_vls_free(&hash_string);
     for (const auto &entry : view_states)
 	delete entry.second;
     delete shared_vs;
@@ -492,8 +387,41 @@ ged_scene_legacy_destroy_private(struct ged *gedp)
 
     delete static_cast<GedLegacyScene *>(gedp->i->i->legacy_scene);
     gedp->i->i->legacy_scene = NULL;
+    gedp->i->i->scene_coverage.clear();
 }
 
+
+void
+GedLegacyScene::database_changed(struct ged *UNUSED(gedp), const struct ged_event *events,
+    size_t count, const struct ged_event_result *UNUSED(result), void *data)
+{
+    auto *scene = static_cast<GedLegacyScene *>(data);
+    std::unordered_set<unsigned long long> objects;
+    for (size_t i = 0; i < count; ++i) {
+	if ((events[i].kind == GED_EVENT_OBJECT_REMOVED ||
+	     events[i].kind == GED_EVENT_OBJECT_RENAMED) && events[i].name)
+	    objects.insert(bu_data_hash(events[i].name, strlen(events[i].name)));
+    }
+    if (objects.empty())
+	return;
+    scene->shared_vs->invalidate_directories(objects);
+    for (const auto &view : scene->view_states)
+	view.second->invalidate_directories(objects);
+}
+
+void
+GedLegacyScene::index_changing(struct ged *UNUSED(gedp),
+    const ged_db_index_change &change, void *data)
+{
+    auto *scene = static_cast<GedLegacyScene *>(data);
+    for (const auto &name : change.ancestors) {
+	const auto hash = bu_data_hash(name.data(), name.size());
+	scene->bboxes.erase(hash);
+	scene->compound_bounds.erase(hash);
+    }
+    if (scene->compound_bounds.empty())
+	ged_db_index_change_callback_set_private(scene->gedp, nullptr, nullptr);
+}
 
 int
 GedLegacyScene::selection_present(struct ged *gedp, void *client_data)
@@ -535,120 +463,10 @@ GedLegacyScene::selection_sync()
 }
 
 
-void
-GedLegacyScene::populate_maps(struct directory *dp, unsigned long long phash, int reset)
-{
-    if (!(dp->d_flags & RT_DIR_COMB))
-	return;
-    std::unordered_map<unsigned long long, std::unordered_set<unsigned long long>>::iterator pc_it;
-    std::unordered_map<unsigned long long, std::vector<unsigned long long>>::iterator pv_it;
-    pc_it = p_c.find(phash);
-    pv_it = p_v.find(phash);
-    if (pc_it == p_c.end() || pv_it != p_v.end() || reset) {
-	if (reset && pc_it != p_c.end()) {
-	    pc_it->second.clear();
-	}
-	if (reset && pv_it != p_v.end()) {
-	    pv_it->second.clear();
-	}
-	struct rt_db_internal in;
-	if (rt_db_get_internal(&in, dp, dbip, NULL) < 0)
-	    return;
-	struct rt_comb_internal *comb = (struct rt_comb_internal *)in.idb_ptr;
-	if (bu_vls_strlen(&comb->shader))
-	    shaders[phash] = {bu_vls_cstr(&comb->shader), comb->inherit != 0};
-	else
-	    shaders.erase(phash);
-	if (!comb->tree) {
-	    rt_db_free_internal(&in);
-	    return;
-	}
-
-	std::unordered_map<unsigned long long, unsigned long long> i_count;
-	struct walk_data d;
-	d.dbis = this;
-	d.phash = phash;
-	populate_walk_tree(comb->tree, (void *)&d, 0, OP_UNION, populate_leaf);
-	rt_db_free_internal(&in);
-    }
-}
-
 unsigned long long
 GedLegacyScene::path_hash(std::vector<unsigned long long> &path, size_t max_len)
 {
-    size_t mlen = (max_len) ? max_len : path.size();
-    return bu_data_hash(path.data(), mlen * sizeof(unsigned long long));
-}
-
-static void
-fp_path_split(std::vector<std::string> &objs, const char *str)
-{
-    std::string s(str);
-    while (s.length() && s.c_str()[0] == '/')
-	s.erase(0, 1);  //Remove leading slashes
-
-    std::string nstr;
-    bool escaped = false;
-    for (size_t i = 0; i < s.length(); i++) {
-	if (s[i] == '\\') {
-	    if (escaped) {
-		nstr.push_back(s[i]);
-		escaped = false;
-		continue;
-	    }
-	    escaped = true;
-	    continue;
-	}
-	if (s[i] == '/' && !escaped) {
-	    if (nstr.length())
-		objs.push_back(nstr);
-	    nstr.clear();
-	    continue;
-	}
-	nstr.push_back(s[i]);
-	escaped = false;
-    }
-    if (nstr.length())
-	objs.push_back(nstr);
-}
-
-static std::string
-name_deescape(std::string &name)
-{
-    std::string s(name);
-    std::string nstr;
-
-    for (size_t i = 0; i < s.length(); i++) {
-	if (s[i] == '\\') {
-	    if ((i+1) < s.length())
-		nstr.push_back(s[i+1]);
-	    i++;
-	} else {
-	    nstr.push_back(s[i]);
-	}
-    }
-
-    return nstr;
-}
-
-// This is a full (and more expensive) check to ensure
-// a path has no cycles anywhere in it.
-static bool
-path_cyclic(std::vector<unsigned long long> &path)
-{
-    if (path.size() == 1)
-	return false;
-    int i = path.size() - 1;
-    while (i > 0) {
-	int j = i - 1;
-	while (j >= 0) {
-	    if (path[i] == path[j])
-		return true;
-	    j--;
-	}
-	i--;
-    }
-    return false;
+    return ged_db_index_path_hash(gedp, path.data(), path.size(), max_len);
 }
 
 // This version of the cyclic check assumes the path entries other than the
@@ -669,97 +487,20 @@ path_addition_cyclic(std::vector<unsigned long long> &path)
 }
 
 
-static size_t
-path_elements(std::vector<std::string> &elements, const char *path)
-{
-    std::vector<std::string> substrs;
-    fp_path_split(substrs, path);
-    for (size_t i = 0; i < substrs.size(); i++) {
-	std::string cleared = name_deescape(substrs[i]);
-	elements.push_back(cleared);
-    }
-    return elements.size();
-}
-
 std::vector<unsigned long long>
 GedLegacyScene::digest_path(const char *path)
 {
-    // If no path, nothing to process
-    if (!path)
-	return std::vector<unsigned long long>();
-
-    // Digest the string into individual path elements
-    std::vector<std::string> elements;
-    path_elements(elements, path);
-    if (elements.empty())
-	return {};
-
-    // Convert the string elements into hash elements
-    std::vector<unsigned long long> phe;
-    struct bu_vls hname = BU_VLS_INIT_ZERO;
-    for (size_t i = 0; i < elements.size(); i++) {
-	bu_vls_sprintf(&hname, "%s", elements[i].c_str());
-	phe.push_back(bu_data_hash(bu_vls_cstr(&hname), bu_vls_strlen(&hname)*sizeof(char)));
-    }
-    bu_vls_free(&hname);
-
-    // If we're cyclic, path is invalid
-    if (path_cyclic(phe))
-	return std::vector<unsigned long long>();
-
-    // parent/child relationship validate
-    std::unordered_map<unsigned long long, std::unordered_set<unsigned long long>>::iterator pc_it;
-    std::unordered_map<unsigned long long, unsigned long long>::iterator i_it;
-    unsigned long long phash = phe[0];
-    for (size_t i = 1; i < phe.size(); i++) {
-	pc_it = p_c.find(phash);
-	// The parent comb structure is stored only under its original name's hash - if
-	// we have a numbered instance from a comb tree as a parent, we may be able to
-	// map it to the correct entry with i_map.  If not, we have an invalid path.
-	if (pc_it == p_c.end()) {
-	    i_it = i_map.find(phash);
-	    if (i_it == i_map.end())
-		return std::vector<unsigned long long>();
-	    phash = i_it->second;
-	    pc_it = p_c.find(phash);
-	    if (pc_it == p_c.end())
-		return std::vector<unsigned long long>();
-	}
-	unsigned long long chash = phe[i];
-	if (pc_it->second.find(chash) == pc_it->second.end()) {
-	    bu_log("Invalid element path: %s\n", elements[i].c_str());
-	    return std::vector<unsigned long long>();
-	}
-	phash = chash;
-    }
-
-    return phe;
+    const size_t count = ged_db_index_path_resolve(gedp, path, nullptr, 0);
+    std::vector<unsigned long long> ids(count);
+    if (count && ged_db_index_path_resolve(gedp, path, ids.data(), count) != count)
+	ids.clear();
+    return ids;
 }
 
 bool
-GedLegacyScene::valid_hash(unsigned long long phash)
+GedLegacyScene::valid_hash(unsigned long long hash)
 {
-    if (!phash)
-	return false;
-
-    // First, see if the hash is an instance string
-    if (i_str.find(phash) != i_str.end())
-	return true;
-
-    // If we have potentially obsolete names, check those
-    // before trying the dp (which may no longer be invalid)
-    if (old_names.size() && old_names.find(phash) != old_names.end())
-	return true;
-
-    // If not, try the directory pointer
-    if (d_map.find(phash) != d_map.end())
-	return true;
-
-    // Last option - invalid string
-    if (invalid_entry_map.find(phash) != invalid_entry_map.end())
-	return true;
-
-    return false;
+    return ged_db_index_record_private(gedp, hash) != nullptr;
 }
 
 bool
@@ -773,38 +514,25 @@ GedLegacyScene::valid_hash_path(std::vector<unsigned long long> &phashes)
 }
 
 bool
-GedLegacyScene::print_hash(struct bu_vls *opath, unsigned long long phash)
+GedLegacyScene::print_hash(struct bu_vls *out, unsigned long long hash)
 {
-    if (!phash)
-	return false;
-
-    // First, see if the hash is an instance string
-    if (i_str.find(phash) != i_str.end()) {
-	bu_vls_printf(opath, "%s", i_str[phash].c_str());
+    const auto *record = ged_db_index_record_private(gedp, hash);
+    if (record) {
+	bu_vls_strcat(out, record->name.c_str());
 	return true;
     }
-
-    // If we have potentially obsolete names, check those
-    // before trying the dp (which may no longer be invalid)
-    if (old_names.size() && old_names.find(phash) != old_names.end()) {
-	bu_vls_printf(opath, "%s", old_names[phash].c_str());
+    for (const auto &scope : gedp->i->i->scene_coverage) {
+	auto name = scope.second.names.find(hash);
+	if (name != scope.second.names.end()) {
+	    bu_vls_strcat(out, name->second.text.c_str());
+	    return true;
+	}
+    }
+    auto previous = old_names.find(hash);
+    if (previous != old_names.end()) {
+	bu_vls_strcat(out, previous->second.c_str());
 	return true;
     }
-
-    // If not, try the directory pointer
-    if (d_map.find(phash) != d_map.end()) {
-	bu_vls_printf(opath, "%s", d_map[phash]->d_namep);
-	return true;
-    }
-
-    // Last option - invalid string
-    if (invalid_entry_map.find(phash) != invalid_entry_map.end()) {
-	bu_vls_printf(opath, "%s", invalid_entry_map[phash].c_str());
-	return true;
-    }
-
-    bu_exit(EXIT_FAILURE, "GedLegacyScene::print_hash failure, ged_scene_legacy.cpp::%d - a hash not known to the database's GedLegacyScene was passed in.  This can happen when the dbip contents change and ged_db_change_update() isn't called in the parent application after doing so.\n", __LINE__);
-    bu_vls_printf(opath, "\nERROR!!!\n");
     return false;
 }
 
@@ -819,15 +547,9 @@ GedLegacyScene::print_path(struct bu_vls *opath, std::vector<unsigned long long>
 	if (pmax && i == pmax)
 	    break;
 	if (i > 0 && verbose) {
-	    std::unordered_map<unsigned long long, std::unordered_map<unsigned long long, std::vector<fastf_t>>>::iterator m_it;
-	    m_it = matrices.find(path[i-1]);
-	    if (m_it != matrices.end()) {
-		std::unordered_map<unsigned long long, std::vector<fastf_t>>::iterator mv_it;
-		mv_it = m_it->second.find(path[i]);
-		if (mv_it == m_it->second.end()) {
-		    bu_vls_printf(opath, "[M]");
-		}
-	    }
+	    const auto *edge = ged_db_index_child_private(gedp, path[i-1], path[i]);
+	    if (edge && edge->matrix_valid)
+		bu_vls_printf(opath, "[M]");
 	}
 	if (!print_hash(opath, path[i]))
 	    continue;
@@ -845,12 +567,11 @@ GedLegacyScene::pathstr(std::vector<unsigned long long> &path, size_t pmax)
 }
 
 
-const char *
-GedLegacyScene::hashstr(unsigned long long hash)
+unsigned long long
+GedLegacyScene::canonical_id(unsigned long long id)
 {
-    bu_vls_trunc(&hash_string, 0);
-    print_hash(&hash_string, hash);
-    return bu_vls_cstr(&hash_string);
+    const auto *record = ged_db_index_record_private(gedp, id);
+    return record ? record->object_id : id;
 }
 
 unsigned int
@@ -886,16 +607,19 @@ GedLegacyScene::int_color(struct bu_color *c, unsigned int cval)
 void
 GedLegacyScene::clear_cache(unsigned long long hash)
 {
-    if (!hash || !dcache)
+    if (!hash)
 	return;
-
-    cache_del(dcache, hash, CACHE_OBJ_BOUNDS);
-    cache_del(dcache, hash, CACHE_REGION_ID);
-    cache_del(dcache, hash, CACHE_REGION_FLAG);
-    cache_del(dcache, hash, CACHE_INHERIT_FLAG);
-    cache_del(dcache, hash, CACHE_COLOR);
-
+    if (dcache) {
+	cache_del(dcache, hash, CACHE_OBJ_BOUNDS);
+	cache_del(dcache, hash, CACHE_REGION_ID);
+	cache_del(dcache, hash, CACHE_REGION_FLAG);
+	cache_del(dcache, hash, CACHE_INHERIT_FLAG);
+	cache_del(dcache, hash, CACHE_COLOR);
+    }
     bboxes.erase(hash);
+    compound_bounds.erase(hash);
+    if (compound_bounds.empty())
+	ged_db_index_change_callback_set_private(gedp, nullptr, nullptr);
     region_id.erase(hash);
     c_inherit.erase(hash);
     rgb.erase(hash);
@@ -923,22 +647,31 @@ GedLegacyScene::invalidate_caches(const std::string &name)
 }
 
 unsigned long long
-GedLegacyScene::update_dp(struct directory *dp, int reset)
+GedLegacyScene::update_dp(struct directory *dp)
 {
     if (dp->d_flags & DB_LS_HIDDEN)
 	return 0;
 
     // Set up to go from hash back to name
     unsigned long long hash = bu_data_hash(dp->d_namep, strlen(dp->d_namep)*sizeof(char));
-    d_map[hash] = dp;
 
     // Clear any (possibly) state bbox.  bbox calculation
     // can be expensive, so defer it until it's needed
     bboxes.erase(hash);
 
-    // Encode hierarchy info if this is a comb
-    if (dp->d_flags & RT_DIR_COMB)
-	populate_maps(dp, hash, reset);
+    if (dp->d_flags & RT_DIR_COMB) {
+	struct rt_db_internal intern = RT_DB_INTERNAL_INIT_ZERO;
+	if (rt_db_get_internal(&intern, dp, dbip, nullptr) >= 0) {
+	    const auto *comb = static_cast<const struct rt_comb_internal *>(intern.idb_ptr);
+	    if (bu_vls_strlen(&comb->shader))
+		shaders[hash] = {bu_vls_cstr(&comb->shader), comb->inherit != 0};
+	    else
+		shaders.erase(hash);
+	    rt_db_free_internal(&intern);
+	}
+    } else {
+	shaders.erase(hash);
+    }
 
     // Check for various drawing related attributes
     // Ideally, if we have enough info, we'd like to avoid loading
@@ -1095,7 +828,7 @@ GedLegacyScene::path_color(struct bu_color *c, std::vector<unsigned long long> &
 	std::unordered_map<unsigned long long, int>::iterator r_it;
 	int path_region_id;
 	for (size_t i = 0; i < elements.size(); i++) {
-	    r_it = region_id.find(elements[i]);
+	    r_it = region_id.find(canonical_id(elements[i]));
 	    if (r_it == region_id.end())
 		continue;
 	    path_region_id = r_it->second;
@@ -1119,10 +852,11 @@ GedLegacyScene::path_color(struct bu_color *c, std::vector<unsigned long long> &
     std::unordered_map<unsigned long long, int>::iterator ci_it;
     std::unordered_map<unsigned long long, unsigned int>::iterator rgb_it;
     for (size_t i = 0; i < elements.size(); i++) {
-	ci_it = c_inherit.find(elements[i]);
+	const auto id = canonical_id(elements[i]);
+	ci_it = c_inherit.find(id);
 	if (ci_it == c_inherit.end())
 	    continue;
-	rgb_it = rgb.find(elements[i]);
+	rgb_it = rgb.find(id);
 	if (rgb_it == rgb.end())
 	    continue;
 	int_color(c, rgb_it->second);
@@ -1135,7 +869,7 @@ GedLegacyScene::path_color(struct bu_color *c, std::vector<unsigned long long> &
     // in a region being set on a comb.
     std::vector<unsigned long long>::reverse_iterator v_it;
     for (v_it = elements.rbegin(); v_it != elements.rend(); v_it++) {
-	rgb_it = rgb.find(*v_it);
+	rgb_it = rgb.find(canonical_id(*v_it));
 	if (rgb_it == rgb.end())
 	    continue;
 	int_color(c, rgb_it->second);
@@ -1187,9 +921,7 @@ GedLegacyScene::path_texture(const std::vector<unsigned long long> &path)
     const std::string *shader = NULL;
     // Material inheritance stops at the first region, as it does for rt.
     for (auto hash : path) {
-	auto occurrence = i_map.find(hash);
-	if (occurrence != i_map.end())
-	    hash = occurrence->second;
+	hash = canonical_id(hash);
 	auto entry = shaders.find(hash);
 	if (entry != shaders.end()) {
 	    shader = &entry->second.first;
@@ -1250,92 +982,31 @@ GedLegacyScene::path_texture(const std::vector<unsigned long long> &path)
 }
 
 bool
-GedLegacyScene::path_is_subtraction(std::vector<unsigned long long> &elements)
+GedLegacyScene::path_is_subtraction(std::vector<unsigned long long> &path)
 {
-    if (elements.size() < 2)
-	return false;
-
-    unsigned long long phash = elements[0];
-    for (size_t i = 1; i < elements.size(); i++) {
-	unsigned long long chash = elements[i];
-	std::unordered_map<unsigned long long, std::unordered_map<unsigned long long, size_t>>::iterator i_it;
-	i_it = i_bool.find(phash);
-	if (i_it == i_bool.end())
-	    return false;
-	std::unordered_map<unsigned long long, size_t>::iterator ib_it;
-	ib_it = i_it->second.find(chash);
-	if (ib_it == i_it->second.end())
-	    return false;
-
-	if (ib_it->second == OP_SUBTRACT)
-	    return true;
-
-	phash = chash;
+    bool negative = false;
+    for (size_t i = 1; i < path.size(); ++i) {
+	const auto *edge = ged_db_index_child_private(gedp, path[i-1], path[i]);
+	if (edge && edge->bool_op == OP_SUBTRACT)
+	    negative = !negative;
     }
-
-    return false;
-}
-
-db_op_t
-GedLegacyScene::bool_op(unsigned long long phash, unsigned long long chash)
-{
-    if (!phash)
-	return DB_OP_UNION;
-    size_t op = i_bool[phash][chash];
-    if (op == OP_SUBTRACT) {
-	return DB_OP_SUBTRACT;
-    }
-    if (op == OP_INTERSECT)
-	return DB_OP_INTERSECT;
-    return DB_OP_UNION;
+    return negative;
 }
 
 struct directory *
-GedLegacyScene::get_hdp(unsigned long long phash)
+GedLegacyScene::get_hdp(unsigned long long hash)
 {
-    if (!phash)
-	return NULL;
-
-    std::unordered_map<unsigned long long, struct directory *>::iterator d_it;
-    d_it = d_map.find(phash);
-    if (d_it != d_map.end()) {
-	return d_it->second;
-    }
-
-    std::unordered_map<unsigned long long, unsigned long long>::iterator i_it;
-    i_it = i_map.find(phash);
-
-    if (i_it != i_map.end()) {
-	d_it = d_map.find(i_it->second);
-	if (d_it != d_map.end()) {
-	    return d_it->second;
-	}
-    }
-
-    return NULL;
+    const auto *record = ged_db_index_record_private(gedp, hash);
+    return record ? record->dp : nullptr;
 }
 
 bool
-GedLegacyScene::get_matrix(matp_t m, unsigned long long p_key, unsigned long long i_key)
+GedLegacyScene::get_matrix(matp_t matrix, unsigned long long parent, unsigned long long child)
 {
-    if (UNLIKELY(!m || p_key == 0 || i_key == 0))
+    const auto *edge = ged_db_index_child_private(gedp, parent, child);
+    if (!matrix || !edge || !edge->matrix_valid)
 	return false;
-
-    std::unordered_map<unsigned long long, std::unordered_map<unsigned long long, std::vector<fastf_t>>>::iterator m_it;
-    std::unordered_map<unsigned long long, std::vector<fastf_t>>::iterator mv_it;
-    m_it = matrices.find(p_key);
-    if (m_it == matrices.end())
-	return false;
-    mv_it = m_it->second.find(i_key);
-    if (mv_it == m_it->second.end())
-	return false;
-
-    // If we got this far, we have an index into the matrices vector.  Assign
-    // the result to m
-    std::vector<fastf_t> &mv = mv_it->second;
-    for (size_t i = 0; i < 16; i++)
-	m[i] = mv[i];
-
+    MAT_COPY(matrix, edge->matrix);
     return true;
 }
 
@@ -1381,20 +1052,21 @@ extend_instance_bbox(point_t *bbmin, point_t *bbmax, const mat_t mat,
 }
 
 bool
-GedLegacyScene::get_bbox(point_t *bbmin, point_t *bbmax, matp_t curr_mat, unsigned long long hash)
+GedLegacyScene::get_bbox(point_t *bbmin, point_t *bbmax, const mat_t curr_mat, unsigned long long hash,
+    std::unordered_set<unsigned long long> &active, bool &cyclic)
 {
 
     if (UNLIKELY(!bbmin || !bbmax || hash == 0))
 	return false;
 
     bool ret = false;
-    std::unordered_map<unsigned long long, std::unordered_set<unsigned long long>>::iterator pc_it;
-    std::unordered_set<unsigned long long>::iterator s_it;
     unsigned long long key = hash;
     // First, see if this is an instance we need to translate to its canonical
     // .g database name
-    if (i_map.find(hash) != i_map.end())
-	key = i_map[hash];
+    const auto *record = ged_db_index_record_private(gedp, hash);
+    if (record)
+	key = record->object_id;
+    hash = key;
 
     // See if we have a direct bbox lookup available
     std::unordered_map<unsigned long long, std::vector<fastf_t>>::iterator b_it;
@@ -1414,39 +1086,31 @@ GedLegacyScene::get_bbox(point_t *bbmin, point_t *bbmax, matp_t curr_mat, unsign
 
     // We might have a comb.  If that's the case, we need to work
     // through the hierarchy to get the bboxes of the children.
-    pc_it = p_c.find(key);
-    if (pc_it != p_c.end()) {
-	// Have comb children - incorporate each one
-	for (s_it = pc_it->second.begin(); s_it != pc_it->second.end(); s_it++) {
-	    unsigned long long child_hash = *s_it;
-	    // See if we have a matrix for this case - if so, we need to
-	    // incorporate it
-	    mat_t nm;
-	    MAT_IDN(nm);
-	    bool have_mat = get_matrix(nm, key, child_hash);
-	    if (have_mat) {
-		// Construct new "current" matrix
-		if (curr_mat) {
-		    // If we already have a non-IDN matrix from parent
-		    // path elements, we need to multiply the matrices
-		    // to accumulate the position changes
-		    mat_t om;
-		    MAT_COPY(om, curr_mat);
-		    bn_mat_mul(curr_mat, om, nm);
-		    if (get_bbox(bbmin, bbmax, curr_mat, child_hash))
-			ret = true;
-		    MAT_COPY(curr_mat, om);
-		} else {
-		    // If this is the first non-IDN matrix, we don't
-		    // need to combine it with parent matrices
-		    if (get_bbox(bbmin, bbmax, nm, child_hash))
-			ret = true;
-		}
-	    } else {
-		if (get_bbox(bbmin, bbmax, curr_mat, child_hash))
-		    ret = true;
-	    }
+    if (record && record->is_comb) {
+	if (!active.insert(key).second) {
+	    cyclic = true;
+	    return false;
 	}
+	point_t local_min, local_max;
+	VSETALL(local_min, INFINITY);
+	VSETALL(local_max, -INFINITY);
+	for (const auto &child : ged_db_index_children_private(gedp, key)) {
+	    if (get_bbox(&local_min, &local_max,
+		child.matrix_valid ? child.matrix : nullptr,
+		child.id, active, cyclic))
+		ret = true;
+	}
+	active.erase(key);
+	if (ret) {
+	    if (!cyclic) {
+		bboxes[key] = {V3ARGS(local_min), V3ARGS(local_max)};
+		compound_bounds.insert(key);
+		/* Primitive-only drawing has no compound-bound dependencies. */
+		ged_db_index_change_callback_set_private(gedp, GedLegacyScene::index_changing, this);
+	    }
+	    extend_instance_bbox(bbmin, bbmax, curr_mat, local_min, local_max);
+	}
+	return ret;
     }
 
     // When we have an object that is not a comb, look up its pre-calculated
@@ -1534,6 +1198,8 @@ GedLegacyScene::get_path_bbox(point_t *bbmin, point_t *bbmax, std::vector<unsign
     if (UNLIKELY(!bbmin || !bbmax || !elements.size()))
 	return false;
 
+    std::unordered_set<unsigned long long> active;
+    bool cyclic = false;
     // Everything but the last element should be a comb - we only need to
     // assemble a matrix from the path (if there are any non-identity matrices)
     // and call get_bbox on the last element.
@@ -1552,10 +1218,10 @@ GedLegacyScene::get_path_bbox(point_t *bbmin, point_t *bbmax, std::vector<unsign
 	}
     }
     if (have_mat) {
-	return get_bbox(bbmin, bbmax, start_mat, elements[elements.size() - 1]);
+	return get_bbox(bbmin, bbmax, start_mat, elements.back(), active, cyclic);
     }
 
-    return get_bbox(bbmin, bbmax, NULL, elements[elements.size() - 1]);
+    return get_bbox(bbmin, bbmax, NULL, elements.back(), active, cyclic);
 }
 
 GedLegacyView *
@@ -1566,7 +1232,7 @@ GedLegacyScene::get_view_state(struct bview *v)
     if (view_states.find(v) != view_states.end())
 	return view_states[v];
 
-    GedLegacyView *nv = new GedLegacyView(this);
+    GedLegacyView *nv = new GedLegacyView(this, gedp->i->i->scene_coverage[v]);
     view_states[v] = nv;
     return nv;
 }
@@ -1586,10 +1252,6 @@ GedLegacyScene::reconcile(const ged_db_change_batch &change)
 
     std::unordered_set<unsigned long long>::iterator s_it;
 
-    if (change.nref_dirty || need_update_nref) {
-	db_update_nref(dbip);
-	need_update_nref = false;
-    }
 
     removed.clear();
     changed_hashes.clear();
@@ -1614,19 +1276,26 @@ GedLegacyScene::reconcile(const ged_db_change_batch &change)
 	    rebuild_names.insert(dp->d_namep);
 	    live.insert(bu_data_hash(dp->d_namep, strlen(dp->d_namep)));
 	FOR_ALL_DIRECTORY_END;
-	for (const auto &entry : d_map) {
-	    if (!live.count(entry.first)) {
-		removed.insert(entry.first);
-		clear_cache(entry.first);
+	for (const auto &scope : gedp->i->i->scene_coverage) {
+	    for (const auto &entry : scope.second.names) {
+		const auto *record = ged_db_index_record_private(gedp, entry.first);
+		if (!record || !record->dp) {
+		    removed.insert(record ? record->object_id : entry.first);
+		    old_names[entry.first] = entry.second.text;
+		}
 	    }
 	}
-	invalid_entry_map.clear();
+	std::vector<unsigned long long> obsolete;
+	for (const auto &entry : bboxes) {
+	    if (!live.count(entry.first))
+		obsolete.push_back(entry.first);
+	}
+	for (auto hash : obsolete)
+	    clear_cache(hash);
     }
     const auto &modified_names = change.rebuild ? rebuild_names : change.modified;
-    for (const std::string &name : modified_names) {
-	unsigned long long hash = invalidate_caches(name);
-	changed_hashes.insert(hash);
-    }
+    for (const std::string &name : modified_names)
+	changed_hashes.insert(bu_data_hash(name.data(), name.size()));
 
     // Texture objects can change independently of any combination path.
     for (auto &entry : textures) {
@@ -1642,85 +1311,32 @@ GedLegacyScene::reconcile(const ged_db_change_batch &change)
 	ret |= GED_DB_CHANGE_EFFECT_VIEW;
     }
 
-    // Update the primary data structures
-    for(s_it = removed.begin(); s_it != removed.end(); s_it++) {
-	bu_log("removed: %llu\n", *s_it);
-
-	// Only references to this object become invalid.  Numbered
-	// occurrences refer back to the same canonical directory hash.
-	auto old_name = old_names.find(*s_it);
-	if (old_name != old_names.end()) {
-	    for (const auto &children : p_v) {
-		for (unsigned long long child : children.second) {
-		    auto occurrence = i_map.find(child);
-		    if (occurrence != i_map.end())
-			child = occurrence->second;
-		    if (child == *s_it)
-			invalid_entry_map[child] = old_name->second;
-		}
-	    }
-	}
-
-	d_map.erase(*s_it);
-	bboxes.erase(*s_it);
-	c_inherit.erase(*s_it);
-	rgb.erase(*s_it);
-	region_id.erase(*s_it);
-	shaders.erase(*s_it);
-	matrices.erase(*s_it);
-	i_bool.erase(*s_it);
-
-	// We do not clear the instance maps (i_map and i_str) since those containers do not
-	// guarantee uniqueness to one child object.  To remove entries no longer
-	// used anywhere in the database, we have to confirm they are no longer needed on a global
-	// basis in a subsequent garbage-collect operation.
-
-	// Entries with this hash as their key are erased.
-	p_c.erase(*s_it);
-	p_v.erase(*s_it);
+    for (unsigned long long hash : removed) {
+	bboxes.erase(hash);
+	c_inherit.erase(hash);
+	rgb.erase(hash);
+	region_id.erase(hash);
+	shaders.erase(hash);
     }
-
-    std::set<std::string> added_names = change.added;
+    std::set<std::string> refresh_names = modified_names;
+    refresh_names.insert(change.added.begin(), change.added.end());
     for (const auto &rename : change.renamed)
-	added_names.insert(rename.second);
-    for (const std::string &name : added_names) {
+	refresh_names.insert(rename.second);
+    for (const std::string &name : refresh_names) {
 	invalidate_caches(name);
 	struct directory *dp = db_lookup(dbip, name.c_str(), LOOKUP_QUIET);
-	if (dp == RT_DIR_NULL)
-	    continue;
-	bu_log("added: %s\n", dp->d_namep);
-	unsigned long long hash = update_dp(dp, 0);
-
-	// If this name was previously the source of an invalid reference,
-	// it is no longer.
-	invalid_entry_map.erase(hash);
+	if (dp)
+	    update_dp(dp);
     }
 
-    for (const std::string &name : modified_names) {
-	struct directory *dp = db_lookup(dbip, name.c_str(), LOOKUP_QUIET);
-	if (dp == RT_DIR_NULL)
-	    continue;
-	bu_log("changed: %s\n", dp->d_namep);
-	// Properties need to be updated - comb children, colors, matrices,
-	// bounding box for solids, etc.
-	update_dp(dp, 1);
-    }
-
-    // Garbage collect i_map and i_str
-    std::unordered_map<unsigned long long, std::vector<unsigned long long>>::iterator sk_it;
-    std::unordered_set<unsigned long long> used;
-    for (sk_it = p_v.begin(); sk_it != p_v.end(); sk_it++) {
-	used.insert(sk_it->second.begin(), sk_it->second.end());
-    }
-    std::vector<unsigned long long> unused;
-    std::unordered_map<unsigned long long, unsigned long long>::iterator im_it;
-    for (im_it = i_map.begin(); im_it != i_map.end(); im_it++) {
-	if (used.find(im_it->first) == used.end())
-	    unused.push_back(im_it->first);
-    }
-    for (size_t i = 0; i < unused.size(); i++) {
-	i_map.erase(unused[i]);
-	i_str.erase(unused[i]);
+    if (!change.renamed.empty()) {
+	shared_vs->retire_geometry();
+	for (const auto &view : view_states)
+	    view.second->retire_geometry();
+	for (auto &scope : gedp->i->i->scene_coverage) {
+	    for (const auto &rename : change.renamed)
+		scope.second.rename(gedp, rename.first, rename.second);
+	}
     }
 
     // For all associated view states, execute any necessary changes to
@@ -1756,9 +1372,9 @@ GedLegacyScene::reconcile_callback(struct ged *UNUSED(gedp),
 }
 
 
-GedLegacyView::GedLegacyView(GedLegacyScene *s)
+GedLegacyView::GedLegacyView(GedLegacyScene *s, GedSceneCoverage &state)
+    : dbis(s), coverage(state)
 {
-    dbis = s;
 }
 
 // 0 = valid, 3 = need re-eval
@@ -1779,19 +1395,16 @@ GedLegacyView::leaf_check(
     if (is_changed)
 	return 3;
 
-    std::unordered_map<unsigned long long, std::unordered_set<unsigned long long>>::iterator pc_it;
-    pc_it = dbis->p_c.find(c_hash);
     path_hashes.push_back(c_hash);
-
     if (!path_addition_cyclic(path_hashes)) {
-	/* Not cyclic - keep going */
-	if (pc_it != dbis->p_c.end()) {
-	    std::unordered_set<unsigned long long>::iterator c_it;
-	    for (c_it = pc_it->second.begin(); c_it != pc_it->second.end(); c_it++)
-		if (leaf_check(*c_it, path_hashes))
-		    return 3;
+	for (const auto &child : ged_db_index_children_private(dbis->gedp, c_hash)) {
+	    if (leaf_check(child.id, path_hashes)) {
+		path_hashes.pop_back();
+		return 3;
+	    }
 	}
     }
+    path_hashes.pop_back();
 
     return 0;
 }
@@ -1821,7 +1434,7 @@ GedLegacyView::check_status(
 	    // update passes, so the comb can give us the correct, current
 	    // answer.
 	    bool is_parent = false;
-	    if (dbis->p_c.find(phash) != dbis->p_c.end() && dbis->p_c[phash].find(hash) != dbis->p_c[phash].end())
+	    if (ged_db_index_child_private(dbis->gedp, phash, hash))
 		is_parent = true;
 	    // If not we're done, whether or not the parent dp was
 	    // removed from the database.
@@ -1835,8 +1448,8 @@ GedLegacyView::check_status(
 	    // If it's still in the comb tree, proceed with the evaluation.
 	}
 
-	const auto instance = dbis->i_map.find(hash);
-	const auto object_hash = instance != dbis->i_map.end() ? instance->second : hash;
+	const auto *record = ged_db_index_record_private(dbis->gedp, hash);
+	const auto object_hash = record ? record->object_id : hash;
 	bool is_removed = dbis->removed.count(object_hash) != 0;
 	bool is_changed = dbis->changed_hashes.count(object_hash) != 0;
 	if (is_removed) {
@@ -1920,7 +1533,7 @@ GedLegacyView::add_hpath(std::vector<unsigned long long> &path_hashes)
 {
     if (!path_hashes.size())
 	return;
-    staged.push_back(path_hashes);
+    coverage.staged.push_back(path_hashes);
 }
 
 void
@@ -1932,6 +1545,8 @@ GedLegacyView::erase_path(int mode, int argc, const char **argv)
     std::unordered_map<unsigned long long, std::unordered_map<int, struct bv_scene_obj *>>::iterator sm_it;
     for (int i = 0; i < argc; i++) {
 	std::vector<unsigned long long> path_hashes = dbis->digest_path(argv[i]);
+	if (path_hashes.empty())
+	    path_hashes = ged_db_index_path_digest_private(argv[i]);
 	if (!path_hashes.size())
 	    continue;
 	unsigned long long c_hash = path_hashes[path_hashes.size() - 1];
@@ -1944,269 +1559,84 @@ GedLegacyView::erase_path(int mode, int argc, const char **argv)
 }
 
 void
-GedLegacyView::erase_hpath(int mode, unsigned long long c_hash, std::vector<unsigned long long> &path_hashes, bool cache_collapse)
+GedLegacyView::erase_hpath(int mode, unsigned long long hash,
+    std::vector<unsigned long long> &prefix, bool collapse)
 {
-    std::unordered_map<unsigned long long, std::unordered_map<int, struct bv_scene_obj *>>::iterator sm_it;
-    std::unordered_map<unsigned long long, std::unordered_set<unsigned long long>>::iterator pc_it;
-    std::unordered_map<int, std::unordered_set<unsigned long long>>::iterator m_it;
-    pc_it = dbis->p_c.find(c_hash);
-
-    path_hashes.push_back(c_hash);
-
-    /* Cyclic - wasn't anything to draw */
-    if (path_addition_cyclic(path_hashes))
-	return;
-
-    /* For some modes it's possible for combs to have evaluated objects, so
-     * check regardless of whether c_hash is a solid */
-    if (mode == 3 || mode == 5 || pc_it == dbis->p_c.end()) {
-	unsigned long long phash = dbis->path_hash(path_hashes, 0);
-	sm_it = s_map.find(phash);
-	if (sm_it != s_map.end()) {
-	    std::unordered_map<int, struct bv_scene_obj *>::iterator s_it;
-	    if (mode < 0) {
-		for (s_it = sm_it->second.begin(); s_it != sm_it->second.end(); s_it++)
-		    bv_obj_put(s_it->second);
-		for (m_it = drawn_paths.begin(); m_it != drawn_paths.end(); m_it++)
-		    m_it->second.erase(phash);
-		s_map.erase(phash);
-	    } else {
-		s_it = sm_it->second.find(mode);
-		if (s_it != sm_it->second.end()) {
-		    bv_obj_put(s_it->second);
-		    sm_it->second.erase(s_it);
-		    drawn_paths[mode].erase(phash);
-		    s_map[phash].erase(mode);
+    prefix.push_back(hash);
+    coverage.erase_style(prefix, mode);
+    auto erase_one = [&](unsigned long long key) {
+	auto objects = s_map.find(key);
+	if (objects != s_map.end()) {
+	    for (auto object = objects->second.begin(); object != objects->second.end();) {
+		if (mode < 0 || mode == object->first) {
+		    bv_obj_put(object->second);
+		    object = objects->second.erase(object);
+		} else {
+		    ++object;
 		}
 	    }
-
-	    // In case phash is now gone from s_map check again
-	    sm_it = s_map.find(phash);
-
-	    // IFF we have removed all of the drawn elements for this path,
-	    // clear it from the active sets
-	    if (sm_it == s_map.end() || !sm_it->second.size()) {
-		s_keys.erase(phash);
-		all_drawn_paths.erase(phash);
-	    }
+	    if (objects->second.empty())
+		s_map.erase(objects);
 	}
+	coverage.forget(key, mode);
+    };
+    const auto name = coverage.names.find(hash);
+    const auto key = dbis->path_hash(prefix, 0);
+    if (name != coverage.names.end() && !name->second.is_comb) {
+	/* The common primitive case stays O(1), including bulk erasure. */
+	erase_one(key);
+    } else {
+	std::vector<unsigned long long> keys;
+	for (const auto &path : coverage.paths) {
+	    if (path.second.size() >= prefix.size() &&
+		std::equal(prefix.begin(), prefix.end(), path.second.begin()))
+		keys.push_back(path.first);
+	}
+	for (auto path : keys)
+	    erase_one(path);
     }
-
-    /* If we do have a comb, keep going */
-    if (pc_it != dbis->p_c.end()) {
-	std::unordered_set<unsigned long long>::iterator c_it;
-	for (c_it = pc_it->second.begin(); c_it != pc_it->second.end(); c_it++)
-	    erase_hpath(mode, *c_it, path_hashes, false);
-    }
-
-    /* Done with branch - restore path */
-    path_hashes.pop_back();
-
-    // Update info on drawn paths
-    if (cache_collapse)
+    prefix.pop_back();
+    if (collapse)
 	cache_collapsed();
 }
 
 
 void
-GedLegacyView::depth_group_collapse(
-	std::vector<std::vector<unsigned long long>> &collapsed,
-	std::unordered_set<unsigned long long> &d_paths,
-	std::unordered_set<unsigned long long> &p_d_paths,
-	std::map<size_t, std::unordered_set<unsigned long long>> &depth_groups
-	)
-{
-    // Whittle down the mode depth groups until we find not-fully-drawn
-    // parents - when we find that, the children constitute non-collapsible
-    // paths based on what's drawn in this mode
-    while (depth_groups.size()) {
-	size_t plen = depth_groups.rbegin()->first;
-	if (plen == 1)
-	    break;
-	std::unordered_set<unsigned long long> &pckeys = depth_groups.rbegin()->second;
-
-	// For a given depth, group the paths by parent path.  This results
-	// in path sub-groups which will define for us how "fully drawn"
-	// that particular parent comb instance is.
-	std::unordered_map<unsigned long long, std::unordered_set<unsigned long long>> grouped_pckeys;
-	std::unordered_map<unsigned long long, unsigned long long> pcomb;
-	std::unordered_set<unsigned long long>::iterator s_it;
-	for (s_it = pckeys.begin(); s_it != pckeys.end(); s_it++) {
-	    std::vector<unsigned long long> &pc_path = s_keys[*s_it];
-	    unsigned long long ppathhash = dbis->path_hash(pc_path, plen - 1);
-	    grouped_pckeys[ppathhash].insert(*s_it);
-	    pcomb[ppathhash] = pc_path[plen-2];
-	}
-
-	// For each parent/child grouping, compare it against the .g ground
-	// truth set.  If they match, fully drawn and we promote the path to
-	// the parent depth.  If not, the paths do not collapse further and are
-	// added to drawn paths.
-	std::unordered_map<unsigned long long, std::unordered_set<unsigned long long>>::iterator pg_it;
-	for (pg_it = grouped_pckeys.begin(); pg_it != grouped_pckeys.end(); pg_it++) {
-
-	    unsigned long long cpkey = *pg_it->second.begin();
-	    std::vector<unsigned long long> check_path = s_keys[cpkey];
-	    check_path.pop_back();
-
-	    // As above, use the full path from the s_keys, but this time
-	    // we're collecting the children.  This is the set we need to compare
-	    // against the .g ground truth to determine fully or partially drawn.
-	    std::unordered_set<unsigned long long> g_children;
-	    std::unordered_set<unsigned long long> &g_pckeys = pg_it->second;
-	    for (s_it = g_pckeys.begin(); s_it != g_pckeys.end(); s_it++) {
-		std::vector<unsigned long long> &pc_path = s_keys[*s_it];
-		g_children.insert(pc_path[plen-1]);
-	    }
-
-	    // Do the check against the .g comb children info - the "ground truth"
-	    // that defines what must be present for a fully drawn comb
-	    bool is_fully_drawn = true;
-	    std::unordered_set<unsigned long long> &ground_truth = dbis->p_c[pcomb[pg_it->first]];
-	    for (s_it = ground_truth.begin(); s_it != ground_truth.end(); s_it++) {
-	    }
-	    for (s_it = ground_truth.begin(); s_it != ground_truth.end(); s_it++) {
-		if (g_children.find(*s_it) == g_children.end()) {
-		    is_fully_drawn = false;
-		    break;
-		}
-	    }
-
-	    // All the sub-paths in this grouping are fully drawn, whether
-	    // or not they define a fully drawn parent, so stash their
-	    // hashes
-	    for (s_it = g_pckeys.begin(); s_it != g_pckeys.end(); s_it++) {
-		std::vector<unsigned long long> &path_hashes = s_keys[*s_it];
-		unsigned long long thash = dbis->path_hash(path_hashes, plen);
-		d_paths.insert(thash);
-	    }
-
-	    if (is_fully_drawn) {
-		// If fully drawn, depth_groups[plen-1] gets the first path in
-		// g_pckeys.  The path is longer than that depth, but contains
-		// all the necessary information and using that approach avoids
-		// the need to duplicate paths.
-		depth_groups[plen - 1].insert(*g_pckeys.begin());
-	    } else {
-		// No further collapsing - add to final.  We must make trimmed
-		// versions of the paths in case this depth holds promoted
-		// paths from deeper levels, since we are duplicating the full
-		// path contents.
-		for (s_it = g_pckeys.begin(); s_it != g_pckeys.end(); s_it++) {
-		    std::vector<unsigned long long> trimmed = s_keys[*s_it];
-		    trimmed.resize(plen);
-		    collapsed.push_back(trimmed);
-
-		    // Because we're not collapsing further, any paths above this
-		    // path can be considered partially drawn.
-		    while (trimmed.size() - 1) {
-			trimmed.pop_back();
-			unsigned long long thash = dbis->path_hash(trimmed, 0);
-			p_d_paths.insert(thash);
-		    }
-		}
-	    }
-	}
-
-	// Done with this depth
-	depth_groups.erase(plen);
-    }
-
-    // If we collapsed all the way to top level objects, make sure to add them
-    // if they are still valid entries.  If a toplevel entry is invalid, there
-    // is no parent comb to refer to it as an "invalid" object and it can no
-    // longer be drawn.
-    if (depth_groups.find(1) != depth_groups.end()) {
-	std::unordered_set<unsigned long long> &pckeys = depth_groups[1];
-	std::unordered_set<unsigned long long>::iterator s_it;
-	for (s_it = pckeys.begin(); s_it != pckeys.end(); s_it++) {
-	    std::vector<unsigned long long> trimmed = s_keys[*s_it];
-	    trimmed.resize(1);
-	    collapsed.push_back(trimmed);
-	    unsigned long long thash = dbis->path_hash(trimmed, 0);
-	    d_paths.insert(thash);
-	}
-    }
-}
-
-void
 GedLegacyView::cache_collapsed()
 {
-    // Group drawn paths by drawing mode type
-    std::unordered_map<int, std::unordered_set<unsigned long long>> mode_map;
-    std::unordered_map<unsigned long long, std::vector<unsigned long long>>::iterator sk_it;
-    for (sk_it = s_keys.begin(); sk_it != s_keys.end(); sk_it++) {
-	std::unordered_map<unsigned long long, std::unordered_map<int, struct bv_scene_obj *>>::iterator s_it;
-	s_it = s_map.find(sk_it->first);
-	if (s_it == s_map.end())
-	    continue;
-	std::unordered_map<int, struct bv_scene_obj *>::iterator sm_it;
-	for (sm_it = s_it->second.begin(); sm_it != s_it->second.end(); sm_it++)
-	    mode_map[sm_it->first].insert(sk_it->first);
-    }
+    coverage.recompute(dbis->gedp);
+}
 
-    // Collapse each drawing mode until the leaf is a changed dp or not fully
-    // drawn.  We must do this before the comb p_c relationships are updated in
-    // the context, since we want the answers for this collapse to be from the
-    // prior state, not the current state.
+static struct ged_scene_style
+scene_style(const struct bv_obj_settings *settings, int mode)
+{
+    struct ged_scene_style style;
+    ged_scene_style_init(&style);
+    style.draw_mode = static_cast<enum ged_scene_draw_mode>(mode);
+    if (!settings)
+	return style;
+    style.opacity = settings->transparency;
+    style.line_width = settings->s_line_width;
+    style.color_override = settings->color_override;
+    VMOVE(style.color, settings->color);
+    style.mixed_modes = settings->mixed_modes;
+    style.flags = (settings->draw_solid_lines_only ? GED_SCENE_STYLE_SOLID_LINES_ONLY : 0) |
+	(settings->draw_non_subtract_only ? GED_SCENE_STYLE_NON_SUBTRACT_ONLY : 0);
+    return style;
+}
 
-    // Reset containers
-    mode_collapsed.clear();
-    drawn_paths.clear();
-    partially_drawn_paths.clear();
-
-    // Each mode is initially processed separately, so we maintain
-    // awareness of the drawing state in various modes
-    std::unordered_map<int, std::unordered_set<unsigned long long>>::iterator mm_it;
-    for (mm_it = mode_map.begin(); mm_it != mode_map.end(); mm_it++) {
-
-	std::map<size_t, std::unordered_set<unsigned long long>> depth_groups;
-	std::unordered_set<unsigned long long> &mode_keys = mm_it->second;;
-	std::unordered_set<unsigned long long>::iterator ms_it;
-
-	// Group paths of the same depth.  Depth == 1 paths are already
-	// top level objects and need no further processing.
-	for (ms_it = mode_keys.begin(); ms_it != mode_keys.end(); ms_it++) {
-	    std::unordered_map<unsigned long long, std::vector<unsigned long long>>::iterator k_it;
-	    k_it = s_keys.find(*ms_it);
-	    if (k_it->second.size() == 1) {
-		mode_collapsed[mm_it->first].emplace_back(1, k_it->second.front());
-	        unsigned long long dhash = dbis->path_hash(k_it->second, 0);
-		drawn_paths[mm_it->first].insert(dhash);
-	    } else {
-		depth_groups[k_it->second.size()].insert(k_it->first);
-	    }
-	}
-
-	depth_group_collapse(mode_collapsed[mm_it->first], drawn_paths[mm_it->first], partially_drawn_paths[mm_it->first], depth_groups);
-    }
-
-
-    // Having processed all the modes, we now do the same thing without regards to
-    // drawing mode, to provide "who" with a mode-agnostic list of drawn paths.
-    all_collapsed.clear();
-    all_drawn_paths.clear();
-    all_partially_drawn_paths.clear();
-    std::map<size_t, std::unordered_set<unsigned long long>> all_depth_groups;
-    for (mm_it = mode_map.begin(); mm_it != mode_map.end(); mm_it++) {
-	// Group paths of the same depth.  Depth == 1 paths are already
-	// top level objects and need no further processing.
-	std::unordered_set<unsigned long long> &mode_keys = mm_it->second;;
-	std::unordered_set<unsigned long long>::iterator ms_it;
-	for (ms_it = mode_keys.begin(); ms_it != mode_keys.end(); ms_it++) {
-	    std::unordered_map<unsigned long long, std::vector<unsigned long long>>::iterator k_it;
-	    k_it = s_keys.find(*ms_it);
-	    if (k_it->second.size() == 1) {
-		all_collapsed.emplace_back(1, k_it->second.front());
-	        unsigned long long dhash = dbis->path_hash(k_it->second, 0);
-		all_drawn_paths.insert(dhash);
-	    } else {
-		// Populate mode-agnostic container
-		all_depth_groups[k_it->second.size()].insert(k_it->first);
-	    }
-	}
-    }
-    depth_group_collapse(all_collapsed, all_drawn_paths, all_partially_drawn_paths, all_depth_groups);
+static void
+scene_settings(struct bv_obj_settings *settings, const struct ged_scene_style &style)
+{
+    if (style.draw_mode != GED_SCENE_DRAW_DEFAULT)
+	settings->s_dmode = static_cast<int>(style.draw_mode);
+    settings->transparency = style.opacity;
+    settings->color_override = style.color_override;
+    VMOVE(settings->color, style.color);
+    settings->s_line_width = style.line_width;
+    settings->mixed_modes = style.mixed_modes;
+    settings->draw_solid_lines_only = (style.flags & GED_SCENE_STYLE_SOLID_LINES_ONLY) != 0;
+    settings->draw_non_subtract_only = (style.flags & GED_SCENE_STYLE_NON_SUBTRACT_ONLY) != 0;
 }
 
 struct bv_scene_obj *
@@ -2222,13 +1652,24 @@ GedLegacyView::scene_obj(
 {
     // Solid - scene object time
     unsigned long long phash = dbis->path_hash(path_hashes, 0);
+    const bool explicit_style = vs != nullptr;
+    struct bv_obj_settings restored = BV_OBJ_SETTINGS_INIT;
+    if (!vs) {
+	const auto *style = coverage.style(path_hashes, curr_mode);
+	if (style) {
+	    scene_settings(&restored, *style);
+	    vs = &restored;
+	}
+    }
+    if (vs && vs->draw_solid_lines_only && dbis->path_is_subtraction(path_hashes))
+	return nullptr;
     std::unordered_map<unsigned long long, std::unordered_map<int, struct bv_scene_obj *>>::iterator sm_it;
     sm_it = s_map.find(phash);
     struct bv_scene_obj *sp = NULL;
     if (sm_it != s_map.end()) {
 
 	// If we have user supplied settings, we need to do some checking
-	if (vs && !vs->mixed_modes) {
+	if (explicit_style && !vs->mixed_modes) {
 	    // If we're not allowed to mix modes, we need to erase any modes
 	    // that don't match the current mode
 	    std::vector<unsigned long long> phashes = path_hashes;
@@ -2298,6 +1739,10 @@ GedLegacyView::scene_obj(
 		}
 	    }
 
+	    if (!sp->dp) {
+		sp->have_bbox = 0;
+		objs.erase(sp);
+	    }
 	    return NULL;
 	}
     }
@@ -2307,9 +1752,19 @@ GedLegacyView::scene_obj(
 
     // Find the leaf directory pointer
     struct directory *dp = dbis->get_hdp(path_hashes[path_hashes.size()-1]);
-    if (!dp) {
-	bu_log("ged_scene_legacy.cpp:%d - dp lookup failed!\n", __LINE__);
-	return NULL;
+    if (!dp || ((dp->d_flags & RT_DIR_COMB) &&
+	curr_mode != GED_SCENE_DRAW_EVALUATED_WIRE &&
+	curr_mode != GED_SCENE_DRAW_EVALUATED_POINTS)) {
+	/* Missing references and empty/cyclic combinations retain coverage
+	 * without plotting nonexistent ordinary leaf geometry. */
+	sp->s_os->s_dmode = curr_mode;
+	sp->have_bbox = 0;
+	if (m)
+	    MAT_COPY(sp->s_mat, m);
+	dbis->print_path(&sp->s_name, path_hashes);
+	s_map[phash][curr_mode] = sp;
+	coverage.note(dbis->gedp, path_hashes, curr_mode);
+	return sp;
     }
 
     // Prepare draw data
@@ -2347,26 +1802,30 @@ GedLegacyView::scene_obj(
 
     // Assign the bounding box (needed for pre-adaptive-plot
     // autoview)
-    dbis->get_path_bbox(&sp->bmin, &sp->bmax, path_hashes);
-
-    // Adaptive also needs s_size and s_center to be set
-    sp->s_center[X] = (sp->bmin[X] + sp->bmax[X]) * 0.5;
-    sp->s_center[Y] = (sp->bmin[Y] + sp->bmax[Y]) * 0.5;
-    sp->s_center[Z] = (sp->bmin[Z] + sp->bmax[Z]) * 0.5;
-    sp->s_size = sp->bmax[X] - sp->bmin[X];
-    V_MAX(sp->s_size, sp->bmax[Y] - sp->bmin[Y]);
-    V_MAX(sp->s_size, sp->bmax[Z] - sp->bmin[Z]);
-    sp->have_bbox = 1;
+    sp->have_bbox = dbis->get_path_bbox(&sp->bmin, &sp->bmax, path_hashes);
+    if (sp->have_bbox) {
+	sp->s_center[X] = (sp->bmin[X] + sp->bmax[X]) * 0.5;
+	sp->s_center[Y] = (sp->bmin[Y] + sp->bmax[Y]) * 0.5;
+	sp->s_center[Z] = (sp->bmin[Z] + sp->bmax[Z]) * 0.5;
+	sp->s_size = sp->bmax[X] - sp->bmin[X];
+	V_MAX(sp->s_size, sp->bmax[Y] - sp->bmin[Y]);
+	V_MAX(sp->s_size, sp->bmax[Z] - sp->bmin[Z]);
+    } else {
+	VSETALL(sp->bmin, 0);
+	VSETALL(sp->bmax, 0);
+	VSETALL(sp->s_center, 0);
+	sp->s_size = 0;
+    }
 
     // If we're drawing a subtraction and we're not overridden, set the
     // appropriate flag for dashed line drawing
-    if (vs && !vs->draw_solid_lines_only) {
+    if (!vs || !vs->draw_solid_lines_only) {
 	bool is_subtract = dbis->path_is_subtraction(path_hashes);
 	sp->s_soldash = (is_subtract) ? 1 : 0;
     }
 
     // Align with vs draw_non_subtract_only settings
-    if (vs->s_dmode == curr_mode) {
+    if (vs && vs->s_dmode == curr_mode) {
         if (sp->s_soldash && vs->draw_non_subtract_only) {
             if (sp->s_flag != DOWN)
                 sp->s_flag = DOWN;
@@ -2386,7 +1845,7 @@ GedLegacyView::scene_obj(
 
     dbis->print_path(&sp->s_name, path_hashes);
     s_map[phash][sp->s_os->s_dmode] = sp;
-    s_keys[phash] = path_hashes;
+    coverage.note(dbis->gedp, path_hashes, curr_mode);
 
     // Final geometry generation is deferred - see draw_scene
     objs.insert(sp);
@@ -2408,20 +1867,6 @@ GedLegacyView::walk_tree(
 	unsigned long long *ret
 	)
 {
-    size_t op = OP_UNION;
-    std::unordered_map<unsigned long long, std::unordered_map<unsigned long long, size_t>>::iterator b_it;
-    b_it = dbis->i_bool.find(path_hashes[path_hashes.size() - 1]);
-    if (b_it != dbis->i_bool.end()) {
-	std::unordered_map<unsigned long long, size_t>::iterator bb_it;
-	bb_it = b_it->second.find(chash);
-	if (bb_it != b_it->second.end()) {
-	    op = bb_it->second;
-	}
-    }
-
-    if (op == OP_SUBTRACT && vs && vs->draw_solid_lines_only)
-	return;
-
     mat_t lm;
     MAT_IDN(lm);
     unsigned long long phash = path_hashes[path_hashes.size() - 1];
@@ -2447,8 +1892,8 @@ GedLegacyView::gather_paths(
 	unsigned long long *ret
 	)
 {
-    std::unordered_map<unsigned long long, std::unordered_set<unsigned long long>>::iterator pc_it;
-    pc_it = dbis->p_c.find(c_hash);
+    const auto *record = ged_db_index_record_private(dbis->gedp, c_hash);
+    const auto &children = ged_db_index_children_private(dbis->gedp, c_hash);
 
     struct directory *dp = dbis->get_hdp(c_hash);
     path_hashes.push_back(c_hash);
@@ -2465,14 +1910,13 @@ GedLegacyView::gather_paths(
     }
     bn_mat_mul(m, om, nm);
 
-    if (pc_it != dbis->p_c.end()) {
+    if (record && record->is_comb) {
 	// Two things may prevent further processing of a comb - a hidden dp, or
 	// a cyclic path.
-	if (dp && !(dp->d_flags & RT_DIR_HIDDEN) && pc_it->second.size() && !path_addition_cyclic(path_hashes)) {
+	if (dp && !(dp->d_flags & RT_DIR_HIDDEN) && !children.empty() && !path_addition_cyclic(path_hashes)) {
 	    /* Keep going */
-	    std::unordered_set<unsigned long long>::iterator c_it;
-	    for (c_it = pc_it->second.begin(); c_it != pc_it->second.end(); c_it++) {
-		walk_tree(objs, *c_it, curr_mode, v, vs, m, path_hashes, views, ret);
+	    for (const auto &child : children) {
+		walk_tree(objs, child.id, curr_mode, v, vs, m, path_hashes, views, ret);
 	    }
 	} else {
 	    // Comb without children - (empty) scene object time
@@ -2491,17 +1935,35 @@ GedLegacyView::gather_paths(
 }
 
 void
+GedLegacyView::invalidate_directories(const std::unordered_set<unsigned long long> &objects)
+{
+    for (const auto &path : s_map) {
+	auto retained = coverage.paths.find(path.first);
+	if (retained == coverage.paths.end() || retained->second.empty())
+	    continue;
+	auto name = coverage.names.find(retained->second.back());
+	if (name == coverage.names.end() || !objects.count(name->second.object))
+	    continue;
+	for (const auto &object : path.second)
+	    object.second->dp = nullptr;
+    }
+}
+
+void
+GedLegacyView::retire_geometry()
+{
+    for (const auto &path : s_map) {
+	for (const auto &object : path.second)
+	    bv_obj_put(object.second);
+    }
+    s_map.clear();
+}
+
+void
 GedLegacyView::clear()
 {
     s_map.clear();
-    s_keys.clear();
-    staged.clear();
-    drawn_paths.clear();
-    all_drawn_paths.clear();
-    all_partially_drawn_paths.clear();
-    partially_drawn_paths.clear();
-    mode_collapsed.clear();
-    all_collapsed.clear();
+    coverage.clear();
 }
 
 std::vector<std::string>
@@ -2511,14 +1973,14 @@ GedLegacyView::list_drawn_paths(int mode, bool list_collapsed)
     std::vector<std::string> ret;
     if (mode == -1 && list_collapsed) {
 	struct bu_vls vpath = BU_VLS_INIT_ZERO;
-	for (size_t i = 0; i < all_collapsed.size(); i++) {
-	    dbis->print_path(&vpath, all_collapsed[i]);
+	for (size_t i = 0; i < coverage.all_roots.size(); i++) {
+	    dbis->print_path(&vpath, coverage.all_roots[i]);
 	    ret.push_back(std::string(bu_vls_cstr(&vpath)));
 	}
     }
     if (mode != -1 && list_collapsed) {
-	m_it = mode_collapsed.find(mode);
-	if (m_it == mode_collapsed.end())
+	m_it = coverage.roots.find(mode);
+	if (m_it == coverage.roots.end())
 	    return ret;
     	struct bu_vls vpath = BU_VLS_INIT_ZERO;
 	for (size_t i = 0; i < m_it->second.size(); i++) {
@@ -2529,7 +1991,7 @@ GedLegacyView::list_drawn_paths(int mode, bool list_collapsed)
     if (mode == -1 && !list_collapsed) {
 	struct bu_vls vpath = BU_VLS_INIT_ZERO;
 	std::unordered_map<unsigned long long, std::vector<unsigned long long>>::iterator k_it;
-	for (k_it = s_keys.begin(); k_it != s_keys.end(); k_it++) {
+	for (k_it = coverage.paths.begin(); k_it != coverage.paths.end(); k_it++) {
 	    dbis->print_path(&vpath, k_it->second);
 	    ret.push_back(std::string(bu_vls_cstr(&vpath)));
 	}
@@ -2540,7 +2002,7 @@ GedLegacyView::list_drawn_paths(int mode, bool list_collapsed)
 	for (sm_it = s_map.begin(); sm_it != s_map.end(); sm_it++) {
 	    if (sm_it->second.find(mode) == sm_it->second.end())
 		continue;
-	    dbis->print_path(&vpath, s_keys[sm_it->first]);
+	    dbis->print_path(&vpath, coverage.paths[sm_it->first]);
 	    ret.push_back(std::string(bu_vls_cstr(&vpath)));
 	}
     }
@@ -2555,17 +2017,17 @@ GedLegacyView::count_drawn_paths(int mode, bool list_collapsed)
 {
     std::unordered_map<int, std::vector<std::vector<unsigned long long>>>::iterator m_it;
     if (mode == -1 && list_collapsed)
-	return all_collapsed.size();
+	return coverage.all_roots.size();
 
     if (mode != -1 && list_collapsed) {
-	m_it = mode_collapsed.find(mode);
-	if (m_it != mode_collapsed.end())
+	m_it = coverage.roots.find(mode);
+	if (m_it != coverage.roots.end())
 	    return m_it->second.size();
 	return 0;
     }
 
     if (mode == -1 && !list_collapsed)
-	return s_keys.size();
+	return coverage.paths.size();
 
     if (mode != -1 && !list_collapsed) {
 	size_t count = 0;
@@ -2581,19 +2043,19 @@ int
 GedLegacyView::is_hdrawn(int mode, unsigned long long phash)
 {
     if (mode == -1) {
-	if (all_drawn_paths.find(phash) != all_drawn_paths.end())
+	if (coverage.all_drawn.find(phash) != coverage.all_drawn.end())
 	    return 1;
-	if (all_partially_drawn_paths.find(phash) != all_partially_drawn_paths.end())
+	if (coverage.all_partial.find(phash) != coverage.all_partial.end())
 	    return 2;
 	return 0;
     }
 
-    if (drawn_paths.find(mode) == drawn_paths.end())
+    if (coverage.drawn.find(mode) == coverage.drawn.end())
 	return 0;
 
-    if (drawn_paths[mode].find(phash) != drawn_paths[mode].end())
+    if (coverage.drawn[mode].find(phash) != coverage.drawn[mode].end())
 	return 1;
-    if (partially_drawn_paths[mode].find(phash) != partially_drawn_paths[mode].end())
+    if (coverage.partial[mode].find(phash) != coverage.partial[mode].end())
 	return 2;
     return 0;
 }
@@ -2614,7 +2076,7 @@ GedLegacyView::refresh(struct bview *v, int argc, const char **argv)
 
     // If we have specific paths specified, the leaves of those paths
     // denote which paths need refreshing.  We need to process them
-    // and turn them to hashes, so we can check the s_keys hash vectors
+    // and turn them to hashes, so we can check the coverage.paths hash vectors
     // for the presence of "hashes of interest".
     //
     // Note - this is too aggressive, in that it will result in refreshing
@@ -2635,7 +2097,7 @@ GedLegacyView::refresh(struct bview *v, int argc, const char **argv)
     // evaluated.  How they must be redrawn is mode dependent.
     std::unordered_map<int, std::unordered_set<unsigned long long>> mode_map;
     std::unordered_map<unsigned long long, std::vector<unsigned long long>>::iterator sk_it;
-    for (sk_it = s_keys.begin(); sk_it != s_keys.end(); sk_it++) {
+    for (sk_it = coverage.paths.begin(); sk_it != coverage.paths.end(); sk_it++) {
 	std::unordered_map<unsigned long long, std::unordered_map<int, struct bv_scene_obj *>>::iterator s_it;
 	s_it = s_map.find(sk_it->first);
 	if (s_it == s_map.end())
@@ -2667,7 +2129,7 @@ GedLegacyView::refresh(struct bview *v, int argc, const char **argv)
 	std::unordered_set<unsigned long long> &mkeys = mm_it->second;
 	std::unordered_set<unsigned long long>::iterator k_it;
 	for (k_it = mkeys.begin(); k_it != mkeys.end(); k_it++) {
-	    std::vector<unsigned long long> &cp = s_keys[*k_it];
+	    std::vector<unsigned long long> &cp = coverage.paths[*k_it];
 	    struct bv_scene_obj *s = NULL;
 	    if (s_map.find(*k_it) != s_map.end()) {
 		if (s_map[*k_it].find(mm_it->first) != s_map[*k_it].end())
@@ -2754,7 +2216,7 @@ GedLegacyView::redraw(struct bv_obj_settings *vs, std::unordered_set<struct bvie
     std::unordered_set<unsigned long long> invalid_paths;
     std::unordered_set<unsigned long long> changed_paths;
     std::unordered_map<unsigned long long, std::vector<unsigned long long>>::iterator sk_it;
-    for (sk_it = s_keys.begin(); sk_it != s_keys.end(); sk_it++) {
+    for (sk_it = coverage.paths.begin(); sk_it != coverage.paths.end(); sk_it++) {
 	// Work down from the root of each path looking for the first changed or
 	// removed entry.
 	std::vector<unsigned long long> &cpath = sk_it->second;
@@ -2764,7 +2226,7 @@ GedLegacyView::redraw(struct bv_obj_settings *vs, std::unordered_set<struct bvie
     // Invalid path objects we remove completely
     std::unordered_set<unsigned long long>::iterator iv_it;
     for (iv_it = invalid_paths.begin(); iv_it != invalid_paths.end(); iv_it++) {
-	std::vector<unsigned long long> phashes = s_keys[*iv_it];
+	std::vector<unsigned long long> phashes = coverage.paths[*iv_it];
 	if (!phashes.size())
 	    continue;
 	unsigned long long c_hash = phashes[phashes.size() - 1];
@@ -2778,15 +2240,9 @@ GedLegacyView::redraw(struct bv_obj_settings *vs, std::unordered_set<struct bvie
     // so after removing the invalid paths we categorize active paths according to
     // which modes they are being visualized with.
     std::unordered_map<int, std::unordered_set<unsigned long long>> mode_map;
-    for (sk_it = s_keys.begin(); sk_it != s_keys.end(); sk_it++) {
-	std::unordered_map<unsigned long long, std::unordered_map<int, struct bv_scene_obj *>>::iterator s_it;
-	s_it = s_map.find(sk_it->first);
-	if (s_it == s_map.end())
-	    continue;
-	std::unordered_map<int, struct bv_scene_obj *>::iterator sm_it;
-	for (sm_it = s_it->second.begin(); sm_it != s_it->second.end(); sm_it++) {
-	    mode_map[sm_it->first].insert(sk_it->first);
-	}
+    for (const auto &entry : coverage.modes) {
+	for (int mode : entry.second)
+	    mode_map[mode].insert(entry.first);
     }
 
     // Changed paths we redo based on current db info - color, matrix, and
@@ -2798,7 +2254,7 @@ GedLegacyView::redraw(struct bv_obj_settings *vs, std::unordered_set<struct bvie
 	for (iv_it = changed_paths.begin(); iv_it != changed_paths.end(); iv_it++) {
 	    if (mm_it->second.find(*iv_it) == mm_it->second.end())
 		continue;
-	    std::vector<unsigned long long> &cp = s_keys[*iv_it];
+	    std::vector<unsigned long long> &cp = coverage.paths[*iv_it];
 	    struct bv_scene_obj *s = NULL;
 	    if (s_map.find(*iv_it) != s_map.end()) {
 		if (s_map[*iv_it].find(mm_it->first) != s_map[*iv_it].end()) {
@@ -2806,7 +2262,7 @@ GedLegacyView::redraw(struct bv_obj_settings *vs, std::unordered_set<struct bvie
 		    s = s_map[*iv_it][mm_it->first];
 		}
 	    }
-	    if (dbis->invalid_entry_map.find(cp[cp.size() - 1]) != dbis->invalid_entry_map.end()) {
+	    if (!dbis->get_hdp(cp.back())) {
 		if (s) {
 		    // Invalid - remove any scene object geometry
 		    ret = GED_DB_CHANGE_EFFECT_VIEW;
@@ -2827,13 +2283,14 @@ GedLegacyView::redraw(struct bv_obj_settings *vs, std::unordered_set<struct bvie
 		s_map[*iv_it].erase(mm_it->first);
 		ret = GED_DB_CHANGE_EFFECT_VIEW;
 	    }
+	    coverage.forget(*iv_it, mm_it->first);
 	}
     }
 
     // Evaluate prior collapsed paths according to the same validity criteria,
     // then re-expand them
     std::unordered_map<int, std::vector<std::vector<unsigned long long>>>::iterator ms_it;
-    for (ms_it = mode_collapsed.begin(); ms_it != mode_collapsed.end(); ms_it++) {
+    for (ms_it = coverage.roots.begin(); ms_it != coverage.roots.end(); ms_it++) {
 	std::unordered_set<size_t> active_collapsed;
 	std::unordered_set<size_t> draw_invalid_collapsed;
 	for (size_t i = 0; i < ms_it->second.size(); i++) {
@@ -2849,7 +2306,7 @@ GedLegacyView::redraw(struct bv_obj_settings *vs, std::unordered_set<struct bvie
 	//
 	// NOTE:  We deliberately do NOT pass the supplied vs (if any) to these scene_obj/
 	// gather_paths calls - user specified override settings should be applied only to
-	// staged paths specified by the user.  Pre-existing geometry NOT specified by
+	// coverage.staged paths specified by the user.  Pre-existing geometry NOT specified by
 	// those commands does not get those settings applied during redraw.
 	std::unordered_set<size_t>::iterator sz_it;
 	for (sz_it = active_collapsed.begin(); sz_it != active_collapsed.end(); sz_it++) {
@@ -2878,15 +2335,17 @@ GedLegacyView::redraw(struct bv_obj_settings *vs, std::unordered_set<struct bvie
 	    s->s_v = v;
 	    s->s_os->s_dmode = ms_it->first;
 	    entry = s;
-	    s_keys[hash] = path;
+	    coverage.note(dbis->gedp, path, ms_it->first);
 	    ret |= GED_DB_CHANGE_EFFECT_VIEW;
 	}
     }
 
-    // Expand (or queue, depending on settings) any staged paths.
+    // Expand (or queue, depending on settings) any coverage.staged paths.
     if (vs) {
-	for (size_t i = 0; i < staged.size(); i++) {
-	    std::vector<unsigned long long> cpath = staged[i];
+	for (size_t i = 0; i < coverage.staged.size(); i++) {
+	    std::vector<unsigned long long> cpath = coverage.staged[i];
+	    if (coverage.set_style(cpath, vs->s_dmode, scene_style(vs, vs->s_dmode)))
+		ret |= GED_DB_CHANGE_EFFECT_VIEW;
 	    // Validate this path - if the user has specified an invalid
 	    // path, there's nothing else to do
 	    if (!dbis->valid_hash_path(cpath))
@@ -2908,7 +2367,7 @@ GedLegacyView::redraw(struct bv_obj_settings *vs, std::unordered_set<struct bvie
 	}
     }
     // Staged paths are now added (as long as settings were supplied) - clear the queue
-    staged.clear();
+    coverage.staged.clear();
 
     // Do a preliminary autoview, unless suppressed, so any adaptive plotting
     // routines have a rough idea of the correct dimensions to use
@@ -3013,7 +2472,9 @@ ged_scene_legacy_path_state_name_private(struct ged *gedp, ged_view_context *vie
     GedLegacyScene *state = ged_scene_legacy_state(gedp);
     if (!state || !path || !path[0])
 	return GED_SCENE_PATH_NOT_DRAWN;
-    const auto ids = state->digest_path(path);
+    auto ids = state->digest_path(path);
+    if (ids.empty())
+	ids = ged_db_index_path_digest_private(path);
     return ged_scene_legacy_path_state_private(gedp, view, ids.data(), ids.size(), mode);
 }
 
@@ -3047,15 +2508,7 @@ ged_scene_legacy_draw_private(struct ged *gedp, const struct ged_scene_draw_requ
     const char *const *argv = request->paths;
     const int no_autoview = !request->autoview;
     struct bv_obj_settings vs = BV_OBJ_SETTINGS_INIT;
-    if (request->style.draw_mode != GED_SCENE_DRAW_DEFAULT)
-	vs.s_dmode = static_cast<int>(request->style.draw_mode);
-    vs.transparency = request->style.opacity;
-    vs.color_override = request->style.color_override;
-    VMOVE(vs.color, request->style.color);
-    vs.s_line_width = request->style.line_width;
-    vs.mixed_modes = request->style.mixed_modes;
-    vs.draw_solid_lines_only = (request->style.flags & GED_SCENE_STYLE_SOLID_LINES_ONLY) != 0;
-    vs.draw_non_subtract_only = (request->style.flags & GED_SCENE_STYLE_NON_SUBTRACT_ONLY) != 0;
+    scene_settings(&vs, request->style);
     const struct bu_ptbl *database = bv_view_objs(cv, BV_DB_OBJS);
     const struct bu_ptbl *view_objects = bv_view_objs(cv, BV_VIEW_OBJS);
     const struct bu_ptbl *local_view_objects = bv_view_objs(cv, BV_VIEW_OBJS | BV_LOCAL_OBJS);

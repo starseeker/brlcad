@@ -342,6 +342,7 @@ set(
   ged_inside.c
   ged_track.c
   ged_util.cpp
+  ged_scene_coverage.cpp
   ged_scene_api.cpp
   get_obj_bounds.c
   get_solid_kp.c
@@ -764,6 +765,7 @@ set(
   brep/ged_brep.h
   check/check_private.h
   ged_scene_legacy_impl.hpp
+  ged_scene_coverage_private.h
   ged_scene_legacy_private.h
   ged_cmd_scanner.cpp
   ged_private.h
