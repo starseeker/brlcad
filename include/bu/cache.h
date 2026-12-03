@@ -181,6 +181,12 @@ BU_EXPORT void bu_cache_write_abort(struct bu_cache_txn **t);
  */
 BU_EXPORT void bu_cache_clear(const char *key, struct bu_cache *c, struct bu_cache_txn **t);
 
+/** Checked removal: returns BRLCAD_OK if removed or already absent, otherwise
+ * BRLCAD_ERROR.  With a transaction token, the caller must commit on success
+ * or abort on failure, just as for bu_cache_write(). */
+BU_EXPORT int bu_cache_remove(const char *key, struct bu_cache *c, struct bu_cache_txn **t);
+
+
 /**
  * Get an array of keys present in the cache.  Caller is responsible
  * for freeing the keysv output (recommend using bu_argv_free).

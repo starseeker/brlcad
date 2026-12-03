@@ -19,11 +19,11 @@
  */
 /** @file test_dbi_cache.cpp
  *
- * DbiState keeps per-database drawing information, such as each
- * object's color, in an on-disk cache.  Results must be the same
- * whether they come from the attributes or from the cache.  The test
- * points BU_DIR_CACHE at a private directory so it never reads or
- * clears the user's own cache.
+ * The native drawing backend keeps per-database drawing information, such as
+ * each object's color, in an optional persistent cache.  Results must be the
+ * same whether they come from the attributes or from the cache.  The test
+ * points BU_DIR_CACHE at a private directory so it never reads or clears the
+ * user's own cache.
  */
 
 #include "common.h"
@@ -51,12 +51,6 @@ static int failures = 0;
 	} \
     } while (0)
 
-/* Must match DBI_CACHEDIR in dbi_state.cpp. */
-static const char *DBI_CACHE_SUBDIR = ".Dbi";
-
-/* No cache format version is ever 0. */
-static const char *STALE_FORMAT = "0\n";
-
 static const char *GOOD_COLOR_OBJ = "good_color.s";
 static const char *BAD_COLOR_OBJ = "bad_color.s";
 static const char *RGB_ONLY_OBJ = "rgb_only.s";
@@ -66,16 +60,6 @@ make_dir(const std::string &path)
 {
     bu_mkdir(path.c_str());
     return bu_file_directory(path.c_str()) != 0;
-}
-
-static bool
-write_file(const std::string &path, const char *contents)
-{
-    FILE *fp = fopen(path.c_str(), "w");
-    if (!fp)
-	return false;
-    const bool written = fputs(contents, fp) >= 0;
-    return fclose(fp) == 0 && written;
 }
 
 static bool
@@ -145,24 +129,6 @@ open_and_check_colors(const char *db_path, const char *pass)
     return true;
 }
 
-/* A cache written in another format must be discarded for every
- * database, not only for the first one opened after the change. */
-static void
-test_format_change_clears_all(const std::string &cache_dir, const char *db_path)
-{
-    const std::string dbi_dir = cache_dir + "/" + DBI_CACHE_SUBDIR;
-    const std::string other_db_cache = dbi_dir + "/other_database_0";
-    CHECK(make_dir(other_db_cache) &&
-	write_file(other_db_cache + "/data.mdb", "stale") &&
-	write_file(dbi_dir + "/format", STALE_FORMAT),
-	"stale cache fixture is written");
-
-    CHECK(open_and_check_colors(db_path, "stale format"),
-	"database opens with a stale cache");
-    CHECK(!bu_file_exists(other_db_cache.c_str(), NULL),
-	"a format change clears other databases' caches");
-}
-
 int
 main(int argc, char **argv)
 {
@@ -189,12 +155,11 @@ main(int argc, char **argv)
 	"database opens with an empty cache");
     CHECK(open_and_check_colors(db_path, "filled cache"),
 	"database opens with a filled cache");
-    test_format_change_clears_all(cache_dir, db_path);
 
     bu_dirclear(cache_dir.c_str());
     bu_file_delete(db_path);
     if (failures)
-	bu_log("%d DbiState cache test failure(s)\n", failures);
+	bu_log("%d drawing cache test failure(s)\n", failures);
     return failures ? 1 : 0;
 }
 
