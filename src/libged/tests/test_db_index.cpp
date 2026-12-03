@@ -241,6 +241,55 @@ check_updates(struct ged *gedp)
 	"a path miss does not rebuild a current index");
 }
 
+static void
+check_failed_refresh(struct ged *gedp)
+{
+    const auto revision = ged_db_index_refresh(gedp);
+    auto *parent = db_lookup(gedp->dbip, "inner.g", LOOKUP_QUIET);
+    if (!parent) {
+	CHECK(false, "failure fixture has a live combination");
+	return;
+    }
+    struct ged_db_index_record published;
+    CHECK(ged_db_index_record_get(gedp, name_id("inner.g"), &published),
+	"borrow a record before failed publication");
+    const std::string original_name = published.name;
+    const auto address = parent->d_addr;
+    /* A phony on-disk address makes the standard importer return failure
+     * without reading invalid memory or changing the fixture's bytes. */
+    parent->d_addr = RT_DIR_PHONY_ADDR;
+    CHECK(ged_db_index_note_object_name_change(gedp, "inner.g", GED_DB_INDEX_OBJECT_CHANGED) &&
+	ged_db_index_note_object_name_change(gedp, "outer.g", GED_DB_INDEX_OBJECT_CHANGED),
+	"queue a batch containing both readable and unreadable combinations");
+    CHECK(ged_db_index_refresh(gedp) == 0 && ged_db_index_refresh_flags(gedp) == 0,
+	"failed incremental refresh reports failure without acknowledging pending work");
+    CHECK(published.name && original_name == published.name,
+	"failed refresh leaves previously published record storage intact");
+    parent->d_addr = address;
+    CHECK(ged_db_index_refresh_flags(gedp) & GED_DB_INDEX_REFRESH_DB_CHANGE,
+	"repair retries the pending batch without another change notification");
+    CHECK(ged_db_index_refresh(gedp) == revision + 1,
+	"only successful incremental publication advances the revision");
+    check_children(gedp);
+    check_paths(gedp);
+
+    CHECK(ged_db_index_record_get(gedp, name_id("inner.g"), &published),
+	"borrow a record before failed full rebuild");
+    parent->d_addr = RT_DIR_PHONY_ADDR;
+    struct ged_event event;
+    ged_event_init(&event);
+    event.kind = GED_EVENT_BATCH_REBUILD;
+    (void)ged_event_publish(gedp, &event, 1, nullptr);
+    CHECK(ged_db_index_refresh(gedp) == 0 && published.name && original_name == published.name,
+	"failed full rebuild keeps the previous snapshot");
+    parent->d_addr = address;
+    CHECK((ged_db_index_refresh_flags(gedp) & GED_DB_INDEX_REFRESH_DB_CHANGE) &&
+	ged_db_index_refresh(gedp) == revision + 2,
+	"failed full rebuild remains pending and publishes once after repair");
+    check_children(gedp);
+    check_paths(gedp);
+}
+
 static union tree *
 leaf_node(const char *name)
 {
@@ -513,6 +562,7 @@ main(int argc, char **argv)
 	check_paths(gedp);
 	check_selection(gedp);
 	check_updates(gedp);
+	check_failed_refresh(gedp);
 	check_inmem_writes(gedp);
 	check_primitive_reference_tops(gedp);
 	check_name_lifetimes(gedp);
