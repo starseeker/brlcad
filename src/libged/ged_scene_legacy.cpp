@@ -357,8 +357,16 @@ GedLegacyScene::~GedLegacyScene()
     if (gedp)
 	ged_db_change_reconciler_clear_private(gedp, this);
     bu_vls_free(&path_string);
-    for (const auto &entry : view_states)
+    for (struct bview *view : attached_views) {
+	view->gv_release_callback = nullptr;
+	view->gv_release_data = nullptr;
+    }
+    for (const auto &entry : view_states) {
+	entry.second->retire_geometry();
 	delete entry.second;
+    }
+    if (shared_vs)
+	shared_vs->retire_geometry();
     delete shared_vs;
     rt_clean_resource_basic(NULL, res);
     BU_PUT(res, struct resource);
@@ -1227,6 +1235,10 @@ GedLegacyScene::get_path_bbox(point_t *bbmin, point_t *bbmax, std::vector<unsign
 GedLegacyView *
 GedLegacyScene::get_view_state(struct bview *v)
 {
+    if (attached_views.insert(v).second) {
+	v->gv_release_callback = GedLegacyScene::view_releasing;
+	v->gv_release_data = this;
+    }
     if (!v->independent)
 	return shared_vs;
     if (view_states.find(v) != view_states.end())
@@ -1235,6 +1247,35 @@ GedLegacyScene::get_view_state(struct bview *v)
     GedLegacyView *nv = new GedLegacyView(this, gedp->i->i->scene_coverage[v]);
     view_states[v] = nv;
     return nv;
+}
+
+
+void
+GedLegacyScene::view_releasing(struct bview *view, void *data)
+{
+    auto *scene = static_cast<GedLegacyScene *>(data);
+    if (!scene->attached_views.erase(view))
+	return;
+    auto independent = scene->view_states.find(view);
+    if (independent != scene->view_states.end()) {
+	independent->second->retire_geometry();
+	delete independent->second;
+	scene->view_states.erase(independent);
+    }
+    scene->gedp->i->i->scene_coverage.erase(view);
+    struct bview *replacement = nullptr;
+    for (struct bview *candidate : scene->attached_views) {
+	if (!candidate->independent && candidate->vset == view->vset) {
+	    replacement = candidate;
+	    break;
+	}
+    }
+    if (replacement)
+	scene->shared_vs->replace_view(view, replacement);
+    else
+	scene->shared_vs->retire_geometry();
+    if (scene->gedp->ged_gvp == view)
+	scene->gedp->ged_gvp = replacement;
 }
 
 
@@ -1946,6 +1987,18 @@ GedLegacyView::invalidate_directories(const std::unordered_set<unsigned long lon
 	    continue;
 	for (const auto &object : path.second)
 	    object.second->dp = nullptr;
+    }
+}
+
+void
+GedLegacyView::replace_view(struct bview *retired, struct bview *replacement)
+{
+    for (const auto &path : s_map) {
+	for (const auto &object : path.second) {
+	    bv_clear_view_obj(object.second, retired);
+	    if (object.second->s_v == retired)
+		object.second->s_v = replacement;
+	}
     }
 }
 

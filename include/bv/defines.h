@@ -690,6 +690,13 @@ struct bview {
     // libtclcad data
     struct bv_data_tclcad gv_tcl;
 
+    /* Scene-owner retirement hook, called once before detach or bv_free.
+     * Lifecycle operations run on the scene owner's thread.  The callback
+     * must not free the view or change view-set membership.  Do not copy
+     * this ownership hook when copying camera/view settings. */
+    void (*gv_release_callback)(struct bview *, void *);
+    void *gv_release_data;
+
     /* Callback, external data */
     void          (*gv_callback)(struct bview *, void *);  /**< @brief  called in ged_view_update with gvp and gv_clientData */
     void           *gv_clientData;   /**< @brief  passed to gv_callback */

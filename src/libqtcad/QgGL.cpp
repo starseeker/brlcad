@@ -80,7 +80,8 @@ QgGL::~QgGL()
     if (ifp && !fb_get_standalone(ifp)) {
 	fb_close_existing(ifp);
     }
-    BU_PUT(local_v, struct bv);
+    bv_free(local_v);
+    BU_PUT(local_v, struct bview);
 }
 
 

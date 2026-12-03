@@ -96,6 +96,7 @@ class GedLegacyView {
 	void cache_collapsed();
 	void retire_geometry();
 	void invalidate_directories(const std::unordered_set<unsigned long long> &objects);
+	void replace_view(struct bview *retired, struct bview *replacement);
 
 	GedLegacyScene *dbis;
 
@@ -214,6 +215,8 @@ class GedLegacyScene {
 	// changes (as well as draw/erase commands).
 	GedLegacyView *shared_vs = NULL;
 	std::unordered_map<struct bview *, GedLegacyView *> view_states;
+	std::unordered_set<struct bview *> attached_views;
+	static void view_releasing(struct bview *, void *);
 
 
 	// Database Instance associated with this container

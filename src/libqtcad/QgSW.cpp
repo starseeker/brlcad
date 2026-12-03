@@ -87,7 +87,8 @@ QgSW::~QgSW()
     }
     if (dmp)
 	dm_close(dmp);
-    BU_PUT(local_v, struct bv);
+    bv_free(local_v);
+    BU_PUT(local_v, struct bview);
 }
 
 void QgSW::need_update()
