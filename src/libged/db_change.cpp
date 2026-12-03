@@ -411,14 +411,24 @@ ged_db_change_reconcile_on_owner(struct ged *gedp)
 	    state->reconciled_revision = state->next_revision - 1;
 	    return GED_DB_CHANGE_EFFECT_NONE;
 	}
-	state->reconciling = true;
 	reconcile = state->reconcile;
 	data = state->data;
 	for (const ged_db_change_batch &change : state->history) {
 	    if (change.revision > state->reconciled_revision)
 		pending.push_back(change);
 	}
+	state->reconciling = true;
     }
+    struct reconcile_guard {
+	ged_db_change_service *service;
+	~reconcile_guard()
+	{
+	    std::lock_guard<std::mutex> guard(service->mutex);
+	    service->reconciling = false;
+	}
+    } reset{state};
+    if (!pending.empty() && !ged_db_index_prepare_private(gedp))
+	return GED_DB_CHANGE_EFFECT_ERROR;
     if (!pending.empty()) {
 	std::lock_guard<std::mutex> guard(state->mutex);
 	update_nref = state->nref_dirty;
@@ -434,10 +444,6 @@ ged_db_change_reconcile_on_owner(struct ged *gedp)
 	    break;
 	std::lock_guard<std::mutex> guard(state->mutex);
 	state->reconciled_revision = change.revision;
-    }
-    {
-	std::lock_guard<std::mutex> guard(state->mutex);
-	state->reconciling = false;
     }
     return effects;
 }

@@ -392,6 +392,22 @@ main(int argc, const char *argv[])
 	    (std::isfinite(object->bmin[X]) && std::isfinite(object->bmax[X])),
 	    "cyclic placeholders do not publish non-finite bounding boxes");
     }
+    const size_t realized = BU_PTBL_LEN(objects);
+    auto *unreadable = db_lookup(gedp->dbip, "pair.g", LOOKUP_QUIET);
+    const auto readable_address = unreadable->d_addr;
+    unreadable->d_addr = RT_DIR_PHONY_ADDR;
+    struct ged_event failed_change;
+    ged_event_init(&failed_change);
+    failed_change.kind = GED_EVENT_COMB_TREE_CHANGED;
+    failed_change.name = "pair.g";
+    (void)ged_event_publish(gedp, &failed_change, 1, nullptr);
+    CHECK((ged_db_change_update(gedp) & GED_DB_CHANGE_EFFECT_ERROR) &&
+	BU_PTBL_LEN(objects) == realized,
+	"failed index preparation preserves rendering and leaves reconciliation pending");
+    unreadable->d_addr = readable_address;
+    CHECK(!(ged_db_change_update(gedp) & GED_DB_CHANGE_EFFECT_ERROR) &&
+	BU_PTBL_LEN(objects) == realized,
+	"repair retries native reconciliation without another event");
     check_view_lifetimes(gedp);
     ged_close(gedp);
     if (bu_vls_strlen(&cache_root))

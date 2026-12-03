@@ -42,6 +42,8 @@ std::vector<ged_db_index_id> ged_db_index_path_digest_private(const char *path);
 
 bool ged_db_index_type_change_private(struct ged *gedp, const char *name);
 void ged_db_index_nref_private(struct ged *gedp);
+/* Reconcile without consuming another client's pending refresh flags. */
+bool ged_db_index_prepare_private(struct ged *gedp);
 
 const ged_db_index_record_native *ged_db_index_record_private(struct ged *gedp,
     ged_db_index_id id);
