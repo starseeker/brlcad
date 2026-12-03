@@ -20,6 +20,7 @@
 #include "ged/db_index.h"
 #include "ged/event.h"
 #include "ged/scene.h"
+#include "bv/view_sets.h"
 #include "wdb.h"
 
 static int failures = 0;
@@ -79,6 +80,82 @@ write_pair(struct rt_wdb *writer, bool duplicate)
     }
     return mk_comb(writer, "pair.g", &members.l, 0, nullptr, nullptr, nullptr,
 	0, 0, 0, 0, 0, 0, 0) == 0;
+}
+
+static void
+check_view_lifetimes(struct ged *gedp)
+{
+    struct ged_scene_clear_request clear;
+    ged_scene_clear_request_init(&clear);
+    CHECK(ged_scene_clear(gedp, &clear, nullptr) == GED_SCENE_OK,
+	"clear before view lifetime checks");
+    struct bview *original = gedp->ged_gvp;
+    const char *paths[] = {"leaf.s"};
+    struct ged_scene_draw_request draw;
+    ged_scene_draw_request_init(&draw);
+    draw.view = original;
+    draw.paths = paths;
+    draw.path_count = 1;
+    CHECK(ged_scene_draw(gedp, &draw, nullptr) == GED_SCENE_OK,
+	"draw the shared scope before retiring an independent view");
+
+    struct bview independent = {};
+    bv_init(&independent, &gedp->ged_views);
+    bv_set_add_view(&gedp->ged_views, &independent);
+    independent.independent = 1;
+    draw.view = &independent;
+    CHECK(ged_scene_draw(gedp, &draw, nullptr) == GED_SCENE_OK,
+	"draw an independent view before detachment");
+    bv_set_rm_view(&gedp->ged_views, &independent);
+    CHECK(!BU_PTBL_LEN(bv_view_objs(&independent, BV_DB_OBJS)),
+	"detachment retires independently owned render geometry");
+    CHECK(ged_scene_path_state_get(gedp, original, paths[0], GED_SCENE_DRAW_DEFAULT) ==
+	GED_SCENE_PATH_DRAWN, "independent retirement preserves shared coverage");
+    bv_free(&independent);
+    bv_init(&independent, &gedp->ged_views);
+    bv_set_add_view(&gedp->ged_views, &independent);
+    independent.independent = 1;
+    CHECK(ged_scene_path_state_get(gedp, &independent, paths[0], GED_SCENE_DRAW_DEFAULT) ==
+	GED_SCENE_PATH_NOT_DRAWN, "reusing a view address does not inherit retired coverage");
+    bv_free(&independent);
+
+    struct bview peer = {};
+    bv_init(&peer, &gedp->ged_views);
+    bv_set_add_view(&gedp->ged_views, &peer);
+    peer.gv_s = original->gv_s;
+    int snap_marker = 0;
+    bu_ptbl_ins(&original->gv_s->gv_snap_objs, reinterpret_cast<long *>(&snap_marker));
+    draw.view = &peer;
+    CHECK(ged_scene_draw(gedp, &draw, nullptr) == GED_SCENE_OK,
+	"register the second shared rendering view");
+    gedp->ged_gvp = &peer;
+    bv_free(&peer);
+    CHECK(bu_ptbl_locate(&original->gv_s->gv_snap_objs, reinterpret_cast<long *>(&snap_marker)) >= 0,
+	"freeing a view preserves externally owned shared settings");
+    bu_ptbl_rm(&original->gv_s->gv_snap_objs, reinterpret_cast<long *>(&snap_marker));
+    CHECK(gedp->ged_gvp == original && original->gv_release_callback,
+	"freeing a shared view selects a surviving owner");
+    struct bu_ptbl *objects = bv_view_objs(original, BV_DB_OBJS);
+    for (size_t i = 0; i < BU_PTBL_LEN(objects); ++i) {
+	const auto *object = reinterpret_cast<const struct bv_scene_obj *>(BU_PTBL_GET(objects, i));
+	CHECK(object->s_v == original, "shared render objects do not retain a freed view");
+    }
+    bv_set_rm_view(&gedp->ged_views, original);
+    CHECK(!gedp->ged_gvp, "retiring the last shared view clears the current view");
+    struct bview replacement = {};
+    bv_init(&replacement, &gedp->ged_views);
+    bv_set_add_view(&gedp->ged_views, &replacement);
+    gedp->ged_gvp = &replacement;
+    struct ged_scene_redraw_request redraw;
+    ged_scene_redraw_request_init(&redraw);
+    redraw.view = &replacement;
+    CHECK(ged_scene_redraw(gedp, &redraw, nullptr) == GED_SCENE_OK &&
+	ged_scene_path_state_get(gedp, &replacement, paths[0], GED_SCENE_DRAW_DEFAULT) ==
+	GED_SCENE_PATH_DRAWN && BU_PTBL_LEN(bv_view_objs(&replacement, BV_DB_OBJS)),
+	"a new shared view realizes retained intent after all old views detach");
+    bv_free(&replacement);
+    bv_set_add_view(&gedp->ged_views, original);
+    gedp->ged_gvp = original;
 }
 
 int
@@ -302,6 +379,7 @@ main(int UNUSED(argc), const char *argv[])
 	    (std::isfinite(object->bmin[X]) && std::isfinite(object->bmax[X])),
 	    "cyclic placeholders do not publish non-finite bounding boxes");
     }
+    check_view_lifetimes(gedp);
     ged_close(gedp);
     bu_file_delete(path);
     return failures ? 1 : 0;

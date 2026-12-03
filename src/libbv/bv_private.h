@@ -41,6 +41,18 @@ struct bview_set_internal {
     struct bu_list vlfree;
 };
 
+/* Clear before invocation so nested cleanup cannot retire the owner twice. */
+inline void
+bv_view_release_owner(struct bview *view)
+{
+    auto callback = view->gv_release_callback;
+    void *data = view->gv_release_data;
+    view->gv_release_callback = nullptr;
+    view->gv_release_data = nullptr;
+    if (callback)
+	callback(view, data);
+}
+
 struct bv_scene_obj_internal {
     std::unordered_map<struct bview *, struct bv_scene_obj *> vobjs;
 };
