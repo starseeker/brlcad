@@ -38,6 +38,7 @@
 #include "ged/defines.h"
 #include "./ged_db_change_private.h"
 #include "./ged_scene_coverage_private.h"
+#include "./ged_draw_cache_private.h"
 
 class GedLegacyScene;
 struct ged_db_index_change;
@@ -154,9 +155,6 @@ class GedLegacyView {
 };
 
 
-struct ged_draw_cache;
-
-
 class GedLegacyScene {
     public:
 	GedLegacyScene(struct ged *);
@@ -258,7 +256,7 @@ class GedLegacyScene {
 	std::map<std::string, std::map<std::pair<int, int>, TextureImage>> textures;
 	std::unordered_map<unsigned long long, std::pair<std::string, bool>> shaders;
 	struct resource *res = NULL;
-	struct ged_draw_cache *dcache = NULL;
+	std::unique_ptr<GedDrawCache> dcache;
 	struct bu_vls path_string = BU_VLS_INIT_ZERO;
 };
 

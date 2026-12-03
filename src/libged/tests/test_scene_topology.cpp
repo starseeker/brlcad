@@ -14,6 +14,7 @@
 #include <cmath>
 #include "bu/app.h"
 #include "bu/file.h"
+#include "bu/env.h"
 #include "bu/str.h"
 #include "ged.h"
 #include "ged/database.h"
@@ -159,7 +160,7 @@ check_view_lifetimes(struct ged *gedp)
 }
 
 int
-main(int UNUSED(argc), const char *argv[])
+main(int argc, const char *argv[])
 {
     bu_setprogname(argv[0]);
     char path[MAXPATHLEN] = {0};
@@ -174,6 +175,18 @@ main(int UNUSED(argc), const char *argv[])
     CHECK(mk_sph(writer, "leaf.s", center, 1.0) == 0 && write_pair(writer, true),
 	"create the transformed duplicate fixture");
     db_close(writer->dbip);
+    struct bu_vls cache_root = BU_VLS_INIT_ZERO;
+    if (argc > 1 && BU_STR_EQUAL(argv[1], "cache-unavailable")) {
+	bu_vls_sprintf(&cache_root, "%s.cache", path);
+	bu_mkdir(bu_vls_cstr(&cache_root));
+	bu_setenv("BU_DIR_CACHE", bu_vls_cstr(&cache_root), 1);
+	char blocker[MAXPATHLEN] = {0};
+	bu_dir(blocker, MAXPATHLEN, BU_DIR_CACHE, ".Dbi", NULL);
+	file = std::fopen(blocker, "wb");
+	if (!file)
+	    return 1;
+	std::fclose(file);
+    }
     struct ged *gedp = ged_open("db", path, 1);
     if (!gedp)
 	return 1;
@@ -381,6 +394,9 @@ main(int UNUSED(argc), const char *argv[])
     }
     check_view_lifetimes(gedp);
     ged_close(gedp);
+    if (bu_vls_strlen(&cache_root))
+	bu_dirclear(bu_vls_cstr(&cache_root));
+    bu_vls_free(&cache_root);
     bu_file_delete(path);
     return failures ? 1 : 0;
 }

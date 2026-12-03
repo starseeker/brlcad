@@ -1,10 +1,14 @@
+brlcad_addexec(ged_test_draw_cache test_draw_cache.cpp libbu TEST)
+brlcad_add_test(NAME ged_test_draw_cache COMMAND ged_test_draw_cache)
+
 brlcad_addexec(ged_test_scene_topology test_scene_topology.cpp "libged;libwdb;librt;libbu" TEST)
 if(TARGET ged_test_scene_topology)
   add_dependencies(ged_test_scene_topology ged_plugins)
 endif()
 brlcad_add_test(NAME ged_test_scene_topology COMMAND ged_test_scene_topology)
+brlcad_add_test(NAME ged_test_scene_without_cache COMMAND ged_test_scene_topology cache-unavailable)
 if(TARGET ged_test_scene_topology)
-  set_property(TEST ged_test_scene_topology APPEND PROPERTY ENVIRONMENT
+  set_property(TEST ged_test_scene_topology ged_test_scene_without_cache APPEND PROPERTY ENVIRONMENT
     BRLCAD_ROOT=${CMAKE_BINARY_DIR})
 endif()
 
@@ -222,6 +226,7 @@ cmakefiles(
   test_db_index.cpp
   test_scene_owner.cpp
   test_scene_topology.cpp
+  test_draw_cache.cpp
   test_scene.cpp
 )
 
