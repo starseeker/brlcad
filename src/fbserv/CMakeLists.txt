@@ -54,7 +54,6 @@ if(FBSERV_OBOL_DISPLAY_PROVIDER AND UNIX)
 endif(FBSERV_OBOL_DISPLAY_PROVIDER AND UNIX)
 
 cmakefiles(
-  tls_wrap.h
   fbserv_display_smoke.sh
   CMakeLists.txt
 )

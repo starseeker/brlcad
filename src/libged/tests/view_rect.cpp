@@ -45,21 +45,26 @@ main(int argc, char **argv)
 
     struct ged session;
     ged_init(&session);
-    struct bview view;
-    bv_init(&view, NULL);
-    session.ged_gvp = &view;
+    struct ged_view_context *vctx = ged_view_active_ctx(&session);
+    struct bv *view = vctx ? bv_context_view(ged_view_context_bv(vctx)) : NULL;
+    if (!view) {
+	ged_free(&session);
+	return 1;
+    }
 
     const char *canvas[] = {"view", "rect", "canvas", "640", "480"};
     const char *pos[] = {"view", "rect", "pos", "160", "120"};
     const char *dim[] = {"view", "rect", "dim", "320", "240"};
+    struct bv_interactive_rect_state rect;
     int result = 0;
     if (run(&session, 5, canvas) != BRLCAD_OK ||
 	run(&session, 5, pos) != BRLCAD_OK ||
 	run(&session, 5, dim) != BRLCAD_OK ||
-	view.gv_s->gv_rect.pos[X] != 160 || view.gv_s->gv_rect.pos[Y] != 120 ||
-	view.gv_s->gv_rect.dim[X] != 320 || view.gv_s->gv_rect.dim[Y] != 240 ||
-	!EQUAL(view.gv_s->gv_rect.x, -0.5) || !EQUAL(view.gv_s->gv_rect.y, -0.375) ||
-	!EQUAL(view.gv_s->gv_rect.width, 1.0) || !EQUAL(view.gv_s->gv_rect.height, 0.75)) {
+	bv_interactive_rect_state_get(&rect, view) != 0 ||
+	rect.pos[X] != 160 || rect.pos[Y] != 120 ||
+	rect.dim[X] != 320 || rect.dim[Y] != 240 ||
+	!EQUAL(rect.x, -0.5) || !EQUAL(rect.y, -0.375) ||
+	!EQUAL(rect.width, 1.0) || !EQUAL(rect.height, 0.75)) {
 	bu_log("pixel-to-view rectangle synchronization failed: %s\n",
 	    bu_vls_cstr(session.ged_result_str));
 	result = 1;
@@ -71,8 +76,9 @@ main(int argc, char **argv)
     const char *height[] = {"view", "rect", "height", "0.25"};
     if (run(&session, 4, x) != BRLCAD_OK || run(&session, 4, y) != BRLCAD_OK ||
 	run(&session, 4, width) != BRLCAD_OK || run(&session, 4, height) != BRLCAD_OK ||
-	view.gv_s->gv_rect.pos[X] != 400 || view.gv_s->gv_rect.pos[Y] != 160 ||
-	view.gv_s->gv_rect.dim[X] != 160 || view.gv_s->gv_rect.dim[Y] != 80) {
+	bv_interactive_rect_state_get(&rect, view) != 0 ||
+	rect.pos[X] != 400 || rect.pos[Y] != 160 ||
+	rect.dim[X] != 160 || rect.dim[Y] != 80) {
 	bu_log("view-to-pixel rectangle synchronization failed: %s\n",
 	    bu_vls_cstr(session.ged_result_str));
 	result = 1;
@@ -80,15 +86,15 @@ main(int argc, char **argv)
 
     const char *irect[] = {"view", "faceplate", "irect", "1"};
     const char *legacy[] = {"rect", "lstyle", "dashed"};
-    if (run(&session, 4, irect) != BRLCAD_OK || !view.gv_s->gv_rect.draw ||
-	run(&session, 3, legacy) != BRLCAD_OK || !view.gv_s->gv_rect.line_style) {
+    if (run(&session, 4, irect) != BRLCAD_OK ||
+	bv_interactive_rect_state_get(&rect, view) != 0 || !rect.draw ||
+	run(&session, 3, legacy) != BRLCAD_OK ||
+	bv_interactive_rect_state_get(&rect, view) != 0 || !rect.line_style) {
 	bu_log("rectangle compatibility adapter failed: %s\n",
 	    bu_vls_cstr(session.ged_result_str));
 	result = 1;
     }
 
-    session.ged_gvp = NULL;
-    bv_free(&view);
     ged_free(&session);
     return result;
 }

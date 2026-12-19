@@ -1714,9 +1714,9 @@ test_p1_occurrence_command(struct ged *gedp)
     CHECK(find_occurrence_session(gedp, "duplicates.c/tor.s",
 	    &lifecycle_session) == GED_EDIT_OK &&
 	ged_edit_session_occurrence_matrix_get(gedp, lifecycle_session,
-	    matrix) == GED_EDIT_OK,
+	    lifecycle_matrix) == GED_EDIT_OK,
 	"occurrence lifecycle remains active after revert");
-    MAT4X3PNT(lifecycle_origin, matrix, origin);
+    MAT4X3PNT(lifecycle_origin, lifecycle_matrix, origin);
     CHECK(NEAR_EQUAL(lifecycle_origin[X], 11.0, NEAR_ENOUGH),
 	"occurrence revert restores its checkpoint matrix");
     CHECK(ged_exec(gedp, 4, cancel) == BRLCAD_OK,

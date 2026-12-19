@@ -25,6 +25,7 @@ set(
   polygons.cpp
   quat.c
   qvrot.c
+  rect.c
   saveview.cpp
   shading.cpp
   size.c

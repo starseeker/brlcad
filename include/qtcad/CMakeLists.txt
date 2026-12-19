@@ -8,7 +8,6 @@ set(
   QgConsoleListener.h
   display_provider.h
   QgDockWidget.h
-  QgFbServer.h
   QgFlowLayout.h
   QgGL.h
   QgGedEventBatch.h
