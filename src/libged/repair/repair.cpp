@@ -139,9 +139,9 @@ ged_repair(struct ged *gedp, int argc, const char *argv[])
             return BRLCAD_ERROR;
         }
 	if (in_place_repair)
-	    (void)ged_event_notify_object_modified(gedp, rname, 1, NULL);
+	    (void)ged_event_notify_object_modified(gedp, out_dp->d_namep, 1, NULL);
 	else
-	    (void)ged_event_notify_object_added(gedp, rname, NULL);
+	    (void)ged_event_notify_object_added(gedp, out_dp->d_namep, NULL);
 	if (event_batch_opened)
 	    ged_event_batch_end(gedp, NULL);
     }

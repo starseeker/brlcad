@@ -24,6 +24,7 @@
 #include <string.h>
 
 #include "bu.h"
+#include "bv.h"
 #include "ged.h"
 #include "wdb.h"
 
@@ -86,8 +87,11 @@ main(int argc, char **argv)
     gedp = ged_open("db", database_path, 1);
     if (!gedp)
 	bu_exit(1, "Could not open option test database\n");
-    gedp->new_cmd_forms = 1;
-    bu_vls_strcpy(&gedp->ged_gvp->gv_name, "size");
+    struct ged_view_context *vctx = ged_view_active_ctx(gedp);
+    struct bv *view = vctx ? bv_context_view(ged_view_context_bv(vctx)) : NULL;
+    if (!view)
+	bu_exit(1, "Could not obtain active view\n");
+    bv_name_set(view, "size");
 
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
 	const char *args[MAX_ARGS];
@@ -106,10 +110,13 @@ main(int argc, char **argv)
 	}
     }
 
-    if (!NEAR_EQUAL(gedp->ged_gvp->gv_size, 25.0, SMALL_FASTF) ||
-	!gedp->ged_gvp->gv_s->gv_grid.draw) {
-	bu_log("FAIL: view setters did not update the requested state\n");
-	failures++;
+    {
+	struct bv_grid_state grid;
+	if (!NEAR_EQUAL(bv_size_get(view), 25.0, SMALL_FASTF) ||
+	    bv_grid_state_get(&grid, view) != 0 || !grid.draw) {
+	    bu_log("FAIL: view setters did not update the requested state\n");
+	    failures++;
+	}
     }
 
     {

@@ -678,6 +678,32 @@ dm_commands(int argc, const char *argv[], void *data)
     return common_dm(s, argc, argv);
 }
 
+struct bv *
+mged_view_state_view(struct _view_state *vs)
+{
+    return vs ?
+	bv_context_view(ged_view_context_bv(vs->vs_gvp)) : NULL;
+}
+
+const struct bv *
+mged_view_state_view_const(const struct _view_state *vs)
+{
+    return vs ?
+	bv_context_view_const(ged_view_context_bv_const(vs->vs_gvp)) : NULL;
+}
+
+struct bv *
+mged_view_context_view(struct ged_view_context *view_ctx)
+{
+    return bv_context_view(ged_view_context_bv(view_ctx));
+}
+
+const struct bv *
+mged_view_context_view_const(const struct ged_view_context *view_ctx)
+{
+    return bv_context_view_const(ged_view_context_bv_const(view_ctx));
+}
+
 /*
  * Local Variables:
  * mode: C

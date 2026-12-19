@@ -424,33 +424,11 @@ extern void mged_obol_faceplate_sync(struct mged_state *s,
 extern int mged_obol_input_motion_consumed(struct mged_display *dm,
 	unsigned long timestamp, int x, int y);
 extern int mged_obol_framebuffer_ensure(struct mged_state *s);
+extern struct bv *mged_view_state_view(struct _view_state *view_state);
+extern const struct bv *mged_view_state_view_const(const struct _view_state *view_state);
+extern struct bv *mged_view_context_view(struct ged_view_context *view_ctx);
+extern const struct bv *mged_view_context_view_const(const struct ged_view_context *view_ctx);
 __END_DECLS
-
-static inline struct bv *
-mged_view_state_view(struct _view_state *view_state)
-{
-    return view_state ?
-	bv_context_view(ged_view_context_bv(view_state->vs_gvp)) : NULL;
-}
-
-static inline const struct bv *
-mged_view_state_view_const(const struct _view_state *view_state)
-{
-    return view_state ?
-	bv_context_view_const(ged_view_context_bv_const(view_state->vs_gvp)) : NULL;
-}
-
-static inline struct bv *
-mged_view_context_view(struct ged_view_context *view_ctx)
-{
-    return bv_context_view(ged_view_context_bv(view_ctx));
-}
-
-static inline const struct bv *
-mged_view_context_view_const(const struct ged_view_context *view_ctx)
-{
-    return bv_context_view_const(ged_view_context_bv_const(view_ctx));
-}
 
 static inline int
 mged_display_adc_state_get(struct mged_display *dm, struct bv_adc_state *adc)

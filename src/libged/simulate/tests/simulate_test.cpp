@@ -109,7 +109,8 @@ namespace
     static bool
 	path_matrix(const db_i &db, const std::string &path, mat_t matrix)
 	{
-	    RT_CK_DBI(&db);
+	    if (db.dbi_magic != DBI_MAGIC)
+		bu_bomb("invalid db_i");
 
 	    if (!matrix)
 		bu_bomb("missing argument");

@@ -35,7 +35,6 @@ set(
   extrude.cpp
   info.cpp
   pick.cpp
-  plot.cpp
   remesh.cpp
   repair.cpp
   smooth.cpp
@@ -72,7 +71,6 @@ ged_plugin_library(ged-bot
 cmakefiles(
   CMakeLists.txt
   bot_flood_occupancy.h
-  concurrentqueue.h
   dump/ged_bot_dump.h
   ged_bot.h
 )
