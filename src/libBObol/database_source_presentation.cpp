@@ -316,31 +316,105 @@ cad_mesh_payload_part_geometry(const BObolLodMeshPayload &payload,
 	Obol::WireRep wireRep;
 	wireRep.bounds = bounds;
 	uint32_t edgeId = 0;
-	wireRep.segmentPoints.reserve(payload.coordIndex.size() * 2);
-	wireRep.segmentIds.reserve(payload.coordIndex.size());
-	for (size_t i = 0; i + 2 < payload.coordIndex.size(); i += 3) {
-	    int tri[3] = {
-		payload.coordIndex[i],
-		payload.coordIndex[i + 1],
-		payload.coordIndex[i + 2]
+	if (shaded) {
+	    // ShadedWithEdges: extract sharp dihedral crease edges (~25 deg)
+	    // and boundary/non-manifold edges so curved surfaces do not render
+	    // interior triangulation clutter.
+	    static constexpr float kCreaseCosThreshold = 0.90630779f;
+	    struct EdgeFace {
+		uint64_t key;
+		SbVec3f normal;
 	    };
-	    for (int e = 0; e < 3; e++) {
-		int a = tri[e];
-		int b = tri[(e + 1) % 3];
-		if (a < 0 || b < 0 ||
-		    static_cast<size_t>(a) >= payload.points.size() ||
-		    static_cast<size_t>(b) >= payload.points.size())
-		    return 0;
-		wireRep.segmentPoints.push_back(
-		    payload.points[static_cast<size_t>(a)]);
-		wireRep.segmentPoints.push_back(
-		    payload.points[static_cast<size_t>(b)]);
-		wireRep.segmentIds.push_back(edgeId++);
+	    std::vector<EdgeFace> edgeFaces;
+	    edgeFaces.reserve(payload.coordIndex.size());
+	    for (size_t i = 0; i + 2 < payload.coordIndex.size(); i += 3) {
+		const int tri[3] = {
+		    payload.coordIndex[i],
+		    payload.coordIndex[i + 1],
+		    payload.coordIndex[i + 2]
+		};
+		for (int e = 0; e < 3; ++e) {
+		    if (tri[e] < 0 ||
+			static_cast<size_t>(tri[e]) >= payload.points.size())
+			return 0;
+		}
+		const SbVec3f &p0 = payload.points[static_cast<size_t>(tri[0])];
+		const SbVec3f &p1 = payload.points[static_cast<size_t>(tri[1])];
+		const SbVec3f &p2 = payload.points[static_cast<size_t>(tri[2])];
+		SbVec3f fn = (p1 - p0).cross(p2 - p0);
+		const float len = fn.length();
+		if (len > 1.0e-12f)
+		    fn /= len;
+		else
+		    fn.setValue(0.0f, 0.0f, 0.0f);
+		for (int e = 0; e < 3; ++e) {
+		    const uint32_t u = static_cast<uint32_t>(tri[e]);
+		    const uint32_t v = static_cast<uint32_t>(tri[(e + 1) % 3]);
+		    if (u == v)
+			continue;
+		    const uint32_t lo = std::min(u, v);
+		    const uint32_t hi = std::max(u, v);
+		    const uint64_t key =
+			(static_cast<uint64_t>(lo) << 32) | hi;
+		    edgeFaces.push_back({key, fn});
+		}
 	    }
+	    std::sort(edgeFaces.begin(), edgeFaces.end(),
+		[](const EdgeFace &lhs, const EdgeFace &rhs) {
+		    return lhs.key < rhs.key;
+		});
+	    for (size_t i = 0; i < edgeFaces.size();) {
+		size_t j = i + 1;
+		while (j < edgeFaces.size() &&
+		       edgeFaces[j].key == edgeFaces[i].key)
+		    ++j;
+		const size_t incidence = j - i;
+		bool emit = (incidence != 2);
+		if (!emit) {
+		    const float d =
+			edgeFaces[i].normal.dot(edgeFaces[i + 1].normal);
+		    emit = (d < kCreaseCosThreshold);
+		}
+		if (emit) {
+		    const uint32_t lo =
+			static_cast<uint32_t>(edgeFaces[i].key >> 32);
+		    const uint32_t hi =
+			static_cast<uint32_t>(edgeFaces[i].key & 0xffffffffu);
+		    wireRep.segmentPoints.push_back(payload.points[lo]);
+		    wireRep.segmentPoints.push_back(payload.points[hi]);
+		    wireRep.segmentIds.push_back(edgeId++);
+		}
+		i = j;
+	    }
+	    if (!wireRep.segmentPoints.empty())
+		geometry.wire = wireRep;
+	} else {
+	    wireRep.segmentPoints.reserve(payload.coordIndex.size() * 2);
+	    wireRep.segmentIds.reserve(payload.coordIndex.size());
+	    for (size_t i = 0; i + 2 < payload.coordIndex.size(); i += 3) {
+		int tri[3] = {
+		    payload.coordIndex[i],
+		    payload.coordIndex[i + 1],
+		    payload.coordIndex[i + 2]
+		};
+		for (int e = 0; e < 3; e++) {
+		    int a = tri[e];
+		    int b = tri[(e + 1) % 3];
+		    if (a < 0 || b < 0 ||
+			static_cast<size_t>(a) >= payload.points.size() ||
+			static_cast<size_t>(b) >= payload.points.size())
+			return 0;
+		    wireRep.segmentPoints.push_back(
+			payload.points[static_cast<size_t>(a)]);
+		    wireRep.segmentPoints.push_back(
+			payload.points[static_cast<size_t>(b)]);
+		    wireRep.segmentIds.push_back(edgeId++);
+		}
+	    }
+	    if (wireRep.segmentPoints.empty())
+		return 0;
+	    geometry.wire = wireRep;
 	}
-	if (wireRep.segmentPoints.empty())
-	    return 0;
-	geometry.wire = wireRep;
     }
 
     /*
@@ -451,7 +525,7 @@ cad_progressive_mesh_part_geometry(
 		    static_cast<size_t>(std::numeric_limits<uint32_t>::max())));
 	}
     }
-    if (geometry.wire.has_value()) {
+    if (geometry.wire.has_value() && !shaded) {
 	Obol::WireRep &wireRep = *geometry.wire;
 	if (!conservativeBounds.isEmpty())
 	    wireRep.bounds = conservativeBounds;
