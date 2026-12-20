@@ -1633,10 +1633,20 @@ BObolViewController::advanceStableLodReducerIfReady(void)
 	BObolLodAdmissionPlanner::unaggregatableStructuralCount(
 	    structuralProjection.cumulativeCount,
 	    structuralProjection.visibleCount) : 0;
+    /* Once first-wave seeding has already reduced the unresolved structural
+     * frontier within maximumFirstWaveOccurrences and no completed capacity
+     * search has proven that bounded tail unaffordable, let structural repair
+     * admit those meshes instead of ratcheting the point threshold up to 64 px
+     * and poisoning unsafeThreshold before any mesh is loaded. */
+    const bool structuralFrontierExceedsFirstWave =
+	maximumFirstWaveOccurrences != SIZE_MAX &&
+	(unresolvedStructuralCount > maximumFirstWaveOccurrences ||
+	 this->d->lodAdmissionEvidence.capacity().stableBudgetLimited());
     bool pointPolicyExhausted = BObolLodAdmissionPlanner::
 	pointPolicyExhaustedForStructuralFrontier(
 	    maximumPointAggregation,
-	    pointAggregationOwnsStructuralFrontier,
+	    pointAggregationOwnsStructuralFrontier &&
+		structuralFrontierExceedsFirstWave,
 	    exactStructuralProjection, unresolvedStructuralCount,
 	    unaggregatableStructuralCount);
     /* A retained-refinement observation is intentionally absent from these
