@@ -234,6 +234,91 @@ fbs_fb_help(struct fbserv_obj *fbsp)
     return fbserv_backend_help(fbsp);
 }
 
+int
+fbs_client_transport_ready(const struct fbserv_obj *fbsp, int client_id)
+{
+    const struct fbserv_client *client;
+
+    if (!fbsp || client_id < 0 || client_id >= MAX_CLIENTS)
+	return 0;
+    client = &fbsp->fbs_clients[client_id];
+    return client->fbsc_tls_state == FBS_TLS_PLAIN ||
+	client->fbsc_tls_state == FBS_TLS_READY;
+}
+
+
+int
+fbs_client_tls_step(struct fbserv_obj *fbsp, int client_id)
+{
+    struct fbserv_client *client;
+    int status;
+
+    if (!fbsp || client_id < 0 || client_id >= MAX_CLIENTS)
+	return PKG_TLS_ERR;
+    client = &fbsp->fbs_clients[client_id];
+    if (!client->fbsc_pkg || client->fbsc_pkg == PKC_NULL)
+	return PKG_TLS_ERR;
+    if (fbs_client_transport_ready(fbsp, client_id))
+	return PKG_TLS_OK;
+    if (bu_gettime() >= client->fbsc_tls_deadline) {
+	client->fbsc_pending_drop = 1;
+	return PKG_TLS_ERR;
+    }
+    if (client->fbsc_tls_state == FBS_TLS_NEGOTIATING)
+	return PKG_TLS_PENDING;
+
+    status = pkg_tls_accept_step((pkg_tls_ctx_t *)fbsp->fbs_pkg_tls_ctx,
+	    client->fbsc_pkg, NULL, NULL, 0);
+    if (status == PKG_TLS_OK)
+	client->fbsc_tls_state = FBS_TLS_READY;
+    else if (status == PKG_TLS_ERR)
+	client->fbsc_pending_drop = 1;
+    return status;
+}
+
+
+int
+fbs_tls_enable(struct fbserv_obj *fbsp, const char *certfile,
+	const char *keyfile)
+{
+    pkg_tls_ctx_t *ctx;
+
+    if (!fbsp || !pkg_tls_available() || fbsp->fbs_pkg_tls_ctx)
+	return BRLCAD_ERROR;
+    ctx = pkg_tls_server_ctx(certfile, keyfile);
+    if (!ctx)
+	return BRLCAD_ERROR;
+    if (!pkg_tls_server_fingerprint(ctx, fbsp->fbs_tls_fingerprint,
+	    sizeof(fbsp->fbs_tls_fingerprint))) {
+	pkg_tls_ctx_free(ctx);
+	return BRLCAD_ERROR;
+    }
+    fbsp->fbs_pkg_tls_ctx = (void *)ctx;
+    return BRLCAD_OK;
+}
+
+
+void
+fbs_tls_disable(struct fbserv_obj *fbsp)
+{
+    if (!fbsp)
+	return;
+    if (fbsp->fbs_pkg_tls_ctx)
+	pkg_tls_ctx_free((pkg_tls_ctx_t *)fbsp->fbs_pkg_tls_ctx);
+    fbsp->fbs_pkg_tls_ctx = NULL;
+    fbsp->fbs_tls_fingerprint[0] = '\0';
+}
+
+
+const char *
+fbs_tls_fingerprint(const struct fbserv_obj *fbsp)
+{
+    if (!fbsp || !fbsp->fbs_pkg_tls_ctx || !fbsp->fbs_tls_fingerprint[0])
+	return NULL;
+    return fbsp->fbs_tls_fingerprint;
+}
+
+
 void
 fbs_drop_client(struct fbserv_obj *fbsp, int sub)
 {
@@ -258,6 +343,9 @@ fbs_drop_client(struct fbserv_obj *fbsp, int sub)
     fbsp->fbs_clients[sub].fbsc_auth_ok = 0;
     fbsp->fbs_clients[sub].fbsc_pending_drop = 0;
     fbsp->fbs_clients[sub].fbsc_is_ipc = 0;
+    fbsp->fbs_clients[sub].fbsc_tls_state = FBS_TLS_PLAIN;
+    fbsp->fbs_clients[sub].fbsc_tls_deadline = 0;
+    fbsp->fbs_clients[sub].fbsc_tls_handler = NULL;
 }
 
 
@@ -279,6 +367,12 @@ fbs_data_guard(struct pkg_conn *pcp, char *buf)
     }
     fbscp = (struct fbserv_client *)pcp->pkc_server_data;
     fbsp  = fbscp->fbsc_fbsp;
+
+    if (!fbs_client_transport_ready(fbsp, (int)(fbscp - fbsp->fbs_clients))) {
+	fbscp->fbsc_pending_drop = 1;
+	if (buf) (void)free(buf);
+	return -1;
+    }
 
     if (fbsp && fbsp->fbs_require_auth && !fbscp->fbsc_auth_ok) {
 	bu_log("fbserv: unauthenticated data request (type %d) rejected\n",
@@ -309,6 +403,15 @@ fbs_data_guard(struct pkg_conn *pcp, char *buf)
 static void
 fbs_rfbunknown(struct pkg_conn *pcp, char *buf)
 {
+    struct fbserv_client *fbscp = pcp ?
+	(struct fbserv_client *)pcp->pkc_server_data : NULL;
+
+    if (fbscp && fbscp->fbsc_fbsp && !fbs_client_transport_ready(fbscp->fbsc_fbsp,
+	    (int)(fbscp - fbscp->fbsc_fbsp->fbs_clients))) {
+	fbscp->fbsc_pending_drop = 1;
+	if (buf) (void)free(buf);
+	return;
+    }
     bu_log("fbserv: unable to handle message type %d\n", pcp->pkc_type);
     if (buf) {
 	(void)free(buf);
@@ -344,7 +447,13 @@ fbs_rfbauth(struct pkg_conn *pcp, char *buf)
     fbscp = (struct fbserv_client *)pcp->pkc_server_data;
     fbsp = fbscp->fbsc_fbsp;
 
-    if (!fbsp || fbsp->fbs_auth_token[0] == '\0') {
+    if (!fbsp || !fbs_client_transport_ready(fbsp, (int)(fbscp - fbsp->fbs_clients))) {
+	fbscp->fbsc_pending_drop = 1;
+	if (buf) (void)free(buf);
+	return;
+    }
+
+    if (fbsp->fbs_auth_token[0] == '\0') {
 	/* A strict server without a configured token must fail closed. */
 	if (fbsp && fbsp->fbs_require_auth)
 	    fbscp->fbsc_pending_drop = 1;
@@ -388,7 +497,8 @@ fbs_rfbopen(struct pkg_conn *pcp, char *buf)
     if (pcp && pcp->pkc_server_data) {
 	fbscp = (struct fbserv_client *)pcp->pkc_server_data;
 	fbsp  = fbscp->fbsc_fbsp;
-	if (fbsp && fbsp->fbs_require_auth && !fbscp->fbsc_auth_ok) {
+	if (!fbsp || !fbs_client_transport_ready(fbsp, (int)(fbscp - fbsp->fbs_clients)) ||
+	    (fbsp->fbs_require_auth && !fbscp->fbsc_auth_ok)) {
 	    bu_log("fbserv: unauthenticated MSG_FBOPEN rejected (strict mode)\n");
 	    (void)pkg_plong(&rbuf[0*NET_LONG_LEN], -1);	/* failure */
 	    (void)pkg_plong(&rbuf[1*NET_LONG_LEN], 0);
@@ -1475,6 +1585,7 @@ fbs_close(struct fbserv_obj *fbsp)
     fbsp->fbs_listener.fbsl_port = -1;
 
     fbs_close_ipc_child(fbsp);
+    fbs_tls_disable(fbsp);
 
     return BRLCAD_OK;
 }
@@ -1564,51 +1675,47 @@ fbs_setup_socket(int fd)
 void
 fbs_existing_client_handler(void *clientData, int UNUSED(mask))
 {
-    register int i;
     struct fbserv_client *fbscp = (struct fbserv_client *)clientData;
-    struct fbserv_obj *fbsp = fbscp->fbsc_fbsp;
-    int fd = fbscp->fbsc_fd;
+    struct fbserv_obj *fbsp;
+    int client_id;
 
-    for (i = MAX_CLIENTS - 1; i >= 0; i--) {
-	if (fbsp->fbs_clients[i].fbsc_fd == 0)
-	    continue;
+    if (!fbscp || !(fbsp = fbscp->fbsc_fbsp) || !fbscp->fbsc_pkg)
+	return;
+    client_id = (int)(fbscp - fbsp->fbs_clients);
+    if (client_id < 0 || client_id >= MAX_CLIENTS)
+	return;
 
-	fbsp->fbs_clients[i].fbsc_pkg->pkc_server_data = (void *)&fbsp->fbs_clients[i];
+    if (fbscp->fbsc_tls_state == FBS_TLS_HANDSHAKING) {
+	if (fbs_client_tls_step(fbsp, client_id) == PKG_TLS_ERR)
+	    fbs_drop_client(fbsp, client_id);
+	return;
+    }
 
-	if ((pkg_process(fbsp->fbs_clients[i].fbsc_pkg)) < 0) {
-	    bu_log("pkg_process error encountered (1)\n");
-	    fbs_drop_client(fbsp, i);
-	    continue;
-	}
+    fbscp->fbsc_pkg->pkc_server_data = (void *)fbscp;
+    if (pkg_process(fbscp->fbsc_pkg) < 0) {
+	bu_log("pkg_process error encountered (1)\n");
+	fbs_drop_client(fbsp, client_id);
+	return;
+    }
+    if (fbscp->fbsc_pending_drop) {
+	fbs_drop_client(fbsp, client_id);
+	return;
+    }
+    if (fbscp->fbsc_tls_state == FBS_TLS_HANDSHAKING)
+	return;
 
-	/* Act on deferred drop requested by a handler (e.g. token mismatch).
-	 * We must not call pkg_close() from inside pkg_process's loop. */
-	if (fbsp->fbs_clients[i].fbsc_pending_drop) {
-	    fbs_drop_client(fbsp, i);
-	    continue;
-	}
-
-	if (fbsp->fbs_clients[i].fbsc_fd != fd)
-	    continue;
-
-	if (pkg_suckin(fbsp->fbs_clients[i].fbsc_pkg) <= 0) {
-	    /* Probably EOF */
-	    fbs_drop_client(fbsp, i);
-
-	    continue;
-	}
-
-	if ((pkg_process(fbsp->fbs_clients[i].fbsc_pkg)) < 0) {
-	    bu_log("pkg_process error encountered (2)\n");
-	    fbs_drop_client(fbsp, i);
-	    continue;
-	}
-
-	/* Deferred drop from second-pass handler */
-	if (fbsp->fbs_clients[i].fbsc_pending_drop) {
-	    fbs_drop_client(fbsp, i);
-	    continue;
-	}
+    if (pkg_suckin(fbscp->fbsc_pkg) <= 0) {
+	fbs_drop_client(fbsp, client_id);
+	return;
+    }
+    if (pkg_process(fbscp->fbsc_pkg) < 0) {
+	bu_log("pkg_process error encountered (2)\n");
+	fbs_drop_client(fbsp, client_id);
+	return;
+    }
+    if (fbscp->fbsc_pending_drop) {
+	fbs_drop_client(fbsp, client_id);
+	return;
     }
 
     if (fbsp->fbs_callback != (void (*)(void *))FBS_CALLBACK_NULL) {
@@ -1638,6 +1745,11 @@ fbs_new_client(struct fbserv_obj *fbsp, struct pkg_conn *pcp, void *data)
 	fbsp->fbs_clients[i].fbsc_auth_ok = 0;
 	fbsp->fbs_clients[i].fbsc_pending_drop = 0;
 	fbsp->fbs_clients[i].fbsc_is_ipc = 0;
+	fbsp->fbs_clients[i].fbsc_tls_state = fbsp->fbs_pkg_tls_ctx ?
+	    FBS_TLS_NEGOTIATING : FBS_TLS_PLAIN;
+	fbsp->fbs_clients[i].fbsc_tls_deadline = bu_gettime() +
+	    (int64_t)PKG_TLS_HANDSHAKE_TIMEOUT_MS * 1000;
+	fbsp->fbs_clients[i].fbsc_tls_handler = NULL;
 	fbs_setup_socket(pkg_get_read_fd(pcp));
 	/* Point pkc_server_data at the fbserv_client so handlers can
 	 * reach back to the fbserv_obj (needed for auth checks). */
@@ -1867,6 +1979,9 @@ fbs_open_ipc(struct fbserv_obj *fbsp)
 	fbsp->fbs_clients[i].fbsc_auth_ok = 1; /* IPC client is implicitly trusted */
 	fbsp->fbs_clients[i].fbsc_pending_drop = 0;
 	fbsp->fbs_clients[i].fbsc_is_ipc  = 1;
+	fbsp->fbs_clients[i].fbsc_tls_state = FBS_TLS_PLAIN;
+	fbsp->fbs_clients[i].fbsc_tls_deadline = 0;
+	fbsp->fbs_clients[i].fbsc_tls_handler = NULL;
 	pc->pkc_server_data = (void *)&fbsp->fbs_clients[i];
 	/* Call the IPC-specific open handler if one is registered, otherwise
 	 * fall back to the generic TCP client handler.  Callers that use the
