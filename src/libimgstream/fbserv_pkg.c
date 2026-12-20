@@ -40,15 +40,23 @@ fbserv_pkg_missing_handler(struct pkg_conn *pcp, char *buf)
 }
 
 
-/* Image-stream TLS starts before the framebuffer protocol. */
 static void
-fbserv_pkg_refuse_tls(struct pkg_conn *pcp, char *buf)
+fbserv_pkg_handle_tls(struct pkg_conn *pcp, char *buf)
 {
     if (pcp && pcp->pkc_server_data) {
 	struct fbserv_client *client = (struct fbserv_client *)pcp->pkc_server_data;
+	struct fbserv_obj *fbsp = client->fbsc_fbsp;
 	const char unsupported = 0;
-	(void)pkg_send(FBSERV_MSG_FBTLS, &unsupported, sizeof(unsupported), pcp);
-	client->fbsc_pending_drop = 1;
+	const char supported = 1;
+	int enable = fbsp && fbsp->fbs_pkg_tls_ctx && !client->fbsc_is_ipc &&
+	    buf && pcp->pkc_len == 1 && buf[0] == 1 &&
+	    client->fbsc_tls_state == FBS_TLS_NEGOTIATING;
+	if (pkg_send(FBSERV_MSG_FBTLS, enable ? &supported : &unsupported, 1, pcp) != 1)
+	    enable = 0;
+	if (enable)
+	    client->fbsc_tls_state = FBS_TLS_HANDSHAKING;
+	else
+	    client->fbsc_pending_drop = 1;
     }
     free(buf);
 }
@@ -147,7 +155,7 @@ fbserv_pkg_switch_init(struct pkg_switch *pswitch,
 	FBSERV_MSG_FBSETCURSOR + FBSERV_MSG_NORETURN,
 	FBSERV_HANDLER(handlers, setcursor), "Set Cursor Shape");
     fbserv_pkg_switch_set(&pswitch[31], FBSERV_MSG_FBTLS,
-	fbserv_pkg_refuse_tls, "TLS Capability");
+	fbserv_pkg_handle_tls, "TLS Capability");
     fbserv_pkg_switch_set(&pswitch[32], 0, NULL, NULL);
 
     return BRLCAD_OK;
