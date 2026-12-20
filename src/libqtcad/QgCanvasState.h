@@ -1240,10 +1240,31 @@ qgcanvas_render_obol_pending(QgCanvasState &s, QOpenGLWidget *widget,
 	s.presentation_fbo_has_completed_frame = false;
 	QOpenGLFramebufferObjectFormat format;
 	format.setAttachment(QOpenGLFramebufferObject::CombinedDepthStencil);
-	format.setSamples(0);
+	int requestedSamples = s.software_backend ? 0 : 4;
+	if (!s.software_backend) {
+	    const char *msaaOverride = std::getenv("QGED_MSAA_SAMPLES");
+	    if (msaaOverride && msaaOverride[0]) {
+		char *end = NULL;
+		const long parsed = std::strtol(msaaOverride, &end, 10);
+		if (end && end[0] == '\0' && parsed >= 0 && parsed <= 16)
+		    requestedSamples = static_cast<int>(parsed);
+	    }
+	}
+	format.setSamples(requestedSamples);
 	s.presentation_fbo = new QOpenGLFramebufferObject(renderSize, format);
 	s.presentation_staging_fbo =
 	    new QOpenGLFramebufferObject(renderSize, format);
+	if (requestedSamples > 0 &&
+	    (!s.presentation_fbo->isValid() ||
+	     !s.presentation_staging_fbo->isValid())) {
+	    delete s.presentation_fbo;
+	    delete s.presentation_staging_fbo;
+	    format.setSamples(0);
+	    s.presentation_fbo =
+		new QOpenGLFramebufferObject(renderSize, format);
+	    s.presentation_staging_fbo =
+		new QOpenGLFramebufferObject(renderSize, format);
+	}
     }
     if (!s.presentation_fbo || !s.presentation_fbo->isValid() ||
 	!s.presentation_staging_fbo ||
