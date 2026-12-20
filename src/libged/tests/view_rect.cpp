@@ -60,7 +60,7 @@ main(int argc, char **argv)
     if (run(&session, 5, canvas) != BRLCAD_OK ||
 	run(&session, 5, pos) != BRLCAD_OK ||
 	run(&session, 5, dim) != BRLCAD_OK ||
-	bv_interactive_rect_state_get(&rect, view) != 0 ||
+	!bv_interactive_rect_state_get(&rect, view) ||
 	rect.pos[X] != 160 || rect.pos[Y] != 120 ||
 	rect.dim[X] != 320 || rect.dim[Y] != 240 ||
 	!EQUAL(rect.x, -0.5) || !EQUAL(rect.y, -0.375) ||
@@ -76,7 +76,7 @@ main(int argc, char **argv)
     const char *height[] = {"view", "rect", "height", "0.25"};
     if (run(&session, 4, x) != BRLCAD_OK || run(&session, 4, y) != BRLCAD_OK ||
 	run(&session, 4, width) != BRLCAD_OK || run(&session, 4, height) != BRLCAD_OK ||
-	bv_interactive_rect_state_get(&rect, view) != 0 ||
+	!bv_interactive_rect_state_get(&rect, view) ||
 	rect.pos[X] != 400 || rect.pos[Y] != 160 ||
 	rect.dim[X] != 160 || rect.dim[Y] != 80) {
 	bu_log("view-to-pixel rectangle synchronization failed: %s\n",
@@ -87,9 +87,9 @@ main(int argc, char **argv)
     const char *irect[] = {"view", "faceplate", "irect", "1"};
     const char *legacy[] = {"rect", "lstyle", "dashed"};
     if (run(&session, 4, irect) != BRLCAD_OK ||
-	bv_interactive_rect_state_get(&rect, view) != 0 || !rect.draw ||
+	!bv_interactive_rect_state_get(&rect, view) || !rect.draw ||
 	run(&session, 3, legacy) != BRLCAD_OK ||
-	bv_interactive_rect_state_get(&rect, view) != 0 || !rect.line_style) {
+	!bv_interactive_rect_state_get(&rect, view) || !rect.line_style) {
 	bu_log("rectangle compatibility adapter failed: %s\n",
 	    bu_vls_cstr(session.ged_result_str));
 	result = 1;
