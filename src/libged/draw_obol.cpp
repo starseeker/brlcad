@@ -10266,6 +10266,10 @@ ged_obol_source_preparation_progress(
 {
     if (!job)
 	return;
+    const int jobState = job->stateValue();
+    const bool jobActive =
+	jobState == ged_obol_deferred_realization_job::PENDING ||
+	jobState == ged_obol_deferred_realization_job::RUNNING;
     for (const std::unique_ptr<ged_obol_deferred_realization_item> &item :
 	 job->items) {
 	if (!item || !item->stream)
@@ -10273,8 +10277,15 @@ ged_obol_source_preparation_progress(
 	size_t itemCompleted = 0;
 	size_t itemTotal = 0;
 	item->stream->getPreparationWorkCount(itemCompleted, itemTotal);
-	const uint64_t completedValue = static_cast<uint64_t>(itemCompleted);
-	const uint64_t totalValue = static_cast<uint64_t>(itemTotal);
+	uint64_t completedValue = static_cast<uint64_t>(itemCompleted);
+	uint64_t totalValue = static_cast<uint64_t>(itemTotal);
+	/* Queued items that have not published their leaf denominator yet
+	 * still represent pending work; reserve one unit so the HUD does not
+	 * report N/N complete while remaining targets are still queued. */
+	if (totalValue == 0 && jobActive && !item->stream->isCancelled()) {
+	    completedValue = 0;
+	    totalValue = 1;
+	}
 	completed = completedValue > UINT64_MAX - completed ? UINT64_MAX :
 	    completed + completedValue;
 	total = totalValue > UINT64_MAX - total ? UINT64_MAX :
