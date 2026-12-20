@@ -322,6 +322,13 @@ struct fbserv_listener {
     struct pkg_listener *fbsl_listener; /**< @brief TCP listener (NULL when using IPC or Tcl channel) */
 };
 
+enum fbs_tls_state {
+    FBS_TLS_PLAIN = 0,
+    FBS_TLS_NEGOTIATING,
+    FBS_TLS_HANDSHAKING,
+    FBS_TLS_READY
+};
+
 struct fbserv_client {
     int fbsc_fd;                        /**< @brief socket to send data down */
     void *fbsc_chan;                    /**< @brief platform/toolkit specific channel */
@@ -331,6 +338,9 @@ struct fbserv_client {
     int fbsc_auth_ok;                   /**< @brief !0 = client has sent a valid MSG_FBAUTH */
     int fbsc_pending_drop;              /**< @brief !0 = drop this client after pkg_process() returns */
     int fbsc_is_ipc;                    /**< @brief !0 = client is connected via IPC (not TCP) */
+    enum fbs_tls_state fbsc_tls_state;
+    int64_t fbsc_tls_deadline;
+    void *fbsc_tls_handler;             /**< @brief toolkit-specific handshake timer */
 };
 
 struct fbserv_obj {
@@ -357,6 +367,8 @@ struct fbserv_obj {
     char fbs_auth_token[FBSERV_AUTH_TOKEN_LEN + 1]; /**< @brief session token; empty = no auth required */
     int fbs_require_auth;     /**< @brief !0 = reject clients that don't send MSG_FBAUTH */
     void *fbs_tls_ctx;        /**< @brief opaque SSL_CTX* for TLS; NULL = no TLS */
+    void *fbs_pkg_tls_ctx;    /**< @brief opaque pkg_tls_ctx_t* for framed MSG_FBTLS */
+    char fbs_tls_fingerprint[FBSERV_AUTH_TOKEN_LEN + 1];
     int fbs_network_policy;   /**< @brief enum fbserv_network_policy */
 };
 
@@ -565,6 +577,18 @@ IMGSTREAM_EXPORT void fbs_tls_server_context_destroy(void *ctx);
 /** Write the server certificate's lowercase SHA-256 fingerprint. */
 IMGSTREAM_EXPORT int fbs_tls_server_sha256(void *ctx,
 	char fingerprint[FBSERV_AUTH_TOKEN_LEN + 1]);
+/** Enable pinned TLS for subsequent TCP clients via MSG_FBTLS. */
+IMGSTREAM_EXPORT int fbs_tls_enable(struct fbserv_obj *fbsp,
+	const char *certfile, const char *keyfile);
+/** Disable framed TLS and release the server identity. */
+IMGSTREAM_EXPORT void fbs_tls_disable(struct fbserv_obj *fbsp);
+/** Return the active server public-key fingerprint, or NULL. */
+IMGSTREAM_EXPORT const char *fbs_tls_fingerprint(const struct fbserv_obj *fbsp);
+/** Advance one client's non-blocking TLS handshake. */
+IMGSTREAM_EXPORT int fbs_client_tls_step(struct fbserv_obj *fbsp, int client_id);
+/** Return non-zero when application protocol messages may be processed. */
+IMGSTREAM_EXPORT int fbs_client_transport_ready(const struct fbserv_obj *fbsp,
+	int client_id);
 IMGSTREAM_EXPORT int fbs_set_network_policy(struct fbserv_obj *fbsp,
 	enum fbserv_network_policy policy);
 IMGSTREAM_EXPORT enum fbserv_network_policy fbs_network_policy(
