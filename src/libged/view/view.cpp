@@ -1022,8 +1022,8 @@ _view_exec_subcommand(void *data)
     return BRLCAD_ERROR;
 }
 
-int
-ged_view_core(struct ged *gedp, int argc, const char *argv[])
+static int
+view_dispatch(struct ged *gedp, int argc, const char *argv[])
 {
     int help = 0;
     struct _ged_view_info gd;
@@ -1034,15 +1034,10 @@ ged_view_core(struct ged *gedp, int argc, const char *argv[])
     gd.gobj_dbpath = NULL;
     gd.verbosity = 0;
 
-    // Sanity
-    if (UNLIKELY(!gedp || !argc || !argv)) {
-	return BRLCAD_ERROR;
-    }
-
     /* initialize result */
     bu_vls_trunc(gedp->ged_result_str, 0);
 
-    // We know we're the dm command - start processing args
+    // Skip the command name before parsing its options.
     argc--; argv++;
 
     // See if we have any high level options set
@@ -1055,37 +1050,22 @@ ged_view_core(struct ged *gedp, int argc, const char *argv[])
 
     gd.gopts = d;
 
-    // High level options are only defined prior to the subcommand
-    int cmd_pos = -1;
-    for (int i = 0; i < argc; i++) {
-	if (BU_STR_EQUAL(argv[i], "qvrot") ||
-	    bu_cmd_valid(_view_cmds, argv[i]) == BRLCAD_OK ||
-	    _ged_cmd_namespace_has_child("view", argv[i])) {
-	    cmd_pos = i;
-	    break;
-	}
-    }
-
-    // Clear out any high level opts prior to subcommand
-    int acnt = (cmd_pos >= 0) ? cmd_pos : argc;
-    int ac_ret = bu_opt_parse(NULL, acnt, argv, d);
-    if (ac_ret) {
+    argc = bu_opt_parse_leading(NULL, argc, argv, d);
+    int cmd_pos = (argc > 0 &&
+	(BU_STR_EQUAL(argv[0], "qvrot") ||
+	 bu_cmd_valid(_view_cmds, argv[0]) == BRLCAD_OK ||
+	 _ged_cmd_namespace_has_child("view", argv[0]))) ? 0 : -1;
+    if (argc < 0 || (argc > 0 && cmd_pos < 0)) {
 	help = 1;
-    } else {
-	for (int i = 0; i < acnt; i++) {
-	    argc--; argv++;
-	}
     }
 
     if (help) {
 	if (cmd_pos >= 0) {
-	    argc = argc - cmd_pos;
-	    argv = &argv[cmd_pos];
 	    _ged_subcmd_help(gedp, (struct bu_opt_desc *)d, (const struct bu_cmdtab *)_view_cmds, "view", "[options] subcommand [args]", &gd, argc, argv);
 	} else {
 	    _ged_subcmd_help(gedp, (struct bu_opt_desc *)d, (const struct bu_cmdtab *)_view_cmds, "view", "[options] subcommand [args]", &gd, 0, NULL);
+	    _ged_cmd_namespace_help(gedp, "view", _view_cmds);
 	}
-	_ged_cmd_namespace_help(gedp, "view", _view_cmds);
 	bu_vls_free(&vname);
 	return BRLCAD_OK;
     }
@@ -1112,6 +1092,21 @@ ged_view_core(struct ged *gedp, int argc, const char *argv[])
 	ged_exec_owner_invoke(gedp, _view_exec_subcommand, &context) :
 	_view_exec_subcommand(&context);
     bu_vls_free(&vname);
+    return ret;
+}
+
+int
+ged_view_core(struct ged *gedp, int argc, const char *argv[])
+{
+    if (UNLIKELY(!gedp || argc <= 0 || !argv))
+	return BRLCAD_ERROR;
+
+    /* View callers reuse their argument arrays. Keep parser permutations
+     * local to this invocation, including those made by subcommands. */
+    const char **args = (const char **)bu_calloc((size_t)argc + 1, sizeof(*args), "view arguments");
+    memcpy(args, argv, (size_t)argc * sizeof(*args));
+    int ret = view_dispatch(gedp, argc, args);
+    bu_free((void *)args, "view arguments");
     return ret;
 }
 
