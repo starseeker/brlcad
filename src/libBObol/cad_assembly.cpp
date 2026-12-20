@@ -53,6 +53,11 @@ public:
 	    static constexpr float kShadedEdgeColorScale = 0.22f;
 	    view.shadedEdgeColorScale = kShadedEdgeColorScale;
 	}
+	if (drawMode == Obol::CadDrawMode::Shaded ||
+	    drawMode == Obol::CadDrawMode::ShadedWithEdges) {
+	    static constexpr float kCadSpecularShininess = 32.0f;
+	    view.specularShininess = kCadSpecularShininess;
+	}
 	SoCADViewStateElement::set(this->state, view);
     }
 
