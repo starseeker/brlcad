@@ -196,15 +196,22 @@ source_realization_request_working_set_bytes(
     db_free_full_path(&fullPath);
     if (!dp)
 	return SOURCE_REALIZATION_UNKNOWN_WORKING_SET_BYTES;
-    /* Serialized BoT coverage has its own bounded scan/detail admission,
-     * just like a combination's leaf census.  Reserve the complete source
-     * allowance so directory setup runs alone, without charging a full
-     * primitive import which this route expressly forbids. */
-    if (combination || (request.stream &&
+    /* Serialized BoT coverage has its own bounded scan/detail admission and
+     * reserves the complete source allowance so giant BoT directory setup runs
+     * alone.  Combination leaf censuses use a bounded per-root reservation so
+     * independent and warm-cached subtrees can realize concurrently without
+     * blocking behind one slow cold subtree. */
+    if (request.stream &&
 	bobol_database_source_uses_serialized_bot_coverage(
-	    request.source, request.snapshotSourceDatabase)))
+	    request.source, request.snapshotSourceDatabase))
 	return capacityLimit && capacityLimit != SIZE_MAX ? capacityLimit :
 	    SOURCE_REALIZATION_UNKNOWN_WORKING_SET_BYTES;
+    if (combination) {
+	if (capacityLimit && capacityLimit != SIZE_MAX)
+	    return std::min(capacityLimit,
+		SOURCE_REALIZATION_UNKNOWN_WORKING_SET_BYTES);
+	return SOURCE_REALIZATION_UNKNOWN_WORKING_SET_BYTES;
+    }
     return source_realization_leaf_working_set_bytes(
 	request.snapshotSourceDatabase, dp);
 }
