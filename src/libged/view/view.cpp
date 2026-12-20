@@ -901,6 +901,7 @@ const struct bu_cmdtab _view_cmds[] = {
     { "feature",    _view_cmd_feature},
     { "polygon",    _view_cmd_polygon},
     { "quat",       _view_cmd_quat},
+    { "rect",       _view_cmd_rect},
     { "save",       _view_cmd_save},
     { "saveview",   _view_cmd_save},
     { "shading",    _view_cmd_shading},
