@@ -655,7 +655,23 @@ qg_factory_capture(void *instance, unsigned char **pixels, size_t *size,
 	return 0;
 
     QImage image;
-    host->canvas()->get_obol_viewport_image(image);
+    QObject *canvasObj = host->canvas()->asQObject();
+    if (canvasObj && QThread::currentThread() != canvasObj->thread()) {
+	/* Screengrab and other GED commands may run on a worker thread while
+	 * the GUI event loop spins; marshal offscreen GL capture onto the
+	 * canvas's owning GUI thread so Qt OpenGL contexts keep valid thread
+	 * affinity across subsequent captures and widget teardown. */
+	if (!QMetaObject::invokeMethod(
+		canvasObj,
+		[host, &image]() {
+		    if (host->canvas())
+			host->canvas()->get_obol_viewport_image(image);
+		},
+		Qt::BlockingQueuedConnection))
+	    return 0;
+    } else {
+	host->canvas()->get_obol_viewport_image(image);
+    }
     if (image.isNull())
 	return 0;
     image = image.convertToFormat(QImage::Format_RGBA8888);
