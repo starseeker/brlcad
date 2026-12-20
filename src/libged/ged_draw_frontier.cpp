@@ -466,23 +466,32 @@ frontier_reconcile_database_paths(struct ged *gedp, frontier_root &root)
 
 
 static bool
-frontier_appearance_equal(
+frontier_appearance_structural_equal(
     const struct ged_draw_appearance_settings &left,
     const struct ged_draw_appearance_settings &right)
 {
     return left.draw_mode == right.draw_mode &&
+	left.draw_solid_lines_only == right.draw_solid_lines_only &&
+	left.draw_non_subtract_only == right.draw_non_subtract_only &&
+	left.mixed_modes == right.mixed_modes &&
+	left.strict_fallback == right.strict_fallback &&
+	left.defer_leaf_expansion == right.defer_leaf_expansion;
+}
+
+
+static bool
+frontier_appearance_equal(
+    const struct ged_draw_appearance_settings &left,
+    const struct ged_draw_appearance_settings &right)
+{
+    return frontier_appearance_structural_equal(left, right) &&
 	std::fabs(left.transparency - right.transparency) <= 1.0e-12 &&
 	left.color_override == right.color_override &&
 	(!left.color_override ||
 	 (left.color[0] == right.color[0] &&
 	  left.color[1] == right.color[1] &&
 	  left.color[2] == right.color[2])) &&
-	left.s_line_width == right.s_line_width &&
-	left.draw_solid_lines_only == right.draw_solid_lines_only &&
-	left.draw_non_subtract_only == right.draw_non_subtract_only &&
-	left.mixed_modes == right.mixed_modes &&
-	left.strict_fallback == right.strict_fallback &&
-	left.defer_leaf_expansion == right.defer_leaf_expansion;
+	left.s_line_width == right.s_line_width;
 }
 
 
@@ -1418,7 +1427,8 @@ ged_draw_frontier_absorb_draw(
     std::vector<frontier_root> roots =
 	current_roots(gedp, txn->view, mode);
     std::vector<bool> changed(roots.size(), false);
-    std::vector<bool> backend_refresh(roots.size(), false);
+    std::vector<bool> structural_refresh(roots.size(), false);
+    std::vector<bool> presentation_refresh(roots.size(), false);
     std::vector<bool> added(roots.size(), false);
     frontier_state *state = state_get(gedp, true);
     if (!state)
@@ -1440,9 +1450,14 @@ ged_draw_frontier_absorb_draw(
 	if (owner != roots.size() && roots[owner].ids == target) {
 	    if (!frontier_appearance_equal(roots[owner].appearance,
 		    appearance)) {
+		const bool structural = !frontier_appearance_structural_equal(
+		    roots[owner].appearance, appearance);
 		roots[owner].appearance = appearance;
 		changed[owner] = true;
-		backend_refresh[owner] = true;
+		if (structural)
+		    structural_refresh[owner] = true;
+		else
+		    presentation_refresh[owner] = true;
 	    }
 	    continue;
 	}
@@ -1459,7 +1474,8 @@ ged_draw_frontier_absorb_draw(
 	    root.appearance = appearance;
 	    roots.push_back(root);
 	    changed.push_back(false);
-	    backend_refresh.push_back(false);
+	    structural_refresh.push_back(false);
+	    presentation_refresh.push_back(false);
 	    added.push_back(true);
 	    new_roots++;
 	    continue;
@@ -1470,7 +1486,8 @@ ged_draw_frontier_absorb_draw(
     }
 
     int changed_roots = 0;
-    int refresh_roots = 0;
+    int structural_refresh_roots = 0;
+    int presentation_refresh_roots = 0;
     for (size_t i = 0; i < roots.size(); i++) {
 	if (added[i]) {
 	    state->roots.push_back(roots[i]);
@@ -1481,17 +1498,19 @@ ged_draw_frontier_absorb_draw(
 	if (retained_root_apply(gedp, roots[i]) < 0)
 	    return -1;
 	changed_roots++;
-	if (backend_refresh[i])
-	    refresh_roots++;
+	if (structural_refresh[i])
+	    structural_refresh_roots++;
+	else if (presentation_refresh[i])
+	    presentation_refresh_roots++;
     }
-    if (result && changed_roots && !new_roots && !refresh_roots) {
+    if (result && changed_roots && !new_roots && !structural_refresh_roots) {
 	result->affected_groups +=
 	    static_cast<int>(requested_paths.size());
 	result->affected_shapes +=
 	    static_cast<int>(requested_paths.size());
 	result->presentation_only = 1;
     }
-    return (new_roots || refresh_roots) ? 0 :
+    return (new_roots || structural_refresh_roots || presentation_refresh_roots) ? 0 :
 	static_cast<int>(requested_paths.size());
 }
 

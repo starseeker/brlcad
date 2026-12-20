@@ -3287,6 +3287,126 @@ ged_obol_apply_visibility_transaction(
 }
 
 static int
+ged_obol_try_apply_draw_appearance_in_place(
+    const std::vector<std::string> &paths,
+    struct ged_view_context *view_ctx,
+    int draw_mode,
+    int remove_draw_mode,
+    uint32_t source_revision,
+    const struct ged_draw_appearance_settings *appearance,
+    const struct ged_scene_reducer_result *result,
+    BObolSceneController *scene)
+{
+    if (!scene || !appearance || paths.empty() || !result ||
+	!result->presentation_only)
+	return 0;
+
+    const float next_transparency =
+	ged_obol_transparency_from_appearance_opacity(appearance->transparency);
+    const SbColor next_color = ged_obol_color_from_rgb(appearance->color);
+    const SbBool next_color_override = appearance->color_override ? TRUE : FALSE;
+
+    std::vector<bool> path_matched(paths.size(), false);
+    BObolScenePresentationTransaction publication;
+
+    for (int i = 0; i < scene->getDatabaseSourceCount(); ++i) {
+	BObolDatabaseSourceSummary summary;
+	if (!scene->getDatabaseSourceSummary(i, summary) || !summary.valid ||
+	    !ged_obol_database_source_instance_in_scope(summary, view_ctx))
+	    continue;
+
+	const char *source_path = summary.path.getString();
+	const std::string owner_group_path =
+	    ged_obol_database_source_owner_group_path_from_summary(summary);
+	bool matches_any = false;
+	for (size_t p = 0; p < paths.size(); ++p) {
+	    if (ged_obol_transaction_path_matches(source_path, paths[p].c_str(),
+		    GED_SCENE_PATH_MATCH_SUBTREE) ||
+		(!owner_group_path.empty() &&
+		 ged_obol_transaction_path_matches(owner_group_path.c_str(),
+		     paths[p].c_str(), GED_SCENE_PATH_MATCH_SUBTREE))) {
+		matches_any = true;
+		break;
+	    }
+	}
+	if (!matches_any)
+	    continue;
+
+	if (!ged_obol_database_source_summary_matches_mode(summary, draw_mode)) {
+	    if (remove_draw_mode < 0)
+		return 0;
+	    continue;
+	}
+	if (source_revision != 0 && summary.sourceRevision != source_revision)
+	    return 0;
+
+	BObolSceneSourcePresentationTarget target;
+	target.sourceInstanceKey = summary.instanceKey.getLength() ?
+	    summary.instanceKey : summary.path;
+	target.presentation.sourceDisplay.transparencyValid = TRUE;
+	target.presentation.sourceDisplay.transparency = next_transparency;
+	target.presentation.sourceDisplay.lineWidthValid = TRUE;
+	target.presentation.sourceDisplay.lineWidth = appearance->s_line_width;
+	target.presentation.sourceDisplay.colorOverrideValid = TRUE;
+	target.presentation.sourceDisplay.colorOverride = next_color_override;
+	if (next_color_override) {
+	    target.presentation.sourceDisplay.colorValid = TRUE;
+	    target.presentation.sourceDisplay.color = next_color;
+	}
+	for (size_t p = 0; p < paths.size(); ++p) {
+	    if (ged_obol_transaction_path_matches(source_path, paths[p].c_str(),
+		    GED_SCENE_PATH_MATCH_SUBTREE) ||
+		(!owner_group_path.empty() &&
+		 ged_obol_transaction_path_matches(owner_group_path.c_str(),
+		     paths[p].c_str(), GED_SCENE_PATH_MATCH_SUBTREE))) {
+		path_matched[p] = true;
+		BObolCompactPresentationPatch compact;
+		compact.path = paths[p].c_str();
+		compact.match = BOBOL_COMPACT_PATH_SUBTREE;
+		compact.transparencyValid = TRUE;
+		compact.transparency = next_transparency;
+		target.presentation.compactOverrides.push_back(std::move(compact));
+	    }
+	}
+	publication.sources.push_back(std::move(target));
+    }
+
+    if (publication.sources.empty() ||
+	std::any_of(path_matched.begin(), path_matched.end(),
+	    [](bool matched) { return !matched; }))
+	return 0;
+
+    for (int i = 0; i < scene->getSceneTreeSummaryCount(); ++i) {
+	BObolSceneTreeSummary summary;
+	if (!scene->getSceneTreeSummary(i, summary) || !summary.valid ||
+	    summary.nodeKind != BObolSceneTreeSummary::NODE_GROUP ||
+	    summary.path.getLength() == 0 ||
+	    BU_STR_EQUAL(summary.path.getString(), "/"))
+	    continue;
+	if (std::none_of(paths.begin(), paths.end(), [&](const std::string &path) {
+	    return ged_obol_transaction_path_matches(summary.path.getString(),
+		path.c_str(), GED_SCENE_PATH_MATCH_SUBTREE);
+	}))
+	    continue;
+	BObolSceneGroupPresentationTarget target;
+	target.groupPath = summary.path;
+	target.display.transparencyValid = TRUE;
+	target.display.transparency = next_transparency;
+	target.display.lineWidthValid = TRUE;
+	target.display.lineWidth = appearance->s_line_width;
+	target.display.colorOverrideValid = TRUE;
+	target.display.colorOverride = next_color_override;
+	if (next_color_override) {
+	    target.display.colorValid = TRUE;
+	    target.display.color = next_color;
+	}
+	publication.groups.push_back(std::move(target));
+    }
+
+    return scene->applyPresentationTransaction(publication) >= 0 ? 1 : 0;
+}
+
+static int
 ged_obol_apply_transparency_transaction(
     const struct ged_scene_reducer_request *txn,
     const struct ged_scene_reducer_result *result,
@@ -11548,6 +11668,12 @@ ged_draw_obol_scene_sync_transaction(
 			txn->appearance);
 	    const int remove_draw_mode =
 		(appearance && !appearance->mixed_modes) ? -1 : draw_mode;
+	    if (ged_obol_try_apply_draw_appearance_in_place(paths, view_ctx,
+		    draw_mode, remove_draw_mode, source_revision, appearance,
+		    result, scene)) {
+		changed = 1;
+		break;
+	    }
 	    if (ged_obol_transaction_defer_leaf_expansion(txn)) {
 		if (!paths.empty() &&
 		    ged_obol_remove_paths(paths, view_ctx, scene,
