@@ -218,6 +218,10 @@ ged_labelface_core(struct ged *gedp, int argc, const char *argv[])
     lfd.f_list = &f_list;
 
     BObolViewController *endpoint = ged_bobol_view_controller(view_ctx);
+    if (!endpoint) {
+	(void)ged_draw_obol_scene_controller_ensure_owned(gedp, 1);
+	endpoint = ged_bobol_shared_view_controller(gedp);
+    }
     if (!endpoint || !endpoint->getViewport() ||
 	!endpoint->getViewport()->getRoot()) {
 	rt_db_free_internal(&internal);
@@ -261,6 +265,7 @@ ged_labelface_core(struct ged *gedp, int argc, const char *argv[])
 
     (void)bv_context_refresh_request(ged_view_context_bv(view_ctx),
 	GED_VIEW_REFRESH_DRAW);
+    ged_refresh_cb(gedp);
     rt_db_free_internal(&internal);
     return BRLCAD_OK;
 }

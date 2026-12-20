@@ -60,7 +60,7 @@ if(BUILD_TESTING AND TARGET libdm)
     "${_ged_dm_environment};BRLCAD_NO_PLUGIN_SCAN=1;GED_NO_PLUGIN_SCAN=0")
 endif()
 
-if(LIBGED_STATIC_CORE AND TARGET libdm)
+if(LIBGED_STATIC_CORE)
   brlcad_addexec(ged_test_labels labels.cpp "libged;libwdb;libnmg" TEST)
   brlcad_add_test(NAME ged_labels COMMAND ged_test_labels)
   if(TARGET ged_test_labels)
