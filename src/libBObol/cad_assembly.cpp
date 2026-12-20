@@ -50,7 +50,7 @@ public:
 	view.drawMode = drawMode;
 	view.pickMode = pickMode;
 	if (drawMode == Obol::CadDrawMode::ShadedWithEdges) {
-	    static constexpr float kShadedEdgeColorScale = 0.22f;
+	    static constexpr float kShadedEdgeColorScale = 0.12f;
 	    view.shadedEdgeColorScale = kShadedEdgeColorScale;
 	}
 	if (drawMode == Obol::CadDrawMode::Shaded ||
