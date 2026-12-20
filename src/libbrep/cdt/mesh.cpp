@@ -1050,7 +1050,7 @@ cpolygon_t::self_intersecting()
 		(b < 0 || NEAR_ZERO(b, ON_ZERO_TOLERANCE) || b > 1 || NEAR_ZERO(1-b, ON_ZERO_TOLERANCE))) {
 		continue;
 	    }
-	    self_isect = true;
+	    return true;
 	}
     }
 
@@ -1103,29 +1103,27 @@ cpolygon_t::closed()
     return true;
 }
 
-long
-cpolygon_t::bg_polygon(point2d_t **ppnts)
+static long
+cpolygon_walk_bg_polygon(const cpolygon_t &polygon, point2d_t **ppnts)
 {
-    if (!closed()) return -1;
-
-    point2d_t *polypnts = (point2d_t *)bu_calloc(poly.size()+1, sizeof(point2d_t), "polyline");
+    point2d_t *polypnts = (point2d_t *)bu_calloc(polygon.poly.size()+1, sizeof(point2d_t), "polyline");
 
     long pind = 0;
 
-    cpolyedge_t *pe = (*poly.begin());
+    cpolyedge_t *pe = (*polygon.poly.begin());
     cpolyedge_t *first = pe;
     cpolyedge_t *next = pe->next;
 
-    V2SET(polypnts[pind], pnts_2d[pe->v2d[0]].first, pnts_2d[pe->v2d[0]].second);
+    V2SET(polypnts[pind], polygon.pnts_2d[pe->v2d[0]].first, polygon.pnts_2d[pe->v2d[0]].second);
     pind++;
-    V2SET(polypnts[pind], pnts_2d[pe->v2d[1]].first, pnts_2d[pe->v2d[1]].second);
+    V2SET(polypnts[pind], polygon.pnts_2d[pe->v2d[1]].first, polygon.pnts_2d[pe->v2d[1]].second);
 
     // Walk the loop
     while (first != next) {
 	pind++;
-	V2SET(polypnts[pind], pnts_2d[next->v2d[1]].first, pnts_2d[next->v2d[1]].second);
+	V2SET(polypnts[pind], polygon.pnts_2d[next->v2d[1]].first, polygon.pnts_2d[next->v2d[1]].second);
 	next = next->next;
-	if ((size_t)pind > poly.size()+1) {
+	if ((size_t)pind > polygon.poly.size()+1) {
 	    std::cout << "\nERROR infinite loop\n";
 	    bu_free(polypnts, "free polypnts");
 	    return -1;
@@ -1135,6 +1133,13 @@ cpolygon_t::bg_polygon(point2d_t **ppnts)
     (*ppnts) = polypnts;
 
     return pind;
+}
+
+long
+cpolygon_t::bg_polygon(point2d_t **ppnts)
+{
+    if (!closed()) return -1;
+    return cpolygon_walk_bg_polygon(*this, ppnts);
 }
 
 bool
@@ -1149,7 +1154,7 @@ cpolygon_t::point_in_polygon(long v, bool flip)
     }
 
     point2d_t *polypnts = NULL;
-    long pind = bg_polygon(&polypnts);
+    long pind = cpolygon_walk_bg_polygon(*this, &polypnts);
     if (pind < 0) return false;
 
 #if 0
@@ -1748,13 +1753,32 @@ cpolygon_t::update_uncontained()
 
     if (!uncontained.size()) return false;
 
+    /* Walk the closed polygon once and reuse the vertex loop across all
+     * uncontained candidates instead of re-running closed()/self_intersecting()
+     * for every vertex. */
+    point2d_t *polypnts = NULL;
+    const long pind = cpolygon_walk_bg_polygon(*this, &polypnts);
+    if (pind < 0 || !polypnts) return true;
+
+    cpolyedge_t *pe = (*poly.begin());
     std::set<long> mvpnts;
 
     for (u_it = uncontained.begin(); u_it != uncontained.end(); u_it++) {
-	if (point_in_polygon(*u_it, false)) {
-	    mvpnts.insert(*u_it);
+	const long v = *u_it;
+	if (v == -1)
+	    continue;
+	if (v == pe->v2d[0] || v == pe->v2d[1]) {
+	    mvpnts.insert(v);
+	    continue;
+	}
+	point2d_t test_pnt;
+	V2SET(test_pnt, pnts_2d[v].first, pnts_2d[v].second);
+	if (bg_pnt_in_polygon(pind, (const point2d_t *)polypnts,
+		(const point2d_t *)&test_pnt)) {
+	    mvpnts.insert(v);
 	}
     }
+    bu_free(polypnts, "polyline");
     for (u_it = mvpnts.begin(); u_it != mvpnts.end(); u_it++) {
 	uncontained.erase(*u_it);
 	interior_points.insert(*u_it);
@@ -8297,6 +8321,20 @@ cdt_mesh_t::refine_problem_triangles(
 	    metric_scale[direction] = surface_size[direction] /
 		domain_length;
     }
+    /* Index tris_2d by canonical model-triangle key once instead of linearly
+     * scanning tris_2d for every target triangle.  Ambiguous keys map to NULL,
+     * matching native_triangle(). */
+    std::map<std::array<long, 3>, const chart_triangle_t *> native_by_key;
+    for (const chart_triangle_t &native : tris_2d) {
+	triangle_t mapped_native;
+	if (!map_native_triangle(native, mapped_native))
+	    continue;
+	const auto key = chart_triangle_key(mapped_native);
+	auto inserted_entry = native_by_key.emplace(key, &native);
+	if (!inserted_entry.second)
+	    inserted_entry.first->second = NULL;
+    }
+
     size_t inserted = 0;
 
     for (const triangle_t &triangle : targets) {
@@ -8304,7 +8342,9 @@ cdt_mesh_t::refine_problem_triangles(
 	    break;
 	ON_2dPoint uv[3];
 	bool mapped = true;
-	const chart_triangle_t *source_triangle = native_triangle(triangle);
+	const auto native_it = native_by_key.find(chart_triangle_key(triangle));
+	const chart_triangle_t *source_triangle =
+	    native_it == native_by_key.end() ? NULL : native_it->second;
 	const bool have_native_triangle = source_triangle != NULL;
 	if (!have_native_triangle && !m_face_charts.empty())
 	    continue;
