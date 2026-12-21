@@ -15876,6 +15876,36 @@ compact_stream_publish_parallel_coverage(
 		    if (asset.ready && !stream->isCancelled() &&
 			stream->retainStagedSource(staged))
 			asset.sourceMeshRequest.stagedSource = staged;
+		} else if (!stream->isCancelled()) {
+		    /* BREP CDT tessellation can fail on degenerate NURBS trims.
+		     * Fall back to the BREP's native wireframe as a terminal
+		     * representation instead of leaving the asset uncertified,
+		     * which would invalidate the entire compact stream and
+		     * force a serial hierarchy walk repeating the failing CDT. */
+		    Obol::PartGeometryBuilder wireGeometry;
+		    int generated =
+			cad_progressive_wire_part_geometry_from_provider(
+			    &intern, source, wireGeometry);
+		    if (generated <= 0 || !wireGeometry.wire) {
+			wireGeometry = Obol::PartGeometryBuilder();
+			std::lock_guard<std::mutex> guard(
+			    collect.primitiveGeometryMutex);
+			generated = cad_wire_part_geometry_from_plot_internal(
+			    &intern, source, wireGeometry);
+		    }
+		    if (generated > 0 && wireGeometry.wire) {
+			asset.realizedSourceType = "brep";
+			asset.realizedGeometryKind = "wire";
+			asset.vertexCount =
+			    wireGeometry.wire->segmentCount() * 2;
+			asset.faceCount = 0;
+			asset.proxyGeometryTransform = SbMatrix::identity();
+			asset.geometry = bobol_cad_build_geometry(
+			    std::move(wireGeometry), "BREP wire fallback");
+			asset.ready = asset.geometry ? true : false;
+			asset.sourceMeshReady = false;
+			asset.lodEligible = false;
+		    }
 		}
 	    } else if (intern.idb_ptr) {
 		/* Ordinary analytic geometry is terminal at the compact-source
