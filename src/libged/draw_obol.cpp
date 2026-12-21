@@ -9814,6 +9814,17 @@ ged_obol_publish_deferred_realization(
 	    if (!accepted || itemScene->findDatabaseSourceInstance(instanceKey) !=
 		    accepted)
 		continue;
+	    if (ged_obol_timing_enabled()) {
+		BObolDatabaseSourceSummary acceptedSummary;
+		(void)accepted->getSummary(acceptedSummary);
+		bu_log("[obol-timing] deferred accepted: key=%s status=%d "
+		    "stale=%d compact=%d registry=%d valid=%d\n",
+		    instanceKey, acceptedSummary.realizationStatus,
+		    acceptedSummary.stale ? 1 : 0,
+		    accepted->hasCompactInstanceIndex() ? 1 : 0,
+		    accepted->isCompactOccurrenceRegistry() ? 1 : 0,
+		    acceptedSummary.valid ? 1 : 0);
+	    }
 	    /* A per-view worker can realize a synchronized scene while the
 	     * structural frontier is owned by the primary scene.  Retire matching
 	     * proxies from both; either side may be the adopted live source. */
