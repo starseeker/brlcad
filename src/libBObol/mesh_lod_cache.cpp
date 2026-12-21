@@ -2664,7 +2664,7 @@ BObolPopState::publishCoveragePreview(void)
 	(!sourceBoundsScanned && !coveragePreviewBoundsKnown) || !vertexCount)
 	return false;
     const int64_t started = bu_gettime();
-    constexpr size_t cellAxis = BOBOL_MESH_LOD_COVERAGE_PREVIEW_CELL_AXIS;
+    static constexpr size_t cellAxis = BOBOL_MESH_LOD_COVERAGE_PREVIEW_CELL_AXIS;
     constexpr size_t cellCount = BOBOL_MESH_LOD_COVERAGE_PREVIEW_CELL_COUNT;
     constexpr size_t pointsPerCell =
 	BOBOL_MESH_LOD_COVERAGE_PREVIEW_POINTS_PER_CELL;
@@ -2682,7 +2682,7 @@ BObolPopState::publishCoveragePreview(void)
 	previewMaximum[Y] - previewMinimum[Y],
 	previewMaximum[Z] - previewMinimum[Z]
     };
-    constexpr fastf_t boundRelativeTolerance = 1.0e-5;
+    static constexpr fastf_t boundRelativeTolerance = 1.0e-5;
     struct CoverageWorkerSamples {
 	std::array<uint8_t, cellCount> population = {};
 	std::vector<fastf_t> points;
@@ -2728,8 +2728,7 @@ BObolPopState::publishCoveragePreview(void)
     std::atomic<uint64_t> sampledVertexCount(0);
     const auto sampleRange = [this, previewMinimum, previewMaximum,
 	&extent, &workers, &sampledVertexCount, valuesPerCell,
-	samplesPerWorkerCell, boundRelativeTolerance, cellAxis](size_t workerIndex, size_t begin,
-	size_t end) {
+	samplesPerWorkerCell](size_t workerIndex, size_t begin, size_t end) {
 	CoverageWorkerSamples &worker = workers[workerIndex];
 	BObolPopSourceReader reader(*this, BObolPopPointAccess::Sequential);
 	size_t progressCursor = begin;

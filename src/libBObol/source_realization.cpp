@@ -381,13 +381,24 @@ source_realize_item(const std::shared_ptr<BObolSourceRealizationJobPrivate> &job
 	    static_cast<double>(bu_gettime() - realizationStarted) / 1000.0);
 
     if (source_item_cancelled(job.get(), item)) {
+	if (timing)
+	    bu_log("[obol-timing] source worker: cancelled token=%llu path=%s\n",
+		static_cast<unsigned long long>(item->clientToken),
+		source ? source->path.getValue().getString() : "");
 	item->finish(BOBOL_SOURCE_REALIZATION_CANCELLED);
 	return;
     }
     if (!success) {
+	bu_log("BObol source realization failed for token=%llu path=%s\n",
+	    static_cast<unsigned long long>(item->clientToken),
+	    source ? source->path.getValue().getString() : "");
 	source_job_fail(job, itemIndex);
 	return;
     }
+    if (timing)
+	bu_log("[obol-timing] source worker: complete token=%llu path=%s\n",
+	    static_cast<unsigned long long>(item->clientToken),
+	    source ? source->path.getValue().getString() : "");
     item->finish(BOBOL_SOURCE_REALIZATION_COMPLETE);
 }
 

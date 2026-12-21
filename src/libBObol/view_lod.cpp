@@ -763,10 +763,10 @@ bobol_lod_select_prepared_layers(
 {
     const bool traceLayers =
 	getenv("BOBOL_LOD_TRACE_PRESENTATION_LAYERS") != NULL;
-    constexpr unsigned int maximumLayerTraceCalls = 64;
+    static constexpr unsigned int maximumLayerTraceCalls = 64;
     static std::atomic<unsigned int> layerTraceCount(0);
     const auto traceLayerFailure =
-	[traceLayers, activeCut, drawMode, maximumLayerTraceCalls](const char *reason,
+	[traceLayers, activeCut, drawMode](const char *reason,
 	    uint32_t chunkId, size_t availableCount,
 	    const std::shared_ptr<const Obol::PartGeometry> &geometry) {
 	    if (!traceLayers ||
