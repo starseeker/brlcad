@@ -4293,6 +4293,8 @@ rt_brep_indexed_face_set_cancellable(
     vect_t *corner_normals = NULL;
     point_t *points = NULL;
     int point_count = 0;
+    int *feature_edges = NULL;
+    int feature_edge_count = 0;
     int ret;
 
     if (!face_set || !ip || !ttol || !tol)
@@ -4308,13 +4310,23 @@ rt_brep_indexed_face_set_cancellable(
     struct brep_cdt_fast_report fast_report = {};
     brep_cdt_fast_options_default(&fast_options);
     fast_options.allow_partial = 0;
+    fast_options.feature_edges = &feature_edges;
+    fast_options.feature_edge_cnt = &feature_edge_count;
     ret = brep_cdt_fast_ex_cancellable(&faces, &face_count, &corner_normals,
 	&points, &point_count, bi->brep, -1, ttol, tol, &fast_options,
 	&fast_report, cancel, data);
-    if (ret == BREP_CDT_FAST_CANCELLED)
+    if (ret == BREP_CDT_FAST_CANCELLED) {
+	if (feature_edges)
+	    bu_free(feature_edges, "feature_edges");
 	return BRLCAD_ERROR;
+    }
     if (ret != BREP_CDT_FAST_OK || fast_report.failed_faces > 0 ||
 	fast_report.boundary_envelope_incomplete_faces > 0) {
+	if (feature_edges) {
+	    bu_free(feature_edges, "feature_edges");
+	    feature_edges = NULL;
+	    feature_edge_count = 0;
+	}
 	brep_indexed_face_arrays_free(&faces, &corner_normals, &points);
 	ret = brep_certified_indexed_face_arrays(&faces, &face_count, &points,
 	    &point_count, bi->brep, ttol, cancel, data);
@@ -4323,6 +4335,8 @@ rt_brep_indexed_face_set_cancellable(
     }
 
     if (!faces || !points || face_count <= 0 || point_count <= 0) {
+	if (feature_edges)
+	    bu_free(feature_edges, "feature_edges");
 	brep_indexed_face_arrays_free(&faces, &corner_normals, &points);
 	return BRLCAD_OK;
     }
@@ -4331,6 +4345,8 @@ rt_brep_indexed_face_set_cancellable(
     if ((cancel && cancel(data)) ||
 	!brep_indexed_faces_cover_source(ip, ttol, tol, faces, face_count,
 	    (const point_t *)points, point_count)) {
+	if (feature_edges)
+	    bu_free(feature_edges, "feature_edges");
 	brep_indexed_face_arrays_free(&faces, &corner_normals, &points);
 	return BRLCAD_ERROR;
     }
@@ -4342,6 +4358,8 @@ rt_brep_indexed_face_set_cancellable(
     }
 
     if (!valid_faces) {
+	if (feature_edges)
+	    bu_free(feature_edges, "feature_edges");
 	brep_indexed_face_arrays_free(&faces, &corner_normals, &points);
 	return BRLCAD_OK;
     }
@@ -4382,6 +4400,10 @@ rt_brep_indexed_face_set_cancellable(
     face_set->normal_count = normal_count;
     face_set->indices = indices;
     face_set->index_count = index_count;
+    face_set->feature_edges = feature_edges;
+    face_set->feature_edge_count =
+	feature_edges && feature_edge_count > 0 ?
+	(size_t)feature_edge_count : 0;
     face_set->source_identity = (uint64_t)(uintptr_t)bi;
     face_set->geometry_revision++;
 
