@@ -201,6 +201,7 @@ controller_initialize_render_action(SoRenderManager *manager)
      * fallback.  A host binds its concrete manager before it can render. */
     action->setContextManager(NULL);
     action->setCacheContext(SoGLCacheContextElement::getUniqueCacheContext());
+    action->setTransparencyType(SoGLRenderAction::WEIGHTED_BLENDED_OIT);
 }
 
 struct ControllerGLFunctions {
