@@ -61,7 +61,7 @@ typedef uint64_t BObolLodSubscriberId;
 typedef void (*BObolLodResultReadyCB)(
 	BObolLodService *service, void *userData);
 
-struct BOBOL_EXPORT BObolMeshLodProvider {
+struct BObolMeshLodProvider {
     BObolLodService *service;
     uint64_t generation;
     std::shared_ptr<BObolDatabaseLease> databaseLease;
@@ -136,33 +136,33 @@ struct BOBOL_EXPORT BObolMeshLodProvider {
     int forcedCut;
     SbBool resetExisting;
 
-    BObolMeshLodProvider(void);
-    void clear(void);
-    SbBool setDatabase(struct db_i *database);
-    struct db_i *getDatabase(void) const;
+    BOBOL_EXPORT BObolMeshLodProvider(void);
+    BOBOL_EXPORT void clear(void);
+    BOBOL_EXPORT SbBool setDatabase(struct db_i *database);
+    BOBOL_EXPORT struct db_i *getDatabase(void) const;
 };
 
-struct BOBOL_EXPORT BObolRtSourceFullDetailProvider {
+struct BObolRtSourceFullDetailProvider {
     std::shared_ptr<BObolDatabaseLease> databaseLease;
     SbBool validateSourceMetrics;
     uint64_t maxFullDetailFaceCount;
     uint64_t maxFullDetailPointCount;
 
-    BObolRtSourceFullDetailProvider(void);
-    void clear(void);
-    SbBool setDatabase(struct db_i *database);
-    struct db_i *getDatabase(void) const;
+    BOBOL_EXPORT BObolRtSourceFullDetailProvider(void);
+    BOBOL_EXPORT void clear(void);
+    BOBOL_EXPORT SbBool setDatabase(struct db_i *database);
+    BOBOL_EXPORT struct db_i *getDatabase(void) const;
 };
 
-struct BOBOL_EXPORT BObolRtProxyProvider {
+struct BObolRtProxyProvider {
     std::shared_ptr<BObolDatabaseLease> databaseLease;
     int proxyKind;
     SbBool useRequestBounds;
 
-    BObolRtProxyProvider(void);
-    void clear(void);
-    SbBool setDatabase(struct db_i *database);
-    struct db_i *getDatabase(void) const;
+    BOBOL_EXPORT BObolRtProxyProvider(void);
+    BOBOL_EXPORT void clear(void);
+    BOBOL_EXPORT SbBool setDatabase(struct db_i *database);
+    BOBOL_EXPORT struct db_i *getDatabase(void) const;
 };
 
 /* Host-visible latency intent for otherwise equivalent background work.
@@ -175,7 +175,7 @@ enum BObolLodTaskDispatchClass {
     BOBOL_LOD_TASK_DISPATCH_PREVIEW = 1
 };
 
-struct BOBOL_EXPORT BObolLodTask {
+struct BObolLodTask {
     uint64_t generation;
     BObolLodRequest request;
     std::vector<uint64_t> dependencies;
@@ -195,9 +195,9 @@ struct BOBOL_EXPORT BObolLodTask {
     SbBool publishResult;
     SbBool writeCache;
 
-    BObolLodTask(void);
-    void clear(void);
-    void addDependency(uint64_t taskId);
+    BOBOL_EXPORT BObolLodTask(void);
+    BOBOL_EXPORT void clear(void);
+    BOBOL_EXPORT void addDependency(uint64_t taskId);
 };
 
 BOBOL_EXPORT BObolLodResult
@@ -286,7 +286,7 @@ struct BObolLodServicePrivate;
  * counters remain available for phase diagnostics; callers deciding whether
  * a service is quiescent must use this value so new work classes cannot be
  * omitted from an independently reconstructed idle predicate. */
-struct BOBOL_EXPORT BObolLodServiceWorkStatus {
+struct BObolLodServiceWorkStatus {
     SbBool running = FALSE;
     SbBool stopping = FALSE;
     size_t pendingTasks = 0;
@@ -329,7 +329,7 @@ struct BOBOL_EXPORT BObolLodServiceWorkStatus {
 /** One lock-consistent snapshot of work owned by a submission generation.
  * Shared-producer leases are explicit because a consumer generation can be
  * waiting for an immutable producer whose task belongs to another generation. */
-struct BOBOL_EXPORT BObolLodGenerationWorkStatus {
+struct BObolLodGenerationWorkStatus {
     size_t activeTasks = 0;
     size_t pendingTasks = 0;
     size_t executingTasks = 0;
@@ -395,7 +395,7 @@ struct BOBOL_EXPORT BObolLodGenerationWorkStatus {
  * Counts are mutually exclusive and describe one generation at the instant
  * of the snapshot.  Submission-capacity flags are service-wide because a
  * full task or result reservation pool blocks every generation equally. */
-struct BOBOL_EXPORT BObolLodQueueStatus {
+struct BObolLodQueueStatus {
     size_t runnableTasks = 0;
     size_t dependencyBlockedTasks = 0;
     size_t transientMemoryBlockedTasks = 0;
@@ -413,7 +413,7 @@ struct BOBOL_EXPORT BObolLodQueueStatus {
  * as one scalar before a completed growth releases its reservation.  A sample
  * may therefore conservatively count completed growth in both fields, but it
  * cannot expose that capacity to another producer twice. */
-struct BOBOL_EXPORT BObolLodResidentCapacityStatus {
+struct BObolLodResidentCapacityStatus {
     size_t stableResidentBytes = 0;
     size_t reservedGrowthBytes = 0;
     size_t residentLimitBytes = 0;

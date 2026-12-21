@@ -58,8 +58,8 @@ typedef int (*BObolSourceManifestStore)(
  * client storage through another pointer. Long operations must observe cancellation
  * on the supplied stream so coordinator shutdown can join their workers.
  */
-struct BOBOL_EXPORT BObolSourceRealizationRequest {
-    BObolSourceRealizationRequest(void);
+struct BObolSourceRealizationRequest {
+    BOBOL_EXPORT BObolSourceRealizationRequest(void);
 
     SoBRLDatabaseSource *source;
     struct db_i *snapshotSourceDatabase;
@@ -94,8 +94,8 @@ enum BObolSourceRealizationState {
  * after cancellation. Other terminal outcomes release their detached source
  * and database resources before publication; pending/running sources remain
  * worker-exclusive. stream and scalar status remain available in every state. */
-struct BOBOL_EXPORT BObolSourceRealizationItemResult {
-    BObolSourceRealizationItemResult(void);
+struct BObolSourceRealizationItemResult {
+    BOBOL_EXPORT BObolSourceRealizationItemResult(void);
 
     SoBRLDatabaseSource *source;
     std::shared_ptr<BObolCompactOccurrenceStream> stream;
@@ -107,19 +107,19 @@ struct BOBOL_EXPORT BObolSourceRealizationItemResult {
 
 struct BObolSourceRealizationJobPrivate;
 
-class BOBOL_EXPORT BObolSourceRealizationJob {
+class BObolSourceRealizationJob {
 public:
-    ~BObolSourceRealizationJob(void);
+    BOBOL_EXPORT ~BObolSourceRealizationJob(void);
 
     /** Cancel streams and retire unstarted items without waiting for worker
      * capacity. Active callbacks retain their resources until they return. */
-    void cancel(void);
+    BOBOL_EXPORT void cancel(void);
     /** Individual stream cancellation does not cancel siblings. A batch can
      * complete with both CANCELLED and COMPLETE item results. */
-    int state(void) const;
-    SbBool isTerminal(void) const;
-    size_t itemCount(void) const;
-    SbBool itemResult(size_t index,
+    BOBOL_EXPORT int state(void) const;
+    BOBOL_EXPORT SbBool isTerminal(void) const;
+    BOBOL_EXPORT size_t itemCount(void) const;
+    BOBOL_EXPORT SbBool itemResult(size_t index,
 	BObolSourceRealizationItemResult &result) const;
 
 private:
@@ -140,29 +140,29 @@ struct BObolSourceRealizationCoordinatorPrivate;
  * a bounded worker pool; cancellation and completion callbacks never execute
  * while the queue lock is held.
  */
-class BOBOL_EXPORT BObolSourceRealizationCoordinator {
+class BObolSourceRealizationCoordinator {
 public:
     /** Initialize the shared pool. Construction errors propagate after every
      * partially started worker is joined; a later call may retry. */
-    static BObolSourceRealizationCoordinator &global(void);
+    BOBOL_EXPORT static BObolSourceRealizationCoordinator &global(void);
 
     /** Submit a complete batch atomically. Invalid input, a closed service,
      * or allocation failure returns an empty handle and preserves every
      * request resource and stream. Resource admission denial instead returns
      * a terminal CONSTRAINED job which owns the consumed requests. */
-    std::shared_ptr<BObolSourceRealizationJob> submit(
+    BOBOL_EXPORT std::shared_ptr<BObolSourceRealizationJob> submit(
 	std::vector<BObolSourceRealizationRequest> &requests);
 
     /** Stop accepting work, cancel queued and active jobs, and wait for all
      * worker and caller-owned queue cleanup to finish.  Shutdown is
      * idempotent; a stopped process-wide coordinator cannot be restarted. */
-    void shutdown(void);
+    BOBOL_EXPORT void shutdown(void);
 
-    size_t workerCountForDiagnostics(void) const;
-    size_t queuedItemCountForDiagnostics(void) const;
-    size_t activeItemCountForDiagnostics(void) const;
-    size_t activeWorkingSetBytesForDiagnostics(void) const;
-    size_t workingSetLimitBytesForDiagnostics(void) const;
+    BOBOL_EXPORT size_t workerCountForDiagnostics(void) const;
+    BOBOL_EXPORT size_t queuedItemCountForDiagnostics(void) const;
+    BOBOL_EXPORT size_t activeItemCountForDiagnostics(void) const;
+    BOBOL_EXPORT size_t activeWorkingSetBytesForDiagnostics(void) const;
+    BOBOL_EXPORT size_t workingSetLimitBytesForDiagnostics(void) const;
 
 private:
     BObolSourceRealizationCoordinator(void);

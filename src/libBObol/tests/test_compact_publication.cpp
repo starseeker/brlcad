@@ -26042,13 +26042,12 @@ check_renderer_engine_publication()
     RendererEngineObserver throwingObserver(throwing,
 	BOBOL_RENDER_ENGINE_RT);
     throwingObserver.throwing = true;
-    bool failed = false;
-    try { (void)throwing.publish(); }
-    catch (const SourceObserverFailure &) { failed = true; }
-    require(failed && throwing.stateMatches(BOBOL_RENDER_ENGINE_RT) &&
+    const int throwingResult = throwing.publish();
+    require(!throwingResult &&
+	throwing.stateMatches(BOBOL_RENDER_ENGINE_RT) &&
 	throwingObserver.calls > 1 && !throwingObserver.incoherent &&
 	!SoDB::isNotifying(),
-	"renderer engine callback failure interrupted publication");
+	"renderer engine callback failure crossed the C API boundary");
 
     RendererEngineFixture reentrant(activation, false);
     RendererEngineObserver reentryObserver(reentrant,
@@ -26065,13 +26064,12 @@ check_renderer_engine_publication()
     RendererEngineObserver removalThrowingObserver(removalThrowing,
 	BOBOL_RENDER_ENGINE_SW);
     removalThrowingObserver.throwing = true;
-    failed = false;
-    try { (void)removalThrowing.publish(); }
-    catch (const SourceObserverFailure &) { failed = true; }
-    require(failed && removalThrowing.stateMatches(BOBOL_RENDER_ENGINE_SW) &&
+    const int removalThrowingResult = removalThrowing.publish();
+    require(!removalThrowingResult &&
+	removalThrowing.stateMatches(BOBOL_RENDER_ENGINE_SW) &&
 	removalThrowingObserver.calls > 1 &&
 	!removalThrowingObserver.incoherent && !SoDB::isNotifying(),
-	"renderer engine removal callback interrupted publication");
+	"renderer engine removal callback crossed the C API boundary");
 
     RendererEngineFixture removalReentrant(removal, false);
     RendererEngineObserver removalReentryObserver(removalReentrant,

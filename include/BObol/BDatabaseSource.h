@@ -1813,7 +1813,7 @@ private:
 	    BObolDatabaseSourceRealizationCache *cache);
 
     friend class BObolSceneController;
-    friend int bobol_database_sources_refresh_material_colors(
+    friend BOBOL_EXPORT int bobol_database_sources_refresh_material_colors(
 	SoBRLDatabaseSource *const *, size_t, uint32_t, struct db_i *);
     /* The controller advances its revision at commit, before callbacks can
      * inspect the new graph or throw. This hook must not allocate or throw. */
