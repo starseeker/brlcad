@@ -317,9 +317,11 @@ controller_lod_source_inputs_unsubmitted(
     const std::vector<SoBRLDatabaseSource *> &sources,
     const std::vector<BObolLodSourceSnapshot> &submitted)
 {
+    size_t activeLodSourceCount = 0;
     for (SoBRLDatabaseSource *source : sources) {
-	if (!source || !source->hasDisplayLodTargets())
+	if (!controller_lod_source_has_planning_contract(source))
 	    continue;
+	activeLodSourceCount++;
 	const uint64_t routingId = source->getCompactSourceRoutingId();
 	const auto found = std::find_if(submitted.begin(), submitted.end(),
 	    [routingId](const BObolLodSourceSnapshot &snapshot) {
@@ -330,6 +332,14 @@ controller_lod_source_inputs_unsubmitted(
 	const uint64_t visibilityRevision =
 	    source->getDisplayMeshLodVisibilityRevision();
 	if (found == submitted.end() ||
+	    found->drawMode != source->drawMode.getValue() ||
+	    found->representationMode !=
+		source->representationMode.getValue() ||
+	    found->visible != source->visible.getValue() ||
+	    found->lodBotThreshold !=
+		static_cast<int>(source->lodBotThreshold.getValue()) ||
+	    found->sourceRevision != source->sourceRevision.getValue() ||
+	    found->inputsRevision != source->inputsRevision.getValue() ||
 	    found->inventoryRevision.value() != inventoryRevision ||
 	    found->visibilityRevision != visibilityRevision) {
 	    if (getenv("BOBOL_LOD_TRACE_SOURCE_CONTRACT"))
@@ -348,6 +358,8 @@ controller_lod_source_inputs_unsubmitted(
 	    return true;
 	}
     }
+    if (activeLodSourceCount != submitted.size())
+	return true;
     return false;
 }
 /*
@@ -1375,7 +1387,7 @@ BObolViewController::commitRendererInvalidation(
 	const BObolViewLodState *presentationState =
 	    this->d->viewAttachment ?
 		this->d->viewAttachment->getViewLodState() : NULL;
-	if (presentationState &&
+	if (requestFrame && presentationState &&
 	    presentationState->hasCadPresentationAssemblies())
 	    this->d->requireExactPresentationFrame();
 	this->publishProgressiveWorkPending(FALSE);
