@@ -13372,11 +13372,13 @@ SoBRLDatabaseSource::adoptDetachedCompactRealization(
 	current->entries.size() - overviewCount;
     const size_t authoritativeCount = authoritative ?
 	authoritative->entries.size() : streamedAuthoritativeCount;
-    /* An empty detached registry is not authority to remove the only useful
-     * cold-start presentation.  This happens for deferred roots whose leaf
-     * producer finishes its structural bookkeeping before a drawable leaf has
-     * reached the stream.  Retiring the overview at that point leaves a blank
-     * view until a later LoD request happens to publish. */
+    const bool certifiedEmpty = authoritativeStreamDrained &&
+	authoritative && authoritative->entries.empty() &&
+	stagedSourceStream && stagedSourceStream->hasCoverageBoundsComplete() &&
+	stagedSourceStream->getExpectedCount() == 0;
+    /* An empty registry can retire the overview only when the completed
+     * stream explicitly certifies zero occurrences.  Deferred producers can
+     * otherwise finish bookkeeping before a drawable leaf reaches the stream. */
     /* Only the caller that merged the complete authoritative stream can
      * certify reuse.  Matching paths, tiers and transforms can still name
      * different immutable geometry or provider requests after a source edit.
@@ -13384,7 +13386,8 @@ SoBRLDatabaseSource::adoptDetachedCompactRealization(
     const bool streamedComplete = authoritativeStreamDrained &&
 	streamedAuthoritativeCount > 0 &&
 	(!authoritative || streamedAuthoritativeCount == authoritativeCount);
-    if (!streamedComplete && (!authoritative || authoritative->entries.empty()))
+    if (!streamedComplete && !certifiedEmpty &&
+	(!authoritative || authoritative->entries.empty()))
 	return 0;
     if (bobol_transaction_fault_requested(
 	    BObolTransactionFaultPoint::SOURCE_TERMINAL_PREPARATION))
@@ -13553,6 +13556,8 @@ SoBRLDatabaseSource::adoptDetachedCompactRealization(
     if (getenv("BOBOL_DRAW_TIMING") && streamedComplete)
 	bu_log("[obol-timing] deferred adoption preserved streamed index: n=%zu overview=%zu\n",
 	    authoritativeCount, overviewCount);
+    if (certifiedEmpty)
+	return 1;
     return authoritativeCount > static_cast<size_t>(INT_MAX) ? INT_MAX :
 	static_cast<int>(authoritativeCount);
 }
@@ -13882,6 +13887,22 @@ mark_source_realized_current(SoBRLDatabaseSource *source)
     source->staleReason = SoBRLDatabaseSource::STALE_NONE;
 }
 
+static int
+finish_empty_compact_realization(SoBRLDatabaseSource *source,
+    BObolCompactOccurrenceStream *stream)
+{
+    remove_non_auxiliary_children(source);
+    if (stream) {
+	stream->setPreparationWorkCount(0);
+	stream->completePreparationWork();
+	stream->setCoverageBoundsComplete(true);
+    }
+    source->clearSourceBounds();
+    mark_source_realized_current(source);
+    bobol_performance_counter_add(BOBOL_PERF_CAD_COMPACT_SOURCES, 1);
+    return 1;
+}
+
 int
 bobol_database_source_construct_wireframe_compact_with_cache(
     SoBRLDatabaseSource *source,
@@ -13973,6 +13994,16 @@ bobol_database_source_construct_wireframe_compact_with_cache(
     const int ret = db_walk_tree_leaf_instances(source->d->dbip, 1, av, 1,
 	&init_state, NULL, NULL, realize_leaf, &data);
     db_free_db_tree_state(&init_state);
+
+    const bool validEmpty = ret >= 0 && data.realized_shapes == 0 &&
+	data.failed_shapes == 0 && !data.compact_unsupported &&
+	data.compact_index->entries.empty();
+    if (validEmpty) {
+	source->installCompactInstanceIndex(std::move(data.compact_index), TRUE,
+	    source->d->compactHandleSourceId);
+	source->markCompiledAssemblyDirty();
+	return finish_empty_compact_realization(source, stream);
+    }
 
     if (ret < 0 || data.realized_shapes <= 0 || data.failed_shapes > 0 ||
 	data.compact_unsupported || data.compact_index->entries.empty()) {
@@ -16801,6 +16832,16 @@ bobol_database_source_construct_mesh_compact_with_cache(
 	       data.stream_lod_pca_evaluated, data.stream_lod_pca_reused,
 	       data.stream_lod_reuse.size(),
 	       data.stream_lod_representative_imports);
+
+    const bool validEmpty = ret >= 0 && data.realized_shapes == 0 &&
+	data.failed_shapes == 0 && !data.compact_unsupported &&
+	data.compact_index->entries.empty();
+    if (validEmpty) {
+	source->installCompactInstanceIndex(std::move(data.compact_index), TRUE,
+	    source->d->compactHandleSourceId);
+	source->markCompiledAssemblyDirty();
+	return finish_empty_compact_realization(source, stream);
+    }
 
     if (ret < 0 || data.realized_shapes <= 0 || data.failed_shapes > 0 ||
 	data.compact_unsupported || data.compact_index->entries.empty()) {
