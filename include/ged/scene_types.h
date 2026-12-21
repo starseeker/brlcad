@@ -144,7 +144,8 @@ enum ged_scene_realization_mode {
 /** Flags modifying database scene presentation. */
 enum ged_scene_style_flag {
     GED_SCENE_STYLE_SOLID_LINES_ONLY = 1u << 0,
-    GED_SCENE_STYLE_NON_SUBTRACT_ONLY = 1u << 1
+    GED_SCENE_STYLE_NON_SUBTRACT_ONLY = 1u << 1,
+    GED_SCENE_STYLE_NO_SHADED_EDGES = 1u << 2
 };
 
 /** Renderer-neutral database scene style. */

@@ -146,6 +146,7 @@ BObolDatabaseSourcePublishState::BObolDatabaseSourcePublishState(void) :
     lineStyle(0),
     lineWidth(0),
     transparency(0.0f),
+    shadedEdges(TRUE),
     colorOverride(FALSE),
     color(1.0f, 1.0f, 1.0f),
     materialColorValid(FALSE),
@@ -5164,6 +5165,7 @@ struct BObolOwnedStagedTriangleMesh {
     std::vector<fastf_t> points;
     std::vector<fastf_t> normals;
     std::vector<int> faces;
+    std::vector<float> featureEdgePoints;
 };
 
 static int
@@ -5232,11 +5234,11 @@ cad_brep_shaded_asset_key(struct db_i *dbip, struct directory *dp,
     if (db_get_external(&external, dp, dbip) != 0)
 	return 0;
     struct bu_data_hash_state *hash = bu_data_hash_create();
-    /* Version three requires a validated indexed-face-set whose referenced
-     * triangles cover the source BREP boundary.  Earlier caches may contain
-     * a successful subset after one or more CDT faces failed. */
+    /* Version four requires a validated indexed-face-set with improved
+     * curved-surface display tessellation and optional B-Rep 3-D edge
+     * segments. */
     static const char contract[] =
-	"BObol-display-asset:shaded-triangles:brep-indexed-face-set-v3:";
+	"BObol-display-asset:shaded-triangles:brep-indexed-face-set-v4:";
     bu_data_hash_update(hash, contract, sizeof(contract));
     bu_data_hash_update(hash, BOBOL_MESH_LOD_PROVIDER_VERSION,
 	strlen(BOBOL_MESH_LOD_PROVIDER_VERSION));
@@ -5319,6 +5321,30 @@ cad_staged_mesh_from_primitive_face_set(
 	    for (size_t axis = 0; axis < 3; ++axis)
 		owned->normals[i * 3 + axis] = triangleNormals[i][axis];
     }
+    if (faceSet.feature_edges && faceSet.feature_edge_count > 0 &&
+	faceSet.points && faceSet.point_count > 0) {
+	owned->featureEdgePoints.reserve(faceSet.feature_edge_count * 6);
+	for (size_t i = 0; i < faceSet.feature_edge_count; ++i) {
+	    const int a = faceSet.feature_edges[i * 2];
+	    const int b = faceSet.feature_edges[i * 2 + 1];
+	    if (a < 0 || b < 0 || a == b ||
+		static_cast<size_t>(a) >= faceSet.point_count ||
+		static_cast<size_t>(b) >= faceSet.point_count)
+		continue;
+	    owned->featureEdgePoints.push_back(
+		static_cast<float>(faceSet.points[a][X]));
+	    owned->featureEdgePoints.push_back(
+		static_cast<float>(faceSet.points[a][Y]));
+	    owned->featureEdgePoints.push_back(
+		static_cast<float>(faceSet.points[a][Z]));
+	    owned->featureEdgePoints.push_back(
+		static_cast<float>(faceSet.points[b][X]));
+	    owned->featureEdgePoints.push_back(
+		static_cast<float>(faceSet.points[b][Y]));
+	    owned->featureEdgePoints.push_back(
+		static_cast<float>(faceSet.points[b][Z]));
+	}
+    }
     primitive_indexed_face_set_free(&faceSet);
     if (bounds.isEmpty() || owned->faces.empty())
 	return std::shared_ptr<BObolStagedSourceMesh>();
@@ -5332,6 +5358,9 @@ cad_staged_mesh_from_primitive_face_set(
     staged->faces = owned->faces.data();
     staged->pointCount = owned->points.size() / 3;
     staged->faceCount = owned->faces.size() / 3;
+    staged->featureEdgePoints = owned->featureEdgePoints.empty() ? NULL :
+	owned->featureEdgePoints.data();
+    staged->featureEdgePointCount = owned->featureEdgePoints.size() / 3;
     staged->contentKey = cad_brep_shaded_asset_key(dbip, dp, ttol, tol);
     staged->shadedCullBackfaces = 0;
     staged->assetName = dp->d_namep ? dp->d_namep : "";
@@ -7167,6 +7196,12 @@ realize_direct_leaf_mesh_compact(
 				&cacheStatus) == BRLCAD_OK &&
 			    cad_wire_part_geometry_from_aabb(
 				sourceMeshRequest.bounds, generated)) {
+			    if (staged->featureEdgePoints &&
+				staged->featureEdgePointCount >= 2)
+				(void)bobol_mesh_lod_cache_store_feature_edges(
+				    dbip, cacheStatus.cache_key,
+				    staged->featureEdgePoints,
+				    staged->featureEdgePointCount);
 			    sourceMeshRequest.meshAssetContentHash =
 				cacheStatus.cache_key;
 			    generatedGeometry = 1;
@@ -11759,6 +11794,7 @@ SoBRLDatabaseSource::SoBRLDatabaseSource(FieldObservation observation) :
     SO_NODE_ADD_FIELD(displayName, (""));
     SO_NODE_ADD_FIELD(representationKey, (""));
     SO_NODE_ADD_FIELD(representationMode, (-1));
+    SO_NODE_ADD_FIELD(shadedEdges, (TRUE));
     SO_NODE_ADD_FIELD(auxiliarySource, (FALSE));
     SO_NODE_ADD_FIELD(drawMode, (WIREFRAME));
     SO_NODE_SET_SF_ENUM_TYPE(drawMode, DrawMode);
@@ -15844,6 +15880,12 @@ compact_stream_publish_parallel_coverage(
 			staged->faces, staged->faceCount, staged->contentKey,
 			staged->shadedCullBackfaces, &cacheStatus);
 		    if (stored == BRLCAD_OK) {
+			if (staged->featureEdgePoints &&
+			    staged->featureEdgePointCount >= 2)
+			    (void)bobol_mesh_lod_cache_store_feature_edges(
+				source->getDatabase(), cacheStatus.cache_key,
+				staged->featureEdgePoints,
+				staged->featureEdgePointCount);
 			asset.sourceMeshRequest.meshAssetContentHash =
 			    cacheStatus.cache_key;
 			asset.geometry = asset.coverageReady &&
@@ -18934,6 +18976,10 @@ SoBRLDatabaseSource::publishState(const BObolDatabaseSourcePublishState &state, 
 	    state.visible, state.selected, state.highlighted, state.lineStyle, state.lineWidth,
 	    state.transparency, state.colorOverride, state.color, state.materialColorValid,
 	    state.materialColor, state.materialRevision) > 0;
+    }
+    if (next.shadedEdges.getValue() != state.shadedEdges) {
+	next.shadedEdges = state.shadedEdges;
+	displayChanged = true;
     }
     const bool rolesChanged = state.roleFlagsValid && next.setRealizationRoleFlags(state.roleFlags) > 0;
     const bool viewChanged = state.viewPolicyValid && next.setRealizationViewPolicy(state.viewDependent,

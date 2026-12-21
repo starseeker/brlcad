@@ -475,7 +475,8 @@ frontier_appearance_structural_equal(
 	left.draw_non_subtract_only == right.draw_non_subtract_only &&
 	left.mixed_modes == right.mixed_modes &&
 	left.strict_fallback == right.strict_fallback &&
-	left.defer_leaf_expansion == right.defer_leaf_expansion;
+	left.defer_leaf_expansion == right.defer_leaf_expansion &&
+	left.no_edges == right.no_edges;
 }
 
 

@@ -365,7 +365,7 @@ ged_draw2_core(struct ged *gedp, int argc, const char *argv[])
     int eager_leaf_expansion = 0;
 
     int drawing_modes[7] = {-1, 0, 0, 0, 0, 0, 0};
-    struct bu_opt_desc d[22];
+    struct bu_opt_desc d[23];
     BU_OPT(d[0],   "", "help",          "",                 NULL, &print_help,         "Print help and exit");
     BU_OPT(d[1],  "?", "",              "",                 NULL, &print_help,         "");
     BU_OPT(d[2],  "m", "mode",         "#",          &bu_opt_int, &drawing_modes[0],  "0=wireframe;1=shaded bots;2=shaded;3=evaluated wire;4=hidden line;5=evaluated points");
@@ -387,7 +387,8 @@ ged_draw2_core(struct ged *gedp, int argc, const char *argv[])
     BU_OPT(d[18],  "", "strict",        "",                 NULL, &vs.strict_fallback, "Do not fall back to wireframe when shaded or hidden-line tessellation fails");
     BU_OPT(d[19],  "", "defer-leaf-expansion", "",          NULL, &vs.defer_leaf_expansion, "Publish requested roots first and progressively expand database leaves");
     BU_OPT(d[20],  "", "eager-leaf-expansion", "",          NULL, &eager_leaf_expansion, "Realize all database leaves before publishing the draw result");
-    BU_OPT_NULL(d[21]);
+    BU_OPT(d[21],  "", "no-edges",      "",                 NULL, &vs.no_edges,         "Disable crease edge overlays in shaded drawing modes");
+    BU_OPT_NULL(d[22]);
 
     /* If no args, must be wanting help */
     if (!argc) {
@@ -497,6 +498,8 @@ ged_draw2_core(struct ged *gedp, int argc, const char *argv[])
 	request.style.flags |= GED_SCENE_STYLE_SOLID_LINES_ONLY;
     if (vs.draw_non_subtract_only)
 	request.style.flags |= GED_SCENE_STYLE_NON_SUBTRACT_ONLY;
+    if (vs.no_edges)
+	request.style.flags |= GED_SCENE_STYLE_NO_SHADED_EDGES;
     request.realization.mode = vs.defer_leaf_expansion ?
 	GED_SCENE_REALIZE_PROGRESSIVE : GED_SCENE_REALIZE_EAGER;
     request.realization.strict = vs.strict_fallback;

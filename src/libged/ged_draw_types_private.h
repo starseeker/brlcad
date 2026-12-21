@@ -53,10 +53,11 @@ struct ged_draw_appearance_settings {
     int draw_non_subtract_only;
     int strict_fallback;
     int defer_leaf_expansion;
+    int no_edges;
 };
 
 #define GED_DRAW_APPEARANCE_SETTINGS_INIT { \
-    GED_DRAW_MODE_WIRE, 0, 1.0, 0, {255, 0, 0}, 1, 0.0, 0.0, 0, 0, 0, 0 }
+    GED_DRAW_MODE_WIRE, 0, 1.0, 0, {255, 0, 0}, 1, 0.0, 0.0, 0, 0, 0, 0, 0 }
 
 __END_DECLS
 

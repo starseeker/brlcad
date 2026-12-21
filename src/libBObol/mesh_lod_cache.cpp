@@ -6917,6 +6917,71 @@ bobol_mesh_lod_cache_store_mesh_variant(
 	true);
 }
 
+int
+bobol_mesh_lod_cache_store_feature_edges(
+    struct db_i *dbip,
+    unsigned long long cacheKey,
+    const float *segmentPoints,
+    size_t segmentPointCount)
+{
+    if (!dbip || !cacheKey || !segmentPoints || segmentPointCount < 2 ||
+	(segmentPointCount & 1u) != 0)
+	return BRLCAD_ERROR;
+
+    struct BObolMeshLodContext *context = mesh_lod_context_create_for_db(dbip);
+    if (!context)
+	return BRLCAD_ERROR;
+
+    char keystr[40] = {0};
+    snprintf(keystr, sizeof(keystr), "fedge:%016llx", cacheKey);
+    const size_t byteSize = segmentPointCount * 3 * sizeof(float);
+    std::unique_lock<std::shared_mutex> lock(*context->i->accessMutex);
+    const size_t written = bu_cache_write(
+	const_cast<float *>(segmentPoints), byteSize, keystr,
+	context->i->nameCache, NULL);
+    lock.unlock();
+    mesh_lod_context_destroy(context);
+    return written == byteSize ? BRLCAD_OK : BRLCAD_ERROR;
+}
+
+int
+bobol_mesh_lod_cache_load_feature_edges(
+    struct db_i *dbip,
+    unsigned long long cacheKey,
+    float **segmentPointsOut,
+    size_t *segmentPointCountOut)
+{
+    if (segmentPointsOut)
+	*segmentPointsOut = NULL;
+    if (segmentPointCountOut)
+	*segmentPointCountOut = 0;
+    if (!dbip || !cacheKey || !segmentPointsOut || !segmentPointCountOut)
+	return 0;
+
+    struct BObolMeshLodContext *context = mesh_lod_context_create_for_db(dbip);
+    if (!context)
+	return 0;
+
+    char keystr[40] = {0};
+    snprintf(keystr, sizeof(keystr), "fedge:%016llx", cacheKey);
+    void *data = NULL;
+    std::shared_lock<std::shared_mutex> lock(*context->i->accessMutex);
+    const size_t dsize = bu_cache_get(&data, keystr,
+	context->i->nameCache, NULL);
+    lock.unlock();
+    mesh_lod_context_destroy(context);
+    if (!data || dsize < 6 * sizeof(float) ||
+	(dsize % (6 * sizeof(float))) != 0) {
+	if (data)
+	    bu_free(data, "invalid feature edge cache data");
+	return 0;
+    }
+
+    *segmentPointsOut = static_cast<float *>(data);
+    *segmentPointCountOut = dsize / (3 * sizeof(float));
+    return 1;
+}
+
 struct BObolMeshLod *
 bobol_mesh_lod_get(struct db_i *dbip, const char *name)
 {
