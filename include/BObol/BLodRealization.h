@@ -120,12 +120,12 @@ enum BObolLodProxyKind {
     BOBOL_LOD_PROXY_PROVIDER_TOKEN = 4
 };
 
-struct BOBOL_EXPORT BObolLodProviderParam {
+struct BObolLodProviderParam {
     SbString name;
     SbString value;
 };
 
-struct BOBOL_EXPORT BObolLodDependency {
+struct BObolLodDependency {
     SbString objectPath;
     SbString objectName;
     BObolSourceEpoch sourceRevision;
@@ -133,19 +133,19 @@ struct BOBOL_EXPORT BObolLodDependency {
     int requiredQualityTier;
     SbBool optional;
 
-    BObolLodDependency(void);
-    void clear(void);
+    BOBOL_EXPORT BObolLodDependency(void);
+    BOBOL_EXPORT void clear(void);
 };
 
-struct BOBOL_EXPORT BObolLodAttribute {
+struct BObolLodAttribute {
     SbString name;
     SbString value;
 
-    BObolLodAttribute(void);
-    void clear(void);
+    BOBOL_EXPORT BObolLodAttribute(void);
+    BOBOL_EXPORT void clear(void);
 };
 
-struct BOBOL_EXPORT BObolLodCounts {
+struct BObolLodCounts {
     uint64_t faceCount;
     uint64_t pointCount;
     uint64_t originalPointCount;
@@ -153,8 +153,8 @@ struct BOBOL_EXPORT BObolLodCounts {
     uint64_t lineCount;
     uint64_t byteCount;
 
-    BObolLodCounts(void);
-    void clear(void);
+    BOBOL_EXPORT BObolLodCounts(void);
+    BOBOL_EXPORT void clear(void);
 };
 
 /*
@@ -172,15 +172,15 @@ bobol_lod_render_cost_units(const BObolLodCounts &counts, int drawMode,
 BOBOL_EXPORT size_t
 bobol_lod_aggregate_proxy_render_cost(SbBool box, int drawMode);
 
-struct BOBOL_EXPORT BObolLodCacheKey {
+struct BObolLodCacheKey {
     SbString value;
 
-    BObolLodCacheKey(void);
-    void clear(void);
-    SbBool isValid(void) const;
+    BOBOL_EXPORT BObolLodCacheKey(void);
+    BOBOL_EXPORT void clear(void);
+    BOBOL_EXPORT SbBool isValid(void) const;
 };
 
-struct BOBOL_EXPORT BObolLodResidentDemand {
+struct BObolLodResidentDemand {
     SbString assetKey;
     int cut;
     /* Renderer channels which retain this asset in the consumer.  Bit 0 is
@@ -192,10 +192,10 @@ struct BOBOL_EXPORT BObolLodResidentDemand {
      * Empty means the asset is not chunked, never "all chunks". */
     std::vector<uint32_t> chunkIds;
 
-    BObolLodResidentDemand(void);
+    BOBOL_EXPORT BObolLodResidentDemand(void);
 };
 
-struct BOBOL_EXPORT BObolLodGeometryHandle {
+struct BObolLodGeometryHandle {
     int kind;
     SbString providerId;
     SbString providerVersion;
@@ -204,21 +204,21 @@ struct BOBOL_EXPORT BObolLodGeometryHandle {
     int activeCut;
     SbBool borrowed;
 
-    BObolLodGeometryHandle(void);
-    void clear(void);
-    SbBool isValid(void) const;
+    BOBOL_EXPORT BObolLodGeometryHandle(void);
+    BOBOL_EXPORT void clear(void);
+    BOBOL_EXPORT SbBool isValid(void) const;
 };
 
-struct BOBOL_EXPORT BObolLodMeshPayload {
+struct BObolLodMeshPayload {
     std::vector<SbVec3f> points;
     std::vector<SbVec3f> normals;
     std::vector<int32_t> coordIndex;
     std::vector<int32_t> faceIndex;
     std::vector<int32_t> vertexIndex;
 
-    BObolLodMeshPayload(void);
-    void clear(void);
-    SbBool isValid(void) const;
+    BOBOL_EXPORT BObolLodMeshPayload(void);
+    BOBOL_EXPORT void clear(void);
+    BOBOL_EXPORT SbBool isValid(void) const;
 };
 
 struct BObolLodProgressiveMeshPrivate;
@@ -230,18 +230,18 @@ typedef std::shared_ptr<const BObolLodProgressiveMeshTrim>
 /* One retained view of immutable progressive-selection metadata.  Allocation
  * transactions use this object to make every decision against the same mesh
  * generation without repeatedly acquiring its atomic shared pointer. */
-class BOBOL_EXPORT BObolLodProgressiveMeshSnapshot {
+class BObolLodProgressiveMeshSnapshot {
 public:
-    BObolLodProgressiveMeshSnapshot(void);
+    BOBOL_EXPORT BObolLodProgressiveMeshSnapshot(void);
 
-    SbBool isValid(void) const;
-    uint64_t revision(void) const;
-    int minimumCut(void) const;
-    int maximumCut(void) const;
-    BObolLodCounts hierarchyCountsAtCut(int cut, SbBool hasNormals) const;
-    int cutForScreenError(double projectedPixelDiameter,
+    BOBOL_EXPORT SbBool isValid(void) const;
+    BOBOL_EXPORT uint64_t revision(void) const;
+    BOBOL_EXPORT int minimumCut(void) const;
+    BOBOL_EXPORT int maximumCut(void) const;
+    BOBOL_EXPORT BObolLodCounts hierarchyCountsAtCut(int cut, SbBool hasNormals) const;
+    BOBOL_EXPORT int cutForScreenError(double projectedPixelDiameter,
 	double targetPixelError) const;
-    double projectedErrorAtCut(int cut,
+    BOBOL_EXPORT double projectedErrorAtCut(int cut,
 	double projectedPixelDiameter) const;
 
 private:
@@ -255,21 +255,21 @@ private:
  * presentation subresource of one logical occurrence, never a second CAD
  * occurrence.  layerKey is stable within the source-asset partition and is
  * used by the retained assembly to derive its private part/instance ids. */
-struct BOBOL_EXPORT BObolLodPresentationLayer {
+struct BObolLodPresentationLayer {
     SbString layerKey;
     std::shared_ptr<const Obol::PartGeometry> geometry;
     uint64_t geometryRevision;
     int activeCut;
     SbBool coverage;
 
-    BObolLodPresentationLayer(void);
-    SbBool isValid(void) const;
-    size_t estimateBytes(void) const;
+    BOBOL_EXPORT BObolLodPresentationLayer(void);
+    BOBOL_EXPORT SbBool isValid(void) const;
+    BOBOL_EXPORT size_t estimateBytes(void) const;
 };
 
 /* Population frontier of one private spatial page.  Records are always
  * sorted by chunkId when exchanged with BObolLodProgressiveMesh. */
-struct BOBOL_EXPORT BObolLodChunkCut {
+struct BObolLodChunkCut {
     uint32_t chunkId = 0;
     int cut = -1;
 
@@ -445,7 +445,7 @@ bobol_lod_visible_chunks(
     const SbMatrix &viewProjection,
     std::vector<uint32_t> &chunkIds);
 
-struct BOBOL_EXPORT BObolLodResidentCompaction {
+struct BObolLodResidentCompaction {
     SbString assetKey;
     BObolLodProgressiveMeshPtr progressiveMesh;
     /* Complete consumer-demand snapshot which authorized this trim.  A view
@@ -463,10 +463,10 @@ struct BOBOL_EXPORT BObolLodResidentCompaction {
     size_t priorBytes;
     size_t residentBytes;
 
-    BObolLodResidentCompaction(void);
+    BOBOL_EXPORT BObolLodResidentCompaction(void);
 };
 
-struct BOBOL_EXPORT BObolLodProxy {
+struct BObolLodProxy {
     int kind;
     SbBox3f bounds;
     SbVec3f center;
@@ -477,12 +477,12 @@ struct BOBOL_EXPORT BObolLodProxy {
     float radius;
     BObolLodGeometryHandle geometry;
 
-    BObolLodProxy(void);
-    void clear(void);
-    SbBool isValid(void) const;
+    BOBOL_EXPORT BObolLodProxy(void);
+    BOBOL_EXPORT void clear(void);
+    BOBOL_EXPORT SbBool isValid(void) const;
 };
 
-struct BOBOL_EXPORT BObolLodRequest {
+struct BObolLodRequest {
     SbString databaseId;
     BObolDatabaseEpoch databaseRevision;
     BObolSourceEpoch sourceRevision;
@@ -564,12 +564,12 @@ struct BOBOL_EXPORT BObolLodRequest {
     BObolLodCounts sourceCounts;
     std::vector<BObolLodProviderParam> providerParams;
 
-    BObolLodRequest(void);
-    void clear(void);
-    void addProviderParam(const SbString &name, const SbString &value);
+    BOBOL_EXPORT BObolLodRequest(void);
+    BOBOL_EXPORT void clear(void);
+    BOBOL_EXPORT void addProviderParam(const SbString &name, const SbString &value);
 };
 
-struct BOBOL_EXPORT BObolLodResult {
+struct BObolLodResult {
     uint64_t generation;
     BObolLodRequest request;
     BObolLodCacheKey cacheKey;
@@ -624,16 +624,16 @@ struct BOBOL_EXPORT BObolLodResult {
     SbBool memoryLimited;
     SbString diagnostic;
 
-    BObolLodResult(void);
-    void clear(void);
+    BOBOL_EXPORT BObolLodResult(void);
+    BOBOL_EXPORT void clear(void);
     /* Select the payload category implied by provider status/resultKind and
      * release every inactive large channel. */
-    void canonicalizePayload(void);
-    SbBool payloadIsConsistent(void) const;
-    void addDependency(const SbString &objectPath, const SbString &objectName,
+    BOBOL_EXPORT void canonicalizePayload(void);
+    BOBOL_EXPORT SbBool payloadIsConsistent(void) const;
+    BOBOL_EXPORT void addDependency(const SbString &objectPath, const SbString &objectName,
 	uint64_t sourceRevision, uint64_t sourceContentHash,
 	int requiredQualityTier, SbBool optional = FALSE);
-    void addAttribute(const SbString &name, const SbString &value);
+    BOBOL_EXPORT void addAttribute(const SbString &name, const SbString &value);
 };
 
 BOBOL_EXPORT BObolLodCacheKey

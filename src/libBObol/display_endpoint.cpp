@@ -2653,7 +2653,7 @@ endpoint_renderer_selection_commit(void *data)
 extern "C" int
 bobol_display_endpoint_render_engine_set(
 	bobol_display_endpoint_t *endpoint,
-	enum bobol_render_engine engine)
+	enum bobol_render_engine engine) try
 {
     if (!endpoint || endpoint->destructionStarted() || !valid_engine(engine)) {
 	return 0;
@@ -2776,6 +2776,10 @@ bobol_display_endpoint_render_engine_set(
     if (engine == BOBOL_RENDER_ENGINE_DIAGNOSTIC)
 	return endpoint_diagnostic_refresh(endpoint);
     return 1;
+}
+catch (...)
+{
+    return 0;
 }
 
 extern "C" enum bobol_render_engine

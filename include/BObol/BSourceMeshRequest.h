@@ -28,7 +28,7 @@ struct rt_bot_internal;
  * stream.  Requests carry only a weak reference: the standing scene index
  * must never pin full source arrays after PoP data is resident.  The opaque
  * owner releases the rt_db_internal when the bounded stream lease expires. */
-struct BOBOL_EXPORT BObolStagedSourceMesh {
+struct BObolStagedSourceMesh {
     std::shared_ptr<void> owner;
     const struct rt_bot_internal *bot;
     /* Generic immutable triangle source.  These arrays are owned by owner
@@ -65,7 +65,7 @@ struct BOBOL_EXPORT BObolStagedSourceMesh {
     }
 };
 
-struct BOBOL_EXPORT BObolSourceMeshRequest {
+struct BObolSourceMeshRequest {
     SbString path;
     SbString sourceName;
     SbString sourceType;

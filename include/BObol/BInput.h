@@ -261,16 +261,18 @@ __END_DECLS
  * event.
  */
 #ifdef __cplusplus
-class BOBOL_EXPORT BObolInputContext {
+class BObolInputContext {
 public:
-    BObolInputContext(void);
-    ~BObolInputContext(void);
+    BOBOL_EXPORT BObolInputContext(void);
+    BOBOL_EXPORT ~BObolInputContext(void);
 
-    void clear(void);
-    void setProfile(const BObolInputProfile *profile);
-    void setBindings(const BObolInputBinding *bindings, size_t count);
-    void setActionHandler(BObolInputActionHandler handler, void *userData);
-    int clearActionHandlerIf(BObolInputActionHandler handler,
+    BOBOL_EXPORT void clear(void);
+    BOBOL_EXPORT void setProfile(const BObolInputProfile *profile);
+    BOBOL_EXPORT void setBindings(const BObolInputBinding *bindings,
+        size_t count);
+    BOBOL_EXPORT void setActionHandler(BObolInputActionHandler handler,
+        void *userData);
+    BOBOL_EXPORT int clearActionHandlerIf(BObolInputActionHandler handler,
 	void *userData);
 
     /**
@@ -280,15 +282,15 @@ public:
      * UNHANDLED result falls through to the next candidate.  The owner token
      * guards replacement and teardown without displacing other owners.
      */
-    int setActionLayer(const BObolInputActionLayer *layer, void *owner,
-	void *userData);
-    int clearActionLayerIf(void *owner);
+    BOBOL_EXPORT int setActionLayer(const BObolInputActionLayer *layer,
+        void *owner, void *userData);
+    BOBOL_EXPORT int clearActionLayerIf(void *owner);
 
-    int dispatch(const BObolInputEvent *event) const;
-    int hasAction(BObolInputAction action) const;
-    size_t bindingCount(void) const;
+    BOBOL_EXPORT int dispatch(const BObolInputEvent *event) const;
+    BOBOL_EXPORT int hasAction(BObolInputAction action) const;
+    BOBOL_EXPORT size_t bindingCount(void) const;
 
-    static const BObolInputProfile &defaultViewProfile(void);
+    BOBOL_EXPORT static const BObolInputProfile &defaultViewProfile(void);
 
 private:
     struct ActionLayer {
