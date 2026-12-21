@@ -14263,7 +14263,7 @@ compact_coverage_detail_priority(const SbBox3f &bounds)
 /* Amortize the producer/consumer mutex without delaying useful feedback by
  * more than a tiny fraction of one frame.  Discovery order is not a rendering
  * contract; semantic identity is assigned before an item enters this queue. */
-static const size_t compact_coverage_work_batch_size = 16;
+static const size_t compact_coverage_work_batch_size = 128;
 
 struct compact_coverage_collect {
     SoBRLDatabaseSource *source = NULL;
