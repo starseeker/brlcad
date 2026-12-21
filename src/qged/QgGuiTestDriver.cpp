@@ -2333,8 +2333,8 @@ qged_test_wait_progressive_scope_ready(QgEdApp &app,
 		foundVisibleSource = true;
 		controllerVisible = true;
 		visibleSourceCount++;
-		if (source->realizationStatus.getValue() ==
-			SoBRLDatabaseSource::FAILED) {
+		const int sourceStatus = source->realizationStatus.getValue();
+		if (sourceStatus == SoBRLDatabaseSource::FAILED) {
 		    if (error)
 			*error = QStringLiteral(
 			    "progressive whole-target source failed "
@@ -2346,6 +2346,13 @@ qged_test_wait_progressive_scope_ready(QgEdApp &app,
 				getString()));
 		    return false;
 		}
+		const bool realizedEmpty =
+		    sourceStatus == SoBRLDatabaseSource::REALIZED &&
+		    !source->stale.getValue() &&
+		    source->isCompactOccurrenceRegistry() &&
+		    !source->hasCompactInstanceIndex();
+		if (realizedEmpty)
+		    continue;
 		SbBox3f bounds;
 		if (!source->hasExactSourceBounds() ||
 		    !source->getSourceBounds(bounds) || bounds.isEmpty()) {
@@ -2354,8 +2361,7 @@ qged_test_wait_progressive_scope_ready(QgEdApp &app,
 			inexactSource = QString::fromLocal8Bit(
 			    source->path.getValue().getString());
 		    if (inexactSourceStatus < 0) {
-			inexactSourceStatus =
-			    source->realizationStatus.getValue();
+			inexactSourceStatus = sourceStatus;
 			inexactSourceDiagnostic = QString::fromLocal8Bit(
 			    source->realizationDiagnostic.getValue().getString());
 		    }

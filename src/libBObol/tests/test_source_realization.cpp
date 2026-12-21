@@ -1210,9 +1210,13 @@ main(int argc, char **argv)
 	point_t center = VINIT_ZERO;
 	fastf_t vertices[] = {0, 0, 0, 1, 0, 0, 0, 1, 0};
 	int faces[] = {0, 1, 2};
+	struct wmember emptyMembers;
+	BU_LIST_INIT(&emptyMembers.l);
 	if (!wdbp || mk_sph(wdbp, "admission.s", center, 1.0) != 0 ||
 	    mk_bot(wdbp, "admission.bot", RT_BOT_SURFACE, RT_BOT_UNORIENTED,
-		0, 3, 1, vertices, faces, NULL, NULL) != 0) {
+		0, 3, 1, vertices, faces, NULL, NULL) != 0 ||
+	    mk_comb(wdbp, "empty.c", &emptyMembers.l, 0, NULL, NULL, NULL,
+		0, 0, 0, 0, 0, 0, 0) != 0) {
 	    std::fprintf(stderr,
 		"FAIL: could not create source-admission fixture\n");
 	    db_close(database);
@@ -1234,6 +1238,40 @@ main(int argc, char **argv)
     if (coordinator.workerCountForDiagnostics() < 1) {
 	std::fprintf(stderr, "FAIL: realization coordinator has no workers\n");
 	failures++;
+    }
+
+    for (int drawMode : {SoBRLDatabaseSource::WIREFRAME,
+	SoBRLDatabaseSource::SHADED}) {
+	std::vector<BObolSourceRealizationRequest> requests(1);
+	if (!make_request(requests[0], database, NULL, std::shared_ptr<void>(),
+		"empty.c")) {
+	    std::fprintf(stderr,
+		"FAIL: empty source realization setup (mode=%d)\n", drawMode);
+	    failures++;
+	    continue;
+	}
+	requests[0].source->drawMode = drawMode;
+	std::shared_ptr<BObolSourceRealizationJob> job =
+	    coordinator.submit(requests);
+	BObolSourceRealizationItemResult result;
+	if (!job || !wait_until([&job]() { return job->isTerminal(); },
+		std::chrono::seconds(2)) ||
+	    job->state() != BOBOL_SOURCE_REALIZATION_COMPLETE ||
+	    !job->itemResult(0, result) || !result.source || !result.stream ||
+	    result.source->realizationStatus.getValue() !=
+		SoBRLDatabaseSource::REALIZED ||
+	    !result.source->isCompactOccurrenceRegistry() ||
+	    result.source->hasCompactInstanceIndex() ||
+	    !result.stream->hasCoverageBoundsComplete() ||
+	    result.stream->getExpectedCount() != 0) {
+	    std::fprintf(stderr,
+		"FAIL: empty source did not complete as realized-empty "
+		"(mode=%d state=%d diagnostic=%s)\n", drawMode,
+		job ? job->state() : -1, result.source ?
+		result.source->realizationDiagnostic.getValue().getString() :
+		"no source");
+	    failures++;
+	}
     }
 
     /* Construct the cache registry during normal execution.  Without the
