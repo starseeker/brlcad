@@ -1395,7 +1395,7 @@ BObolViewController::setTransparencyEnabled(SbBool enabled)
     if (!onscreen)
 	throw std::logic_error("controller render action is unavailable");
     const SoGLRenderAction::TransparencyType type = enabled ?
-	SoGLRenderAction::BLEND : SoGLRenderAction::NONE;
+	SoGLRenderAction::WEIGHTED_BLENDED_OIT : SoGLRenderAction::NONE;
     if (this->d->transparencyEnabled == enabled &&
 	onscreen->getTransparencyType() == type &&
 	(!offscreen || offscreen->getTransparencyType() == type))

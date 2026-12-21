@@ -607,6 +607,10 @@ qgcanvas_get_obol_viewport_image(QgCanvasState &s, const QWidget *w, QImage &img
     renderer.setComponents(SoOffscreenRenderer::RGB_TRANSPARENCY);
     SoGLRenderAction *action = renderer.getGLRenderAction();
     if (action) {
+	action->setTransparencyType(
+	    s.obol->isTransparencyEnabled() ?
+	    SoGLRenderAction::WEIGHTED_BLENDED_OIT :
+	    SoGLRenderAction::NONE);
 	action->setSmoothing(s.obol->isAntialiasingEnabled());
 	action->setNumPasses(1);
     }

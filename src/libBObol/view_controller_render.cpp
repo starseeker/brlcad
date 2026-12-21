@@ -5507,7 +5507,8 @@ BObolViewController::renderToImage(unsigned char **image,
     }
     if (configureRenderer) {
 	renderer->getGLRenderAction()->setTransparencyType(
-	    this->d->transparencyEnabled ? SoGLRenderAction::BLEND :
+	    this->d->transparencyEnabled ?
+	    SoGLRenderAction::WEIGHTED_BLENDED_OIT :
 	    SoGLRenderAction::NONE);
 	renderer->getGLRenderAction()->setSmoothing(
 	    this->d->antialiasingEnabled);

@@ -19882,7 +19882,8 @@ struct RenderActionAppearanceFixture {
     {
 	action = controller.getRenderManager()->getGLRenderAction();
 	require(action && controller.isTransparencyEnabled() &&
-	    action->getTransparencyType() == SoGLRenderAction::BLEND &&
+	    action->getTransparencyType() ==
+		SoGLRenderAction::WEIGHTED_BLENDED_OIT &&
 	    !controller.isAntialiasingEnabled() && !action->isSmoothing() &&
 	    action->getNumPasses() == antialiasingPasses,
 	    "render-action appearance initial configuration");
@@ -19928,7 +19929,7 @@ struct RenderActionAppearanceFixture {
 	const bool expectedTransparency = !(published && transparency);
 	const SoGLRenderAction::TransparencyType expectedTransparencyType =
 	    !published && transparencyRepair ? SoGLRenderAction::NONE :
-	    (expectedTransparency ? SoGLRenderAction::BLEND :
+	    (expectedTransparency ? SoGLRenderAction::WEIGHTED_BLENDED_OIT :
 	     SoGLRenderAction::NONE);
 	const bool expectedAntialiasing = published && antialiasing;
 	const bool expectedSmoothing = !published && antialiasingRepair ? true :
@@ -20034,7 +20035,8 @@ struct RenderActionAppearanceReentry {
 	}
 	self.incoherent = self.incoherent ||
 	    !self.controller->isTransparencyEnabled() ||
-	    self.action->getTransparencyType() != SoGLRenderAction::BLEND ||
+	    self.action->getTransparencyType() !=
+		SoGLRenderAction::WEIGHTED_BLENDED_OIT ||
 	    self.controller->getLastRenderTimeNanoseconds() != 0 ||
 	    !self.controller->isRenderRequested() ||
 	    self.controller->getRenderReason() != "transparency" ||
@@ -20113,7 +20115,8 @@ check_render_action_appearance_input_publication()
 	&reentry);
     reentrant.setTransparencyEnabled(FALSE);
     require(reentrant.isTransparencyEnabled() &&
-	action->getTransparencyType() == SoGLRenderAction::BLEND &&
+	action->getTransparencyType() ==
+	    SoGLRenderAction::WEIGHTED_BLENDED_OIT &&
 	reentry.frameCalls == 1 && !reentry.incoherent,
 	"render-action callback reentry did not retain the later successor");
     reentrant.clearFrameRequestCallback(&reentry);
