@@ -1866,7 +1866,7 @@ controller_lod_source_changed_entries(
  * scene index for picking and tree synchronization without owning any mesh
  * LoD work; counting those entries in convergence creates a denominator no
  * LoD action can satisfy. */
-static bool
+bool
 controller_lod_source_has_planning_contract(
     const SoBRLDatabaseSource *source)
 {
@@ -2163,12 +2163,13 @@ BObolViewController::cancelActiveLodGeneration(void)
     this->d->lodAvailabilityLedger.resetResultQueueObservation();
     this->d->lodLastSubmittedViewRevision.reset();
     this->d->lodLastSubmittedPolicyRevision.reset();
+    this->d->lodCoveragePolicy.reset();
+    this->d->clearLodConvergenceCandidates();
     this->d->lodSourceEvidence.reset();
     this->d->lodSubmissionDelta.reset();
     this->d->lodPresentationTransaction.reset();
     this->d->lodRefinementNotBeforeMicroseconds = 0;
     this->d->lodInterruptedPresentationReplay.retire();
-    this->d->resetExactPresentationFrame();
     this->d->resetCadPresentationLimits();
     this->d->applyAdmissionEvidenceAction(
         BObolLodAdmissionPlanner::EvidenceAction::RESET_POINT_PROXY);
@@ -2182,6 +2183,7 @@ BObolViewController::cancelActiveLodGeneration(void)
 	{
 	    this->d->publishCadCameraMotionFrameReuse(FALSE);
 	}
+    this->d->resetExactPresentationFrame();
 }
 
 SbBool

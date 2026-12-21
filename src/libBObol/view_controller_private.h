@@ -61,6 +61,8 @@ std::vector<SoBRLDatabaseSource *> controller_render_database_source_roots(
 bool controller_lod_structural_population_settled(
     const std::vector<SoBRLDatabaseSource *> &sources,
     bool externalProducersSettled);
+bool controller_lod_source_has_planning_contract(
+    const SoBRLDatabaseSource *source);
 bool controller_lod_source_inputs_unsubmitted(
     const std::vector<SoBRLDatabaseSource *> &sources,
     const std::vector<BObolLodSourceSnapshot> &submitted);
