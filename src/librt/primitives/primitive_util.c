@@ -181,6 +181,8 @@ rt_primitive_indexed_face_set_free(struct rt_primitive_indexed_face_set *face_se
 	bu_free(face_set->normals, "primitive indexed-face normals");
     if (face_set->indices)
 	bu_free(face_set->indices, "primitive indexed-face indices");
+    if (face_set->feature_edges)
+	bu_free(face_set->feature_edges, "primitive indexed-face feature edges");
     memset(face_set, 0, sizeof(*face_set));
 }
 

@@ -86,6 +86,10 @@ struct rt_primitive_indexed_face_set {
     size_t normal_count;
     int *indices;
     size_t index_count;
+    /* Optional triangle-edge index pairs (2 * feature_edge_count ints into
+     * points) corresponding to exact B-Rep 3-D topological edges. */
+    int *feature_edges;
+    size_t feature_edge_count;
     /* Optional authoritative bounds of the represented source object.  These
      * are deliberately distinct from the bounds of the emitted vertices:
      * sampled, clipped, or otherwise approximate display geometry need not
