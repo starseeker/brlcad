@@ -5533,9 +5533,10 @@ BObolViewLodState::refreshCadPresentationFrameStatus(void) const
 	    }
 	}
 
-	/* Flattened tiers retain transformed atlas ranges.  Tier 6 must report
-	 * exact prepared replay before its timing is reusable calibration. */
-	if (tier != 3 && tier != 4 &&
+	/* Retained GPU VBO/instanced tiers (1, 2) and flattened tiers (3, 4)
+	 * replay resident buffers directly.  Tier 6 must report exact prepared
+	 * replay before its timing is reusable calibration. */
+	if (tier != 1 && tier != 2 && tier != 3 && tier != 4 &&
 	    (tier != 6 || !assembly->lastRenderUsedPreparedReplay()))
 	    preparedReplay = FALSE;
 
