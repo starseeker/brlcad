@@ -6971,8 +6971,11 @@ main(int argc, char **argv)
     const int owned_source_count_before_binunif =
 	owned_scene->getDatabaseSourceCount();
     const char *draw_binunif[2] = {"draw", "payload.binunif"};
-    if (ged_exec_draw(gedp, 2, draw_binunif) != BRLCAD_OK)
-	FAIL("real GED draw of non-drawable binunif should report command success");
+    if (ged_exec_draw(gedp, 2, draw_binunif) != BRLCAD_ERROR)
+	FAIL("real GED draw should reject a non-geometric binunif");
+    if (!strstr(bu_vls_cstr(gedp->ged_result_str),
+	    "cannot draw non-geometric database object 'payload.binunif'"))
+	FAIL("rejected binunif draw should report a clear diagnostic");
     if (owned_scene->getDatabaseSourceCount() !=
 	    owned_source_count_before_binunif ||
 	    source_for_path(owned_scene, "payload.binunif"))

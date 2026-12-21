@@ -19,6 +19,7 @@
 
 #include <climits>
 #include <cmath>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -90,6 +91,28 @@ ged_scene_result_path_note(struct ged_scene_result *result, const char *path)
 	    return;
     }
     result->paths.emplace_back(path);
+}
+
+
+static bool
+ged_scene_draw_path_is_non_geometry(struct ged *gedp, const char *path)
+{
+    if (!gedp->dbip)
+	return false;
+
+    struct directory *entry = db_lookup(gedp->dbip, path, LOOKUP_QUIET);
+    if (entry)
+	return (entry->d_flags & RT_DIR_NON_GEOM) != 0;
+    if (!std::strchr(path, '/') &&
+	!(db_uses_instance_specifiers(gedp->dbip) && std::strchr(path, '@')))
+	return false;
+
+    struct db_full_path resolved;
+    const int status = db_string_to_path(&resolved, gedp->dbip, path);
+    entry = status == 0 ? DB_FULL_PATH_CUR_DIR(&resolved) : RT_DIR_NULL;
+    const bool non_geometry = entry && (entry->d_flags & RT_DIR_NON_GEOM);
+    db_free_full_path(&resolved);
+    return non_geometry;
 }
 
 
@@ -346,6 +369,27 @@ ged_scene_draw_on_owner(struct ged *gedp,
 	if (result)
 	    result->status = GED_SCENE_INVALID;
 	return GED_SCENE_INVALID;
+    }
+    for (size_t i = 0; i < request->path_count; i++) {
+	const char *path = request->paths[i];
+	if (!path || !path[0]) {
+	    if (result)
+		result->status = GED_SCENE_INVALID;
+	    return GED_SCENE_INVALID;
+	}
+	if (!ged_scene_draw_path_is_non_geometry(gedp, path))
+	    continue;
+
+	std::string diagnostic = "cannot draw non-geometric database object '";
+	diagnostic.append(path);
+	diagnostic.append("'");
+	bu_vls_printf(gedp->ged_result_str, "%s\n", diagnostic.c_str());
+	if (result) {
+	    result->status = GED_SCENE_ERROR;
+	    result->diagnostic = diagnostic;
+	    ged_scene_result_path_note(result, path);
+	}
+	return GED_SCENE_ERROR;
     }
 
     const int draw_mode = ged_scene_draw_mode_internal(gedp,

@@ -6341,6 +6341,13 @@ static int
 test_draw(struct ged *gedp)
 {
     bu_log("=== GedDrawState retained path queries ===\n");
+    const char *non_geometry_name = "state_services_payload@literal.binunif";
+    char non_geometry_payload[4] = {1, 2, 3, 4};
+    struct rt_wdb *writer = wdb_dbopen(gedp->dbip, RT_WDB_TYPE_DB_DEFAULT);
+    CHECK(writer != RT_WDB_NULL &&
+	mk_binunif(writer, non_geometry_name, non_geometry_payload,
+	    WDB_BINUNIF_INT8, 4) == 0,
+	"draw fixture must create a non-geometric database object");
 
     struct ged_scene_result *scene_result = ged_scene_result_create();
     CHECK(scene_result != NULL,
@@ -6353,6 +6360,22 @@ test_draw(struct ged *gedp)
 	  "typed draw must reject an empty path request");
     CHECK(ged_scene_result_status(scene_result) == GED_SCENE_INVALID,
 	  "typed scene result must preserve invalid-request status");
+
+    const char *non_geometry_paths[] = {non_geometry_name};
+    struct ged_scene_draw_request non_geometry_request;
+    ged_scene_draw_request_init(&non_geometry_request);
+    non_geometry_request.paths = non_geometry_paths;
+    non_geometry_request.path_count = 1;
+    non_geometry_request.realization.mode = GED_SCENE_REALIZE_PROGRESSIVE;
+    CHECK(ged_scene_draw(gedp, &non_geometry_request, scene_result) ==
+	GED_SCENE_ERROR,
+	"typed draw must reject a non-geometric database object");
+    CHECK(ged_scene_result_status(scene_result) == GED_SCENE_ERROR &&
+	strstr(ged_scene_result_diagnostic(scene_result), non_geometry_name),
+	"non-geometric draw rejection must identify the requested object");
+    CHECK(ged_scene_result_changed(scene_result) == 0 &&
+	ged_scene_result_path_count(scene_result) == 1,
+	"non-geometric draw rejection must not mutate semantic scene state");
 
     struct ged *backend_gedp = ged_open("db", gedp->dbip->dbi_filename, 0);
     CHECK(backend_gedp != NULL,
