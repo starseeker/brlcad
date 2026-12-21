@@ -33,11 +33,12 @@
 
 namespace {
 
-constexpr float CARD_WIDTH = 420.0f;
+constexpr float CARD_MIN_WIDTH = 420.0f;
 constexpr float CARD_HEIGHT = 30.0f;
 constexpr float CARD_MARGIN = 8.0f;
 constexpr float CARD_PADDING = 10.0f;
 constexpr float TEXT_FONT_SIZE = 11.0f;
+constexpr float TEXT_CHAR_ADVANCE = 6.5f;
 constexpr float SPINNER_RADIUS = 6.0f;
 constexpr float SPINNER_DOT_SIZE = 2.5f;
 constexpr int SPINNER_DOT_COUNT = 8;
@@ -79,9 +80,20 @@ public:
 	    SoCacheElement::invalidate(state);
 	const SbVec2s viewport =
 	    SoViewportRegionElement::get(state).getViewportSizePixels();
+	SbString line = this->title.getValue();
+	if (this->detail.getValue().getLength() > 0) {
+	    line += "  -  ";
+	    line += this->detail.getValue();
+	}
+	const float textLeftOffset =
+	    CARD_PADDING + 2.0f * SPINNER_RADIUS + CARD_PADDING;
+	const float requiredWidth = textLeftOffset +
+	    static_cast<float>(line.getLength()) * TEXT_CHAR_ADVANCE +
+	    CARD_PADDING;
 	const float availableWidth =
 	    std::max(0.0f, static_cast<float>(viewport[0]) - 2.0f * CARD_MARGIN);
-	const float width = std::min(CARD_WIDTH, availableWidth);
+	const float width = std::min(
+	    std::max(CARD_MIN_WIDTH, requiredWidth), availableWidth);
 	if (width <= 2.0f * CARD_PADDING)
 	    return;
 
@@ -137,11 +149,6 @@ public:
 	}
 	SoGLContext_glPopAttrib(gl);
 
-	SbString line = this->title.getValue();
-	if (this->detail.getValue().getLength() > 0) {
-	    line += "  -  ";
-	    line += this->detail.getValue();
-	}
 	renderText(action, line,
 	    SbVec2f(centerX + SPINNER_RADIUS + CARD_PADDING,
 		bottom + 10.0f), TEXT_FONT_SIZE,
