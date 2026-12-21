@@ -354,6 +354,8 @@ struct BObolLodProgressiveMeshPrivate {
      */
     std::mutex updateMutex;
     std::shared_ptr<const BObolLodProgressiveMeshGeneration> generation;
+    std::atomic<bool> featureEdgesChecked{false};
+    std::shared_ptr<const Obol::WireRep> featureEdgeWire;
     const uint64_t lineage = bobol_next_progressive_lineage();
 };
 
@@ -3609,9 +3611,44 @@ BObolLodProgressiveMesh::prepareCadPresentationLayers(
     return TRUE;
 }
 
+bool
+BObolLodProgressiveMesh::featureEdgesChecked(void) const
+{
+    return this->p &&
+	this->p->featureEdgesChecked.load(std::memory_order_acquire);
+}
+
+void
+BObolLodProgressiveMesh::setFeatureEdgeWire(const float *segmentPoints,
+	size_t segmentPointCount)
+{
+    if (!this->p)
+	return;
+    if (segmentPoints && segmentPointCount >= 2 &&
+	(segmentPointCount & 1u) == 0) {
+	std::shared_ptr<Obol::WireRep> wire(new Obol::WireRep());
+	wire->segmentPoints.reserve(segmentPointCount);
+	wire->segmentIds.reserve(segmentPointCount / 2);
+	wire->bounds.makeEmpty();
+	for (size_t i = 0; i < segmentPointCount; ++i) {
+	    const SbVec3f pt(segmentPoints[i * 3 + 0],
+		segmentPoints[i * 3 + 1], segmentPoints[i * 3 + 2]);
+	    wire->segmentPoints.push_back(pt);
+	    wire->bounds.extendBy(pt);
+	}
+	for (size_t s = 0; s < segmentPointCount / 2; ++s)
+	    wire->segmentIds.push_back(static_cast<uint32_t>(s));
+	std::atomic_store_explicit(
+	    &this->p->featureEdgeWire,
+	    std::static_pointer_cast<const Obol::WireRep>(wire),
+	    std::memory_order_release);
+    }
+    this->p->featureEdgesChecked.store(true, std::memory_order_release);
+}
+
 std::shared_ptr<const Obol::PartGeometry>
 BObolLodProgressiveMesh::prepareCadGeometry(
-    int drawMode, uint64_t *preparedRevision) const
+    int drawMode, uint64_t *preparedRevision, bool shadedEdges) const
 {
     if (preparedRevision)
 	*preparedRevision = 0;
@@ -3625,9 +3662,16 @@ BObolLodProgressiveMesh::prepareCadGeometry(
 	drawMode == BOBOL_LOD_DRAW_SHADED ||
 	drawMode == BOBOL_LOD_DRAW_SHADED_BOTS ||
 	drawMode == BOBOL_LOD_DRAW_HIDDEN_LINE;
+    const std::shared_ptr<const Obol::WireRep> featureWire =
+	(shaded && !wire && shadedEdges) ?
+	std::atomic_load_explicit(
+	    &this->p->featureEdgeWire, std::memory_order_acquire) :
+	std::shared_ptr<const Obol::WireRep>();
+    const bool creaseEdges = featureWire && !featureWire->segmentPoints.empty();
     if (!wire && !shaded)
 	return std::shared_ptr<const Obol::PartGeometry>();
-    const int channelKey = (wire ? 1 : 0) | (shaded ? 2 : 0);
+    const int channelKey = (wire ? 1 : 0) | (shaded ? 2 : 0) |
+	(creaseEdges ? 4 : 0);
 
     /*
      * Retain one immutable source generation while constructing the renderer
@@ -3650,7 +3694,7 @@ BObolLodProgressiveMesh::prepareCadGeometry(
      * immutable renderer record while loading the PoP prefix, so publication
      * is one shared-pointer handoff with no array conversion or copy.
      */
-    if (shaded && !wire) {
+    if (shaded && !wire && !creaseEdges) {
 	if (preparedRevision)
 	    *preparedRevision = generation->revision;
 	return generation->shadedGeometry;
@@ -3738,6 +3782,11 @@ BObolLodProgressiveMesh::prepareCadGeometry(
 	    wireRep.progressiveClusterGridResolution =
 		sourceMesh->progressiveClusterGridResolution;
 	}
+	geometry->wire = std::move(wireRep);
+    } else if (creaseEdges) {
+	Obol::WireRep wireRep = *featureWire;
+	if (!bounds.isEmpty())
+	    wireRep.bounds.extendBy(bounds);
 	geometry->wire = std::move(wireRep);
     }
 

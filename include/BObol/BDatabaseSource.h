@@ -99,6 +99,7 @@ struct BOBOL_EXPORT BObolDatabaseSourcePublishState {
     int lineStyle;
     int lineWidth;
     float transparency;
+    SbBool shadedEdges;
     SbBool colorOverride;
     SbColor color;
     SbBool materialColorValid;
@@ -1135,6 +1136,7 @@ public:
     SoSFInt32 lineStyle;
     SoSFInt32 lineWidth;
     SoSFFloat transparency;
+    SoSFBool shadedEdges;
     SoSFBool materialColorValid;
     SoSFColor materialColor;
     SoSFUInt32 materialRevision;

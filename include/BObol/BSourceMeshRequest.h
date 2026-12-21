@@ -39,6 +39,10 @@ struct BOBOL_EXPORT BObolStagedSourceMesh {
     const int *faces;
     size_t pointCount;
     size_t faceCount;
+    /* Optional B-Rep 3-D topological edge segment endpoints (3 floats per
+     * endpoint, 2 endpoints per segment), owned by owner. */
+    const float *featureEdgePoints;
+    size_t featureEdgePointCount;
     uint64_t contentKey;
     int shadedCullBackfaces;
     SbString assetName;
@@ -47,7 +51,8 @@ struct BOBOL_EXPORT BObolStagedSourceMesh {
 
     BObolStagedSourceMesh(void) :
 	owner(), bot(NULL), points(NULL), normals(NULL), faces(NULL),
-	pointCount(0), faceCount(0), contentKey(0),
+	pointCount(0), faceCount(0), featureEdgePoints(NULL),
+	featureEdgePointCount(0), contentKey(0),
 	shadedCullBackfaces(0), assetName(""), sourceRevision(0),
 	byteCount(0)
     {

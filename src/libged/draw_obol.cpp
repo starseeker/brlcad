@@ -607,6 +607,7 @@ struct ged_obol_source_state {
     int lineStyle;
     int lineWidth;
     float transparency;
+    bool shadedEdges = true;
     bool colorOverride;
     SbColor color;
     bool materialColorValid;
@@ -627,6 +628,7 @@ ged_obol_source_state_apply_appearance(
     state.lineWidth = settings->s_line_width;
     state.transparency =
 	ged_obol_transparency_from_appearance_opacity(settings->transparency);
+    state.shadedEdges = settings->no_edges ? false : true;
     state.colorOverride = settings->color_override ? true : false;
     state.color = ged_obol_color_from_rgb(settings->color);
     if (state.colorOverride) {
@@ -2453,6 +2455,8 @@ ged_obol_replace_path(struct ged *gedp,
 	source_state.transparency =
 	    ged_obol_transparency_from_appearance_opacity(
 		publication_appearance->transparency);
+	source_state.shadedEdges =
+	    publication_appearance->no_edges ? false : true;
 	source_state.colorOverride =
 	    publication_appearance->color_override ? true : false;
 	source_state.color = ged_obol_color_from_rgb(
@@ -2531,6 +2535,7 @@ ged_obol_replace_path(struct ged *gedp,
     publish_state.lineStyle = source_state.lineStyle;
     publish_state.lineWidth = source_state.lineWidth;
     publish_state.transparency = source_state.transparency;
+    publish_state.shadedEdges = source_state.shadedEdges ? TRUE : FALSE;
     publish_state.colorOverride = source_state.colorOverride ? TRUE : FALSE;
     publish_state.color = source_state.color;
     publish_state.materialColorValid =
@@ -6994,7 +6999,7 @@ ged_obol_leaf_manifest_cache_identity(const SoBRLDatabaseSource *source,
 	return std::string();
     char variant[320] = {0};
     snprintf(variant, sizeof(variant),
-	"|leaf-v4|draw=%d|representation=%d|bot=%u|tess=%.17g,%.17g,%.17g",
+	"|leaf-v5|draw=%d|representation=%d|bot=%u|tess=%.17g,%.17g,%.17g",
 	source->drawMode.getValue(), source->representationMode.getValue(),
 	source->lodBotThreshold.getValue(),
 	static_cast<double>(source->tessellationAbsTol.getValue()),

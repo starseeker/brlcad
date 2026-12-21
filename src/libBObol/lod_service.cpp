@@ -5907,6 +5907,12 @@ BObolLodService::realizeResidentMeshLod(
 		    provider.meshAssetContentHash,
 		    generated->shadedCullBackfaces,
 		    &resident->status) == BRLCAD_OK) {
+		if (generated->featureEdgePoints &&
+		    generated->featureEdgePointCount >= 2)
+		    (void)bobol_mesh_lod_cache_store_feature_edges(
+			dbip, provider.meshAssetContentHash,
+			generated->featureEdgePoints,
+			generated->featureEdgePointCount);
 		resident->lod = bobol_mesh_lod_get_cached_prefix(
 		    dbip, provider.meshAssetContentHash);
 	    }
@@ -5988,9 +5994,16 @@ BObolLodService::realizeResidentMeshLod(
 			staged->faceCount, staged->contentKey,
 			staged->shadedCullBackfaces, &resident->status);
 		    if (refreshResult == BRLCAD_OK &&
-			resident->status.has_cache_key)
+			resident->status.has_cache_key) {
+			if (staged->featureEdgePoints &&
+			    staged->featureEdgePointCount >= 2)
+			    (void)bobol_mesh_lod_cache_store_feature_edges(
+				dbip, resident->status.cache_key,
+				staged->featureEdgePoints,
+				staged->featureEdgePointCount);
 			resident->lod = bobol_mesh_lod_get_cached_prefix(
 			    dbip, resident->status.cache_key);
+		    }
 	} else if (!exactVariant) {
 	    if (spatialLeafProducer ||
 		!lod_raw_import_fits_address_space(request)) {
@@ -6136,7 +6149,19 @@ BObolLodService::realizeResidentMeshLod(
 	     * the same current demand forever.  Reuse the retained hierarchy as
 	     * proof that this is a spatial asset, but publish no renderer layers
 	     * and charge no triangles. */
-	    result.progressiveMesh = resident->mesh;
+	    if (resident->mesh && !resident->mesh->featureEdgesChecked()) {
+	float *edgePoints = NULL;
+	size_t edgePointCount = 0;
+	if (resident->status.has_cache_key && resident->status.cache_key &&
+	    bobol_mesh_lod_cache_load_feature_edges(dbip,
+		resident->status.cache_key, &edgePoints, &edgePointCount)) {
+	    resident->mesh->setFeatureEdgeWire(edgePoints, edgePointCount);
+	    bu_free(edgePoints, "feature edge cache points");
+	} else {
+	    resident->mesh->setFeatureEdgeWire(NULL, 0);
+	}
+    }
+    result.progressiveMesh = resident->mesh;
 	    result.geometry.activeCut = requestedCut;
 	    result.residentCut = resident->mesh->residentCut();
 	    result.bounds = resident->mesh->bounds();
@@ -6435,6 +6460,18 @@ BObolLodService::realizeResidentMeshLod(
     result.resolvedCut = requestedCut;
     result.geometry.cacheKey = assetKey;
     result.geometry.activeCut = drawCut;
+    if (resident->mesh && !resident->mesh->featureEdgesChecked()) {
+	float *edgePoints = NULL;
+	size_t edgePointCount = 0;
+	if (resident->status.has_cache_key && resident->status.cache_key &&
+	    bobol_mesh_lod_cache_load_feature_edges(dbip,
+		resident->status.cache_key, &edgePoints, &edgePointCount)) {
+	    resident->mesh->setFeatureEdgeWire(edgePoints, edgePointCount);
+	    bu_free(edgePoints, "feature edge cache points");
+	} else {
+	    resident->mesh->setFeatureEdgeWire(NULL, 0);
+	}
+    }
     result.progressiveMesh = resident->mesh;
     result.residentCut = residentCut;
     result.residentAdmissionRevision =

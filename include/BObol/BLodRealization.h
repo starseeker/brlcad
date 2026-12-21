@@ -400,7 +400,11 @@ public:
      * Authored corner normals are split into Obol's indexed vertex/normal
      * representation by that worker before publication. */
     std::shared_ptr<const Obol::PartGeometry> prepareCadGeometry(
-	int drawMode, uint64_t *preparedRevision = NULL) const;
+	int drawMode, uint64_t *preparedRevision = NULL,
+	bool shadedEdges = false) const;
+    bool featureEdgesChecked(void) const;
+    void setFeatureEdgeWire(const float *segmentPoints,
+	size_t segmentPointCount);
     /* Publish selected spatial pages without flattening them into one large
      * allocation.  Every returned layer uses activeCut, so neighboring pages
      * retain a coherent quantization boundary while their immutable storage

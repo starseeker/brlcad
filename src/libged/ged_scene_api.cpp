@@ -416,6 +416,8 @@ ged_scene_draw_on_owner(struct ged *gedp,
 	(request->style.flags & GED_SCENE_STYLE_SOLID_LINES_ONLY) ? 1 : 0;
     appearance.draw_non_subtract_only =
 	(request->style.flags & GED_SCENE_STYLE_NON_SUBTRACT_ONLY) ? 1 : 0;
+    appearance.no_edges =
+	(request->style.flags & GED_SCENE_STYLE_NO_SHADED_EDGES) ? 1 : 0;
     appearance.strict_fallback = request->realization.strict ? 1 : 0;
     appearance.defer_leaf_expansion = progressive;
 

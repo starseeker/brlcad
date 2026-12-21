@@ -430,6 +430,20 @@ bobol_mesh_lod_cache_store_mesh_variant(
 	int shaded_cull_backfaces,
 	struct BObolMeshLodCacheStatus *status);
 
+BOBOL_EXPORT int
+bobol_mesh_lod_cache_store_feature_edges(
+	struct db_i *dbip,
+	unsigned long long cache_key,
+	const float *segment_points,
+	size_t segment_point_count);
+
+BOBOL_EXPORT int
+bobol_mesh_lod_cache_load_feature_edges(
+	struct db_i *dbip,
+	unsigned long long cache_key,
+	float **segment_points_out,
+	size_t *segment_point_count_out);
+
 BOBOL_EXPORT struct BObolMeshLod *
 bobol_mesh_lod_get(struct db_i *dbip, const char *name);
 
