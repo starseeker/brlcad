@@ -290,7 +290,6 @@ BObolViewController::renderPending(SbBool clearWindow,
 				     SbString *reason,
 				     uint64_t *featureRevision)
 {
-    BObolLodControlTransitionScope controlTransition(this);
     /* The caller owns and binds the render context.  In particular, an idle
      * poll must not advance work which can enqueue a frame and then enter Coin
      * on a context-free caller.  Progressive providers publish their own
@@ -451,8 +450,6 @@ void
 BObolViewController::setPresentationFrameDeadlines(
     uint64_t interactiveNanoseconds, uint64_t stableNanoseconds)
 {
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     if (this->d->interactivePresentationFrameDeadlineNanoseconds ==
 	    interactiveNanoseconds &&
 	this->d->stablePresentationFrameDeadlineNanoseconds ==
@@ -648,7 +645,6 @@ BObolViewController::notePresentationRenderInterrupted(
     uint64_t elapsedNanoseconds,
     const BObolPresentationTimingContext &context)
 {
-    BObolLodControlTransitionScope controlTransition(this);
     if (context.cadPresentationCompleteness ==
 	    BObolCadPresentationCompleteness::INCOMPLETE) {
 	/* Population producers may supersede this target, but none may erase the
@@ -1342,7 +1338,6 @@ BObolViewController::getLastInterruptedPresentationTimeNanoseconds(void) const
 void
 BObolViewController::requestStructuralPointAdmissionFrame(const char *reason)
 {
-    BObolLodControlTransitionScope controlTransition(this);
     /* A structural classifier frame and a stable mesh-quality sample cannot
      * own the same presentation.  In particular, stable calibration may
      * pause an already installed CAD assembly while structural admission is
@@ -1357,7 +1352,6 @@ BObolViewController::requestStructuralPointAdmissionFrame(const char *reason)
 void
 BObolViewController::advanceStableLodReducerIfReady(void)
 {
-    BObolLodControlTransitionScope controlTransition(this);
     if (!this->automaticLodControlEnabled())
 	return;
 
@@ -2964,7 +2958,6 @@ BObolViewController::advanceStableLodReducerIfReady(void)
 void
 BObolViewController::finishLodRetainedRecovery(void)
 {
-    BObolLodControlTransitionScope controlTransition(this);
     if (!this->automaticLodControlEnabled())
 	return;
 
@@ -3001,7 +2994,6 @@ BObolViewController::finishLodRetainedRecovery(void)
 SbBool
 BObolViewController::completePointTriangleRecoveryIfReady(void)
 {
-    BObolLodControlTransitionScope controlTransition(this);
     if (!this->automaticLodControlEnabled() ||
 	!this->d->lodPointQualityPhase.triangleRecoveryPending() ||
 	this->d->lodInteractionSession.active() ||
@@ -3088,7 +3080,6 @@ void
 BObolViewController::recordCompletedRenderTiming(uint64_t startedNanoseconds,
 	uint64_t elapsed, const BObolPresentationTimingContext &context)
 {
-    BObolLodControlTransitionScope controlTransition(this);
     constexpr uint64_t maximumSampleDurationNanoseconds = 30000000000ULL;
     if (!startedNanoseconds || !elapsed ||
 	elapsed >= maximumSampleDurationNanoseconds)
@@ -4809,7 +4800,6 @@ void
 BObolViewController::completePresentationBarrier(uint64_t elapsedNanoseconds,
 	SbBool exactFrame, size_t provenRenderCost)
 {
-    BObolLodControlTransitionScope controlTransition(this);
     const BObolViewLodState *initialPresentationState =
 	this->d->viewAttachment ?
 	    this->d->viewAttachment->getViewLodState() : NULL;
@@ -4961,7 +4951,6 @@ BObolViewController::completePresentationBarrier(uint64_t elapsedNanoseconds,
 void
 BObolViewController::beginSceneWideCapacitySubmission(SbBool active)
 {
-    BObolLodControlTransitionScope controlTransition(this);
     /* Capacity evidence and retained-allocation certificates describe the
      * complete current occurrence population.  A selective source delta is a
      * latency optimization for inventory or structural repair and cannot
@@ -4977,7 +4966,6 @@ void
 BObolViewController::restartLodCapacitySubmission(
 	SbBool capacityCandidateChanged)
 {
-    BObolLodControlTransitionScope controlTransition(this);
     if (capacityCandidateChanged) {
 	(void)this->d->lodAvailabilityLedger.
 	    transferResidentGrowthToCapacityCandidate();
@@ -5000,7 +4988,6 @@ BObolViewController::restartLodCapacitySubmission(
 SbBool
 BObolViewController::scheduleCapacityCandidateAllocationIfReady(void)
 {
-    BObolLodControlTransitionScope controlTransition(this);
     if (!this->automaticLodControlEnabled() || !this->d->lodService ||
 	!this->d->lodAdmissionEvidence.capacity().capacityAllocationPending() ||
 	this->d->lodSubmissionPass.active() ||
@@ -5026,7 +5013,6 @@ BObolViewController::scheduleCapacityCandidateAllocationIfReady(void)
 SbBool
 BObolViewController::schedulePendingLodHandoffAllocationIfReady(void)
 {
-    BObolLodControlTransitionScope controlTransition(this);
     if (!this->automaticLodControlEnabled())
 	return FALSE;
 
@@ -5086,7 +5072,6 @@ BObolViewController::schedulePendingLodHandoffAllocationIfReady(void)
 void
 BObolViewController::scheduleLodRefinementFrame(const char *reason)
 {
-    BObolLodControlTransitionScope controlTransition(this);
     if (!this->automaticLodControlEnabled())
 	return;
 
@@ -5119,7 +5104,6 @@ BObolViewController::scheduleLodRefinementFrame(const char *reason)
 void
 BObolViewController::scheduleResidentGrowthReallocationIfReady(void)
 {
-    BObolLodControlTransitionScope controlTransition(this);
     if (!this->automaticLodControlEnabled() ||
 	!this->d->lodService ||
 	!this->d->lodAvailabilityLedger.residentGrowthPending())
@@ -5291,7 +5275,6 @@ BObolViewController::getLastPresentationSyncTimeNanoseconds(void) const
 void
 BObolViewController::noteFramePresented(void)
 {
-    BObolLodControlTransitionScope controlTransition(this);
     const uint64_t now = this->beginRenderTiming();
     std::lock_guard<std::mutex> lock(this->d->presentationTimingMutex);
     bobol_saturating_counter_advance(this->d->presentedFrameSerial);

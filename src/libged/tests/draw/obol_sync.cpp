@@ -1921,7 +1921,6 @@ exercise_progressive_occurrence_and_boolean_identity(struct ged *gedp,
     if (!denied_controller->syncCameraFromViewContext(view_ctx))
 	FAIL("stream denial fixture should establish its display camera");
     denied_controller->setViewportSize(160, 120);
-    denied_controller->setLodControlTransitionTracing(TRUE);
     for (const bool automatic : {false, true, false}) {
 	ged_view_lod_policy policy = original_policy;
 	policy.policy = automatic ? BV_LOD_AUTO : BV_LOD_OFF;
@@ -1976,24 +1975,6 @@ exercise_progressive_occurrence_and_boolean_identity(struct ged *gedp,
     if (try_path_transaction(gedp, GED_SCENE_REDUCER_ERASE, "progressive_root.c",
 	    view_ctx, -1) <= 0)
 	FAIL("stream denial should permit erasing its retained preview");
-    std::vector<BObolLodControlTransitionRecord> policy_records;
-    denied_controller->drainLodControlTransitions(policy_records);
-    if (policy_records.empty() ||
-	denied_controller->getDroppedLodControlTransitionCount())
-	FAIL("policy/erase fixture should retain its transition evidence");
-    for (const auto &record : policy_records) {
-	if (record.event == BOBOL_LOD_CONTROL_TRANSITION_UNNAMED ||
-	    record.before.convergence.controlViolationMask ||
-	    record.after.convergence.controlViolationMask) {
-	    fprintf(stderr, "policy/erase trace: serial=%llu event=%s violations=%u/%u\n",
-		static_cast<unsigned long long>(record.serial),
-		bobol_lod_control_transition_event_name(record.event),
-		record.before.convergence.controlViolationMask,
-		record.after.convergence.controlViolationMask);
-	    FAIL("policy changes and policy-off erase need named, valid transitions");
-	}
-    }
-    denied_controller->setLodControlTransitionTracing(FALSE);
     if (!ged_view_lod_policy_apply(view_ctx, &original_policy))
 	FAIL("stream denial fixture should restore its display policy");
 

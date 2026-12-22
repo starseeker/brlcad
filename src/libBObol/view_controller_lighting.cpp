@@ -1149,8 +1149,6 @@ BObolViewController::setCamera(SoCamera *camera)
     if (camera == this->d->activeCamera)
 	return;
 
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     controller_configure_render_environment(this->d->viewport);
     (void)controller_scene_lights_group(this->d->viewport);
 
@@ -1212,8 +1210,6 @@ BObolViewController::getCamera(void) const
 void
 BObolViewController::setViewportRegion(const SbViewportRegion &region)
 {
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     this->publishViewportRegion(region, "viewport");
 }
 
@@ -1226,8 +1222,6 @@ BObolViewController::getViewportRegion(void) const
 void
 BObolViewController::setViewportSize(unsigned int width, unsigned int height)
 {
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     PreparedViewportPublication publication;
     this->prepareViewportSizePublication(width, height, "viewport-size",
 	publication);
@@ -1323,8 +1317,6 @@ BObolViewController::setBackgroundColors(const SbColor &bottom,
 	environment->fogColor.getValue() == top)
 	return;
 
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     SbModernUtils::SoNodeRef candidateOwner = controller_scalar_candidate(
 	*environment, [&](SoEnvironment &candidate) {
 	    candidate.fogColor = top;
@@ -1363,8 +1355,6 @@ BObolViewController::setDepthTestEnabled(SbBool enabled)
 	depth->write.getValue() == enabled))
 	return;
 
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     SbModernUtils::SoNodeRef candidateOwner = controller_scalar_candidate(
 	*depth, [=](SoDepthBuffer &candidate) {
 	    candidate.test = enabled;
@@ -1401,8 +1391,6 @@ BObolViewController::setTransparencyEnabled(SbBool enabled)
 	(!offscreen || offscreen->getTransparencyType() == type))
 	return;
 
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     PreparedRendererAppearancePublication publication(*this, "transparency");
     this->d->transparencyEnabled = enabled;
     onscreen->setTransparencyType(type);
@@ -1436,8 +1424,6 @@ BObolViewController::setAntialiasingEnabled(SbBool enabled)
 	matches(offscreen))
 	return;
 
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     PreparedRendererAppearancePublication publication(*this, "antialiasing");
     this->d->antialiasingEnabled = enabled;
     for (SoGLRenderAction *action : {onscreen, offscreen}) {
@@ -1507,8 +1493,6 @@ BObolViewController::setClipBounds(double minimum, double maximum)
 	    maximumPlane))
 	return TRUE;
 
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     const std::array<SoClipPlane *, 2> nodes{{minimumNode, maximumNode}};
     const std::array<SbPlane, 2> planes{{minimumPlane, maximumPlane}};
     std::array<SbModernUtils::SoNodeRef, 2> candidateOwners{{
@@ -1583,8 +1567,6 @@ void
 BObolViewController::publishCuttingPlaneState(const SbPlane &plane,
 	SbBool enabled)
 {
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     controller_configure_render_environment(this->d->viewport);
     SoClipPlane *node = controller_cutting_plane(this->d->viewport);
     if (!node)
@@ -1716,8 +1698,6 @@ void
 BObolViewController::setNormalStyle(BObolViewLodState::NormalStyle style,
 	float creaseAngleDegrees)
 {
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     BObolViewLodState *viewState = this->getViewLodState();
     if (!viewState)
 	return;
@@ -2159,8 +2139,6 @@ BObolViewController::setLightingEnabled(SbBool enabled)
 	    }))
 	return;
 
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     ControllerPreparedLightingFields lighting(model, lights,
 	this->d->lightingProfile, this->d->headlightEnabled, enabled);
     PreparedRendererInvalidation rendererInvalidation;
@@ -2248,8 +2226,6 @@ BObolViewController::publishLightingState(LightingProfile profile,
 	!sceneEnablementChanged)
 	return;
 
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     std::vector<BObolSceneLightRealization> candidateSceneLights;
     if (sceneLightsChanged)
 	candidateSceneLights = sceneLights;
@@ -2350,8 +2326,6 @@ BObolViewController::setHeadlightColor(const SbColor &color)
     if (light->color.getValue() == clamped)
 	return;
 
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     SbModernUtils::SoNodeRef candidateOwner = controller_scalar_candidate(
 	*light, [&](SoDirectionalLight &candidate) {
 	    candidate.color = clamped;
@@ -2384,8 +2358,6 @@ BObolViewController::setHeadlightIntensity(float intensity)
 	controller_light_intensity_tolerance)
 	return;
 
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     SbModernUtils::SoNodeRef candidateOwner = controller_scalar_candidate(
 	*light, [=](SoDirectionalLight &candidate) {
 	    candidate.intensity = clamped;
@@ -2418,8 +2390,6 @@ BObolViewController::setDepthCueEnabled(SbBool enabled)
 	std::fpclassify(environment->fogVisibility.getValue()) == FP_ZERO)
 	return;
 
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     SbModernUtils::SoNodeRef candidateOwner = controller_scalar_candidate(
 	*environment, [&](SoEnvironment &candidate) {
 	    candidate.fogType = requested;
@@ -2455,8 +2425,6 @@ BObolViewController::setSoftwareWireMode(SoftwareWireMode mode)
 	(!batch || batch->getSoftwareWireMode() == mode))
 	return;
 
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     PreparedRendererAppearancePublication publication(
 	*this, "software-wire-mode");
     this->d->softwareWireMode = mode;

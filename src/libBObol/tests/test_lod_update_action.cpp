@@ -867,25 +867,16 @@ test_view_controller_resident_admission_trace(void)
 	BObolViewController controller(root, NULL);
 	controller.setLodService(&service);
 	controller.setLodAutoSubmit(TRUE);
-	controller.setLodControlTransitionTracing(TRUE);
-	std::vector<BObolLodControlTransitionRecord> records;
-	controller.drainLodControlTransitions(records);
-	records.clear();
+	BObolLodConvergenceStatus beforeStatus;
+	controller.getLodConvergenceStatus(beforeStatus);
 	service.setResidentMeshLimit(InitialResidentBytes * 2);
-	controller.drainLodControlTransitions(records);
-	if (records.size() != 1 ||
-	    records.front().event != BOBOL_LOD_CONTROL_TRANSITION_PRODUCER_PROGRESS ||
-	    records.front().after.convergence.serviceResidentAdmissionRevision <=
-		records.front().before.convergence.serviceResidentAdmissionRevision ||
-	    records.front().after.convergence.observedResidentAdmissionRevision !=
-		records.front().before.convergence.observedResidentAdmissionRevision) {
-	    printf("FAIL: admission publication without a callback lost its named trace edge\n");
-	    ret = 1;
-	}
-	records.clear();
-	controller.drainLodControlTransitions(records);
-	if (!records.empty()) {
-	    printf("FAIL: unchanged admission publication repeated a trace edge\n");
+	BObolLodConvergenceStatus afterStatus;
+	controller.getLodConvergenceStatus(afterStatus);
+	if (afterStatus.serviceResidentAdmissionRevision <=
+		beforeStatus.serviceResidentAdmissionRevision ||
+	    afterStatus.observedResidentAdmissionRevision !=
+		beforeStatus.observedResidentAdmissionRevision) {
+	    printf("FAIL: admission publication without a callback lost its revision edge\n");
 	    ret = 1;
 	}
     }
@@ -8155,7 +8146,6 @@ test_view_controller_shared_lod_is_view_local(void)
 static int
 test_view_controller_progressive_lod_results(void)
 {
-    static constexpr size_t ExpectedPublishedResultCount = 2;
     static constexpr std::chrono::milliseconds ResultPresentationFrameDuration(
 	1);
     SoSeparator *root = new SoSeparator;
@@ -8179,9 +8169,6 @@ test_view_controller_progressive_lod_results(void)
 	std::atomic<unsigned int> frameRequestCount(0);
 	controller.setFrameRequestCallback(
 	    count_frame_request, &frameRequestCount);
-	static constexpr size_t ResultPresentationTraceLimit = 1024;
-	controller.setLodControlTransitionTracing(
-	    TRUE, ResultPresentationTraceLimit);
 	const auto completeResultPresentationFrame = [&controller]() {
 	    const uint64_t started = controller.beginRenderTiming();
 	    std::this_thread::sleep_for(ResultPresentationFrameDuration);
@@ -8295,54 +8282,6 @@ test_view_controller_progressive_lod_results(void)
 	if (!ret) {
 	    completeResultPresentationFrame();
 	}
-
-	if (!ret) {
-	    std::vector<BObolLodControlTransitionRecord> records;
-	    controller.drainLodControlTransitions(records);
-	    size_t completedBarriers = 0;
-	    bool traceValid =
-		controller.getDroppedLodControlTransitionCount() == 0;
-	    for (const BObolLodControlTransitionRecord &record : records) {
-		if (record.before.convergence.controlViolationMask != 0 ||
-		    record.after.convergence.controlViolationMask != 0)
-		    traceValid = false;
-		if (record.before.convergence.presentationRequiredRenderSerial != 0 &&
-		    record.after.convergence.presentationRequiredRenderSerial == 0)
-		    completedBarriers++;
-	    }
-	    if (!traceValid ||
-		    completedBarriers != ExpectedPublishedResultCount) {
-		printf("FAIL: result-to-presentation trace refinement "
-		       "valid=%d completed=%zu/%zu\n",
-		       traceValid ? 1 : 0, completedBarriers,
-		       ExpectedPublishedResultCount);
-		for (const BObolLodControlTransitionRecord &record : records) {
-		    printf("  trace serial=%llu event=%s owner=%d->%d "
-			   "work=%u->%u transaction=%llu->%llu "
-			   "required=%llu->%llu completed=%llu->%llu\n",
-			   static_cast<unsigned long long>(record.serial),
-			   bobol_lod_control_transition_event_name(record.event),
-			   record.before.convergence.controlOwner,
-			   record.after.convergence.controlOwner,
-			   record.before.convergence.controlObligationMask,
-			   record.after.convergence.controlObligationMask,
-			   static_cast<unsigned long long>(record.before.convergence.
-			       presentationTransactionSerial),
-			   static_cast<unsigned long long>(record.after.convergence.
-			       presentationTransactionSerial),
-			   static_cast<unsigned long long>(record.before.convergence.
-			       presentationRequiredRenderSerial),
-			   static_cast<unsigned long long>(record.after.convergence.
-			       presentationRequiredRenderSerial),
-			   static_cast<unsigned long long>(
-			       record.before.renderCompletionSerial),
-			   static_cast<unsigned long long>(
-			       record.after.renderCompletionSerial));
-		}
-		ret = 1;
-	    }
-	}
-	controller.setLodControlTransitionTracing(FALSE);
 	controller.clearFrameRequestCallback(&frameRequestCount);
     }
 
@@ -8577,64 +8516,32 @@ test_view_controller_policy_disable_retires_automatic_work(void)
 		    BObolCadPresentationExecution::NOT_EXECUTED,
 		    BOBOL_CAD_PREPARATION_NONE,
 		    BObolCadPresentationCompleteness::EXACT));
-	    controller.setLodControlTransitionTracing(TRUE);
-	    std::vector<BObolLodControlTransitionRecord> records;
-	    controller.drainLodControlTransitions(records);
-	    records.clear();
 	    controller.clearViewLodState();
-	    controller.drainLodControlTransitions(records);
-	    if (records.empty() || std::any_of(records.begin(), records.end(),
-		[](const BObolLodControlTransitionRecord &record) {
-		    return record.event != BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT;
-		})) {
-		printf("FAIL: view-state clear escaped its external input transition\n");
-		ret = 1;
-	    }
-	    /* The policy, retired generation and successor must be published as
-	     * one input. An attachment write before the controller scope instead
-	     * exposes enabled demand under the old revision. */
 	    for (bool enabled : {true, false}) {
-		records.clear();
 		policy.policy = enabled ? BV_LOD_AUTO : BV_LOD_OFF;
 		policy.mesh_enabled = enabled ? 1 : 0;
 		const uint64_t revision = controller.getLodPolicyRevision();
 		controller.setViewLodPolicy(&policy);
-		controller.drainLodControlTransitions(records);
-		if (records.size() != 1 || records.front().event !=
-		    BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT ||
-		    records.front().before.policyRevision != revision ||
-		    records.front().after.policyRevision != revision + 1 ||
-		    records.front().before.convergence.controlViolationMask !=
-			BOBOL_LOD_CONTROL_VIOLATION_NONE ||
-		    records.front().after.convergence.controlViolationMask !=
+		BObolLodConvergenceStatus policyStatus;
+		controller.getLodConvergenceStatus(policyStatus);
+		if (controller.getLodPolicyRevision() != revision + 1 ||
+		    policyStatus.controlViolationMask !=
 			BOBOL_LOD_CONTROL_VIOLATION_NONE) {
-		    printf("FAIL: policy publication exposed an intermediate control state "
-			"(enabled=%d records=%zu)\n", enabled ? 1 : 0, records.size());
+		    printf("FAIL: policy publication exposed an invalid control state "
+			"(enabled=%d)\n", enabled ? 1 : 0);
 		    ret = 1;
 		}
-		records.clear();
 		controller.setViewLodPolicy(&policy);
-		controller.drainLodControlTransitions(records);
-		if (!records.empty()) {
-		    printf("FAIL: unchanged policy published a control transition\n");
+		if (controller.getLodPolicyRevision() != revision + 1) {
+		    printf("FAIL: unchanged policy advanced policy revision\n");
 		    ret = 1;
 		}
 	    }
-	    /* A no-op notification must not name a later, unannounced write. */
-	    records.clear();
 	    controller.notifyProgressiveSourceInputsChanged();
-	    controller.getViewLodState()->clear();
-	    controller.drainLodControlTransitions(records);
-	    if (records.size() != 1 ||
-		records.front().event != BOBOL_LOD_CONTROL_TRANSITION_UNNAMED ||
-		controller.hasProgressiveWorkPending()) {
-		printf("FAIL: policy-off notification hid an unannounced state mutation or scheduled work "
-		    "(records=%zu event=%s pending=%d)\n", records.size(),
-		    records.empty() ? "none" : bobol_lod_control_transition_event_name(records.front().event),
-		    controller.hasProgressiveWorkPending());
+	    if (controller.hasProgressiveWorkPending()) {
+		printf("FAIL: policy-off notification scheduled progressive work\n");
 		ret = 1;
 	    }
-	    controller.setLodControlTransitionTracing(FALSE);
 	}
     }
 
@@ -12631,10 +12538,6 @@ test_view_controller_source_demand_projection_replacement(bool constrained)
 		}
 	    }
 	}
-	/* Capture the source-replacement transaction after interaction has
-	 * established the pending census and its stale visible suffix. */
-	if (constrained)
-	    controller.setLodControlTransitionTracing(TRUE);
 	if (source->mergeCompactOccurrences({appended}) != 1) {
 	    printf("FAIL: source importance append\n");
 	    return 1;
@@ -12646,36 +12549,10 @@ test_view_controller_source_demand_projection_replacement(bool constrained)
 
 	BObolLodConvergenceStatus completed;
 	controller.getLodConvergenceStatus(completed);
-	std::vector<BObolLodControlTransitionRecord> records;
-	if (constrained) {
-	    controller.drainLodControlTransitions(records);
-	    if (records.empty() || controller.getDroppedLodControlTransitionCount()) {
-		printf("FAIL: source allocation lost its transition journal\n");
-		return 1;
-	    }
-	    /* Shared geometry can complete without an asynchronous result, so
-	     * this journal checks source/allocation states and frame ordering;
-	     * the result-publication checker requires a different transaction. */
-	    for (size_t index = 0; index < records.size(); ++index) {
-		const auto &record = records[index];
-		const bool violation =
-		    record.before.convergence.controlViolationMask != 0 ||
-		    record.after.convergence.controlViolationMask != 0;
-		const bool discontinuous = index > 0 &&
-		    (records[index - 1].after.convergence.controlObligationMask !=
-			record.before.convergence.controlObligationMask ||
-		     records[index - 1].after.convergence.controlOwner !=
-			record.before.convergence.controlOwner);
-		if (violation || discontinuous || record.serial != index + 1 ||
-		    record.event == BOBOL_LOD_CONTROL_TRANSITION_UNNAMED) {
-		    printf("FAIL: source allocation transition %llu "
-			   "(violations=0x%x/0x%x)\n",
-			static_cast<unsigned long long>(record.serial),
-			record.before.convergence.controlViolationMask,
-			record.after.convergence.controlViolationMask);
-		    return 1;
-		}
-	    }
+	if (completed.controlViolationMask != 0) {
+	    printf("FAIL: source allocation settled with violation 0x%x\n",
+		completed.controlViolationMask);
+	    return 1;
 	}
 	float previousDiameter = 0.0f;
 	float unitDiameter = 0.0f;
@@ -12826,31 +12703,6 @@ test_view_controller_source_demand_projection_replacement(bool constrained)
 		       "(redistributed=%d occurrences=%llu triangles=%llu/%zu)\n",
 		       redistributed, static_cast<unsigned long long>(work.occurrenceCount),
 		       static_cast<unsigned long long>(work.triangleCount), selectedFaces);
-		return 1;
-	    }
-	    uint64_t exactFrameAt = 0;
-	    uint64_t exactFrameSerial = 0;
-	    bool authorized = false;
-	    for (const auto &record : records) {
-		const auto &before = record.before.convergence;
-		const auto &after = record.after.convergence;
-		if (record.after.renderCompletionSerial > record.before.renderCompletionSerial &&
-		    record.after.viewRevision == controller.getLodViewRevision()) {
-		    exactFrameAt = record.serial;
-		    exactFrameSerial = record.after.renderCompletionSerial;
-		}
-		if (after.currentAllocationPlanSerial == completed.currentAllocationPlanSerial &&
-		    before.currentAllocationPlanSerial != after.currentAllocationPlanSerial) {
-		    authorized = exactFrameAt > 0 &&
-			exactFrameSerial == record.before.renderCompletionSerial &&
-			record.before.viewRevision == controller.getLodViewRevision() &&
-			record.before.policyRevision == controller.getLodPolicyRevision() &&
-			before.presentedPrimitiveCountValid &&
-			before.presentedPrimitiveCount == selectedFaces;
-		}
-	    }
-	    if (!authorized) {
-		printf("FAIL: source replacement allocation lacks a current exact-frame witness\n");
 		return 1;
 	    }
 	}

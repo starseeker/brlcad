@@ -250,15 +250,6 @@ endif(BRLCAD_ENABLE_QT)
 find_program(QGED_JQ_EXECUTABLE NAMES jq)
 if(QGED_JQ_EXECUTABLE)
   brlcad_add_test(
-    NAME qged_lod_control_trace_contract
-    COMMAND
-      ${SH_EXEC}
-      ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_lod_control_trace.sh
-      ${QGED_JQ_EXECUTABLE}
-      ${CMAKE_CURRENT_SOURCE_DIR}/tests/lod_control_trace.jq
-  )
-  set_property(TEST qged_lod_control_trace_contract APPEND PROPERTY LABELS bobol_contract)
-  brlcad_add_test(
     NAME qged_lod_lucy_contract
     COMMAND
       ${SH_EXEC}
@@ -394,7 +385,6 @@ set(
   tests/generate_many_lucy_stress.tcl
   tests/generate_unique_mesh_stress.cpp
   tests/lod_atlas_reuse.jq
-  tests/lod_control_trace.jq
   tests/lod_hud_contract.sh
   tests/lod_lucy_contract.jq
   tests/lod_pose_contract.jq
@@ -406,7 +396,6 @@ set(
   tests/qged_test_display.sh
   tests/test_qged_native_plugins.cpp
   tests/test_lod_atlas_reuse.jq
-  tests/test_lod_control_trace.sh
   tests/test_lod_hud_contract.sh
   tests/test_lod_lucy_contract.sh
   tests/test_lod_pose_contract.sh

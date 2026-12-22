@@ -82,8 +82,6 @@ BObolViewController::registerProgressiveProvider(
     void *userData,
     BObolProgressiveUserDataFreeCallback userDataFree)
 {
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     if (!callback)
 	return 0;
 
@@ -108,8 +106,6 @@ BObolViewController::registerProgressiveProvider(
 void
 BObolViewController::unregisterProgressiveProvider(uint64_t token)
 {
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     if (!token)
 	return;
 
@@ -136,8 +132,6 @@ BObolViewController::unregisterProgressiveProvider(uint64_t token)
 void
 BObolViewController::clearProgressiveProviders(void)
 {
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     for (const BObolProgressiveProviderRecord &record :
 	 this->d->progressiveProviders)
 	if (record.userDataFree)
@@ -184,8 +178,6 @@ void
 BObolViewController::setDefaultProgressiveOptions(
     const BObolProgressiveOptions *options)
 {
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     if (options)
 	this->d->defaultProgressiveOptions = *options;
     else
@@ -213,7 +205,6 @@ BObolViewController::advanceProgressiveWork(
 	return deferredStatus.hasMore ? 1 : 0;
     }
 
-    BObolLodControlTransitionScope controlTransition(this);
     const uint64_t advanceStarted = this->beginRenderTiming();
 
     const bool controllerOwnedDefault = options == NULL;
@@ -1251,31 +1242,19 @@ BObolViewController::markProgressiveWorkPending(void)
      * records the pending producer edge.  Keeping this path tail-only after
      * notifyFrameRequest() also lets endpoint teardown safely release an
      * owned controller as soon as its in-flight callback has returned. */
-    this->d->lodControlPendingExternalEvent.store(
-	BOBOL_LOD_CONTROL_TRANSITION_PRODUCER_PROGRESS,
-	std::memory_order_release);
     this->publishProgressiveWorkPending();
 }
 
 void
 BObolViewController::notifyProgressiveSourceInputsChanged(void)
 {
-    /* The application has already committed its source journal before it can
-     * notify the controller.  Publish the corresponding admission revision
-     * before opening the trace scope, and label that pre-entry state delta as
-     * the external event.  This makes journal mutation + revision one semantic
-     * edge to observers instead of exposing a transient nonterminal state in
-     * the preceding revision. */
-    this->d->lodControlPendingExternalEvent.store(
-	BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT,
-	std::memory_order_release);
     /* Scene edits still change retained presentation and error outcomes with
-     * automatic LoD disabled.  Trace their publication without admitting
-     * automatic planning work. */
+     * automatic LoD disabled.  Only admit automatic planning work when
+     * automatic LoD control is enabled. */
     const SbBool changed = this->automaticLodControlEnabled() &&
 	this->publishPendingLodSourceRevision();
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
+    if (this->d->lodTelemetry)
+	this->d->lodTelemetry->recordInventorySnapshot(*this);
     if (!changed)
 	return;
     this->d->lodPresentationTransaction.noteApplied(1, bu_gettime(),
@@ -1321,7 +1300,6 @@ BObolViewController::publishProgressiveWorkPending(SbBool notifyEndpoint)
 void
 BObolViewController::clearProgressiveWorkPending(void)
 {
-    BObolLodControlTransitionScope controlTransition(this);
     std::lock_guard<std::mutex> lock(this->d->renderRequestMutex);
     if (!this->d->progressiveWorkPending)
 	return;
@@ -1382,7 +1360,6 @@ BObolViewController::computePendingPumpWork(void) const
 void
 BObolViewController::synchronizeProgressiveWorkPending(void)
 {
-    BObolLodControlTransitionScope controlTransition(this);
 
     /* A cumulative suffix may become active behind the exact frame's
      * renderer ceiling after the preceding planning pass has already retired.

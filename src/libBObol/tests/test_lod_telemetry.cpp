@@ -150,7 +150,7 @@ validate_sanitized_log(const std::string &log,
     }
 
     bool schema = false;
-    bool transition = false;
+    bool controllerStart = false;
     bool source = false;
     bool object = false;
     bool hiddenObject = false;
@@ -162,7 +162,6 @@ validate_sanitized_log(const std::string &log,
     bool commandComplete = false;
     bool heartbeat = false;
     bool nonFiniteCameraValid = false;
-    bool signalsConsistent = true;
     std::istringstream lines(log);
     std::string line;
     try {
@@ -175,7 +174,9 @@ validate_sanitized_log(const std::string &log,
 	    if (kind == "schema") {
 		schema = data.at("sanitized").get<bool>() &&
 		    data.at("version").get<int>() == 1;
-	    } else if (kind == "transition") {
+	    } else if (kind == "controller_start") {
+		controllerStart = data.at("sanitized").get<bool>() &&
+		    data.contains("camera");
 		const nlohmann::json &camera = data.at("camera");
 		if (camera.at("type").get<std::string>() == "orthographic") {
 		    const nlohmann::json &position = camera.at("position");
@@ -183,74 +184,6 @@ validate_sanitized_log(const std::string &log,
 			(position.size() == 3 && position.at(0).is_null() &&
 			 position.at(1).is_null() && position.at(2).is_null());
 		}
-		const nlohmann::json &after = data.at("after");
-		const nlohmann::json &signals = after.at("signals");
-		const bool noProgressRoute = signals.at(
-		    "handoff_without_progress_route").get<bool>();
-		if (noProgressRoute &&
-		    (after.at("host_work").at("pump_pending").get<bool>() ||
-		     after.at("host_work").at("render_pending").get<bool>() ||
-		     after.at("host_work").at("frame_claimed").get<bool>() ||
-		     !signals.at("producer_idle").get<bool>() ||
-		     !signals.at("renderer_prepared").get<bool>() ||
-		     after.at("pending").at(
-			 "refinement_cooldown_remaining_us").get<uint64_t>() > 0))
-		    signalsConsistent = false;
-		transition = data.at("transition_serial").get<uint64_t>() > 0 &&
-		    data.contains("duration_us") &&
-		    data.at("duration_us").is_number_unsigned() &&
-		    data.at("progressive_advance_us").is_number_unsigned() &&
-		    data.at("result_processing_us").is_number_unsigned() &&
-		    data.at("provider_us").is_number_unsigned() &&
-		    data.at("submission_us").is_number_unsigned() &&
-		    data.at("presentation_sync_us").is_number_unsigned() &&
-		    after.at("control").contains("obligations") &&
-		    after.at("control").contains("owner_name") &&
-		    after.at("progress").at("display").contains("class_name") &&
-		    after.at("population").contains(
-			"presented_structural_boxes") &&
-		    after.at("allocation").contains("render_cost_budget") &&
-		    after.at("allocation").contains(
-			"interactive_entry_render_cost_budget") &&
-		    after.at("allocation").contains(
-			"allocation_unmanaged_render_cost") &&
-		    after.at("allocation").contains(
-			"maximum_nonaggregated_progressive_cut") &&
-		after.at("allocation").contains("certificate_current") &&
-		after.at("allocation").contains("cuts_applied") &&
-		after.at("allocation").contains("presentation_realized") &&
-		    after.at("work").contains("producer_stage") &&
-		    after.at("pending").contains(
-			"refinement_cooldown_remaining_us") &&
-		    after.at("submission").contains("delta_entry_count") &&
-		    after.at("submission").contains(
-			"structural_frontier_count") &&
-		    after.at("submission").contains(
-			"structural_terminal_proxy") &&
-		    after.at("submission").contains(
-			"pass_missing_mesh_budget_blocked") &&
-		    after.at("submission").contains("last_submitted_tasks") &&
-		    after.at("submission").contains("last_updated_cuts") &&
-		after.at("structural_reducer").contains(
-		    "projection_exact") &&
-		after.at("structural_reducer").contains(
-		    "projection_visible_count") &&
-		after.at("structural_reducer").contains(
-		    "unresolved_occurrence_count") &&
-		after.at("structural_reducer").contains(
-		    "successor_base_ready") &&
-		after.at("structural_reducer").contains("blocker_mask") &&
-		after.at("structural_reducer").at("blockers").contains(
-		    "projection_inexact") &&
-		after.at("structural_reducer").at("blockers").contains(
-		    "submission_active") &&
-		    signals.contains(
-			"handoff_waiting_for_cooldown") &&
-		    signals.contains(
-			"handoff_without_render_or_producer") &&
-		    signals.contains(
-			"handoff_without_progress_route") &&
-		    data.contains("camera");
 	    } else if (kind == "inventory_source") {
 		source = data.at("database").get<std::string>() == "db1.g" &&
 		    data.at("path").get<std::string>() == "c1.c" &&
@@ -318,6 +251,15 @@ validate_sanitized_log(const std::string &log,
 		    !replay.at("requested").get<bool>() &&
 		    !cursor.at("rescan_pending_after").get<bool>();
 	    } else if (kind == "foreground_command") {
+		if (data.contains("camera")) {
+		    const nlohmann::json &camera = data.at("camera");
+		    if (camera.at("type").get<std::string>() == "orthographic") {
+			const nlohmann::json &position = camera.at("position");
+			nonFiniteCameraValid = nonFiniteCameraValid ||
+			    (position.size() == 3 && position.at(0).is_null() &&
+			     position.at(1).is_null() && position.at(2).is_null());
+		    }
+		}
 		const uint64_t serial =
 		    data.at("command_serial").get<uint64_t>();
 		const std::string phase = data.at("phase").get<std::string>();
@@ -344,18 +286,16 @@ validate_sanitized_log(const std::string &log,
 	    "FAIL: telemetry did not encode non-finite camera values as JSON null\n");
 	return 1;
     }
-    if (!schema || !transition || !source || !object || !hiddenObject ||
+    if (!schema || !controllerStart || !source || !object || !hiddenObject ||
 	!initialInventoryReset || !incrementalInventoryDelta || !secondObject ||
-	!publication || !commandStart || !commandComplete ||
-	!heartbeat || !signalsConsistent) {
+	!publication || !commandStart || !commandComplete || !heartbeat) {
 	std::fprintf(stderr,
-	    "FAIL: telemetry facts schema=%d transition=%d source=%d object=%d "
+	    "FAIL: telemetry facts schema=%d start=%d source=%d object=%d "
 	    "hidden=%d reset=%d delta=%d second=%d publication=%d "
-	    "command_start=%d command_complete=%d heartbeat=%d signals=%d\n",
-	    schema, transition, source, object, hiddenObject,
+	    "command_start=%d command_complete=%d heartbeat=%d\n",
+	    schema, controllerStart, source, object, hiddenObject,
 	    initialInventoryReset, incrementalInventoryDelta, secondObject,
-	    publication, commandStart, commandComplete, heartbeat,
-	    signalsConsistent);
+	    publication, commandStart, commandComplete, heartbeat);
 	return 1;
     }
     return 0;
@@ -462,10 +402,9 @@ main(int argc, char **argv)
 		std::numeric_limits<float>::quiet_NaN(),
 		std::numeric_limits<float>::infinity(),
 		-std::numeric_limits<float>::infinity());
+	    controller.beginForegroundActivity();
 	    controller.clearRenderRequest();
 	    camera->position = SbVec3f(0.0f, 0.0f, 10.0f);
-	    controller.setLodControlTransitionTracing(TRUE, 16);
-	    controller.beginForegroundActivity();
 	    controller.endForegroundActivity();
 	    controller.noteEventLoopHeartbeat(100000);
 	    controller.setViewportSize(320, 240);
@@ -492,6 +431,7 @@ main(int argc, char **argv)
 		    "FAIL: could not publish incremental telemetry fixture\n");
 		result = 1;
 	    }
+	    controller.notifyProgressiveSourceInputsChanged();
 	    controller.setViewportSize(321, 240);
 
 	    BObolCompactInstanceHandle handle;
@@ -552,14 +492,6 @@ main(int argc, char **argv)
 		controller.setLodService(NULL);
 		service.stop();
 	    }
-	    std::vector<BObolLodControlTransitionRecord> records;
-	    controller.drainLodControlTransitions(records);
-	    if (records.empty() || records.front().serial != 1 ||
-		records.front().event != BOBOL_LOD_CONTROL_TRANSITION_INITIAL) {
-		std::fprintf(stderr,
-		    "FAIL: telemetry disturbed the bounded transition journal\n");
-		result = 1;
-	    }
 	}
 	const std::string sanitized = read_file(sanitizedPath);
 	if (!result)
@@ -577,8 +509,7 @@ main(int argc, char **argv)
 	    (unsanitized.find(private_combination) == std::string::npos ||
 	     unsanitized.find(private_solid) == std::string::npos ||
 	     unsanitized.find(private_instance) == std::string::npos ||
-	     unsanitized.find(path_basename(databasePath)) == std::string::npos ||
-	     unsanitized.find("\"render_reason\":") == std::string::npos)) {
+	     unsanitized.find(path_basename(databasePath)) == std::string::npos)) {
 	    std::fprintf(stderr,
 		"FAIL: unsanitized telemetry omitted diagnostic identity\n");
 	    result = 1;

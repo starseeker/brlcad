@@ -451,15 +451,8 @@ BObolViewController::initializeControllerState(SoNode *root, SoCamera *camera,
 	    this->clearProgressiveWorkPending();
 	}
 	this->d->lodTelemetry = BObolLodTelemetry::fromEnvironment();
-	if (this->d->lodTelemetry) {
-	    this->d->lodControlTransitionEndpoint =
-		this->captureLodControlTraceState();
-	    this->d->lodControlTransitionHasEndpoint = TRUE;
-	    this->recordLodControlTransition(
-		BOBOL_LOD_CONTROL_TRANSITION_INITIAL,
-		this->d->lodControlTransitionEndpoint,
-		this->d->lodControlTransitionEndpoint, TRUE);
-	}
+	if (this->d->lodTelemetry)
+	    this->d->lodTelemetry->recordControllerStart(*this);
     } catch (...) {
 	this->releaseControllerStateNoexcept();
 	throw;
@@ -619,8 +612,6 @@ BObolViewController::setViewportSceneGraphWithLod(SoNode *root)
 void
 BObolViewController::setSceneRoot(SoNode *root, SbBool preserveLodState)
 {
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     if (!preserveLodState)
 	this->cancelActiveLodGeneration();
     this->clearRtPickCaches();
@@ -652,8 +643,6 @@ BObolViewController::getSceneRoot(void) const
 void
 BObolViewController::setRenderSceneRoot(SoNode *root, SbBool preserveLodState)
 {
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     if (!preserveLodState)
 	this->cancelActiveLodGeneration();
     this->clearRtPickCaches();
@@ -705,8 +694,6 @@ BObolViewController::setViewAttachment(BObolViewAttachment *attachment)
     if (!attachment || attachment == this->d->viewAttachment)
 	return;
 
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     this->cancelActiveLodGeneration();
 
     SoNode *root = this->getSceneRoot();
@@ -753,8 +740,6 @@ BObolViewController::getViewLodState(void) const
 void
 BObolViewController::clearViewLodState(void)
 {
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     this->cancelActiveLodGeneration();
     this->d->viewAttachment->clearViewLodState();
 }
@@ -832,8 +817,6 @@ BObolViewController::syncCameraFromViewContext(const void *viewCtx,
     if (!view)
 	return FALSE;
 
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
 
     const double perspectiveDegrees =
 	bv_perspective_get(view);
@@ -1248,7 +1231,6 @@ BObolViewController::getViewInfo(struct bv_view_info *info) const
 SbBool
 BObolViewController::realizePending(void)
 {
-    BObolLodControlTransitionScope controlTransition(this);
     struct RenderEffects : BObolSourceRealizationEffects {
 	explicit RenderEffects(BObolViewController &controller) : view(controller) {}
 	void prepare(const SoBRLDatabaseSource &, bool realized, const SbString &,
@@ -1318,8 +1300,6 @@ BObolViewController::getLastDiagnostics(void) const
 void
 BObolViewController::setEndpointGraphicalRenderingEnabled(SbBool enabled)
 {
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     const int requested = enabled ? 1 : 0;
 
     const bool changed = this->d->endpointGraphicalRenderingEnabled.exchange(
@@ -1348,8 +1328,6 @@ BObolViewController::setEndpointGraphicalRenderingEnabled(SbBool enabled)
 void
 BObolViewController::invalidateRendererPerformanceHistory(void)
 {
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     PreparedRendererInvalidation publication;
     this->prepareRendererInvalidation(publication);
     this->commitRendererInvalidation(publication, TRUE);
@@ -1432,8 +1410,6 @@ BObolViewController::requestLodPresentationRender(const char *reason)
 void
 BObolViewController::requestExactCadPresentationRender(const char *reason)
 {
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     const BObolViewLodState *presentationState =
 	this->d->viewAttachment ?
 	    this->d->viewAttachment->getViewLodState() : NULL;
@@ -1446,7 +1422,6 @@ BObolViewController::requestExactCadPresentationRender(const char *reason)
 void
 BObolViewController::retireLodCapacityRenderRequest(void)
 {
-    BObolLodControlTransitionScope controlTransition(this);
     std::lock_guard<std::mutex> lock(this->d->renderRequestMutex);
     if (!this->d->renderRequest.retireCapacity())
 	return;
@@ -1462,7 +1437,6 @@ void
 BObolViewController::requestRenderImpl(const char *reason,
 	RenderRequestIntent intent)
 {
-    BObolLodControlTransitionScope controlTransition(this);
     auto request = this->prepareRenderRequest(reason, intent);
     this->commitRenderRequest(request);
     this->notifyRenderRequest(request);
@@ -1618,7 +1592,6 @@ BObolViewController::clearPresentationSyncCallback(void *userData)
 void
 BObolViewController::synchronizePresentation(void)
 {
-    BObolLodControlTransitionScope controlTransition(this);
     const uint64_t started = this->beginRenderTiming();
     BObolPresentationSyncCallback callback = NULL;
     void *userData = NULL;
@@ -1708,7 +1681,6 @@ BObolViewController::getHostWorkSnapshot(void) const
 void
 BObolViewController::clearRenderRequest(void)
 {
-    BObolLodControlTransitionScope controlTransition(this);
     SbBool exactRequestRetired = FALSE;
     {
 	std::lock_guard<std::mutex> lock(this->d->renderRequestMutex);
@@ -1730,7 +1702,6 @@ SbBool
 BObolViewController::consumeRenderRequest(SbString *reason,
 	SbBool *lodCapacityRelevant, SbBool *lodPlanningRelevant)
 {
-    BObolLodControlTransitionScope controlTransition(this);
     std::lock_guard<std::mutex> lock(this->d->renderRequestMutex);
     const bool requestCapacityRelevant =
 	this->d->renderRequest.capacityRelevant();
@@ -1765,8 +1736,6 @@ void
 BObolViewController::retireDisplayEndpointWork(void)
 {
     try {
-	BObolLodControlTransitionScope controlTransition(
-	    this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
 	this->d->retireDisplayEndpointWorkNoexcept();
     } catch (...) {
 	/* Endpoint loss must still cancel every owner when diagnostic transition
@@ -1781,8 +1750,6 @@ BObolViewController::retireDisplayEndpointWork(void)
 void
 BObolViewController::resumeDisplayEndpointWork(void)
 {
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
 
     /* Retirement preserves immutable residency and the user's policy.  A new
      * endpoint therefore starts a fresh coverage/capacity transaction while

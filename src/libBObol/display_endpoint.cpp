@@ -2666,8 +2666,6 @@ bobol_display_endpoint_render_engine_set(
      * publishes the successor frame (or retires graphical work).  Without an
      * outer scope, nested controller calls expose that intermediate state to
      * the control journal as presentation debt with no render/pump witness. */
-    BObolLodControlTransitionScope controlTransition(
-	endpoint->controller, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
 
     const enum bobol_render_engine previous = endpoint->engine;
     if (previous == engine) {

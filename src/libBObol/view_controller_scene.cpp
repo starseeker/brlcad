@@ -134,8 +134,6 @@ BObolViewController::getViewport(void) const
 void
 BObolViewController::setRenderContextManager(SoDB::ContextManager *manager)
 {
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     PreparedRenderContextPublication publication;
     this->prepareRenderContextManagerPublication(manager, publication);
     this->beginRenderContextManagerPublication(publication);
@@ -319,8 +317,6 @@ BObolViewController::replaceEditPreviewWithIntent(const char *previewId,
     SoBRLEditPreview *preview = childIndex >= 0 ?
 	static_cast<SoBRLEditPreview *>(group->getChild(childIndex)) : NULL;
 
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     SbModernUtils::SoNodeRef candidateOwner(new SoBRLEditPreview);
     auto *candidate = static_cast<SoBRLEditPreview *>(candidateOwner.get());
 
@@ -405,8 +401,6 @@ BObolViewController::removeEditPreview(const char *previewId)
     if (childIndex < 0)
 	return 0;
 
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     auto removal = group->getChildren()->prepareRemoval({childIndex});
     BObolPreparedRenderRequest renderRequest = this->prepareRenderRequest(
 	"edit-preview", RenderRequestIntent::LOD_CAPACITY);
@@ -437,8 +431,6 @@ BObolViewController::replaceLineLayerOverlay(const char *overlayId,
     const int childIndex = find_line_layer_overlay_child(group, overlayId);
     if (!builder && childIndex < 0)
 	return 0;
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     if (!builder) {
 	auto removal = group->getChildren()->prepareRemoval({childIndex});
 	BObolPreparedRenderRequest renderRequest = this->prepareRenderRequest(
@@ -495,8 +487,6 @@ BObolViewController::replaceHUDLabelOverlay(const char *labelId,
     SoBRLHUDLabelOverlay *label = childIndex >= 0 ?
 	static_cast<SoBRLHUDLabelOverlay *>(group->getChild(childIndex)) : NULL;
 
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     SbModernUtils::SoNodeRef candidateOwner(new SoBRLHUDLabelOverlay);
     auto *candidate =
 	static_cast<SoBRLHUDLabelOverlay *>(candidateOwner.get());
@@ -562,8 +552,6 @@ BObolViewController::removeHUDLabelOverlay(const char *labelId)
     if (childIndex < 0)
 	return 0;
 
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     auto removal = group->getChildren()->prepareRemoval({childIndex});
     BObolPreparedRenderRequest renderRequest = this->prepareRenderRequest(
 	"hud-label-overlay", RenderRequestIntent::LOD_CAPACITY);
@@ -585,8 +573,6 @@ BObolViewController::findGroup(const char *groupPath) const
 SoGroup *
 BObolViewController::ensureGroup(const char *groupPath)
 {
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     const uint64_t revision = this->d->sceneController.getStructuralRevision();
     SoGroup *group = this->d->sceneController.ensureGroup(groupPath);
     if (group && this->d->sceneController.getStructuralRevision() != revision)
@@ -602,8 +588,6 @@ BObolViewController::setGroupDrawIntent(const char *groupPath,
 	SbBool overlayIntent,
 	uint32_t revalidationRevision)
 {
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     const int changed = this->d->sceneController.setGroupDrawIntent(groupPath,
 			intentPath, drawMode, fallbackDrawMode, overlayIntent,
 			revalidationRevision);
@@ -626,8 +610,6 @@ BObolViewController::setGroupDisplayState(const char *groupPath,
 	const SbColor &materialColor,
 	uint32_t materialRevision)
 {
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     const int changed = this->d->sceneController.setGroupDisplayState(
 			    groupPath, visible, selected, highlighted, lineStyle,
 			    lineWidth, transparency, colorOverride, color,
@@ -641,8 +623,6 @@ int
 BObolViewController::renameGroup(const char *groupPath,
 				   const char *newLeafName)
 {
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     const int changed =
 	this->d->sceneController.renameGroup(groupPath, newLeafName);
     if (changed > 0)
@@ -654,8 +634,6 @@ int
 BObolViewController::appendChildToGroup(const char *groupPath,
 	SoNode *child)
 {
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     const int changed =
 	this->d->sceneController.appendChildToGroup(groupPath, child);
     if (changed > 0)
@@ -667,8 +645,6 @@ int
 BObolViewController::removeChildFromGroup(const char *groupPath,
 	SoNode *child)
 {
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     const int changed =
 	this->d->sceneController.removeChildFromGroup(groupPath, child);
     if (changed > 0)
@@ -680,8 +656,6 @@ int
 BObolViewController::eraseGroupSubpath(const char *parentGroupPath,
 	const char *subpath)
 {
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     const int changed =
 	this->d->sceneController.eraseGroupSubpath(parentGroupPath, subpath);
     if (changed > 0)
@@ -692,8 +666,6 @@ BObolViewController::eraseGroupSubpath(const char *parentGroupPath,
 int
 BObolViewController::removeGroup(const char *groupPath)
 {
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     const int removed = this->d->sceneController.removeGroup(groupPath);
     if (removed > 0)
 	this->requestLodCapacityRender("scene-group");
@@ -703,8 +675,6 @@ BObolViewController::removeGroup(const char *groupPath)
 int
 BObolViewController::clearGroup(const char *groupPath)
 {
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     const int removed = this->d->sceneController.clearGroup(groupPath);
     if (removed > 0)
 	this->requestLodCapacityRender("scene-group");
@@ -747,8 +717,6 @@ int
 BObolViewController::moveShapeToGroup(const char *shapePath,
 					const char *groupPath)
 {
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     const int changed =
 	this->d->sceneController.moveShapeToGroup(shapePath, groupPath);
     if (changed > 0)
@@ -759,8 +727,6 @@ BObolViewController::moveShapeToGroup(const char *shapePath,
 int
 BObolViewController::removeShape(const char *shapePath)
 {
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     const int removed = this->d->sceneController.removeShape(shapePath);
     if (removed > 0)
 	this->requestLodCapacityRender("scene-shape");
@@ -774,8 +740,6 @@ BObolViewController::setShapeDrawState(const char *shapePath,
 	SbBool overlayIntent,
 	SbBool hudIntent)
 {
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     const int changed = this->d->sceneController.setShapeDrawState(shapePath,
 			drawMode, databaseIntent, overlayIntent, hudIntent);
     if (changed > 0)
@@ -797,8 +761,6 @@ BObolViewController::setShapeDisplayState(const char *shapePath,
 	const SbColor &materialColor,
 	uint32_t materialRevision)
 {
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     const int changed = this->d->sceneController.setShapeDisplayState(
 			    shapePath, visible, selected, highlighted, lineStyle, lineWidth,
 			    transparency, colorOverride, color, materialColorValid,
@@ -817,8 +779,6 @@ BObolViewController::setShapePlacementState(const char *shapePath,
 	SbBool drawSizeValid,
 	float drawSize)
 {
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     const int changed = this->d->sceneController.setShapePlacementState(
 			    shapePath, drawMatrixValid, drawMatrix, drawCenterValid,
 			    drawCenter, drawSizeValid, drawSize);
@@ -843,8 +803,6 @@ BObolViewController::setShapeSourceState(const char *shapePath,
 	SbBool ownerSourceStale,
 	uint32_t ownerStaleReason)
 {
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     const int changed = this->d->sceneController.setShapeSourceState(
 			    shapePath, ownerSourcePath, ownerSourceRevision,
 			    ownerInputsRevision, ownerViewRevision, ownerRealizedRevision,
@@ -863,8 +821,6 @@ BObolViewController::replaceDatabaseSource(const char *sourcePath,
 	int drawMode,
 	uint32_t sourceRevision)
 {
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     int changed = this->d->sceneController.replaceDatabaseSource(sourcePath,
 		  dbip, drawMode, sourceRevision);
     if (changed > 0) {
@@ -883,8 +839,6 @@ BObolViewController::replaceDatabaseSourceInstance(
     int drawMode,
     uint32_t sourceRevision)
 {
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     int changed = this->d->sceneController.replaceDatabaseSourceInstance(
 		      sourceInstanceKey, sourcePath, dbip, drawMode, sourceRevision);
     if (changed > 0) {
@@ -912,8 +866,6 @@ BObolViewController::setDatabaseSourceState(const char *sourcePath,
 	const SbColor &materialColor,
 	uint32_t materialRevision)
 {
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     SoBRLDatabaseSource *source =
 	this->d->sceneController.findDatabaseSource(sourcePath);
     const uint32_t previousSourceRevision = source ?
@@ -960,8 +912,6 @@ BObolViewController::setDatabaseSourceInstanceState(
     const SbColor &materialColor,
     uint32_t materialRevision)
 {
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     SoBRLDatabaseSource *source =
 	this->d->sceneController.findDatabaseSourceInstance(sourceInstanceKey);
     const uint32_t previousSourceRevision = source ?
@@ -995,8 +945,6 @@ int
 BObolViewController::setDatabaseSourceDisplayPatch(const char *sourcePath,
 	const BObolDatabaseSourceDisplayPatch &patch)
 {
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     const int changed = this->d->sceneController.setDatabaseSourceDisplayPatch(
 			    sourcePath, patch);
     if (changed > 0) {
@@ -1011,8 +959,6 @@ BObolViewController::setDatabaseSourceInstanceDisplayPatch(
     const char *sourceInstanceKey,
     const BObolDatabaseSourceDisplayPatch &patch)
 {
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     const int changed =
 	this->d->sceneController.setDatabaseSourceInstanceDisplayPatch(
 	    sourceInstanceKey, patch);
@@ -1027,8 +973,6 @@ int
 BObolViewController::setDatabaseSourceDisplayName(const char *sourcePath,
 	const char *displayName)
 {
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     const int changed = this->d->sceneController.setDatabaseSourceDisplayName(
 			    sourcePath, displayName);
     if (changed > 0) {
@@ -1043,8 +987,6 @@ BObolViewController::setDatabaseSourceInstanceDisplayName(
     const char *sourceInstanceKey,
     const char *displayName)
 {
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     const int changed =
 	this->d->sceneController.setDatabaseSourceInstanceDisplayName(
 	    sourceInstanceKey, displayName);
@@ -1062,8 +1004,6 @@ BObolViewController::setDatabaseSourceBoundsState(const char *sourcePath,
 	const SbVec3f &boundsMax,
 	SbBool boundsExact)
 {
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     const int changed = this->d->sceneController.setDatabaseSourceBoundsState(
 			    sourcePath, boundsValid, boundsMin, boundsMax,
 			    boundsExact);
@@ -1083,8 +1023,6 @@ BObolViewController::setDatabaseSourceInstanceBoundsState(
     const SbVec3f &boundsMax,
     SbBool boundsExact)
 {
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     const int changed =
 	this->d->sceneController.setDatabaseSourceInstanceBoundsState(
 	    sourceInstanceKey, boundsValid, boundsMin, boundsMax,
@@ -1102,8 +1040,6 @@ BObolViewController::setDatabaseSourceMaterialPolicy(
     const char *sourcePath,
     int materialPolicy)
 {
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     const int changed = this->d->sceneController.setDatabaseSourceMaterialPolicy(
 			    sourcePath, materialPolicy);
     if (changed > 0) {
@@ -1118,8 +1054,6 @@ BObolViewController::setDatabaseSourceInstanceMaterialPolicy(
     const char *sourceInstanceKey,
     int materialPolicy)
 {
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     const int changed =
 	this->d->sceneController.setDatabaseSourceInstanceMaterialPolicy(
 	    sourceInstanceKey, materialPolicy);
@@ -1134,8 +1068,6 @@ int
 BObolViewController::markDatabaseSourceStale(const char *sourcePath,
 	uint32_t staleReason)
 {
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     const int changed = this->d->sceneController.markDatabaseSourceStale(
 			    sourcePath, staleReason);
     if (changed > 0) {
@@ -1151,8 +1083,6 @@ BObolViewController::markDatabaseSourceInstanceStale(
     const char *sourceInstanceKey,
     uint32_t staleReason)
 {
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     const int changed = this->d->sceneController.markDatabaseSourceInstanceStale(
 			    sourceInstanceKey, staleReason);
     if (changed > 0) {
@@ -1166,8 +1096,6 @@ BObolViewController::markDatabaseSourceInstanceStale(
 int
 BObolViewController::removeDatabaseSource(const char *sourcePath)
 {
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     int removed = this->d->sceneController.removeDatabaseSource(sourcePath);
     if (removed > 0) {
 	this->invalidateDatabaseSourceLodState();
@@ -1181,8 +1109,6 @@ int
 BObolViewController::removeDatabaseSourceInstance(
     const char *sourceInstanceKey)
 {
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     int removed = this->d->sceneController.removeDatabaseSourceInstance(
 		      sourceInstanceKey);
     if (removed > 0) {
@@ -1197,8 +1123,6 @@ int
 BObolViewController::moveDatabaseSourceToGroup(const char *sourcePath,
 	const char *groupPath)
 {
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     int moved = this->d->sceneController.moveDatabaseSourceToGroup(sourcePath,
 		groupPath);
     if (moved > 0) {
@@ -1213,8 +1137,6 @@ BObolViewController::moveDatabaseSourceInstanceToGroup(
     const char *sourceInstanceKey,
     const char *groupPath)
 {
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     int moved = this->d->sceneController.moveDatabaseSourceInstanceToGroup(
 		    sourceInstanceKey, groupPath);
     if (moved > 0) {
@@ -1227,8 +1149,6 @@ BObolViewController::moveDatabaseSourceInstanceToGroup(
 int
 BObolViewController::clearDatabaseSources(void)
 {
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     int removed = this->d->sceneController.clearDatabaseSources();
     if (removed > 0) {
 	this->invalidateDatabaseSourceLodState();

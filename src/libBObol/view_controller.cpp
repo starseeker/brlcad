@@ -985,348 +985,6 @@ BObolLodConvergenceStatus::progressPresentationStatus(void) const
     return result;
 }
 
-BObolLodControlTraceState::BObolLodControlTraceState(void) :
-    renderCompletionSerial(0),
-    refinementCooldownRemainingMicroseconds(0),
-    submissionDeltaTargetCount(0),
-    submissionDeltaPlanCount(0),
-    submissionDeltaEntryCount(0),
-    structuralRepairFrontierCount(0),
-    structuralRepairCoverageCostReservation(0),
-    structuralProjectionVisibleCount(0),
-    structuralUnresolvedOccurrenceCount(0),
-    structuralSuccessorBlockerMask(0),
-    submissionPassMissingMeshBudgetBlockedCount(0),
-    lastSubmissionVisitedMeshCount(0),
-    lastSubmissionSubmittedTaskCount(0),
-    lastSubmissionUpdatedCutCount(0),
-    lastSubmissionSkippedMeshCount(0),
-    viewRevision(0),
-    policyRevision(0),
-    interactionActive(FALSE),
-    structuralRepairTerminalProxy(FALSE),
-    structuralRepairPointRelaxation(FALSE),
-    structuralOccurrenceCoverageExact(FALSE),
-    structuralProjectionExact(FALSE),
-    structuralPopulationSettled(FALSE),
-    structuralCompleteVisibleCountValid(FALSE),
-    structuralMeshFirstSceneSafe(FALSE),
-    structuralPointAggregationOwner(FALSE),
-    structuralPointPolicyExhausted(FALSE),
-    structuralExternalProducersSettled(FALSE),
-    structuralSuccessorBaseReady(FALSE),
-    submissionPassAdmittedWork(FALSE),
-    submissionPassCutAdvanced(FALSE),
-    submissionPassRefinementPending(FALSE),
-    submissionPassResidencyPending(FALSE),
-    submissionPassBudgetBlocked(FALSE)
-{
-}
-
-BObolLodControlTransitionRecord::BObolLodControlTransitionRecord(void) :
-    serial(0),
-    event(BOBOL_LOD_CONTROL_TRANSITION_UNNAMED)
-{
-}
-
-const char *
-bobol_lod_control_transition_event_name(
-    BObolLodControlTransitionEvent event)
-{
-    switch (event) {
-	case BOBOL_LOD_CONTROL_TRANSITION_INITIAL:
-	    return "initial";
-	case BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT:
-	    return "external_input";
-	case BOBOL_LOD_CONTROL_TRANSITION_INTERACTION:
-	    return "interaction";
-	case BOBOL_LOD_CONTROL_TRANSITION_INVENTORY:
-	    return "inventory";
-	case BOBOL_LOD_CONTROL_TRANSITION_AVAILABILITY:
-	    return "availability";
-	case BOBOL_LOD_CONTROL_TRANSITION_PUBLICATION:
-	    return "publication";
-	case BOBOL_LOD_CONTROL_TRANSITION_PLANNING:
-	    return "planning";
-	case BOBOL_LOD_CONTROL_TRANSITION_PRESENTATION:
-	    return "presentation";
-	case BOBOL_LOD_CONTROL_TRANSITION_HANDOFF:
-	    return "handoff";
-	case BOBOL_LOD_CONTROL_TRANSITION_COMPACTION:
-	    return "compaction";
-	case BOBOL_LOD_CONTROL_TRANSITION_CACHE_WRITE:
-	    return "cache_write";
-	case BOBOL_LOD_CONTROL_TRANSITION_IDLE_SERVICE:
-	    return "idle_service";
-	case BOBOL_LOD_CONTROL_TRANSITION_PRODUCER_PROGRESS:
-	    return "producer_progress";
-	case BOBOL_LOD_CONTROL_TRANSITION_UNNAMED:
-	default:
-	    return "unnamed";
-    }
-}
-
-static bool
-controller_lod_control_trace_state_equal(
-    const BObolLodControlTraceState &left,
-    const BObolLodControlTraceState &right)
-{
-    const BObolLodConvergenceStatus &a = left.convergence;
-    const BObolLodConvergenceStatus &b = right.convergence;
-    return left.hostWork.revision == right.hostWork.revision &&
-	left.hostWork.renderRevision == right.hostWork.renderRevision &&
-	left.hostWork.flags == right.hostWork.flags &&
-	left.renderCompletionSerial == right.renderCompletionSerial &&
-	left.submissionDeltaTargetCount ==
-	    right.submissionDeltaTargetCount &&
-	left.submissionDeltaPlanCount == right.submissionDeltaPlanCount &&
-	left.submissionDeltaEntryCount == right.submissionDeltaEntryCount &&
-	left.structuralRepairFrontierCount ==
-	    right.structuralRepairFrontierCount &&
-	left.structuralRepairCoverageCostReservation ==
-	    right.structuralRepairCoverageCostReservation &&
-	left.structuralProjectionVisibleCount ==
-	    right.structuralProjectionVisibleCount &&
-	left.structuralUnresolvedOccurrenceCount ==
-	    right.structuralUnresolvedOccurrenceCount &&
-	left.structuralSuccessorBlockerMask ==
-	    right.structuralSuccessorBlockerMask &&
-	left.submissionPassMissingMeshBudgetBlockedCount ==
-	    right.submissionPassMissingMeshBudgetBlockedCount &&
-	left.lastSubmissionVisitedMeshCount ==
-	    right.lastSubmissionVisitedMeshCount &&
-	left.lastSubmissionSubmittedTaskCount ==
-	    right.lastSubmissionSubmittedTaskCount &&
-	left.lastSubmissionUpdatedCutCount ==
-	    right.lastSubmissionUpdatedCutCount &&
-	left.lastSubmissionSkippedMeshCount ==
-	    right.lastSubmissionSkippedMeshCount &&
-	left.viewRevision == right.viewRevision &&
-	left.policyRevision == right.policyRevision &&
-	left.interactionActive == right.interactionActive &&
-	left.structuralRepairTerminalProxy ==
-	    right.structuralRepairTerminalProxy &&
-	left.structuralRepairPointRelaxation ==
-	    right.structuralRepairPointRelaxation &&
-	left.structuralOccurrenceCoverageExact ==
-	    right.structuralOccurrenceCoverageExact &&
-	left.structuralProjectionExact == right.structuralProjectionExact &&
-	left.structuralPopulationSettled ==
-	    right.structuralPopulationSettled &&
-	left.structuralCompleteVisibleCountValid ==
-	    right.structuralCompleteVisibleCountValid &&
-	left.structuralMeshFirstSceneSafe ==
-	    right.structuralMeshFirstSceneSafe &&
-	left.structuralPointAggregationOwner ==
-	    right.structuralPointAggregationOwner &&
-	left.structuralPointPolicyExhausted ==
-	    right.structuralPointPolicyExhausted &&
-	left.structuralExternalProducersSettled ==
-	    right.structuralExternalProducersSettled &&
-	left.structuralSuccessorBaseReady ==
-	    right.structuralSuccessorBaseReady &&
-	left.submissionPassAdmittedWork ==
-	    right.submissionPassAdmittedWork &&
-	left.submissionPassCutAdvanced == right.submissionPassCutAdvanced &&
-	left.submissionPassRefinementPending ==
-	    right.submissionPassRefinementPending &&
-	left.submissionPassResidencyPending ==
-	    right.submissionPassResidencyPending &&
-	left.submissionPassBudgetBlocked ==
-	    right.submissionPassBudgetBlocked &&
-	a.phase == b.phase && a.outcome == b.outcome &&
-	a.controlObligationMask == b.controlObligationMask &&
-	a.controlOwner == b.controlOwner &&
-	a.controlViolationMask == b.controlViolationMask &&
-	a.controlPresentationWitnessMask ==
-	    b.controlPresentationWitnessMask &&
-	a.constraintEvidenceMask == b.constraintEvidenceMask &&
-	a.inventoryRevision == b.inventoryRevision &&
-	a.availabilityRevision == b.availabilityRevision &&
-	a.visibilityRevision == b.visibilityRevision &&
-	a.viewRevision == b.viewRevision &&
-	a.policyRevision == b.policyRevision &&
-	a.capacityRevision == b.capacityRevision &&
-	a.cadRevision == b.cadRevision &&
-	a.residentDemandRevision == b.residentDemandRevision &&
-	a.serviceResidentAdmissionRevision == b.serviceResidentAdmissionRevision &&
-	a.observedResidentAdmissionRevision == b.observedResidentAdmissionRevision &&
-	a.capacitySearchPhase == b.capacitySearchPhase &&
-	a.capacitySearchGoal == b.capacitySearchGoal &&
-	a.capacitySearchSamplesRemaining ==
-	    b.capacitySearchSamplesRemaining &&
-	a.capacitySearchMeasuredCandidates ==
-	    b.capacitySearchMeasuredCandidates &&
-	a.capacitySearchTotalMeasuredCandidates ==
-	    b.capacitySearchTotalMeasuredCandidates &&
-	a.capacitySearchCandidateLimit == b.capacitySearchCandidateLimit &&
-	a.capacitySearchMaximumCandidates ==
-	    b.capacitySearchMaximumCandidates &&
-	a.capacitySearchSampleLimit == b.capacitySearchSampleLimit &&
-	a.capacitySearchInvalidFrameAttempts ==
-	    b.capacitySearchInvalidFrameAttempts &&
-	a.capacitySearchInvalidFrameAttemptLimit ==
-	    b.capacitySearchInvalidFrameAttemptLimit &&
-	a.capacitySearchCompletedUnits == b.capacitySearchCompletedUnits &&
-	a.capacitySearchTotalUnits == b.capacitySearchTotalUnits &&
-	a.currentAllocationPlanSerial == b.currentAllocationPlanSerial &&
-	a.presentationTransactionSerial == b.presentationTransactionSerial &&
-	a.presentationRequiredRenderSerial ==
-	    b.presentationRequiredRenderSerial &&
-	a.presentedFrameSerial == b.presentedFrameSerial &&
-	a.activeGeneration == b.activeGeneration &&
-	a.submissionSourceIndex == b.submissionSourceIndex &&
-	a.submissionEntryOffset == b.submissionEntryOffset &&
-	a.expectedLeafCount == b.expectedLeafCount &&
-	a.availableLeafCount == b.availableLeafCount &&
-	a.visibleTargetCount == b.visibleTargetCount &&
-	a.activePayloadCount == b.activePayloadCount &&
-	a.satisfiedPayloadCount == b.satisfiedPayloadCount &&
-	a.activeSourceFaces == b.activeSourceFaces &&
-	a.sourceMeshOccurrenceCount == b.sourceMeshOccurrenceCount &&
-	a.temporaryCoverageOccurrenceCount ==
-	    b.temporaryCoverageOccurrenceCount &&
-	a.pendingTasks == b.pendingTasks && a.inFlight == b.inFlight &&
-	a.queuedResults == b.queuedResults &&
-	a.queuedCacheWrites == b.queuedCacheWrites &&
-	a.sharedProducerLeases == b.sharedProducerLeases &&
-	a.producerStageMask == b.producerStageMask &&
-	a.producerStage == b.producerStage &&
-	memcmp(a.producerStageTaskCounts, b.producerStageTaskCounts,
-	    sizeof(a.producerStageTaskCounts)) == 0 &&
-	a.producerStageTaskCount == b.producerStageTaskCount &&
-	a.activeProducerCount == b.activeProducerCount &&
-	a.producerStageCompletedUnits == b.producerStageCompletedUnits &&
-	a.producerStageTotalUnits == b.producerStageTotalUnits &&
-	a.rendererPreparationTargetSignature ==
-	    b.rendererPreparationTargetSignature &&
-	a.rendererPreparationTotalUnits == b.rendererPreparationTotalUnits &&
-	a.rendererPreparationCompletedUnits ==
-	    b.rendererPreparationCompletedUnits &&
-	a.rendererPreparationRemainingUnits ==
-	    b.rendererPreparationRemainingUnits &&
-	a.rendererPreparationReservedBytes ==
-	    b.rendererPreparationReservedBytes &&
-	a.rendererPreparationTargetCount == b.rendererPreparationTargetCount &&
-	a.rendererPreparationPreparingTargetCount ==
-	    b.rendererPreparationPreparingTargetCount &&
-	a.rendererPreparationConstrainedTargetCount ==
-	    b.rendererPreparationConstrainedTargetCount &&
-	a.rendererPreparationFailedTargetCount ==
-	    b.rendererPreparationFailedTargetCount &&
-	a.rendererPreparationInvalidTargetCount ==
-	    b.rendererPreparationInvalidTargetCount &&
-	a.residentCompactionCount == b.residentCompactionCount &&
-	a.residentCompactionCandidateCount ==
-	    b.residentCompactionCandidateCount &&
-	a.sourcePreparationProviderCount ==
-	    b.sourcePreparationProviderCount &&
-	a.sourcePreparationCompletedUnits ==
-	    b.sourcePreparationCompletedUnits &&
-	a.sourcePreparationTotalUnits == b.sourcePreparationTotalUnits &&
-	memcmp(&a.fraction, &b.fraction, sizeof(a.fraction)) == 0 &&
-	a.terminal == b.terminal &&
-	a.terminalError == b.terminalError && a.viewReady == b.viewReady &&
-	a.hasLodState == b.hasLodState &&
-	a.backgroundPending == b.backgroundPending;
-}
-
-static BObolLodControlTransitionEvent
-controller_lod_control_owner_event(
-    const BObolLodControlTraceState &before,
-    const BObolLodControlTraceState &after)
-{
-    int owner = before.convergence.controlOwner;
-    if (owner == BOBOL_LOD_CONTROL_OWNER_NONE)
-	owner = after.convergence.controlOwner;
-    switch (owner) {
-	case BOBOL_LOD_CONTROL_OWNER_INTERACTION:
-	    return BOBOL_LOD_CONTROL_TRANSITION_INTERACTION;
-	case BOBOL_LOD_CONTROL_OWNER_INVENTORY:
-	    return BOBOL_LOD_CONTROL_TRANSITION_INVENTORY;
-	case BOBOL_LOD_CONTROL_OWNER_AVAILABILITY:
-	    return BOBOL_LOD_CONTROL_TRANSITION_AVAILABILITY;
-	case BOBOL_LOD_CONTROL_OWNER_PUBLICATION:
-	    return BOBOL_LOD_CONTROL_TRANSITION_PUBLICATION;
-	case BOBOL_LOD_CONTROL_OWNER_PLANNING:
-	    return BOBOL_LOD_CONTROL_TRANSITION_PLANNING;
-	case BOBOL_LOD_CONTROL_OWNER_PRESENTATION:
-	    return BOBOL_LOD_CONTROL_TRANSITION_PRESENTATION;
-	case BOBOL_LOD_CONTROL_OWNER_HANDOFF:
-	    return BOBOL_LOD_CONTROL_TRANSITION_HANDOFF;
-	case BOBOL_LOD_CONTROL_OWNER_COMPACTION:
-	    return BOBOL_LOD_CONTROL_TRANSITION_COMPACTION;
-	case BOBOL_LOD_CONTROL_OWNER_CACHE_WRITE:
-	    return BOBOL_LOD_CONTROL_TRANSITION_CACHE_WRITE;
-	case BOBOL_LOD_CONTROL_OWNER_NONE:
-	default:
-	    return BOBOL_LOD_CONTROL_TRANSITION_IDLE_SERVICE;
-    }
-}
-
-static BObolLodControlTransitionEvent
-controller_lod_take_pending_transition_event(std::atomic<int> &pending)
-{
-    const int value = pending.exchange(BOBOL_LOD_CONTROL_TRANSITION_UNNAMED,
-	std::memory_order_acq_rel);
-    return value > BOBOL_LOD_CONTROL_TRANSITION_UNNAMED &&
-	value <= BOBOL_LOD_CONTROL_TRANSITION_PRODUCER_PROGRESS ?
-	static_cast<BObolLodControlTransitionEvent>(value) :
-	BOBOL_LOD_CONTROL_TRANSITION_UNNAMED;
-}
-
-static bool
-controller_lod_control_producer_progress(
-    const BObolLodControlTraceState &before,
-    const BObolLodControlTraceState &after)
-{
-    if (before.hostWork.frameClaimed() || after.hostWork.frameClaimed())
-	return true;
-
-    const BObolLodConvergenceStatus &a = before.convergence;
-    const BObolLodConvergenceStatus &b = after.convergence;
-    return a.pendingTasks != b.pendingTasks || a.inFlight != b.inFlight ||
-	a.serviceResidentAdmissionRevision != b.serviceResidentAdmissionRevision ||
-	a.queuedResults != b.queuedResults ||
-	a.queuedCacheWrites != b.queuedCacheWrites ||
-	a.sharedProducerLeases != b.sharedProducerLeases ||
-	a.activeSourceFaces != b.activeSourceFaces ||
-	a.sourceMeshOccurrenceCount != b.sourceMeshOccurrenceCount ||
-	a.temporaryCoverageOccurrenceCount !=
-	    b.temporaryCoverageOccurrenceCount ||
-	a.producerStageMask != b.producerStageMask ||
-	a.producerStage != b.producerStage ||
-	memcmp(a.producerStageTaskCounts, b.producerStageTaskCounts,
-	    sizeof(a.producerStageTaskCounts)) != 0 ||
-	a.producerStageTaskCount != b.producerStageTaskCount ||
-	a.activeProducerCount != b.activeProducerCount ||
-	a.producerStageCompletedUnits != b.producerStageCompletedUnits ||
-	a.producerStageTotalUnits != b.producerStageTotalUnits ||
-	a.rendererPreparationTargetSignature !=
-	    b.rendererPreparationTargetSignature ||
-	a.rendererPreparationTotalUnits != b.rendererPreparationTotalUnits ||
-	a.rendererPreparationCompletedUnits !=
-	    b.rendererPreparationCompletedUnits ||
-	a.rendererPreparationRemainingUnits !=
-	    b.rendererPreparationRemainingUnits ||
-	a.rendererPreparationTargetCount != b.rendererPreparationTargetCount ||
-	a.rendererPreparationPreparingTargetCount !=
-	    b.rendererPreparationPreparingTargetCount ||
-	a.rendererPreparationConstrainedTargetCount !=
-	    b.rendererPreparationConstrainedTargetCount ||
-	a.rendererPreparationFailedTargetCount !=
-	    b.rendererPreparationFailedTargetCount ||
-	a.rendererPreparationInvalidTargetCount !=
-	    b.rendererPreparationInvalidTargetCount ||
-	a.residentCompactionCount != b.residentCompactionCount ||
-	a.residentCompactionCandidateCount !=
-	    b.residentCompactionCandidateCount ||
-	a.sourcePreparationProviderCount != b.sourcePreparationProviderCount ||
-	a.sourcePreparationCompletedUnits !=
-	    b.sourcePreparationCompletedUnits ||
-	a.sourcePreparationTotalUnits != b.sourcePreparationTotalUnits;
-}
-
 void
 BObolLodConvergenceStatus::clear(void)
 {
@@ -2008,17 +1666,12 @@ BObolViewController::lodResultReadyCB(
 
     if (generationReady)
 	controller->d->lodAvailabilityLedger.noteResultQueueReady(bu_gettime());
-    controller->d->lodControlPendingExternalEvent.store(
-	BOBOL_LOD_CONTROL_TRANSITION_PRODUCER_PROGRESS,
-	std::memory_order_release);
     controller->publishProgressiveWorkPending();
 }
 
 void
 BObolViewController::setLodService(BObolLodService *service)
 {
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     if (this->d->lodService == service)
 	return;
 
@@ -2095,8 +1748,6 @@ BObolViewController::setLodService(BObolLodService *service)
 uint64_t
 BObolViewController::beginLodGeneration(void)
 {
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     if (!this->d->lodService || !this->d->lodService->isRunning())
 	return 0;
     this->cancelActiveLodGeneration();
@@ -2125,8 +1776,6 @@ BObolViewController::resetDiscoveryPointProxyFloor(SbBool requestFrame)
 void
 BObolViewController::cancelActiveLodGeneration(void)
 {
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     this->d->resetLodState(
 	BObolLodCoordinator::LodResetScope::GENERATION_CANCEL);
     this->d->resetCadPresentationLimits();
@@ -2159,7 +1808,6 @@ BObolViewController::automaticLodControlEnabled(void) const
 SbBool
 BObolViewController::synchronizeAutomaticLodControl(void)
 {
-    BObolLodControlTransitionScope controlTransition(this);
     const bool coverageWasRequired =
 	this->d->lodCoveragePolicy.required();
     const bool automatic = this->automaticLodControlEnabled() != FALSE;
@@ -2179,7 +1827,6 @@ BObolViewController::synchronizeAutomaticLodControl(void)
 void
 BObolViewController::retireAutomaticLodControl(void)
 {
-    BObolLodControlTransitionScope controlTransition(this);
     this->d->retireAutomaticLodControl();
     this->retireLodCapacityRenderRequest();
     BU_ASSERT(this->d->automaticLodControlRetired() &&
@@ -2199,8 +1846,6 @@ BObolViewController::retireAutomaticLodControl(void)
 void
 BObolViewController::invalidateDatabaseSourceLodState(void)
 {
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     this->d->resetLodViewQualityHistory();
     this->cancelActiveLodGeneration();
     /* Source replacement retires every routing/index identity used by the
@@ -2270,8 +1915,6 @@ BObolViewController::getManagedLodWorkerCount(void) const
 void
 BObolViewController::setLodAutoSubmit(SbBool enabled)
 {
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     const SbBool requested = enabled ? TRUE : FALSE;
     if (this->d->lodAutoSubmit == requested)
 	return;
@@ -2292,8 +1935,6 @@ BObolViewController::isLodAutoSubmitEnabled(void) const
 void
 BObolViewController::setLodForcedCut(int cut)
 {
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     if (cut < 0)
 	cut = 0;
 
@@ -2309,8 +1950,6 @@ BObolViewController::setLodForcedCut(int cut)
 void
 BObolViewController::clearLodForcedCut(void)
 {
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     if (!this->d->lodForcedCut)
 	return;
 
@@ -2383,7 +2022,6 @@ size_t
 BObolViewController::processPendingLodResults(size_t maxResults,
 	uint64_t maxMicroseconds)
 {
-    BObolLodControlTransitionScope controlTransition(this);
     if (!this->d->lodService)
 	return 0;
 
@@ -2476,7 +2114,6 @@ int
 BObolViewController::submitLodRequestsIfNeeded(SbBool refreshMissing,
 	SbBool resetExisting)
 {
-    BObolLodControlTransitionScope controlTransition(this);
     if (!this->d->lodService || !this->d->lodService->isRunning())
 	return 0;
     if (!this->d->activeCamera ||
@@ -3082,7 +2719,6 @@ BObolViewController::submitLodRequests(BObolLodService *service,
 	SbBool refreshMissing,
 	SbBool resetExisting)
 {
-    BObolLodControlTransitionScope controlTransition(this);
     if (!service)
 	service = this->d->lodService;
 
@@ -6292,7 +5928,6 @@ BObolViewController::applyLodResults(BObolLodService *service,
 			       size_t maxEstimatedBytes,
 			       uint64_t generation)
 {
-    BObolLodControlTransitionScope controlTransition(this);
     if (!service)
 	service = this->d->lodService;
 
@@ -7244,8 +6879,6 @@ BObolViewController::setViewLodPolicy(const struct bv_lod_policy *policy)
 
     const uint64_t revision = bobol_identity_successor_or_terminate(
 	this->getLodPolicyRevision());
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     this->d->viewAttachment->setLodPolicy(&next);
     /* A live policy and its control consequences are one input edge.
      * Clearing first in the adapter exposed new demand under the old epoch.
@@ -7260,8 +6893,6 @@ BObolViewController::setViewLodPolicy(const struct bv_lod_policy *policy)
 void
 BObolViewController::setLodPolicyRevision(uint64_t revision)
 {
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     uint64_t newRevision = revision == 0 ? 1 : revision;
     if (this->d->lodPolicyRevision.value() == newRevision)
 	return;
@@ -7405,8 +7036,6 @@ BObolViewController::syncRenderManager(void)
 void
 BObolViewController::advanceLodViewRevision(void)
 {
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     const bool automaticLod =
 	this->automaticLodControlEnabled() != FALSE;
     this->d->advanceAdmissionRevision(
@@ -7464,8 +7093,6 @@ void
 BObolViewController::advanceLodPolicyRevision(
     LodPolicyTransition transition)
 {
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     this->d->advanceAdmissionRevision(
 	BObolLodAdmissionRevisionDomain::POLICY,
 	transition == LodPolicyTransition::CONTINUE_STATIC_QUALITY);
@@ -7526,8 +7153,6 @@ BObolViewController::advanceLodPolicyRevision(
 void
 BObolViewController::beginLodInteraction(void)
 {
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     if (!this->automaticLodControlEnabled() ||
 	this->d->lodInteractionSession.gestureActive())
 	return;
@@ -7694,8 +7319,6 @@ BObolViewController::beginLodInteraction(void)
 void
 BObolViewController::endLodInteraction(void)
 {
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     if (!this->d->lodInteractionSession.gestureActive())
 	return;
 
@@ -7852,413 +7475,6 @@ BObolViewController::getActiveLodRenderCost(void) const
     controller_lod_effective_population_cost(
 	state, activeCost, minimumCost);
     return activeCost;
-}
-
-BObolLodControlTraceState
-BObolViewController::captureLodControlTraceState(void) const
-{
-    BObolLodControlTraceState state;
-    this->getLodConvergenceStatus(state.convergence);
-    state.hostWork = this->getHostWorkSnapshot();
-    state.renderReason = this->getRenderReason();
-    state.renderCompletionSerial = this->getRenderCompletionSerial();
-    const int64_t nowMicroseconds = bu_gettime();
-    state.refinementCooldownRemainingMicroseconds =
-	this->d->lodRefinementNotBeforeMicroseconds > nowMicroseconds ?
-	static_cast<uint64_t>(
-	    this->d->lodRefinementNotBeforeMicroseconds - nowMicroseconds) : 0;
-    state.submissionDeltaTargetCount =
-	this->d->lodSubmissionDelta.targetCount();
-    state.submissionDeltaPlanCount = this->d->lodSubmissionDelta.planCount();
-    state.submissionDeltaEntryCount = this->d->lodSubmissionDelta.entryCount();
-    state.structuralRepairFrontierCount =
-	this->d->lodStructuralRepair.frontierCount();
-    state.structuralRepairCoverageCostReservation =
-	this->d->lodStructuralRepair.coverageCostReservation();
-    const BObolViewLodState *viewLodState = this->d->viewAttachment ?
-	this->d->viewAttachment->getViewLodState() : NULL;
-    size_t subpixelOccurrences = 0;
-    size_t structuralBoxes = 0;
-    const bool exactOccurrenceCoverage = viewLodState &&
-	viewLodState->lastCadPresentationOccurrenceCoverage(
-	    subpixelOccurrences, structuralBoxes);
-    const size_t terminalFailures = viewLodState ?
-	viewLodState->cadOccurrenceTerminalFailureCount() : 0;
-    const size_t unresolvedStructuralCount =
-	structuralBoxes > terminalFailures ?
-	    structuralBoxes - terminalFailures : 0;
-    BObolViewLodState::CadStructuralProjectionHistogram projection;
-    const bool exactStructuralProjection = viewLodState &&
-	viewLodState->lastCadStructuralProjectionHistogram(projection);
-    const bool externalProducersSettled =
-	this->d->lodAvailabilityLedger.providerPendingCount() == 0;
-    const std::vector<SoBRLDatabaseSource *> structuralSources =
-	controller_render_database_source_roots(this);
-    const bool structuralPopulationSettled =
-	controller_lod_structural_population_settled(
-	    structuralSources, externalProducersSettled);
-    const bool meshFirstSceneSafe =
-	controller_lod_mesh_first_scene_safe(structuralSources);
-    const size_t maximumFirstWaveOccurrences =
-	BObolLodAdmissionPlanner::structuralFirstWaveOccurrenceLimit(
-	    this->d->lodAdmissionEvidence.capacity().currentBudget());
-    const bool pointAggregationOwnsStructuralFrontier =
-	!meshFirstSceneSafe &&
-	BObolLodAdmissionPlanner::pointAggregationApplicable(
-	    exactStructuralProjection ? projection.visibleCount : 0) &&
-	this->d->structuralPointAggregationRequired(
-	    maximumFirstWaveOccurrences) &&
-	maximumFirstWaveOccurrences != SIZE_MAX;
-    const size_t unaggregatableStructuralCount =
-	exactStructuralProjection ?
-	    BObolLodAdmissionPlanner::unaggregatableStructuralCount(
-		projection.cumulativeCount, projection.visibleCount) : 0;
-    const bool pointPolicyExhausted = BObolLodAdmissionPlanner::
-	pointPolicyExhaustedForStructuralFrontier(
-	    BObolLodAdmissionPlanner::pointAtMaximumPixelThreshold(
-		this->d->lodPresentationPointProxyPixelThreshold),
-	    pointAggregationOwnsStructuralFrontier,
-	    exactStructuralProjection, unresolvedStructuralCount,
-	    unaggregatableStructuralCount);
-    const BObolLodGenerationWorkStatus generationWork = this->d->lodService ?
-	this->d->lodService->generationWorkStatus(
-	    this->d->lodActiveGeneration) : BObolLodGenerationWorkStatus();
-    const bool unresolvedStructuralPresentation =
-	exactOccurrenceCoverage && unresolvedStructuralCount > 0;
-    const bool structuralResidencyAvailable =
-	BObolLodAvailabilityScheduler::structuralRepairMayOwn(
-	    this->d->lodAvailabilityLedger.residentGrowthPending(),
-	    this->d->lodAvailabilityLedger.residencyDrainActive());
-    uint64_t structuralBlockers = 0;
-    if (!unresolvedStructuralPresentation)
-	structuralBlockers |= BOBOL_LOD_STRUCTURAL_SUCCESSOR_NO_FRONTIER;
-    if (!exactStructuralProjection)
-	structuralBlockers |=
-	    BOBOL_LOD_STRUCTURAL_SUCCESSOR_PROJECTION_INEXACT;
-    if (!this->d->lodAutoSubmit)
-	structuralBlockers |=
-	    BOBOL_LOD_STRUCTURAL_SUCCESSOR_AUTO_SUBMIT_DISABLED;
-    if (!this->d->lodService)
-	structuralBlockers |=
-	    BOBOL_LOD_STRUCTURAL_SUCCESSOR_SERVICE_UNAVAILABLE;
-    if (this->d->lodInteractionSession.active())
-	structuralBlockers |=
-	    BOBOL_LOD_STRUCTURAL_SUCCESSOR_INTERACTION_ACTIVE;
-    if (!this->d->lodCoveragePolicy.hasCompleteVisibleCount())
-	structuralBlockers |=
-	    BOBOL_LOD_STRUCTURAL_SUCCESSOR_CENSUS_INCOMPLETE;
-    if (this->d->lodSubmissionPass.active())
-	structuralBlockers |=
-	    BOBOL_LOD_STRUCTURAL_SUCCESSOR_SUBMISSION_ACTIVE;
-    if (this->d->lodPresentationTransaction.barrierPending())
-	structuralBlockers |=
-	    BOBOL_LOD_STRUCTURAL_SUCCESSOR_PRESENTATION_BARRIER;
-    if (this->d->lodPointQualityPhase.triangleRecoveryPending())
-	structuralBlockers |=
-	    BOBOL_LOD_STRUCTURAL_SUCCESSOR_TRIANGLE_RECOVERY;
-    if (!structuralResidencyAvailable)
-	structuralBlockers |=
-	    BOBOL_LOD_STRUCTURAL_SUCCESSOR_RESIDENCY_BUSY;
-    if (!structuralPopulationSettled)
-	structuralBlockers |=
-	    BOBOL_LOD_STRUCTURAL_SUCCESSOR_POPULATION_UNSETTLED;
-    if (generationWork.hasResultWork())
-	structuralBlockers |= BOBOL_LOD_STRUCTURAL_SUCCESSOR_RESULT_WORK;
-    state.structuralProjectionVisibleCount = projection.visibleCount;
-    state.structuralUnresolvedOccurrenceCount = unresolvedStructuralCount;
-    state.structuralSuccessorBlockerMask = structuralBlockers;
-    state.structuralOccurrenceCoverageExact =
-	exactOccurrenceCoverage ? TRUE : FALSE;
-    state.structuralProjectionExact =
-	exactStructuralProjection ? TRUE : FALSE;
-    state.structuralPopulationSettled =
-	structuralPopulationSettled ? TRUE : FALSE;
-    state.structuralCompleteVisibleCountValid =
-	this->d->lodCoveragePolicy.hasCompleteVisibleCount() ? TRUE : FALSE;
-    state.structuralMeshFirstSceneSafe = meshFirstSceneSafe ? TRUE : FALSE;
-    state.structuralPointAggregationOwner =
-	pointAggregationOwnsStructuralFrontier ? TRUE : FALSE;
-    state.structuralPointPolicyExhausted =
-	pointPolicyExhausted ? TRUE : FALSE;
-    state.structuralExternalProducersSettled =
-	externalProducersSettled ? TRUE : FALSE;
-    state.structuralSuccessorBaseReady =
-	structuralBlockers == 0 ? TRUE : FALSE;
-    state.submissionPassMissingMeshBudgetBlockedCount =
-	this->d->lodRetainedPass.missingMeshBudgetBlockedCount();
-    state.lastSubmissionVisitedMeshCount =
-	this->d->lastLodVisitedMeshCount;
-    state.lastSubmissionSubmittedTaskCount =
-	this->d->lastLodSubmittedTaskCount;
-    state.lastSubmissionUpdatedCutCount =
-	this->d->lastLodUpdatedCutCount;
-    state.lastSubmissionSkippedMeshCount =
-	this->d->lastLodSkippedMeshCount;
-    state.viewRevision = this->getLodViewRevision();
-    state.policyRevision = this->getLodPolicyRevision();
-    state.interactionActive = this->isLodInteractionActive();
-    state.structuralRepairTerminalProxy =
-	this->d->lodStructuralRepair.terminalProxy() ? TRUE : FALSE;
-    state.structuralRepairPointRelaxation =
-	this->d->lodStructuralRepair.pointRelaxationPending() ? TRUE : FALSE;
-    state.submissionPassAdmittedWork =
-	this->d->lodRetainedPass.admittedWork() ? TRUE : FALSE;
-    state.submissionPassCutAdvanced =
-	this->d->lodRetainedPass.cutAdvanced() ? TRUE : FALSE;
-    state.submissionPassRefinementPending =
-	this->d->lodRetainedPass.refinementPending() ? TRUE : FALSE;
-    state.submissionPassResidencyPending =
-	this->d->lodRetainedPass.residencyPending() ? TRUE : FALSE;
-    state.submissionPassBudgetBlocked =
-	this->d->lodRetainedPass.budgetBlocked() ? TRUE : FALSE;
-    return state;
-}
-
-
-void
-BObolViewController::recordLodControlTransition(
-    BObolLodControlTransitionEvent event,
-    const BObolLodControlTraceState &before,
-    const BObolLodControlTraceState &after, SbBool force,
-    uint64_t durationMicroseconds)
-{
-    if (!this->d->lodControlTransitionActive() ||
-	(!force && controller_lod_control_trace_state_equal(before, after)))
-	return;
-    BObolLodControlTransitionRecord record;
-    if (this->d->lodControlTransitionJournalEnabled)
-	record.serial = bobol_nonzero_identity_take(
-	    this->d->lodControlTransitionNextSerial);
-    record.event = event;
-    record.before = before;
-    record.after = after;
-    if (this->d->lodTelemetry)
-	this->d->lodTelemetry->recordTransition(*this, record,
-	    durationMicroseconds);
-    if (!this->d->lodControlTransitionJournalEnabled)
-	return;
-    if (this->d->lodControlTransitionRecords.size() >=
-	this->d->lodControlTransitionRecordLimit) {
-	bobol_saturating_counter_advance(
-	    this->d->lodControlTransitionDropped);
-	return;
-    }
-    this->d->lodControlTransitionRecords.push_back(std::move(record));
-}
-
-uint64_t
-BObolViewController::beginLodControlTransition(
-    BObolLodControlTransitionEvent event, SbBool ownerEvent)
-{
-    if (!this->d->lodControlTransitionActive())
-	return 0;
-
-    const BObolLodControlTraceState state =
-	this->captureLodControlTraceState();
-    if (!this->d->lodControlTransitionFrames.empty()) {
-	/* Only the outer transaction is a refinement edge.  Public controller
-	 * operations call one another extensively, and the nested entry point can
-	 * occur after the outer operation has updated one half of a coupled
-	 * invariant (for example a selective plan before its cursor is armed).
-	 * Segmenting there turns a valid atomic update into an invalid trace. */
-	BObolLodControlTransitionFrame frame;
-	frame.token = bobol_nonzero_identity_take(
-	    this->d->lodControlTransitionNextToken);
-	frame.startedMicroseconds = bu_gettime();
-	frame.suppressed = TRUE;
-	frame.state = state;
-	this->d->lodControlTransitionFrames.push_back(frame);
-	return frame.token;
-    }
-
-    BObolLodControlTransitionEvent pendingEvent =
-	controller_lod_take_pending_transition_event(
-	    this->d->lodControlPendingExternalEvent);
-    if (this->d->lodControlTransitionHasEndpoint &&
-	!controller_lod_control_trace_state_equal(
-	    this->d->lodControlTransitionEndpoint, state)) {
-	if (pendingEvent == BOBOL_LOD_CONTROL_TRANSITION_UNNAMED &&
-	    controller_lod_control_producer_progress(
-		this->d->lodControlTransitionEndpoint, state))
-	    pendingEvent = BOBOL_LOD_CONTROL_TRANSITION_PRODUCER_PROGRESS;
-	this->recordLodControlTransition(
-	    pendingEvent,
-	    this->d->lodControlTransitionEndpoint, state);
-    }
-
-    BObolLodControlTransitionFrame frame;
-    frame.token = bobol_nonzero_identity_take(
-	this->d->lodControlTransitionNextToken);
-    frame.startedMicroseconds = bu_gettime();
-    frame.event = event;
-    frame.ownerEvent = ownerEvent;
-    frame.state = state;
-    this->d->lodControlTransitionFrames.push_back(frame);
-    return frame.token;
-}
-
-void
-BObolViewController::endLodControlTransition(uint64_t token)
-{
-    if (!this->d->lodControlTransitionActive() || token == 0 ||
-	this->d->lodControlTransitionFrames.empty())
-	return;
-    BObolLodControlTransitionFrame frame =
-	this->d->lodControlTransitionFrames.back();
-    if (frame.token != token) {
-	/* A mismatched scope is itself outside the named reducer relation.  Do
-	 * not discard the stack: the owning scopes may still close correctly. */
-	const BObolLodControlTraceState state =
-	    this->captureLodControlTraceState();
-	this->recordLodControlTransition(
-	    BOBOL_LOD_CONTROL_TRANSITION_UNNAMED, frame.state, state, TRUE);
-	return;
-    }
-    if (frame.suppressed) {
-	this->d->lodControlTransitionFrames.pop_back();
-	return;
-    }
-
-    const BObolLodControlTraceState state =
-	this->captureLodControlTraceState();
-    const BObolLodControlTransitionEvent event = frame.ownerEvent ?
-	controller_lod_control_owner_event(frame.state, state) : frame.event;
-    const int64_t completedMicroseconds = bu_gettime();
-    const uint64_t durationMicroseconds =
-	completedMicroseconds >= frame.startedMicroseconds ?
-	static_cast<uint64_t>(completedMicroseconds -
-	    frame.startedMicroseconds) : 0;
-    this->recordLodControlTransition(event, frame.state, state, FALSE,
-	durationMicroseconds);
-    this->d->lodControlTransitionFrames.pop_back();
-    if (this->d->lodControlTransitionFrames.empty()) {
-	this->d->lodControlTransitionEndpoint = state;
-	this->d->lodControlTransitionHasEndpoint = TRUE;
-    } else {
-	this->d->lodControlTransitionFrames.back().state = state;
-    }
-}
-
-void
-BObolViewController::discardLodControlTransition(void) noexcept
-{
-    /* A diagnostic allocation failure must not terminate a completed render
-     * transaction or replace an observer exception during unwinding. Mark the
-     * gap explicitly: consumers must reject this trace as incomplete. */
-    if (this->d->lodControlTransitionJournalEnabled)
-	bobol_saturating_counter_advance(
-	    this->d->lodControlTransitionDropped);
-    if (this->d->lodTelemetry)
-	this->d->lodTelemetry->recordGap();
-    this->d->lodControlTransitionFrames.clear();
-    this->d->lodControlTransitionHasEndpoint = FALSE;
-    this->d->lodControlPendingExternalEvent.store(
-	BOBOL_LOD_CONTROL_TRANSITION_UNNAMED, std::memory_order_release);
-}
-
-void
-BObolViewController::setLodControlTransitionTracing(SbBool enabled,
-    size_t recordLimit)
-{
-    if (!enabled) {
-	this->d->lodControlTransitionJournalEnabled = FALSE;
-	this->d->lodControlTransitionRecords.clear();
-	if (!this->d->lodTelemetry) {
-	    this->d->lodControlTransitionFrames.clear();
-	    this->d->lodControlTransitionHasEndpoint = FALSE;
-	    this->d->lodControlPendingExternalEvent.store(
-		BOBOL_LOD_CONTROL_TRANSITION_UNNAMED,
-		std::memory_order_release);
-	}
-	return;
-    }
-    if (this->d->lodControlTransitionJournalEnabled) {
-	this->d->lodControlTransitionRecordLimit = std::max<size_t>(1,
-	    recordLimit);
-	return;
-    }
-
-    this->d->lodControlTransitionRecordLimit = std::max<size_t>(1,
-	recordLimit);
-    this->d->lodControlTransitionNextSerial = 1;
-    this->d->lodControlTransitionDropped = 0;
-    this->d->lodControlTransitionRecords.clear();
-    const bool telemetryWasActive = this->d->lodTelemetry.get() != NULL;
-    this->d->lodControlTransitionJournalEnabled = TRUE;
-    if (!telemetryWasActive) {
-	this->d->lodControlTransitionFrames.clear();
-	this->d->lodControlPendingExternalEvent.store(
-	    BOBOL_LOD_CONTROL_TRANSITION_UNNAMED,
-	    std::memory_order_release);
-	this->d->lodControlTransitionEndpoint =
-	    this->captureLodControlTraceState();
-	this->d->lodControlTransitionHasEndpoint = TRUE;
-	this->recordLodControlTransition(BOBOL_LOD_CONTROL_TRANSITION_INITIAL,
-	    this->d->lodControlTransitionEndpoint,
-	    this->d->lodControlTransitionEndpoint, TRUE);
-	return;
-    }
-
-    /* The streaming sink already owns the production trace.  Start this
-     * independent bounded observer with its own contiguous serial without
-     * inserting a second artificial transition into the telemetry file. */
-    const BObolLodControlTraceState state =
-	this->captureLodControlTraceState();
-    BObolLodControlTransitionRecord initial;
-    initial.serial = bobol_nonzero_identity_take(
-	this->d->lodControlTransitionNextSerial);
-    initial.event = BOBOL_LOD_CONTROL_TRANSITION_INITIAL;
-    initial.before = state;
-    initial.after = state;
-    this->d->lodControlTransitionRecords.push_back(std::move(initial));
-}
-
-SbBool
-BObolViewController::isLodControlTransitionTracing(void) const
-{
-    return this->d->lodControlTransitionJournalEnabled;
-}
-
-size_t
-BObolViewController::drainLodControlTransitions(
-    std::vector<BObolLodControlTransitionRecord> &records)
-{
-    if (this->d->lodControlTransitionJournalEnabled &&
-	this->d->lodControlTransitionFrames.empty()) {
-	const BObolLodControlTraceState state =
-	    this->captureLodControlTraceState();
-	BObolLodControlTransitionEvent pendingEvent =
-	    controller_lod_take_pending_transition_event(
-		this->d->lodControlPendingExternalEvent);
-	if (this->d->lodControlTransitionHasEndpoint &&
-	    !controller_lod_control_trace_state_equal(
-		this->d->lodControlTransitionEndpoint, state)) {
-	    if (pendingEvent == BOBOL_LOD_CONTROL_TRANSITION_UNNAMED &&
-		controller_lod_control_producer_progress(
-		    this->d->lodControlTransitionEndpoint, state))
-		pendingEvent =
-		    BOBOL_LOD_CONTROL_TRANSITION_PRODUCER_PROGRESS;
-	    this->recordLodControlTransition(
-		pendingEvent,
-		this->d->lodControlTransitionEndpoint, state);
-	}
-	this->d->lodControlTransitionEndpoint = state;
-	this->d->lodControlTransitionHasEndpoint = TRUE;
-    }
-    const size_t count = this->d->lodControlTransitionRecords.size();
-    records.insert(records.end(),
-	std::make_move_iterator(
-	    this->d->lodControlTransitionRecords.begin()),
-	std::make_move_iterator(
-	    this->d->lodControlTransitionRecords.end()));
-    this->d->lodControlTransitionRecords.clear();
-    return count;
-}
-
-uint64_t
-BObolViewController::getDroppedLodControlTransitionCount(void) const
-{
-    return this->d->lodControlTransitionDropped;
 }
 
 void
@@ -9151,8 +8367,6 @@ void
 BObolViewController::syncLodViewSignature(SbBool advanceOnChange,
 	SbBool requestFrame)
 {
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     struct bv_view_info view = BV_VIEW_INFO_INIT;
     SbBool haveCamera = this->getViewInfo(&view);
     const controller_lod_view_signatures signatures =

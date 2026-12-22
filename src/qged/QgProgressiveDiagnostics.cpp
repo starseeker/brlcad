@@ -357,16 +357,6 @@ qged_append_progressive_control_diagnostics(
 	controller.isLodInteractionActive());
 }
 
-void
-qged_append_progressive_control_diagnostics(
-    QJsonObject &sample, const BObolLodControlTraceState &state)
-{
-    qged_append_progressive_control_diagnostic_values(sample,
-	state.convergence, state.hostWork, state.viewRevision,
-	state.policyRevision, state.renderCompletionSerial,
-	state.interactionActive);
-}
-
 QJsonObject
 qged_collect_progressive_sample(QgEdApp &app, int eventIndex,
     const QgTestEvent &event, qint64 elapsedMilliseconds,
