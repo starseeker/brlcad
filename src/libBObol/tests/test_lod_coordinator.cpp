@@ -7363,6 +7363,25 @@ test_quality_policy(void)
 	    "FAIL: changed point cut inherited its predecessor's witness\n");
 	return 1;
     }
+    /* Fast unbracketed relaxation from 64px to 1px must converge in at most
+     * 6 halving steps rather than dragging out over 15+ small decrements. */
+    pointCalibration.reset();
+    float relaxedThreshold = 64.0f;
+    unsigned int relaxationSteps = 0;
+    while (relaxedThreshold > 1.01f && relaxationSteps < 10) {
+	const auto step = apply_point_completed_plan(pointCalibration,
+	    relaxedThreshold, 2000000ULL, 20.0f, true);
+	if (!step.changed)
+	    break;
+	relaxedThreshold = step.threshold;
+	++relaxationSteps;
+    }
+    if (relaxedThreshold > 1.01f || relaxationSteps > 6) {
+	std::fprintf(stderr,
+	    "FAIL: fast unbracketed point relaxation took %u steps (final=%.2f)\n",
+	    relaxationSteps, relaxedThreshold);
+	return 1;
+    }
     pointCalibration.reset();
     const auto saturatedCoarse = apply_point_interrupted_plan(
 	pointCalibration, 64.0f, 100000000ULL, 20.0f);
