@@ -1672,8 +1672,6 @@ private:
 	const BObolLodControlTraceState &state)
     {
 	const BObolLodConvergenceStatus &status = state.convergence;
-	record.insert(QStringLiteral("transition_prior_fact_mask"),
-	    static_cast<qint64>(status.controlFactMask));
 	record.insert(QStringLiteral("transition_prior_obligation_mask"),
 	    static_cast<qint64>(status.controlObligationMask));
 	record.insert(QStringLiteral("transition_prior_owner"),

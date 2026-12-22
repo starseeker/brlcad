@@ -437,7 +437,6 @@ struct BOBOL_EXPORT BObolLodConvergenceStatus {
     /** Concrete control facts corresponding one-for-one with the refinement
      * contract.  This diagnostic identifies an unfinished alias when several
      * implementation facts share one abstract obligation. */
-    uint32_t controlFactMask;
     uint32_t controlObligationMask;
     int controlOwner;
     uint32_t controlViolationMask;

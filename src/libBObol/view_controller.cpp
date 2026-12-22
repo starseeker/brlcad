@@ -1135,7 +1135,6 @@ controller_lod_control_trace_state_equal(
 	left.submissionPassBudgetBlocked ==
 	    right.submissionPassBudgetBlocked &&
 	a.phase == b.phase && a.outcome == b.outcome &&
-	a.controlFactMask == b.controlFactMask &&
 	a.controlObligationMask == b.controlObligationMask &&
 	a.controlOwner == b.controlOwner &&
 	a.controlViolationMask == b.controlViolationMask &&
@@ -1333,7 +1332,6 @@ BObolLodConvergenceStatus::clear(void)
 {
     this->phase = BOBOL_LOD_CONVERGENCE_IDLE;
     this->outcome = BOBOL_LOD_PRESENTATION_READY;
-    this->controlFactMask = 0;
     this->controlObligationMask = BOBOL_LOD_CONTROL_OBLIGATION_NONE;
     this->controlOwner = BOBOL_LOD_CONTROL_OWNER_NONE;
     this->controlViolationMask = BOBOL_LOD_CONTROL_VIOLATION_NONE;
@@ -8994,7 +8992,6 @@ BObolViewController::getLodConvergenceStatus(
 
     status.phase = static_cast<int>(convergence.phase);
     status.outcome = static_cast<int>(convergence.outcome);
-    status.controlFactMask = reduced.controlFactMask;
     status.controlObligationMask = effectiveControl.obligations;
     status.controlOwner = static_cast<int>(effectiveControl.owner);
     status.constraintEvidenceMask = reduced.constraintEvidenceMask;

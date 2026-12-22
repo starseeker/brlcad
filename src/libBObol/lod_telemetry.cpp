@@ -556,57 +556,6 @@ telemetry_host_work(const BObolHostWorkSnapshot &host)
 static std::string
 telemetry_control(const BObolLodConvergenceStatus &status)
 {
-    using Refinement = BObolLodControlRefinement;
-    static const TelemetryBitName factNames[] = {
-	{static_cast<uint32_t>(Refinement::Fact::INTERACTION), "interaction"},
-	{static_cast<uint32_t>(Refinement::Fact::INVENTORY), "inventory"},
-	{static_cast<uint32_t>(Refinement::Fact::AVAILABILITY), "availability"},
-	{static_cast<uint32_t>(Refinement::Fact::RESULT), "result"},
-	{static_cast<uint32_t>(Refinement::Fact::PUBLICATION), "publication"},
-	{static_cast<uint32_t>(Refinement::Fact::SUBMISSION), "submission"},
-	{static_cast<uint32_t>(Refinement::Fact::SUBMISSION_RESCAN),
-	    "submission_rescan"},
-	{static_cast<uint32_t>(Refinement::Fact::SUBMISSION_DELTA),
-	    "submission_delta"},
-	{static_cast<uint32_t>(Refinement::Fact::QUALITY_PROBE), "quality_probe"},
-	{static_cast<uint32_t>(Refinement::Fact::RETAINED_ALLOCATION),
-	    "retained_allocation"},
-	{static_cast<uint32_t>(Refinement::Fact::RETAINED_ALLOCATION_TRANSACTION),
-	    "retained_allocation_transaction"},
-	{static_cast<uint32_t>(Refinement::Fact::IMPORTANCE_CENSUS),
-	    "importance_census"},
-	{static_cast<uint32_t>(Refinement::Fact::RESIDENT_ADMISSION_RETRY),
-	    "resident_admission_retry"},
-	{static_cast<uint32_t>(Refinement::Fact::CAPACITY_ALLOCATION),
-	    "capacity_allocation"},
-	{static_cast<uint32_t>(Refinement::Fact::RESIDENT_GROWTH),
-	    "resident_growth"},
-	{static_cast<uint32_t>(Refinement::Fact::POINT_TRIANGLE_RECOVERY),
-	    "point_triangle_recovery"},
-	{static_cast<uint32_t>(Refinement::Fact::STRUCTURAL_FRONTIER),
-	    "structural_frontier"},
-	{static_cast<uint32_t>(Refinement::Fact::PRESENTATION_REPLAY),
-	    "presentation_replay"},
-	{static_cast<uint32_t>(Refinement::Fact::PRESENTATION_BARRIER),
-	    "presentation_barrier"},
-	{static_cast<uint32_t>(Refinement::Fact::CAPACITY_FRAME),
-	    "capacity_frame"},
-	{static_cast<uint32_t>(Refinement::Fact::POINT_ADMISSION_FRAME),
-	    "point_admission_frame"},
-	{static_cast<uint32_t>(Refinement::Fact::POINT_CALIBRATION),
-	    "point_calibration"},
-	{static_cast<uint32_t>(Refinement::Fact::CAPACITY_CALIBRATION),
-	    "capacity_calibration"},
-	{static_cast<uint32_t>(Refinement::Fact::HEADROOM_PROBE),
-	    "headroom_probe"},
-	{static_cast<uint32_t>(Refinement::Fact::HANDOFF), "handoff"},
-	{static_cast<uint32_t>(Refinement::Fact::COMPACTION), "compaction"},
-	{static_cast<uint32_t>(Refinement::Fact::CACHE_WRITE), "cache_write"},
-	{static_cast<uint32_t>(Refinement::Fact::DEMAND_REFRESH),
-	    "demand_refresh"},
-	{static_cast<uint32_t>(Refinement::Fact::EXACT_PRESENTATION),
-	    "exact_presentation"}
-    };
     static const TelemetryBitName obligationNames[] = {
 	{BOBOL_LOD_CONTROL_OBLIGATION_INTERACTION, "interaction"},
 	{BOBOL_LOD_CONTROL_OBLIGATION_INVENTORY, "inventory"},
@@ -652,9 +601,6 @@ telemetry_control(const BObolLodConvergenceStatus &status)
 	{BOBOL_LOD_CONSTRAINT_TERMINAL_PROXY, "terminal_proxy"}
     };
     TelemetryJsonObject result;
-    result.integer("fact_mask", status.controlFactMask);
-    result.raw("facts", telemetry_named_bits(status.controlFactMask,
-	factNames));
     result.integer("obligation_mask", status.controlObligationMask);
     result.raw("obligations", telemetry_named_bits(
 	status.controlObligationMask, obligationNames));

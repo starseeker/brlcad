@@ -785,7 +785,7 @@ qtcad_obol_print_render_diagnostics(struct ged *gedp,
 	lod_service->availableResultTaskCapacity() : 0;
     fprintf(stderr,
 	"qtcad_progressive_lod_convergence case=%s stage=%s phase=%d "
-	"outcome=%d ready=%d terminal=%d owner=%d facts=%u "
+	"outcome=%d ready=%d terminal=%d owner=%d "
 	"obligations=%u violations=%u witnesses=%u expected=%zu "
 	"available=%zu visible=%zu active=%zu satisfied=%zu points=%zu "
 	"boxes=%zu failures=%zu pending=%zu in_flight=%zu results=%zu "
@@ -798,7 +798,7 @@ qtcad_obol_print_render_diagnostics(struct ged *gedp,
 	testCase.name, stage ? stage : "", convergence.phase,
 	convergence.outcome, convergence.viewReady ? 1 : 0,
 	convergence.terminal ? 1 : 0, convergence.controlOwner,
-	convergence.controlFactMask, convergence.controlObligationMask,
+	convergence.controlObligationMask,
 	convergence.controlViolationMask,
 	convergence.controlPresentationWitnessMask,
 	convergence.expectedLeafCount, convergence.availableLeafCount,

@@ -85,8 +85,8 @@ test_control_transition_journal(void)
 	bu_log("FAIL: control journal starts with one explicit initial endpoint\n");
 	return 1;
     }
-    CHECK(records[0].before.convergence.controlFactMask ==
-	records[0].after.convergence.controlFactMask &&
+    CHECK(records[0].before.convergence.controlObligationMask ==
+	records[0].after.convergence.controlObligationMask &&
 	records[0].before.convergence.rendererPreparationRemainingUnits ==
 	records[0].after.convergence.rendererPreparationRemainingUnits,
 	"initial control endpoint carries the finite preparation rank");
@@ -244,8 +244,6 @@ test_control_transition_journal(void)
 	if (i == 0)
 	    continue;
 	CHECK(records[i].serial == records[i - 1].serial + 1 &&
-	    records[i].before.convergence.controlFactMask ==
-		records[i - 1].after.convergence.controlFactMask &&
 	    records[i].before.convergence.controlObligationMask ==
 		records[i - 1].after.convergence.controlObligationMask &&
 	    records[i].before.convergence.controlOwner ==
@@ -2347,7 +2345,7 @@ test_endpoint_loss_retires_controller_work(void)
 	"endpoint loss cancels both gesture and debounce interaction phases");
     CHECK(hostWork.flags == BOBOL_HOST_WORK_NONE,
 	"endpoint loss retires pending, claimed, and progressive host work");
-    CHECK(status.activeGeneration == 0 && status.controlFactMask == 0 &&
+    CHECK(status.activeGeneration == 0 &&
 	status.controlObligationMask == 0 &&
 	status.controlOwner == BOBOL_LOD_CONTROL_OWNER_NONE &&
 	status.capacitySearchPhase == BOBOL_LOD_CAPACITY_SEARCH_INACTIVE,

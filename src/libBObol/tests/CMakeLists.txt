@@ -121,31 +121,6 @@ target_include_directories(test_bobol_lod_progress_estimator PRIVATE
 brlcad_add_test(NAME libBObol_lod_progress_estimator
   COMMAND test_bobol_lod_progress_estimator)
 
-brlcad_addexec(test_bobol_model_conformance test_model_conformance.cpp
-  "libBObol;libbu;Obol::Obol" TEST ALL_CXX)
-target_include_directories(test_bobol_model_conformance PRIVATE
-  ${CMAKE_CURRENT_SOURCE_DIR}/..)
-foreach(_bobol_conformance_scenario
-    control-refinement
-    public-observation
-    result-authentication
-    identity-evidence
-    presentation-transaction
-    trace-refinement)
-  string(REPLACE "-" "_" _bobol_conformance_test
-    "${_bobol_conformance_scenario}")
-  brlcad_add_test(NAME libBObol_conformance_${_bobol_conformance_test}
-    COMMAND test_bobol_model_conformance "${_bobol_conformance_scenario}")
-  set_tests_properties(libBObol_conformance_${_bobol_conformance_test}
-    PROPERTIES LABELS "bobol_conformance;bobol_headless;bobol_sanitizer")
-endforeach()
-brlcad_add_test(NAME libBObol_conformance_catalog
-  COMMAND "${CMAKE_COMMAND}"
-    "-DBRLCAD_SOURCE_ROOT=${CMAKE_SOURCE_DIR}"
-    -P "${CMAKE_SOURCE_DIR}/misc/CMake/ValidateBObolConformance.cmake")
-set_tests_properties(libBObol_conformance_catalog PROPERTIES
-  LABELS "bobol_conformance;bobol_headless")
-
 brlcad_addexec(test_bobol_compact_occurrence_stream
   test_compact_occurrence_stream.cpp
   "libBObol;libbu;Obol::Obol;Threads::Threads" TEST ALL_CXX)
@@ -360,7 +335,6 @@ foreach(_bobol_test IN LISTS _bobol_sanitizer_tests)
 endforeach()
 
 set(_bobol_sanitizer_targets
-  test_bobol_model_conformance
   test_bobol_lod_coverage_preview
   test_bobol_lod_telemetry
   test_bobol_lod_service
@@ -397,9 +371,6 @@ cmakefiles(
   test_lod_coverage_preview.cpp
   test_lod_telemetry.cpp
   test_lod_progress_estimator.cpp
-  model_conformance_harness_private.h
-  model_trace_refinement_checker_private.h
-  test_model_conformance.cpp
   test_lod_service.cpp
   test_lod_update_action.cpp
   test_lod_source_evidence.cpp

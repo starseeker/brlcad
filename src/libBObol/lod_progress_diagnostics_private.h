@@ -278,7 +278,6 @@ public:
 	BObolLodConvergencePolicy::Decision convergence;
 	BObolLodControlRefinement::Snapshot rawControl;
 	BObolLodControlRefinement::Snapshot effectiveControl;
-	uint32_t controlFactMask = 0;
 	uint32_t controlViolationMask = 0;
 	uint32_t presentationWitnessMask = 0;
 	uint32_t constraintEvidenceMask = BOBOL_LOD_CONSTRAINT_NONE;
@@ -390,8 +389,6 @@ public:
 	    result.stage = Stage::PRESENTING;
 	}
 
-	result.controlFactMask =
-	    BObolLodControlRefinement::factMask(effectiveControlInputs);
 	result.presentationWitnessMask =
 	    inputs.presentationProgress.witnessMask();
 	result.constraintEvidenceMask = inputs.baseConstraintEvidenceMask;

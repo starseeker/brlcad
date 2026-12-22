@@ -1953,12 +1953,12 @@ exercise_progressive_occurrence_and_boolean_identity(struct ged *gedp,
 	    denied_source->getCompactInstanceCount() != 1 ||
 	    denied_source->realizationStatus.getValue() != SoBRLDatabaseSource::FAILED) {
 	    fprintf(stderr, "stream denial display: automatic=%d terminal=%d error=%d "
-		"pending=%d boxes=%zu failures=%zu work=%u facts=%u exact=%d executed=%d reason=%s\n", automatic,
+		"pending=%d boxes=%zu failures=%zu work=%u exact=%d executed=%d reason=%s\n", automatic,
 		denied_status.terminal, denied_status.terminalError,
 		denied_status.sourcePreparationPending,
 		denied_status.presentedStructuralBoxCount,
 		denied_status.terminalOccurrenceFailureCount,
-		denied_status.controlObligationMask, denied_status.controlFactMask,
+		denied_status.controlObligationMask,
 		denied_controller->getViewLodState()->lastCadPresentationFrameExact(),
 		denied_controller->getViewLodState()->lastCadPresentationFrameExecuted(),
 		denied_controller->getRenderReason().getString());

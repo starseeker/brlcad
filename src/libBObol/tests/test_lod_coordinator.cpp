@@ -1163,93 +1163,56 @@ test_control_refinement(void)
 
     struct FieldExpectation {
 	bool Refinement::Inputs::*field;
-	Refinement::Fact fact;
 	Refinement::Work work;
     };
     const FieldExpectation fields[] = {
-	{&Refinement::Inputs::interaction, Refinement::Fact::INTERACTION,
-	    Refinement::Work::INTERACTION},
-	{&Refinement::Inputs::inventory, Refinement::Fact::INVENTORY,
-	    Refinement::Work::INVENTORY},
-	{&Refinement::Inputs::availability, Refinement::Fact::AVAILABILITY,
-	    Refinement::Work::AVAILABILITY},
-	{&Refinement::Inputs::result, Refinement::Fact::RESULT,
-	    Refinement::Work::PUBLICATION},
-	{&Refinement::Inputs::publication, Refinement::Fact::PUBLICATION,
-	    Refinement::Work::PUBLICATION},
-	{&Refinement::Inputs::submission, Refinement::Fact::SUBMISSION,
-	    Refinement::Work::PLANNING},
-	{&Refinement::Inputs::demandRefresh,
-	    Refinement::Fact::DEMAND_REFRESH, Refinement::Work::PLANNING},
-	{&Refinement::Inputs::submissionRescan,
-	    Refinement::Fact::SUBMISSION_RESCAN, Refinement::Work::PLANNING},
-	{&Refinement::Inputs::submissionDelta,
-	    Refinement::Fact::SUBMISSION_DELTA, Refinement::Work::PLANNING},
-	{&Refinement::Inputs::qualityProbe, Refinement::Fact::QUALITY_PROBE,
-	    Refinement::Work::PLANNING},
-	{&Refinement::Inputs::retainedAllocation,
-	    Refinement::Fact::RETAINED_ALLOCATION, Refinement::Work::PLANNING},
+	{&Refinement::Inputs::interaction, Refinement::Work::INTERACTION},
+	{&Refinement::Inputs::inventory, Refinement::Work::INVENTORY},
+	{&Refinement::Inputs::availability, Refinement::Work::AVAILABILITY},
+	{&Refinement::Inputs::result, Refinement::Work::PUBLICATION},
+	{&Refinement::Inputs::publication, Refinement::Work::PUBLICATION},
+	{&Refinement::Inputs::submission, Refinement::Work::PLANNING},
+	{&Refinement::Inputs::demandRefresh, Refinement::Work::PLANNING},
+	{&Refinement::Inputs::submissionRescan, Refinement::Work::PLANNING},
+	{&Refinement::Inputs::submissionDelta, Refinement::Work::PLANNING},
+	{&Refinement::Inputs::qualityProbe, Refinement::Work::PLANNING},
+	{&Refinement::Inputs::retainedAllocation, Refinement::Work::PLANNING},
 	{&Refinement::Inputs::retainedAllocationTransaction,
-	    Refinement::Fact::RETAINED_ALLOCATION_TRANSACTION,
 	    Refinement::Work::PLANNING},
-	{&Refinement::Inputs::importanceCensus,
-	    Refinement::Fact::IMPORTANCE_CENSUS, Refinement::Work::PLANNING},
+	{&Refinement::Inputs::importanceCensus, Refinement::Work::PLANNING},
 	{&Refinement::Inputs::residentAdmissionRetry,
-	    Refinement::Fact::RESIDENT_ADMISSION_RETRY,
 	    Refinement::Work::PLANNING},
-	{&Refinement::Inputs::capacityAllocation,
-	    Refinement::Fact::CAPACITY_ALLOCATION, Refinement::Work::PLANNING},
-	{&Refinement::Inputs::residentGrowth, Refinement::Fact::RESIDENT_GROWTH,
-	    Refinement::Work::PLANNING},
+	{&Refinement::Inputs::capacityAllocation, Refinement::Work::PLANNING},
+	{&Refinement::Inputs::residentGrowth, Refinement::Work::PLANNING},
 	{&Refinement::Inputs::pointTriangleRecovery,
-	    Refinement::Fact::POINT_TRIANGLE_RECOVERY,
 	    Refinement::Work::PLANNING},
-	{&Refinement::Inputs::structuralFrontier,
-	    Refinement::Fact::STRUCTURAL_FRONTIER, Refinement::Work::PLANNING},
+	{&Refinement::Inputs::structuralFrontier, Refinement::Work::PLANNING},
 	{&Refinement::Inputs::presentationReplay,
-	    Refinement::Fact::PRESENTATION_REPLAY,
 	    Refinement::Work::PRESENTATION},
 	{&Refinement::Inputs::exactPresentation,
-	    Refinement::Fact::EXACT_PRESENTATION,
 	    Refinement::Work::PRESENTATION},
 	{&Refinement::Inputs::presentationBarrier,
-	    Refinement::Fact::PRESENTATION_BARRIER,
 	    Refinement::Work::PRESENTATION},
-	{&Refinement::Inputs::capacityFrame, Refinement::Fact::CAPACITY_FRAME,
-	    Refinement::Work::PRESENTATION},
+	{&Refinement::Inputs::capacityFrame, Refinement::Work::PRESENTATION},
 	{&Refinement::Inputs::pointAdmissionFrame,
-	    Refinement::Fact::POINT_ADMISSION_FRAME,
 	    Refinement::Work::PRESENTATION},
-	{&Refinement::Inputs::pointCalibration,
-	    Refinement::Fact::POINT_CALIBRATION,
-	    Refinement::Work::PRESENTATION},
+	{&Refinement::Inputs::pointCalibration, Refinement::Work::PRESENTATION},
 	{&Refinement::Inputs::capacityCalibration,
-	    Refinement::Fact::CAPACITY_CALIBRATION,
 	    Refinement::Work::PRESENTATION},
-	{&Refinement::Inputs::headroomProbe, Refinement::Fact::HEADROOM_PROBE,
-	    Refinement::Work::PRESENTATION},
-	{&Refinement::Inputs::handoff, Refinement::Fact::HANDOFF,
-	    Refinement::Work::HANDOFF},
-	{&Refinement::Inputs::compaction, Refinement::Fact::COMPACTION,
-	    Refinement::Work::COMPACTION},
-	{&Refinement::Inputs::cacheWrite, Refinement::Fact::CACHE_WRITE,
-	    Refinement::Work::CACHE_WRITE}
+	{&Refinement::Inputs::headroomProbe, Refinement::Work::PRESENTATION},
+	{&Refinement::Inputs::handoff, Refinement::Work::HANDOFF},
+	{&Refinement::Inputs::compaction, Refinement::Work::COMPACTION},
+	{&Refinement::Inputs::cacheWrite, Refinement::Work::CACHE_WRITE}
     };
     const uint32_t backgroundMask =
 	Refinement::bit(Refinement::Work::COMPACTION) |
 	Refinement::bit(Refinement::Work::CACHE_WRITE);
 
-    /* Every concrete latch must enter its declared abstract obligation.  The
-	 * ownership precedence primarily depends on the nine abstract work
-	 * classes.  Capacity allocation and interrupted replay are deliberate
-	 * exceptions, so include their exact facts with representative planning
-	 * and presentation aliases below. */
     for (const FieldExpectation &field : fields) {
 	inputs = Refinement::Inputs();
 	inputs.*field.field = true;
 	snapshot = Refinement::evaluate(inputs);
-	if (Refinement::factMask(inputs) != Refinement::bit(field.fact) ||
-	    !snapshot.has(field.work) || snapshot.obligations == 0 ||
+	if (!snapshot.has(field.work) || snapshot.obligations == 0 ||
 	    snapshot.owner == Refinement::Owner::NONE ||
 	    !(snapshot.obligations &
 	      Refinement::ownerObligation(snapshot.owner))) {

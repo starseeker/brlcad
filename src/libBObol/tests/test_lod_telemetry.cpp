@@ -204,7 +204,7 @@ validate_sanitized_log(const std::string &log,
 		    data.at("provider_us").is_number_unsigned() &&
 		    data.at("submission_us").is_number_unsigned() &&
 		    data.at("presentation_sync_us").is_number_unsigned() &&
-		    after.at("control").contains("facts") &&
+		    after.at("control").contains("obligations") &&
 		    after.at("control").contains("owner_name") &&
 		    after.at("progress").at("display").contains("class_name") &&
 		    after.at("population").contains(

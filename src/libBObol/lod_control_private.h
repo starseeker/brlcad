@@ -1113,42 +1113,6 @@ private:
  */
 class BObolLodControlRefinement {
 public:
-    /* Concrete production facts are kept distinct even when they refine to
-     * the same abstract work class.  The stable diagnostic mask is the
-     * executable bridge to ObolControlRefinement.tla and makes a stuck alias
-     * identifiable without reconstructing private controller state. */
-    enum class Fact : uint32_t {
-	INTERACTION = 1u << 0,
-	INVENTORY = 1u << 1,
-	AVAILABILITY = 1u << 2,
-	RESULT = 1u << 3,
-	PUBLICATION = 1u << 4,
-	SUBMISSION = 1u << 5,
-	SUBMISSION_RESCAN = 1u << 6,
-	SUBMISSION_DELTA = 1u << 7,
-	QUALITY_PROBE = 1u << 8,
-	RETAINED_ALLOCATION = 1u << 9,
-	RETAINED_ALLOCATION_TRANSACTION = 1u << 10,
-	IMPORTANCE_CENSUS = 1u << 11,
-	RESIDENT_ADMISSION_RETRY = 1u << 12,
-	CAPACITY_ALLOCATION = 1u << 13,
-	RESIDENT_GROWTH = 1u << 14,
-	POINT_TRIANGLE_RECOVERY = 1u << 15,
-	STRUCTURAL_FRONTIER = 1u << 16,
-	PRESENTATION_REPLAY = 1u << 17,
-	PRESENTATION_BARRIER = 1u << 18,
-	CAPACITY_FRAME = 1u << 19,
-	POINT_ADMISSION_FRAME = 1u << 20,
-	POINT_CALIBRATION = 1u << 21,
-	CAPACITY_CALIBRATION = 1u << 22,
-	HEADROOM_PROBE = 1u << 23,
-	HANDOFF = 1u << 24,
-	COMPACTION = 1u << 25,
-	CACHE_WRITE = 1u << 26,
-	DEMAND_REFRESH = 1u << 27,
-	EXACT_PRESENTATION = 1u << 28
-    };
-
     enum class Work : uint32_t {
 	INTERACTION = 1u << 0,
 	INVENTORY = 1u << 1,
@@ -1297,51 +1261,6 @@ public:
     static constexpr uint32_t bit(Work work)
     {
 	return static_cast<uint32_t>(work);
-    }
-
-    static constexpr uint32_t bit(Fact fact)
-    {
-	return static_cast<uint32_t>(fact);
-    }
-
-    static uint32_t factMask(const Inputs &inputs)
-    {
-	uint32_t mask = 0;
-	const auto add = [&mask](bool active, Fact fact) {
-	    if (active)
-		mask |= bit(fact);
-	};
-	add(inputs.interaction, Fact::INTERACTION);
-	add(inputs.inventory, Fact::INVENTORY);
-	add(inputs.availability, Fact::AVAILABILITY);
-	add(inputs.result, Fact::RESULT);
-	add(inputs.publication, Fact::PUBLICATION);
-	add(inputs.submission, Fact::SUBMISSION);
-	add(inputs.demandRefresh, Fact::DEMAND_REFRESH);
-	add(inputs.submissionRescan, Fact::SUBMISSION_RESCAN);
-	add(inputs.submissionDelta, Fact::SUBMISSION_DELTA);
-	add(inputs.qualityProbe, Fact::QUALITY_PROBE);
-	add(inputs.retainedAllocation, Fact::RETAINED_ALLOCATION);
-	add(inputs.retainedAllocationTransaction,
-	    Fact::RETAINED_ALLOCATION_TRANSACTION);
-	add(inputs.importanceCensus, Fact::IMPORTANCE_CENSUS);
-	add(inputs.residentAdmissionRetry, Fact::RESIDENT_ADMISSION_RETRY);
-	add(inputs.capacityAllocation, Fact::CAPACITY_ALLOCATION);
-	add(inputs.residentGrowth, Fact::RESIDENT_GROWTH);
-	add(inputs.pointTriangleRecovery, Fact::POINT_TRIANGLE_RECOVERY);
-	add(inputs.structuralFrontier, Fact::STRUCTURAL_FRONTIER);
-	add(inputs.presentationReplay, Fact::PRESENTATION_REPLAY);
-	add(inputs.exactPresentation, Fact::EXACT_PRESENTATION);
-	add(inputs.presentationBarrier, Fact::PRESENTATION_BARRIER);
-	add(inputs.capacityFrame, Fact::CAPACITY_FRAME);
-	add(inputs.pointAdmissionFrame, Fact::POINT_ADMISSION_FRAME);
-	add(inputs.pointCalibration, Fact::POINT_CALIBRATION);
-	add(inputs.capacityCalibration, Fact::CAPACITY_CALIBRATION);
-	add(inputs.headroomProbe, Fact::HEADROOM_PROBE);
-	add(inputs.handoff, Fact::HANDOFF);
-	add(inputs.compaction, Fact::COMPACTION);
-	add(inputs.cacheWrite, Fact::CACHE_WRITE);
-	return mask;
     }
 
     static constexpr uint32_t bit(Violation violation)
