@@ -770,26 +770,6 @@ BObolPreparedCuttingPlaneAffordance::notify(std::exception_ptr &failure)
     this->impl->notify(failure);
 }
 
-void
-controller_update_cutting_plane_affordance(SoViewport *viewport,
-	SoGroup *presentationRoot,
-	const SbPlane &plane,
-	SbBool enabled,
-	double horizontalSize,
-	double aspect)
-{
-    if (!viewport || !presentationRoot)
-	return;
-    BObolPreparedCuttingPlaneAffordance publication(viewport,
-	presentationRoot, viewport->getCamera(), plane, enabled,
-	horizontalSize, aspect);
-    publication.commit();
-    std::exception_ptr failure;
-    publication.notify(failure);
-    if (failure)
-	std::rethrow_exception(failure);
-}
-
 static SoDepthBuffer *
 controller_depth_buffer(SoViewport *viewport)
 {

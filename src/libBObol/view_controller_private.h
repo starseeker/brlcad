@@ -101,15 +101,6 @@ private:
     class Impl;
     std::unique_ptr<Impl> impl;
 };
-/* The visible section aid is deliberately presentation-only.  It lives in the
- * post-CAD overlay, so the plane that defines the cut cannot clip or occlude
- * its own user cue. */
-void controller_update_cutting_plane_affordance(SoViewport *viewport,
-	SoGroup *presentationRoot,
-	const SbPlane &plane,
-	SbBool enabled,
-	double horizontalSize,
-	double aspect);
 
 /* One level-triggered host render request.  Semantic presentation, LoD
  * planning presentation, and capacity sampling are increasing strengths of
