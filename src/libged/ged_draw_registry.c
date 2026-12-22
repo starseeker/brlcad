@@ -266,22 +266,6 @@ _ged_draw_shape_state_set_fullpath(ged_draw_shape_state *data,
 }
 
 
-static void
-_ged_draw_shape_state_set_region(ged_draw_shape_state *data,
-				 int region_id,
-				 int aircode,
-				 int los,
-				 int material_id)
-{
-    if (!data)
-	return;
-    data->region_id = region_id;
-    data->aircode = aircode;
-    data->los = los;
-    data->material_id = material_id;
-}
-
-
 static struct bu_hash_tbl **
 _ged_draw_component_index_tablep(struct ged_drawable *gdp, int is_group)
 {
@@ -634,28 +618,6 @@ ged_draw_registry_group_ref_semantic_path(struct ged *gedp,
     return entry ? entry->data.display_name : NULL;
 }
 
-
-int
-ged_draw_registry_shape_ref_apply_region(struct ged *gedp,
-					 ged_draw_shape_ref shape_ref,
-					 int region_id,
-					 int aircode,
-					 int los,
-					 int material_id)
-{
-    if (!gedp || ged_draw_shape_ref_is_null(shape_ref))
-	return 0;
-    if (shape_ref.scene_revision &&
-	    shape_ref.scene_revision != ged_draw_scene_revision(gedp))
-	return 0;
-    struct ged_draw_registry_entry *entry =
-	_ged_draw_registry_entry_for_token(gedp, shape_ref.token, 0);
-    if (!entry)
-	return 0;
-    _ged_draw_shape_state_set_region(&entry->data, region_id, aircode, los,
-	    material_id);
-    return 1;
-}
 
 
 static int

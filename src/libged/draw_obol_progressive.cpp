@@ -2643,19 +2643,6 @@ ged_obol_database_source_expand_children_impl(
     return expanded > 0 ? 1 : 0;
 }
 
-extern "C" int
-ged_draw_obol_database_source_expand_children(
-    struct ged *gedp,
-    struct ged_view_context *view_ctx,
-    const char *path,
-    int draw_mode,
-    size_t max_children,
-    struct ged_draw_obol_source_expansion_status *status)
-{
-    return ged_obol_database_source_expand_children_impl(gedp, view_ctx,
-	    path, draw_mode, max_children, 1, 0, NULL, status);
-}
-
 static int
 ged_obol_database_source_expand_visible_children_impl(
     struct ged *gedp,

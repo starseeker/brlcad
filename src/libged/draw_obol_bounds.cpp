@@ -435,26 +435,6 @@ ged_draw_obol_group_subtree_bounds_for_path(
 	    include_overlays, empty_out);
 }
 
-extern "C" int
-ged_draw_obol_scene_root_child_count(struct ged *gedp, size_t *out)
-{
-    if (out)
-	*out = 0;
-    if (!out || !gedp)
-	return 0;
-
-    BObolSceneController *scene = ged_draw_obol_scene_controller(gedp);
-    if (!scene)
-	return 0;
-
-    const int child_count = scene->getGroupChildCount("/");
-    if (child_count < 0)
-	return 0;
-
-    *out = static_cast<size_t>(child_count);
-    return 1;
-}
-
 static std::string
 ged_obol_context_leaf_name_from_path(const char *path)
 {

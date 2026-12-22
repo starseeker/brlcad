@@ -598,21 +598,6 @@ ged_view_context_independent_scope_destroy(struct ged_view_context *view_ctx)
     (void)view_ctx;
 }
 
-extern "C" ged_draw_scene_handle
-ged_view_context_scene_root_ref(const struct ged_view_context *view_ctx)
-{
-    struct ged_view_host_record *record =
-	ged_view_host_record_find(view_ctx);
-
-    (void)view_ctx;
-    if (!record || !record->obol_attachment->hasSceneRootToken())
-	return ged_draw_scene_handle_null();
-
-    return ged_draw_scene_handle_make(
-	    record->obol_attachment->getSceneRootToken(),
-	    GED_DRAW_SCENE_BACKEND_OBOL);
-}
-
 extern "C" int
 ged_view_context_scene_root_ref_attach(struct ged_view_context *view_ctx,
 				       ged_draw_scene_handle root_ref)

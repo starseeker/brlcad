@@ -2515,59 +2515,6 @@ ged_draw_source_root_subtree_bounds(struct ged *gedp,
 }
 
 
-static char *
-ged_draw_db_full_path_range_string(const struct db_full_path *fp,
-				   size_t first_idx,
-				   size_t end_idx)
-{
-    if (!fp || first_idx >= fp->fp_len || end_idx <= first_idx)
-	return NULL;
-
-    if (end_idx > fp->fp_len)
-	end_idx = fp->fp_len;
-
-    struct bu_vls path = BU_VLS_INIT_ZERO;
-    for (size_t i = first_idx; i < end_idx; i++) {
-	struct directory *dp = fp->fp_names[i];
-	if (!dp || !dp->d_namep || !dp->d_namep[0])
-	    continue;
-	if (bu_vls_strlen(&path))
-	    bu_vls_putc(&path, '/');
-	bu_vls_strcat(&path, dp->d_namep);
-    }
-
-    char *ret = NULL;
-    if (bu_vls_strlen(&path))
-	ret = bu_strdup(bu_vls_cstr(&path));
-    bu_vls_free(&path);
-    return ret;
-}
-
-
-static int
-ged_draw_obol_group_erase_nested_db_full_path(struct ged *gedp,
-					      const struct db_full_path *fp)
-{
-    if (!gedp || !fp || fp->fp_len < 2)
-	return 0;
-
-    char *parent_path = ged_draw_db_full_path_range_string(fp, 0,
-	    fp->fp_len - 1);
-    char *subpath = ged_draw_db_full_path_range_string(fp, fp->fp_len - 1,
-	    fp->fp_len);
-    int erased = parent_path && subpath ?
-	ged_draw_group_erase_subpath_for_path(gedp, parent_path,
-		subpath) : 0;
-
-    if (parent_path)
-	bu_free(parent_path, "GED Obol nested group parent path");
-    if (subpath)
-	bu_free(subpath, "GED Obol nested group subpath");
-
-    return erased;
-}
-
-
 static int
 _ged_draw_scene_path_has_component_name(const char *path,
 					const char *name,
@@ -2898,190 +2845,6 @@ ged_draw_source_clear_db_groups_in_scope(struct ged *gedp, struct ged_view_conte
 }
 
 
-static int
-ged_draw_obol_erase_exact_path_owner(struct ged *gedp, const char *path,
-				     struct ged_view_context *view_ctx,
-				     int mode)
-{
-    if (!gedp || !path || !path[0])
-	return 0;
-
-    int independent_scope = view_ctx && ged_view_context_is_independent(view_ctx);
-    int obol_erased = independent_scope ?
-	ged_draw_obol_database_sources_remove_for_path_prefix_in_scope_mode(
-		gedp, path, view_ctx, mode) :
-	ged_draw_obol_active_database_sources_remove_for_path_prefix_mode(
-		gedp, path, mode);
-
-    if (independent_scope) {
-	if (obol_erased) {
-	    ged_draw_obol_owner_structural_revision_bump(gedp);
-	    return 1;
-	}
-	return 0;
-    }
-
-    if (mode >= 0) {
-	if (obol_erased) {
-	    ged_draw_obol_owner_structural_revision_bump(gedp);
-	    return 1;
-	}
-	return 0;
-    }
-
-    if (obol_erased) {
-	ged_draw_obol_owner_structural_revision_bump(gedp);
-	return 1;
-    }
-
-    int obol_group_erased = ged_draw_obol_group_remove_for_path(gedp, path);
-    if (obol_group_erased) {
-	ged_draw_obol_owner_structural_revision_bump(gedp);
-	return 1;
-    }
-
-    struct db_full_path subpath;
-    int found_subpath = (db_string_to_path(&subpath, gedp->dbip, path) == 0);
-    if (found_subpath) {
-	obol_group_erased =
-	    ged_draw_obol_group_erase_nested_db_full_path(gedp, &subpath);
-	db_free_full_path(&subpath);
-    }
-
-    if (obol_erased || obol_group_erased) {
-	ged_draw_obol_owner_structural_revision_bump(gedp);
-	return 1;
-    }
-
-    return 0;
-}
-
-
-static int
-ged_draw_obol_erase_path_prefix_owner(struct ged *gedp, const char *path,
-				      struct ged_view_context *view_ctx,
-				      int mode)
-{
-    if (!gedp || !path || !path[0])
-	return 0;
-
-    int obol_erased =
-	ged_draw_obol_database_sources_remove_for_path_prefix_in_scope_mode(
-		gedp, path, view_ctx, mode);
-    if (view_ctx && ged_view_context_is_independent(view_ctx)) {
-	if (obol_erased) {
-	    ged_draw_obol_owner_structural_revision_bump(gedp);
-	    return 1;
-	}
-	return 0;
-    }
-
-    if (mode >= 0) {
-	if (obol_erased) {
-	    ged_draw_obol_owner_structural_revision_bump(gedp);
-	    return 1;
-	}
-	return 0;
-    }
-
-    int obol_group_erased =
-	ged_draw_obol_groups_remove_for_path_prefix(gedp, path);
-
-    if (obol_erased || obol_group_erased) {
-	ged_draw_obol_owner_structural_revision_bump(gedp);
-	return 1;
-    }
-
-    return 0;
-}
-
-
-int
-ged_draw_source_erase_path_at_root(struct ged *gedp, const char *path)
-{
-    if (!gedp || !path)
-	return 0;
-
-    return ged_draw_obol_erase_exact_path_owner(gedp, path, NULL, -1);
-}
-
-
-int
-ged_draw_source_erase_path_prefix_at_root(struct ged *gedp, const char *path)
-{
-    if (!gedp || !path)
-	return 0;
-
-    return ged_draw_obol_erase_path_prefix_owner(gedp, path, NULL, -1);
-}
-
-
-int
-ged_draw_source_erase_path_in_active_scope(struct ged *gedp,
-					   const char *path,
-					   struct ged_view_context *view_ctx,
-					   int mode)
-{
-    if (!gedp || !path)
-	return 0;
-
-    return ged_draw_obol_erase_exact_path_owner(gedp, path, view_ctx, mode);
-}
-
-
-int
-ged_draw_source_erase_path_prefix_in_active_scope(struct ged *gedp,
-						  const char *path,
-						  struct ged_view_context *view_ctx,
-						  int mode)
-{
-    if (!gedp || !path)
-	return 0;
-
-    return ged_draw_obol_erase_path_prefix_owner(gedp, path, view_ctx, mode);
-}
-
-
-static int
-ged_draw_obol_erase_component_owner(struct ged *gedp,
-				    const char *name,
-				    struct ged_view_context *view_ctx,
-				    int mode,
-				    int nonroot_only)
-{
-    if (!gedp || !name || !name[0])
-	return 0;
-
-    if (view_ctx && ged_view_context_is_independent(view_ctx))
-	return 0;
-
-    int obol_erased =
-	ged_draw_obol_database_sources_remove_for_component_name(gedp,
-		name, nonroot_only, mode);
-    if (obol_erased) {
-	ged_draw_obol_owner_structural_revision_bump(gedp);
-	return 1;
-    }
-
-    return 0;
-}
-
-
-int
-ged_draw_source_erase_component_name_in_active_scope(struct ged *gedp,
-						    const char *name,
-						    struct ged_view_context *view_ctx,
-						    int mode,
-						    int nonroot_only)
-{
-    if (!gedp || !name)
-	return 0;
-
-    int obol_erased = ged_draw_obol_erase_component_owner(gedp, name,
-	    view_ctx, mode, nonroot_only);
-    return obol_erased ? 1 : 0;
-}
-
 int
 ged_scene_node_display_summary(struct ged *gedp,
 	ged_scene_node_ref node,
@@ -3155,12 +2918,6 @@ ged_scene_node_source(struct ged *gedp, ged_scene_node_ref node)
 }
 
 
-ged_scene_node_ref
-ged_scene_first_node(struct ged *gedp)
-{
-    return ged_scene_shape_node(gedp, ged_draw_first_shape_ref(gedp));
-}
-
 
 ged_scene_node_ref
 ged_scene_shape_node(struct ged *gedp, ged_draw_shape_ref ref)
@@ -3170,15 +2927,6 @@ ged_scene_shape_node(struct ged *gedp, ged_draw_shape_ref ref)
 	    _ged_draw_shape_ref_obol_context(gedp, ref)));
 }
 
-
-ged_scene_node_ref
-ged_scene_shape_cache_node(struct ged *gedp, ged_draw_shape_ref ref)
-{
-    struct ged_draw_obol_context_token *token =
-	ged_draw_obol_context_from_scene_handle(
-	    ged_draw_registry_shape_ref_cache_scene_handle(gedp, ref));
-    return ged_draw_obol_scene_node_ref(token);
-}
 
 static ged_draw_stale_reason
 ged_bobol_record_stale_reason(const BObolDatabaseSourceSummary &summary)
@@ -3651,13 +3399,6 @@ ged_draw_group_ref_appearance_settings(struct ged *gedp,
     return 0;
 }
 
-
-ged_draw_shape_ref
-ged_scene_shape_ref(struct ged *gedp, ged_scene_node_ref node)
-{
-    return ged_draw_registry_shape_ref_from_source_ref(gedp,
-	    ged_draw_obol_scene_handle_from_node_ref(gedp, node));
-}
 
 
 static struct ged *
@@ -4565,64 +4306,6 @@ ged_draw_shape_ref_redraw_wireframe(struct ged *gedp,
 }
 
 
-struct ged_draw_group_redraw_wireframe_ctx {
-    struct ged *gedp;
-    struct db_i *dbip;
-    const struct bn_tol *tol;
-    const struct bg_tess_tol *ttol;
-    struct ged_view_context *view_ctx;
-    int skip_subtractions;
-    int ret;
-};
-
-
-static int
-ged_draw_group_ref_redraw_wireframe_obol_path_cb(struct ged *gedp,
-						 const char *path,
-						 void *userdata)
-{
-    struct ged_draw_group_redraw_wireframe_ctx *ctx =
-	(struct ged_draw_group_redraw_wireframe_ctx *)userdata;
-    if (!ctx || !path || !path[0])
-	return 1;
-
-    ctx->ret += ged_draw_obol_database_source_realize_for_path(gedp, path);
-    return 1;
-}
-
-
-int
-ged_draw_group_ref_redraw_wireframe(struct ged *gedp,
-				    ged_draw_group_ref ref,
-				    struct db_i *dbip,
-				    const struct bn_tol *tol,
-				    const struct bg_tess_tol *ttol,
-				    struct ged_view_context *view_ctx,
-				    int skip_subtractions)
-{
-    struct ged_draw_group_redraw_wireframe_ctx ctx;
-    ctx.gedp = gedp;
-    ctx.dbip = dbip;
-    ctx.tol = tol;
-    ctx.ttol = ttol;
-    ctx.view_ctx = view_ctx;
-    ctx.skip_subtractions = skip_subtractions;
-    ctx.ret = 0;
-
-    struct ged_draw_group_record_summary group_summary;
-    memset(&group_summary, 0, sizeof(group_summary));
-    if (ged_draw_group_ref_record_summary(gedp, ref, &group_summary) &&
-	    group_summary.path) {
-	int obol_status = ged_draw_obol_group_database_source_paths_foreach(
-		gedp, group_summary.path,
-		ged_draw_group_ref_redraw_wireframe_obol_path_cb, &ctx);
-	if (obol_status >= 0)
-	    return ctx.ret;
-    }
-    return -1;
-}
-
-
 static int
 ged_draw_shape_ref_obol_update_display_lazy(
 	struct ged *gedp,
@@ -4742,28 +4425,6 @@ ged_draw_shape_ref_set_highlighted(struct ged *gedp, ged_draw_shape_ref ref,
 }
 
 
-int
-ged_draw_shape_ref_set_selected(struct ged *gedp, ged_draw_shape_ref ref,
-				int selected)
-{
-    int obol_updated = ged_draw_shape_ref_obol_update_display_lazy(gedp,
-	    ref, 0, 0, 1, selected, 0, 0, 0, 0, 0, 0,
-	    0, 0, 0, 0.0, 0, NULL, 0, NULL, 0, 0);
-    /* Obol owns public shape selection mutation. */
-    return obol_updated;
-}
-
-
-int
-ged_draw_shape_ref_set_transparency(struct ged *gedp, ged_draw_shape_ref ref,
-				    fastf_t transparency)
-{
-    int obol_updated = ged_draw_shape_ref_obol_update_display_lazy(gedp,
-	    ref, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-	    1, transparency, 0, NULL, 0, NULL, 0, 0);
-    /* Obol owns public shape transparency mutation. */
-    return obol_updated;
-}
 
 
 int
