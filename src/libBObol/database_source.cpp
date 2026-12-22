@@ -12309,6 +12309,65 @@ compact_stream_publish_parallel_coverage(
 				    asset.dp->d_namep && !group.empty();
 			    group.push_back(&asset);
 			}
+		    } else if (asset.coverageReady && asset.lodEligible &&
+			asset.dp &&
+			asset.dp->d_minor_type == DB5_MINORTYPE_BRLCAD_BREP &&
+			source->getEffectiveLodDrawMode() !=
+			    BOBOL_LOD_DRAW_WIRE) {
+			/* Shaded B-Reps publish their keyed lazy mesh contract
+			 * directly from coverage bounds (recovering warm PoP
+			 * metadata when cached), letting BObolLodService
+			 * tessellate only the visible, view-admitted parts on
+			 * demand instead of eagerly tessellating every subpixel
+			 * or occluded B-Rep during source preparation. */
+			if (!compact_coverage_recover_warm_brep_cache(
+				source, asset)) {
+			    const struct bg_tess_tol ttol =
+				source_tess_tol(source);
+			    const struct bn_tol tol = BN_TOL_INIT_TOL;
+			    const unsigned long long brepKey =
+				cad_brep_shaded_asset_key(
+				    source->getDatabase(), asset.dp,
+				    &ttol, &tol);
+			    if (brepKey) {
+				asset.sourceMeshRequest.clear();
+				asset.sourceMeshRequest.sourceType = "brep";
+				asset.sourceMeshRequest.meshAssetPath =
+				    asset.assetPath.c_str();
+				asset.sourceMeshRequest.meshAssetName =
+				    asset.dp->d_namep ? asset.dp->d_namep : "";
+				asset.sourceMeshRequest.meshAssetBounds =
+				    asset.coverageBounds;
+				asset.sourceMeshRequest.bounds =
+				    asset.coverageBounds;
+				asset.sourceMeshRequest.meshAssetContentHash =
+				    brepKey;
+				asset.sourceMeshRequest.
+				    meshAssetTessellationAbsTol = ttol.abs;
+				asset.sourceMeshRequest.
+				    meshAssetTessellationRelTol = ttol.rel;
+				asset.sourceMeshRequest.
+				    meshAssetTessellationNormTol = ttol.norm;
+				asset.sourceMeshRequest.meshAssetTransform =
+				    SbMatrix::identity();
+				const uint64_t estimatedFaces =
+				    std::max<uint64_t>(1,
+					static_cast<uint64_t>(asset.dp->d_len) /
+					    64);
+				asset.sourceMeshRequest.faceCount =
+				    estimatedFaces;
+				asset.sourceMeshRequest.pointCount =
+				    estimatedFaces;
+				asset.vertexCount =
+				    static_cast<size_t>(estimatedFaces);
+				asset.faceCount =
+				    static_cast<size_t>(estimatedFaces);
+				asset.geometry = asset.coverageGeometry;
+				asset.realizedSourceType = "brep";
+				asset.sourceMeshReady = true;
+				asset.ready = true;
+			    }
+			}
 		    }
 		}
 		bobol_lod_working_set_release(coverageWorkingSet);
@@ -12373,6 +12432,7 @@ compact_stream_publish_parallel_coverage(
 	    /* Only representations which cannot publish a complete lazy contract
 	     * from coverage metadata need the deferred realization phase. */
 	    if (item.asset && item.asset->dp &&
+		!item.asset->sourceMeshReady &&
 		item.asset->dp->d_minor_type != DB5_MINORTYPE_BRLCAD_BOT) {
 		std::lock_guard<std::mutex> guard(collect.workMutex);
 		collect.detailWork.push_back(std::move(item));
