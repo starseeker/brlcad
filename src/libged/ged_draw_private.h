@@ -1649,7 +1649,7 @@ extern void ged_scene_delta_dispatch_internal(
     int affects_all,
     size_t group_count,
     size_t shape_count,
-    int presentation_only,
+    enum ged_scene_refresh_kind refresh_kind,
     uint64_t revision_before,
     uint64_t revision_after,
     const char *diagnostic);

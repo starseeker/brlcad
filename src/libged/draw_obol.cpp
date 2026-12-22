@@ -3297,13 +3297,12 @@ ged_obol_try_apply_draw_appearance_in_place(
     struct ged_view_context *view_ctx,
     int draw_mode,
     int remove_draw_mode,
-    uint32_t source_revision,
     const struct ged_draw_appearance_settings *appearance,
     const struct ged_scene_reducer_result *result,
     BObolSceneController *scene)
 {
     if (!scene || !appearance || paths.empty() || !result ||
-	!result->presentation_only)
+	result->refresh_kind != GED_SCENE_REFRESH_APPEARANCE)
 	return 0;
 
     const float next_transparency =
@@ -3342,8 +3341,6 @@ ged_obol_try_apply_draw_appearance_in_place(
 		return 0;
 	    continue;
 	}
-	if (source_revision != 0 && summary.sourceRevision != source_revision)
-	    return 0;
 
 	BObolSceneSourcePresentationTarget target;
 	target.sourceInstanceKey = summary.instanceKey.getLength() ?
@@ -11677,7 +11674,7 @@ ged_draw_obol_scene_sync_transaction(
      * visibility on the owning source.  Replaying it as an ordinary
      * draw/erase would remove and republish that source, discard its active
      * view cuts, and restart deferred realization. */
-    if (result && result->presentation_only)
+    if (result && result->refresh_kind == GED_SCENE_REFRESH_VISIBILITY)
 	return 1;
 
     BObolSceneController *scene = controller ?
@@ -11704,7 +11701,7 @@ ged_draw_obol_scene_sync_transaction(
 	    const int remove_draw_mode =
 		(appearance && !appearance->mixed_modes) ? -1 : draw_mode;
 	    if (ged_obol_try_apply_draw_appearance_in_place(paths, view_ctx,
-		    draw_mode, remove_draw_mode, source_revision, appearance,
+		    draw_mode, remove_draw_mode, appearance,
 		    result, scene)) {
 		changed = 1;
 		break;
@@ -11997,7 +11994,7 @@ ged_obol_transaction_invalidates_view_lod(
 	return 1;
     if (!txn)
 	return 0;
-    if (result && result->presentation_only)
+    if (result && result->refresh_kind != GED_SCENE_REFRESH_STRUCTURAL)
 	return 0;
 
     switch (txn->kind) {
@@ -12169,7 +12166,7 @@ ged_obol_progressive_autoview_transaction(
 
     const int successful = !result || result->status >= 0;
     const int deferred = successful &&
-	!(result && result->presentation_only) &&
+	(!result || result->refresh_kind == GED_SCENE_REFRESH_STRUCTURAL) &&
 	!(result && result->progressive_data_complete) &&
 	txn->kind == GED_SCENE_REDUCER_DRAW &&
 	ged_obol_transaction_defer_leaf_expansion(txn);
@@ -12261,7 +12258,8 @@ ged_draw_obol_backend_apply_transaction(
      * change stream.  Applying the ordinary transaction as well briefly
      * mutates occurrence state before the authoritative frontier arrives,
      * which can expose a one-frame flicker during resize or refinement. */
-    const int frontier_only = result && result->presentation_only &&
+    const int frontier_only = result &&
+	result->refresh_kind == GED_SCENE_REFRESH_VISIBILITY &&
 	(txn->kind == GED_SCENE_REDUCER_DRAW || txn->kind == GED_SCENE_REDUCER_ERASE ||
 	 txn->kind == GED_SCENE_REDUCER_ERASE_PREFIX);
     int64_t stage_started = ged_obol_timing_enabled() ? bu_gettime() : 0;

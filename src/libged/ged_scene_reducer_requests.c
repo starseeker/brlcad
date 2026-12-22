@@ -73,7 +73,7 @@ struct ged_scene_delta {
     int affects_all;
     size_t group_count;
     size_t shape_count;
-    int presentation_only;
+    enum ged_scene_refresh_kind refresh_kind;
     uint64_t revision_before;
     uint64_t revision_after;
     const char *diagnostic;
@@ -250,7 +250,7 @@ ged_scene_delta_dispatch_internal(
     int affects_all,
     size_t group_count,
     size_t shape_count,
-    int presentation_only,
+    enum ged_scene_refresh_kind refresh_kind,
     uint64_t revision_before,
     uint64_t revision_after,
     const char *diagnostic)
@@ -263,7 +263,7 @@ ged_scene_delta_dispatch_internal(
     delta.affects_all = affects_all ? 1 : 0;
     delta.group_count = group_count;
     delta.shape_count = shape_count;
-    delta.presentation_only = presentation_only ? 1 : 0;
+    delta.refresh_kind = refresh_kind;
     delta.revision_before = revision_before;
     delta.revision_after = revision_after;
     delta.diagnostic = diagnostic ? diagnostic : "";
@@ -346,7 +346,7 @@ _ged_draw_observers_dispatch(struct ged *gedp,
 	(size_t)result->affected_groups : 0;
     delta.shape_count = result->affected_shapes > 0 ?
 	(size_t)result->affected_shapes : 0;
-    delta.presentation_only = result->presentation_only ? 1 : 0;
+    delta.refresh_kind = result->refresh_kind;
     delta.revision_before = result->scene_revision_before;
     delta.revision_after = result->scene_revision_after;
     delta.diagnostic = BU_VLS_IS_INITIALIZED(&result->errors) ?
@@ -450,10 +450,10 @@ ged_scene_delta_shape_count(const struct ged_scene_delta *delta)
 }
 
 
-int
-ged_scene_delta_is_presentation_only(const struct ged_scene_delta *delta)
+enum ged_scene_refresh_kind
+ged_scene_delta_refresh_kind(const struct ged_scene_delta *delta)
 {
-    return delta && delta->presentation_only ? 1 : 0;
+    return delta ? delta->refresh_kind : GED_SCENE_REFRESH_STRUCTURAL;
 }
 
 
@@ -878,7 +878,7 @@ _ged_scene_reducer_result_prepare(struct ged_scene_reducer_result *result,
     result->stale_count = 0;
     result->redrawn_count = 0;
     result->error_count = 0;
-    result->presentation_only = 0;
+    result->refresh_kind = GED_SCENE_REFRESH_STRUCTURAL;
     result->progressive_data_complete = 0;
     result->scene_revision_before = ged_draw_scene_revision(gedp);
     result->scene_revision_after = result->scene_revision_before;

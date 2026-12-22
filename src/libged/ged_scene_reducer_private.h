@@ -75,7 +75,7 @@ struct ged_scene_reducer_result {
     int stale_count;
     int redrawn_count;
     int error_count;
-    int presentation_only;
+    enum ged_scene_refresh_kind refresh_kind;
     int progressive_data_complete;
     uint64_t scene_revision_before;
     uint64_t scene_revision_after;

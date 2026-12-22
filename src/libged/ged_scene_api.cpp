@@ -1374,8 +1374,8 @@ ged_scene_edit_acquire_on_owner(struct ged *gedp,
 	    path_views.push_back(path.c_str());
 	ged_scene_delta_dispatch_internal(gedp, GED_SCENE_DELTA_EDIT_SCOPE,
 	    request->view, path_views.data(), path_views.size(),
-	    path_views.empty(), internal_result.replaced_root_count, 0, 1,
-	    revision_before, revision_after,
+	    path_views.empty(), internal_result.replaced_root_count, 0,
+	    GED_SCENE_REFRESH_VISIBILITY, revision_before, revision_after,
 	    bu_vls_cstr(&internal_result.errors));
     }
     ged_scene_edit_internal_result_free(&internal_result);
@@ -1426,7 +1426,8 @@ ged_scene_edit_release_on_owner(struct ged *gedp,
 	    path_views.push_back(path.c_str());
 	ged_scene_delta_dispatch_internal(gedp, GED_SCENE_DELTA_EDIT_SCOPE,
 	    NULL, path_views.data(), path_views.size(), path_views.empty(),
-	    internal_result.replaced_root_count, 0, 1, revision_before,
+	    internal_result.replaced_root_count, 0,
+	    GED_SCENE_REFRESH_VISIBILITY, revision_before,
 	    revision_after, bu_vls_cstr(&internal_result.errors));
     }
     ged_scene_edit_internal_result_free(&internal_result);

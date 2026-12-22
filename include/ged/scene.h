@@ -368,9 +368,16 @@ ged_scene_delta_group_count(const struct ged_scene_delta *delta);
 GED_EXPORT extern size_t
 ged_scene_delta_shape_count(const struct ged_scene_delta *delta);
 
-/** Return non-zero when a delta changes presentation but not draw intent. */
-GED_EXPORT extern int
-ged_scene_delta_is_presentation_only(const struct ged_scene_delta *delta);
+/** Scope of backend refresh required by a committed scene delta. */
+enum ged_scene_refresh_kind {
+    GED_SCENE_REFRESH_STRUCTURAL = 0,
+    GED_SCENE_REFRESH_APPEARANCE = 1,
+    GED_SCENE_REFRESH_VISIBILITY = 2
+};
+
+/** Return the refresh scope required by a committed scene delta. */
+GED_EXPORT extern enum ged_scene_refresh_kind
+ged_scene_delta_refresh_kind(const struct ged_scene_delta *delta);
 
 /** Return the semantic scene revision before a committed delta. */
 GED_EXPORT extern uint64_t
