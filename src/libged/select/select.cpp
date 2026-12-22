@@ -35,6 +35,7 @@
 #include <Inventor/SoViewport.h>
 #include "../ged_private.h"
 #include "../ged_bobol_private.hpp"
+#include "../ged_owner_private.h"
 
 static int
 _ged_select_botpts(struct ged *gedp, struct ged_view_context *view_ctx, struct rt_bot_internal *botip, double vx, double vy, double vwidth, double vheight, double vminz, int rflag)
@@ -707,8 +708,16 @@ ged_rselect_core(struct ged *gedp, int argc, const char *argv[])
 
 #include "../include/plugin.h"
 
+static int
+_select_owner_core(struct ged *gedp, int argc, const char *argv[])
+{
+    return ged_owner_invoke_status(gedp, [&]() {
+	return ged_select_core(gedp, argc, argv);
+    });
+}
+
 #define GED_SELECT_COMMANDS(X, XID) \
-    X(select, ged_select_core, GED_CMD_DEFAULT) \
+    X(select, _select_owner_core, GED_CMD_DEFAULT) \
     X(rselect, ged_rselect_core, GED_CMD_DEFAULT) \
 
 GED_DECLARE_COMMAND_SET(GED_SELECT_COMMANDS)

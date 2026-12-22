@@ -85,10 +85,18 @@ test_view_owner_dispatch(struct ged *gedp)
      * the host's status before it accesses the view or retained scene. */
     bool dispatched = false;
     ASSERT(ged_exec_owner_dispatch_set(gedp, reject_owner_task, &dispatched));
-    for (const char *subcommand : {"faceplate", "cutting", "polygon", "lod", "lighting"}) {
+    for (const char *subcommand : {
+	    "faceplate", "cutting", "polygon", "lod", "lighting",
+	    "shading", "vZ", "independent", "aet", "size"}) {
 	dispatched = false;
 	const char *argv[] = {"view", subcommand};
 	ASSERT(run_view(gedp, 2, argv) == BRLCAD_ERROR && dispatched);
+    }
+    for (const char *command : {
+	    "ae", "size", "select", "who", "how", "get_autoview", "vdraw", "illum"}) {
+	dispatched = false;
+	const char *argv[] = {command};
+	ASSERT(ged_exec(gedp, 1, argv) == BRLCAD_ERROR && dispatched);
     }
     ASSERT(ged_exec_owner_dispatch_set(gedp, nullptr, nullptr));
 }

@@ -33,6 +33,7 @@
 #include "bu/cmd.h"
 #include "bu/str.h"
 #include "../ged_bobol_private.hpp"
+#include "../ged_owner_private.h"
 #include "../ged_private.h"
 
 static const char *
@@ -169,8 +170,16 @@ not_found:
 
 #include "../include/plugin.h"
 
+static int
+_how_owner_core(struct ged *gedp, int argc, const char *argv[])
+{
+    return ged_owner_invoke_status(gedp, [&]() {
+	return ged_how_core(gedp, argc, argv);
+    });
+}
+
 #define GED_HOW_COMMANDS(X, XID) \
-    X(how, ged_how_core, GED_CMD_DEFAULT) \
+    X(how, _how_owner_core, GED_CMD_DEFAULT) \
 
 GED_DECLARE_COMMAND_SET(GED_HOW_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_how", 1, GED_HOW_COMMANDS)

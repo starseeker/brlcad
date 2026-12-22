@@ -40,6 +40,7 @@
 #include "bv.h"
 #include "ged/draw.h"
 #include "../ged_bobol_private.hpp"
+#include "../ged_owner_private.h"
 #include "../ged_private.h"
 #include "./ged_view.h"
 
@@ -1085,13 +1086,8 @@ view_dispatch(struct ged *gedp, int argc, const char *argv[])
 	argc, argv, track_content_changes};
 
     /* Keep view lookup, retained state access, and presentation notification
-     * together on the thread that owns the display. */
-    const bool needs_owner = track_content_changes ||
-	BU_STR_EQUAL(argv[0], "faceplate") || BU_STR_EQUAL(argv[0], "cutting") ||
-	BU_STR_EQUAL(argv[0], "lod") || BU_STR_EQUAL(argv[0], "lighting");
-    const int ret = needs_owner ?
-	ged_exec_owner_invoke(gedp, _view_exec_subcommand, &context) :
-	_view_exec_subcommand(&context);
+     * together on the thread that owns the display for all view subcommands. */
+    const int ret = ged_exec_owner_invoke(gedp, _view_exec_subcommand, &context);
     bu_vls_free(&vname);
     return ret;
 }
@@ -1113,28 +1109,51 @@ ged_view_core(struct ged *gedp, int argc, const char *argv[])
 
 #include "../include/plugin.h"
 
+#define VIEW_OWNER_WRAP(wname, fn) \
+static int wname(struct ged *gedp, int argc, const char *argv[]) \
+{ \
+    return ged_owner_invoke_status(gedp, [&]() { return fn(gedp, argc, argv); }); \
+}
+
+VIEW_OWNER_WRAP(_view_owner_aet, ged_aet_core)
+VIEW_OWNER_WRAP(_view_owner_align, ged_align_core)
+VIEW_OWNER_WRAP(_view_owner_center, ged_center_core)
+VIEW_OWNER_WRAP(_view_owner_data_lines, ged_view_data_lines)
+VIEW_OWNER_WRAP(_view_owner_eye, ged_eye_core)
+VIEW_OWNER_WRAP(_view_owner_lookat, ged_lookat_core)
+VIEW_OWNER_WRAP(_view_owner_print, _view_cmd_print)
+VIEW_OWNER_WRAP(_view_owner_quat, ged_quat_core)
+VIEW_OWNER_WRAP(_view_owner_qvrot, ged_qvrot_core)
+VIEW_OWNER_WRAP(_view_owner_rect, ged_rect_core)
+VIEW_OWNER_WRAP(_view_owner_saveview, ged_saveview_core)
+VIEW_OWNER_WRAP(_view_owner_size, ged_size_core)
+VIEW_OWNER_WRAP(_view_owner_viewdir, ged_viewdir_core)
+VIEW_OWNER_WRAP(_view_owner_ypr, ged_ypr_core)
+
+#undef VIEW_OWNER_WRAP
+
 #define GED_VIEW_COMMANDS(X, XID) \
-    X(ae, ged_aet_core, GED_CMD_DEFAULT) \
-    X(aet, ged_aet_core, GED_CMD_DEFAULT) \
-    X(align, ged_align_core, GED_CMD_DEFAULT) \
+    X(ae, _view_owner_aet, GED_CMD_DEFAULT) \
+    X(aet, _view_owner_aet, GED_CMD_DEFAULT) \
+    X(align, _view_owner_align, GED_CMD_DEFAULT) \
     X(autoview, ged_autoview_core, GED_CMD_DEFAULT) \
-    X(center, ged_center_core, GED_CMD_DEFAULT) \
-    X(data_lines, ged_view_data_lines, GED_CMD_DEFAULT) \
-    X(eye, ged_eye_core, GED_CMD_DEFAULT) \
-    X(eye_pt, ged_eye_core, GED_CMD_DEFAULT) \
-    X(lookat, ged_lookat_core, GED_CMD_DEFAULT) \
-    X(print, _view_cmd_print, GED_CMD_DEFAULT) \
-    X(quat, ged_quat_core, GED_CMD_DEFAULT) \
-    X(qvrot, ged_qvrot_core, GED_CMD_DEFAULT) \
-    X(rect, ged_rect_core, GED_CMD_DEFAULT) \
-    X(saveview, ged_saveview_core, GED_CMD_DEFAULT) \
-    X(sdata_lines, ged_view_data_lines, GED_CMD_DEFAULT) \
-    X(size, ged_size_core, GED_CMD_DEFAULT) \
+    X(center, _view_owner_center, GED_CMD_DEFAULT) \
+    X(data_lines, _view_owner_data_lines, GED_CMD_DEFAULT) \
+    X(eye, _view_owner_eye, GED_CMD_DEFAULT) \
+    X(eye_pt, _view_owner_eye, GED_CMD_DEFAULT) \
+    X(lookat, _view_owner_lookat, GED_CMD_DEFAULT) \
+    X(print, _view_owner_print, GED_CMD_DEFAULT) \
+    X(quat, _view_owner_quat, GED_CMD_DEFAULT) \
+    X(qvrot, _view_owner_qvrot, GED_CMD_DEFAULT) \
+    X(rect, _view_owner_rect, GED_CMD_DEFAULT) \
+    X(saveview, _view_owner_saveview, GED_CMD_DEFAULT) \
+    X(sdata_lines, _view_owner_data_lines, GED_CMD_DEFAULT) \
+    X(size, _view_owner_size, GED_CMD_DEFAULT) \
     X(view, ged_view_core, GED_CMD_DEFAULT) \
     X(view2, ged_view_core, GED_CMD_DEFAULT) \
     X(view_func, ged_view_core, GED_CMD_DEFAULT) \
-    X(viewdir, ged_viewdir_core, GED_CMD_DEFAULT) \
-    X(ypr, ged_ypr_core, GED_CMD_DEFAULT) \
+    X(viewdir, _view_owner_viewdir, GED_CMD_DEFAULT) \
+    X(ypr, _view_owner_ypr, GED_CMD_DEFAULT) \
 
 GED_DECLARE_COMMAND_SET(GED_VIEW_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_view", 1, GED_VIEW_COMMANDS)

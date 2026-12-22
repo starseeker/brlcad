@@ -36,6 +36,7 @@
 #include "ged/draw.h"
 #include "ged/view.h"
 #include "../ged_bobol_private.hpp"
+#include "../ged_owner_private.h"
 #include "../ged_private.h"
 
 /* Callback data for labelvert */
@@ -256,9 +257,25 @@ bad:
 
 #include "../include/plugin.h"
 
+static int
+_illum_owner_core(struct ged *gedp, int argc, const char *argv[])
+{
+    return ged_owner_invoke_status(gedp, [&]() {
+	return ged_illum_core(gedp, argc, argv);
+    });
+}
+
+static int
+_labelvert_owner_core(struct ged *gedp, int argc, const char *argv[])
+{
+    return ged_owner_invoke_status(gedp, [&]() {
+	return ged_labelvert_core(gedp, argc, argv);
+    });
+}
+
 #define GED_ILLUM_COMMANDS(X, XID) \
-    X(illum, ged_illum_core, GED_CMD_DEFAULT) \
-    X(labelvert, ged_labelvert_core, GED_CMD_DEFAULT) \
+    X(illum, _illum_owner_core, GED_CMD_DEFAULT) \
+    X(labelvert, _labelvert_owner_core, GED_CMD_DEFAULT) \
 
 GED_DECLARE_COMMAND_SET(GED_ILLUM_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_illum", 1, GED_ILLUM_COMMANDS)

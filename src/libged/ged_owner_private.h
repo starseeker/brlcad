@@ -46,4 +46,23 @@ bool ged_owner_invoke_private(struct ged *gedp, Work work)
     return false;
 }
 
+template <typename Work>
+int ged_owner_invoke_status(struct ged *gedp, Work work)
+{
+    struct context {
+	Work *work;
+	int result;
+	bool completed;
+    } request = {&work, BRLCAD_ERROR, false};
+    const int status = ged_exec_owner_invoke(gedp, [](void *data) -> int {
+	context *task_context = static_cast<context *>(data);
+	task_context->result = (*task_context->work)();
+	task_context->completed = true;
+	return task_context->result;
+    }, &request);
+    if (!request.completed)
+	return status ? status : BRLCAD_ERROR;
+    return request.result;
+}
+
 #endif /* LIBGED_OWNER_PRIVATE_H */
