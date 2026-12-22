@@ -880,6 +880,7 @@ struct BOBOL_EXPORT BObolCompactOccurrenceStream {
      * lifetime of this stream and counts resolved producer items whether they
      * produce LoD-backed or terminal geometry. */
     void setPreparationWorkCount(size_t count);
+    void addPreparationWorkCount(size_t delta);
     void notePreparationWorkCompleted(void);
     /** Close a producer whose finite preparation work was completed before
      * its denominator became known.  This is the post-walk counterpart to

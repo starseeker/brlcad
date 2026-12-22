@@ -11557,11 +11557,54 @@ compact_coverage_serialized_rigid_match(struct db_i *dbip,
 
 static bool
 compact_coverage_primitive_bounds(struct db_i *dbip, struct directory *dp,
-	SbBox3f &bounds)
+	SbBox3f &bounds, const struct bu_mapped_file *mappedFile = NULL)
 {
     bounds.makeEmpty();
     if (!dbip || !dp)
 	return false;
+    if (db_version(dbip) == 5 &&
+	dp->d_minor_type == DB5_MINORTYPE_BRLCAD_BREP) {
+	struct bu_external external;
+	BU_EXTERNAL_INIT(&external);
+	size_t serializedBytes = 0;
+	const unsigned char *serialized = db_external_view(
+	    dbip, dp, &serializedBytes);
+	bool borrowed = serialized != NULL;
+	if (!serialized && mappedFile && mappedFile->buf && dp->d_addr >= 0 &&
+	    static_cast<size_t>(dp->d_addr) <= mappedFile->buflen &&
+	    dp->d_len <= mappedFile->buflen - static_cast<size_t>(dp->d_addr)) {
+	    serialized = static_cast<const unsigned char *>(mappedFile->buf) +
+		static_cast<size_t>(dp->d_addr);
+	    serializedBytes = dp->d_len;
+	    borrowed = true;
+	}
+	if (!borrowed && db_get_external(&external, dp, dbip) >= 0) {
+	    serialized = external.ext_buf;
+	    serializedBytes = external.ext_nbytes;
+	}
+	if (serialized && serializedBytes) {
+	    struct db5_raw_internal raw;
+	    if (db5_get_raw_internal_ptr(&raw, serialized) != NULL &&
+		raw.body.ext_buf && raw.body.ext_nbytes) {
+		point_t bmin = VINIT_ZERO;
+		point_t bmax = VINIT_ZERO;
+		if (rt_brep_external_bbox(&raw.body, bmin, bmax) == 0) {
+		    bounds.setBounds(
+			SbVec3f(static_cast<float>(bmin[X]),
+			    static_cast<float>(bmin[Y]),
+			    static_cast<float>(bmin[Z])),
+			SbVec3f(static_cast<float>(bmax[X]),
+			    static_cast<float>(bmax[Y]),
+			    static_cast<float>(bmax[Z])));
+		    if (!borrowed)
+			bu_free_external(&external);
+		    return !bounds.isEmpty();
+		}
+	    }
+	}
+	if (!borrowed)
+	    bu_free_external(&external);
+    }
     struct rt_db_internal intern;
     RT_DB_INTERNAL_INIT(&intern);
     if (rt_db_get_internal(&intern, dp, dbip, NULL) < 0)
@@ -11643,6 +11686,8 @@ compact_coverage_collect_leaf(struct db_tree_state *tsp,
 	    compact_coverage_working_set_estimate(tsp->ts_dbip, dp);
 	collect->assets.push_back(std::move(asset));
 	collect->assetIndices[dp] = assetIndex;
+	if (collect->stream)
+	    collect->stream->addPreparationWorkCount(1);
     } else {
 	assetIndex = foundAsset->second;
     }
@@ -11668,8 +11713,7 @@ compact_coverage_collect_leaf(struct db_tree_state *tsp,
 	 SoBRLDatabaseSource::BOOLEAN_INTERSECT :
 	 SoBRLDatabaseSource::BOOLEAN_UNION);
     if (occurrence.booleanOperation !=
-	    SoBRLDatabaseSource::BOOLEAN_UNION ||
-	dp->d_minor_type == DB5_MINORTYPE_BRLCAD_BREP)
+	    SoBRLDatabaseSource::BOOLEAN_UNION)
 	collect->aggregateBoundsExact = false;
     compact_coverage_work_item work;
     work.asset = collect->assets[assetIndex].get();
@@ -12163,7 +12207,7 @@ compact_stream_publish_parallel_coverage(
 		} else if (!stream->isCancelled() && asset.dp) {
 		    asset.coverageReady = compact_coverage_primitive_bounds(
 			source->getDatabase(), asset.dp,
-			asset.coverageBounds);
+			asset.coverageBounds, mappedDatabase.file);
 		    asset.lodEligible = asset.coverageReady &&
 			asset.dp->d_minor_type ==
 			    DB5_MINORTYPE_BRLCAD_BREP;
@@ -12268,6 +12312,7 @@ compact_stream_publish_parallel_coverage(
 		    }
 		}
 		bobol_lod_working_set_release(coverageWorkingSet);
+		stream->notePreparationWorkCompleted();
 	    });
 
 	    if (asset.terminalEmpty) {
@@ -12814,10 +12859,9 @@ compact_stream_publish_parallel_coverage(
 	return 0;
 
     /* Coverage has now produced the exact finite terminal-representation
-     * queue.  Publish its denominator before reuse proof or detail workers
-     * begin so the owner can distinguish a productive long tessellation from
-     * an unranked provider stall. */
-    stream->setPreparationWorkCount(collect.detailWork.size());
+     * queue.  Add its denominator before reuse proof or detail workers begin
+     * so progress advances monotonically across coverage and detail work. */
+    stream->addPreparationWorkCount(collect.detailWork.size());
 
     /* Resolve only the ambiguous broad groups.  The proof scans borrowed
      * serialized arrays and therefore has a tiny, bounded working set even

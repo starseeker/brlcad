@@ -523,6 +523,14 @@ BObolCompactOccurrenceStream::setPreparationWorkCount(size_t count)
 }
 
 void
+BObolCompactOccurrenceStream::addPreparationWorkCount(size_t delta)
+{
+    if (!delta)
+	return;
+    this->d->preparationWorkTotal.fetch_add(delta, std::memory_order_acq_rel);
+}
+
+void
 BObolCompactOccurrenceStream::notePreparationWorkCompleted(void)
 {
     const size_t total = this->d->preparationWorkTotal.load(
