@@ -569,4 +569,16 @@ struct BObolViewController::Impl : BObolLodCoordinator {
     BObolSelectionStore *selectionStore = NULL;
 };
 
+inline uint64_t
+controller_lod_saturating_add_u64(uint64_t left, uint64_t right)
+{
+    return right > UINT64_MAX - left ? UINT64_MAX : left + right;
+}
+void controller_lod_effective_population_cost(
+    const BObolViewLodState *state,
+    size_t &activeCost,
+    size_t &minimumCost);
+BObolLodSourceSnapshotSet controller_lod_source_signature(
+    const BObolViewController *controller);
+
 #endif /* LIBBOBOL_VIEW_CONTROLLER_PRIVATE_H */

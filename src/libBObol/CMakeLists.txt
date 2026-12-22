@@ -98,6 +98,8 @@ set(
   view_controller.cpp
   view_controller_host.cpp
   view_controller_lighting.cpp
+  view_controller_lod_status.cpp
+  view_controller_lod_submit.cpp
   view_controller_picking.cpp
   view_controller_progressive.cpp
   view_controller_render.cpp
@@ -142,6 +144,8 @@ set_source_files_properties(
   view_controller.cpp
   view_controller_host.cpp
   view_controller_lighting.cpp
+  view_controller_lod_status.cpp
+  view_controller_lod_submit.cpp
   view_controller_picking.cpp
   view_controller_progressive.cpp
   view_controller_render.cpp
@@ -333,6 +337,8 @@ cmakefiles(
   view_controller.cpp
   view_controller_host.cpp
   view_controller_lighting.cpp
+  view_controller_lod_status.cpp
+  view_controller_lod_submit.cpp
   view_controller_picking.cpp
   view_controller_private.h
   view_controller_progressive.cpp
