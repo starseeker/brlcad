@@ -26013,7 +26013,7 @@ check_renderer_engine_publication()
 		    require(result, "renderer engine selection retry return");
 		} else {
 		    ++committed;
-		    if (failed) {
+		    if (failed || !result) {
 			result = fixture.publish();
 			require(result,
 			    "committed renderer engine retry return");

@@ -13887,6 +13887,92 @@ mark_source_realized_current(SoBRLDatabaseSource *source)
     source->staleReason = SoBRLDatabaseSource::STALE_NONE;
 }
 
+static bool
+comb_tree_has_missing_member(struct db_i *dbip, const union tree *tp,
+    std::unordered_set<const struct directory *> &visited)
+{
+    if (!dbip || !tp)
+	return false;
+    switch (tp->tr_op) {
+	case OP_DB_LEAF: {
+	    if (!tp->tr_l.tl_name || !tp->tr_l.tl_name[0])
+		return true;
+	    struct directory *dp = db_lookup(dbip, tp->tr_l.tl_name,
+		LOOKUP_QUIET);
+	    if (!dp)
+		return true;
+	    if (!(dp->d_flags & RT_DIR_COMB))
+		return false;
+	    if (!visited.insert(dp).second)
+		return false;
+	    struct rt_db_internal intern;
+	    RT_DB_INTERNAL_INIT(&intern);
+	    if (rt_db_get_internal(&intern, dp, dbip, NULL) < 0)
+		return true;
+	    bool missing = false;
+	    if (intern.idb_minor_type == DB5_MINORTYPE_BRLCAD_COMBINATION &&
+		intern.idb_ptr) {
+		const struct rt_comb_internal *comb =
+		    static_cast<const struct rt_comb_internal *>(
+			intern.idb_ptr);
+		missing = comb_tree_has_missing_member(dbip, comb->tree,
+		    visited);
+	    }
+	    rt_db_free_internal(&intern);
+	    return missing;
+	}
+	case OP_UNION:
+	case OP_INTERSECT:
+	case OP_SUBTRACT:
+	case OP_XOR:
+	    return comb_tree_has_missing_member(dbip, tp->tr_b.tb_left,
+		    visited) ||
+		comb_tree_has_missing_member(dbip, tp->tr_b.tb_right,
+		    visited);
+	case OP_NOT:
+	case OP_GUARD:
+	case OP_XNOP:
+	    return comb_tree_has_missing_member(dbip, tp->tr_b.tb_left,
+		visited);
+	default:
+	    return false;
+    }
+}
+
+static bool
+database_path_has_missing_member(struct db_i *dbip, const char *treeName)
+{
+    if (!dbip || !treeName || !treeName[0])
+	return true;
+    struct db_full_path fp;
+    db_full_path_init(&fp);
+    if (db_string_to_path(&fp, dbip, treeName) < 0 || fp.fp_len == 0) {
+	db_free_full_path(&fp);
+	return true;
+    }
+    struct directory *dp = DB_FULL_PATH_CUR_DIR(&fp);
+    db_free_full_path(&fp);
+    if (!dp)
+	return true;
+    if (!(dp->d_flags & RT_DIR_COMB))
+	return false;
+    struct rt_db_internal intern;
+    RT_DB_INTERNAL_INIT(&intern);
+    if (rt_db_get_internal(&intern, dp, dbip, NULL) < 0)
+	return true;
+    bool missing = false;
+    if (intern.idb_minor_type == DB5_MINORTYPE_BRLCAD_COMBINATION &&
+	intern.idb_ptr) {
+	std::unordered_set<const struct directory *> visited;
+	visited.insert(dp);
+	const struct rt_comb_internal *comb =
+	    static_cast<const struct rt_comb_internal *>(intern.idb_ptr);
+	missing = comb_tree_has_missing_member(dbip, comb->tree, visited);
+    }
+    rt_db_free_internal(&intern);
+    return missing;
+}
+
 static int
 finish_empty_compact_realization(SoBRLDatabaseSource *source,
     BObolCompactOccurrenceStream *stream)
@@ -13995,10 +14081,12 @@ bobol_database_source_construct_wireframe_compact_with_cache(
 	&init_state, NULL, NULL, realize_leaf, &data);
     db_free_db_tree_state(&init_state);
 
-    const bool validEmpty = ret >= 0 && data.realized_shapes == 0 &&
+    const bool emptyWalk = ret >= 0 && data.realized_shapes == 0 &&
 	data.failed_shapes == 0 && !data.compact_unsupported &&
 	data.compact_index->entries.empty();
-    if (validEmpty) {
+    const bool hasMissingMember = emptyWalk &&
+	database_path_has_missing_member(source->d->dbip, treeName);
+    if (emptyWalk && !hasMissingMember) {
 	source->installCompactInstanceIndex(std::move(data.compact_index), TRUE,
 	    source->d->compactHandleSourceId);
 	source->markCompiledAssemblyDirty();
@@ -14025,7 +14113,7 @@ bobol_database_source_construct_wireframe_compact_with_cache(
 		db_uses_instance_specifiers(source->d->dbip));
 	    source->realizationDiagnostic = diagnostic;
 	}
-	return ret < 0 || data.failed_shapes > 0 ? -1 : 0;
+	return ret < 0 || data.failed_shapes > 0 || hasMissingMember ? -1 : 0;
     }
 
     source->installCompactInstanceIndex(std::move(data.compact_index), TRUE,
@@ -16846,10 +16934,12 @@ bobol_database_source_construct_mesh_compact_with_cache(
 	       data.stream_lod_reuse.size(),
 	       data.stream_lod_representative_imports);
 
-    const bool validEmpty = ret >= 0 && data.realized_shapes == 0 &&
+    const bool emptyWalk = ret >= 0 && data.realized_shapes == 0 &&
 	data.failed_shapes == 0 && !data.compact_unsupported &&
 	data.compact_index->entries.empty();
-    if (validEmpty) {
+    const bool hasMissingMember = emptyWalk &&
+	database_path_has_missing_member(source->d->dbip, treeName);
+    if (emptyWalk && !hasMissingMember) {
 	source->installCompactInstanceIndex(std::move(data.compact_index), TRUE,
 	    source->d->compactHandleSourceId);
 	source->markCompiledAssemblyDirty();
@@ -16870,7 +16960,7 @@ bobol_database_source_construct_mesh_compact_with_cache(
 		treeName);
 	    source->realizationDiagnostic = diagnostic;
 	}
-	return ret < 0 || data.failed_shapes > 0 ? -1 : 0;
+	return ret < 0 || data.failed_shapes > 0 || hasMissingMember ? -1 : 0;
     }
 
     source->installCompactInstanceIndex(std::move(data.compact_index), TRUE,
