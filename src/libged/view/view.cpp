@@ -1087,7 +1087,8 @@ view_dispatch(struct ged *gedp, int argc, const char *argv[])
     /* Keep view lookup, retained state access, and presentation notification
      * together on the thread that owns the display. */
     const bool needs_owner = track_content_changes ||
-	BU_STR_EQUAL(argv[0], "faceplate") || BU_STR_EQUAL(argv[0], "cutting");
+	BU_STR_EQUAL(argv[0], "faceplate") || BU_STR_EQUAL(argv[0], "cutting") ||
+	BU_STR_EQUAL(argv[0], "lod") || BU_STR_EQUAL(argv[0], "lighting");
     const int ret = needs_owner ?
 	ged_exec_owner_invoke(gedp, _view_exec_subcommand, &context) :
 	_view_exec_subcommand(&context);
