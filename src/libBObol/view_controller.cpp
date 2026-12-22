@@ -8638,45 +8638,37 @@ BObolViewController::getLodConvergenceStatus(
 	this->automaticLodControlEnabled() &&
 	controller_lod_source_inputs_unsubmitted(
 	    sources, this->d->lodSourceEvidence.submitted());
-    BObolLodControlRefinement::Inputs controlInputs =
-	this->d->lodControllerControlInputs(
-	    generationWork.queuedResults != 0);
-    controlInputs.submission = controlInputs.submission ||
+    BObolLodViewStatusReducer::Inputs reducerInputs;
+    reducerInputs.viewEpoch = this->d->lodViewRevision;
+    reducerInputs.policyEpoch = this->d->lodPolicyRevision;
+    reducerInputs.enabled = this->automaticLodControlEnabled() != FALSE;
+    reducerInputs.control = this->d->lodControllerControlInputs(
+	generationWork.queuedResults != 0);
+    reducerInputs.control.submission = reducerInputs.control.submission ||
 	sourceInputsPending;
-	const bool presentationQualityPending =
-	    this->d->rendererCeilingQualityPending();
-	/* This level-triggered fact bridges resident suffix publication to the
-	 * terminal-quality reducer.  Without it a background compaction owner can
-	 * conceal an unproven coarse ceiling from both readiness and liveness. */
-	controlInputs.qualityProbe = controlInputs.qualityProbe ||
-	    presentationQualityPending;
+    const bool presentationQualityPending =
+	this->d->rendererCeilingQualityPending();
+    /* This level-triggered fact bridges resident suffix publication to the
+     * terminal-quality reducer.  Without it a background compaction owner can
+     * conceal an unproven coarse ceiling from both readiness and liveness. */
+    reducerInputs.control.qualityProbe = reducerInputs.control.qualityProbe ||
+	presentationQualityPending;
     /* Coverage is an inventory proof, not compaction state.  Keep its active
      * census in the finite work ledger even when an older retained framebuffer
-     * still supplies a useful visual.  Otherwise that stale proof can make a
-     * new-camera census look terminal while compaction waits on it forever. */
-    controlInputs.inventory = controlInputs.inventory ||
+     * still supplies a useful visual. */
+    reducerInputs.control.inventory = reducerInputs.control.inventory ||
 	structuralPending || structuralDiscovery;
-    controlInputs.availability = sourcePreparationPending != FALSE;
-    controlInputs.result = controlInputs.result || resultPending != FALSE;
-    controlInputs.publication =
-	controlInputs.publication || publicationPending != FALSE;
-    controlInputs.structuralFrontier = controlInputs.structuralFrontier ||
+    reducerInputs.control.availability = sourcePreparationPending != FALSE;
+    reducerInputs.control.result =
+	reducerInputs.control.result || resultPending != FALSE;
+    reducerInputs.control.publication =
+	reducerInputs.control.publication || publicationPending != FALSE;
+    reducerInputs.control.structuralFrontier =
+	reducerInputs.control.structuralFrontier ||
 	status.presentedStructuralBoxCount >
 	    status.terminalOccurrenceFailureCount;
-    controlInputs.capacityFrame = capacityFramePending != FALSE;
-    controlInputs.cacheWrite = status.queuedCacheWrites > 0;
-    const BObolLodControlRefinement::Snapshot rawControl =
-	BObolLodControlRefinement::evaluate(controlInputs);
-
-    /* Result delivery may be background work when the current view is already
-     * completely represented.  Exclude the result edge from the convergence
-     * ledger here and let BObolLodConvergencePolicy classify it from the
-     * complete presentation counts.  Other control facts remain authoritative
-     * foreground obligations. */
-    BObolLodControlRefinement::Inputs nonResultControlInputs = controlInputs;
-    nonResultControlInputs.result = false;
-    const BObolLodControlRefinement::Snapshot nonResultControl =
-	BObolLodControlRefinement::evaluate(nonResultControlInputs);
+    reducerInputs.control.capacityFrame = capacityFramePending != FALSE;
+    reducerInputs.control.cacheWrite = status.queuedCacheWrites > 0;
 
     BObolLodAdmissionPlanner::PointCalibrationProducerInputs
 	pointProducerInputs;
@@ -8708,27 +8700,21 @@ BObolViewController::getLodConvergenceStatus(
     const bool pointProducerOwnsFrame =
 	BObolLodAdmissionPlanner::pointProducerOwnsCalibrationFrame(
 	    pointProducerInputs);
-    /* The composed lifecycle model permits a presentation obligation to move
-     * from PUMP to RENDER.  Qualify the shared pump with the controller-local
-     * presentation projection: a provider-only wakeup is not evidence that
-     * this owner can advance. */
-    BObolLodControlRefinement::PresentationProgress presentationProgress;
-    presentationProgress.renderPending = hostWork.renderPending();
-    presentationProgress.controllerPumpPending = hostWork.pumpPending() &&
+    reducerInputs.presentationProgress.renderPending =
+	hostWork.renderPending();
+    reducerInputs.presentationProgress.controllerPumpPending =
+	hostWork.pumpPending() &&
 	this->d->lodControllerPresentationPumpPending(
 	    hostWork.renderPending());
-    presentationProgress.finiteTimerPending =
+    reducerInputs.presentationProgress.finiteTimerPending =
 	this->d->lodPresentationTransaction.
 	    publicationAwaitingFrameRequest();
-    presentationProgress.independentProducerPending =
+    reducerInputs.presentationProgress.independentProducerPending =
 	this->d->lodPointQualityPhase.presentationPending() &&
 	pointProducerOwnsFrame;
-    presentationProgress.claimedFramePending =
+    reducerInputs.presentationProgress.claimedFramePending =
 	hostWork.frameClaimed() != FALSE;
-    const bool presentationProgressWitness =
-	presentationProgress.witnessed();
-    const SbBool calibrationPending =
-	rawControl.calibrationPending() ? TRUE : FALSE;
+
     status.refinementFramePending =
 	(this->d->lodPresentationTransaction.barrierPending() ||
 	 capacityFramePending) ? TRUE : FALSE;
@@ -8767,70 +8753,6 @@ BObolViewController::getLodConvergenceStatus(
 	    provider.sourcePreparationTotalUnits);
     }
 
-    BObolLodConvergencePolicy::Inputs convergenceInputs;
-    convergenceInputs.viewEpoch = this->d->lodViewRevision;
-    convergenceInputs.policyEpoch = this->d->lodPolicyRevision;
-    convergenceInputs.enabled = this->automaticLodControlEnabled() != FALSE;
-    convergenceInputs.expectedLeafCount = status.expectedLeafCount;
-    convergenceInputs.availableLeafCount = status.availableLeafCount;
-    convergenceInputs.visibleTargetCount = status.visibleTargetCount;
-    convergenceInputs.activePayloadCount = status.activePayloadCount;
-    convergenceInputs.satisfiedPayloadCount = status.satisfiedPayloadCount;
-    convergenceInputs.presentedSubpixelOccurrenceCount =
-	status.presentedSubpixelOccurrenceCount;
-    convergenceInputs.presentedStructuralBoxCount =
-	status.presentedStructuralBoxCount;
-    convergenceInputs.terminalProxyOccurrenceCount =
-	status.terminalProxyOccurrenceCount;
-    convergenceInputs.terminalOccurrenceFailureCount =
-	status.terminalOccurrenceFailureCount;
-    convergenceInputs.memoryLimitedPayloadCount =
-	status.memoryLimitedPayloadCount;
-    convergenceInputs.pendingTasks = status.pendingTasks;
-    convergenceInputs.inFlight = status.inFlight;
-    convergenceInputs.queuedCacheWrites = status.queuedCacheWrites;
-    convergenceInputs.stableResidentMeshBytes =
-	status.stableResidentMeshBytes;
-    convergenceInputs.residentMeshLimitBytes =
-	status.residentMeshLimitBytes;
-    convergenceInputs.gpuTrackedBufferBytes =
-	status.gpuTrackedBufferBytes;
-    convergenceInputs.failedSourceCount = status.failedSourceCount;
-    convergenceInputs.structuralDiscovery = structuralDiscovery != FALSE;
-    convergenceInputs.visibilityCensusComplete =
-	this->d->lodCoveragePolicy.hasCompleteVisibleCount();
-    convergenceInputs.sourcePreparationPending =
-	sourcePreparationPending != FALSE;
-    convergenceInputs.sourcePreparationCompletedUnits =
-	status.sourcePreparationCompletedUnits;
-    convergenceInputs.sourcePreparationTotalUnits =
-	status.sourcePreparationTotalUnits;
-    convergenceInputs.submissionPending =
-	this->d->lodSubmissionPass.active() != FALSE ||
-	this->d->lodViewDemandPolicy.demandRefreshActive() ||
-	sourceInputsPending;
-    convergenceInputs.resultPending = resultPending != FALSE;
-    convergenceInputs.publicationPending = publicationPending != FALSE;
-    convergenceInputs.calibrationPending = calibrationPending != FALSE;
-    convergenceInputs.presentationQualityPending =
-	presentationQualityPending;
-    convergenceInputs.capacitySearchCompletedUnits =
-	status.capacitySearchCompletedUnits;
-    convergenceInputs.capacitySearchTotalUnits =
-	status.capacitySearchTotalUnits;
-    /* The refinement ledger is the authoritative foreground-work projection.
-     * Individual fields above select the user-facing phase and progress
-     * denominator; this aggregate guard prevents a newly added work fact from
-     * being accidentally omitted from terminal readiness. */
-    convergenceInputs.controlPending = nonResultControl.foregroundPending();
-    convergenceInputs.interactive = this->d->lodInteractionSession.active() != FALSE;
-    convergenceInputs.compactionPending =
-	this->d->lodCompactionPolicy.pending();
-    /* Resident reclamation is a level-triggered producer input.  The worker
-     * publishes the new admission epoch before its queued owner-thread wake
-     * can run.  Include that atomic mismatch directly in readiness so a
-     * waiter cannot observe a transient READY frame between reclamation and
-     * the sparse retry pass. */
     if (this->automaticLodControlEnabled() && this->d->lodService) {
 	status.serviceResidentAdmissionRevision =
 	    this->d->lodService->residentMeshAdmissionRevision();
@@ -8841,65 +8763,109 @@ BObolViewController::getLodConvergenceStatus(
     const bool residentAdmissionPending =
 	status.serviceResidentAdmissionRevision !=
 	    status.observedResidentAdmissionRevision;
-    convergenceInputs.progressiveWorkPending =
-	this->hasProgressiveWorkPending() != FALSE ||
-	residentAdmissionPending;
-    convergenceInputs.gpuMemoryPressure =
-	status.gpuMemoryPressure != FALSE;
-    /* Offline terminal mode has deliberately opted out of responsiveness
-     * admission.  Do not retain the preceding interactive budget's
-     * "limited" diagnosis after its raster-stable target has settled: doing
-     * so leaves the progress HUD over deterministic captures even though no
-     * work or constraint remains. */
-    convergenceInputs.stableBudgetLimited =
-	!this->d->forceTerminalLodRefinement &&
-	this->d->lodAdmissionEvidence.capacity().stableBudgetLimited();
     size_t presentedPrimitiveCount = 0;
-    convergenceInputs.currentPresentationProven = viewState &&
-	viewState->lastCadPresentationFrameExact() &&
-	viewState->cadMeshPresentationsReady() &&
-	viewState->lastCadPresentedPrimitiveCount(presentedPrimitiveCount) &&
-	presentedPrimitiveCount > 0;
     const bool allocationPresentationRealized = viewState &&
 	this->d->retainedAllocationPresentationRealized(viewState);
-    convergenceInputs.pixelDemandPresentationProven =
-	status.currentAllocationPlanSerial != 0 &&
-	status.visibleTargetCount > 0 &&
-	allocationPresentationRealized && allocation.selectsPixelDemand();
+    const bool stableBudgetLimited =
+	!this->d->forceTerminalLodRefinement &&
+	this->d->lodAdmissionEvidence.capacity().stableBudgetLimited();
     const bool allocationConstraintPresented =
-	convergenceInputs.stableBudgetLimited &&
-	allocationPresentationRealized;
+	stableBudgetLimited && allocationPresentationRealized;
     const bool staticDeadlineConstraintPresented =
 	this->d->lodStaticQualityTrial.rejectedFor(revisionStamp) ||
 	this->d->lodStaticQualityTrial.acceptedRendererCeilingFor(
 	    revisionStamp, this->d->lodInteractiveProgressiveCeiling,
 	    viewState ?
 		viewState->cadPresentationProgressiveCutNextFraction() : 0.0f);
-    convergenceInputs.constrainedPresentationProven =
+
+    reducerInputs.expectedLeafCount = status.expectedLeafCount;
+    reducerInputs.availableLeafCount = status.availableLeafCount;
+    reducerInputs.visibleTargetCount = status.visibleTargetCount;
+    reducerInputs.activePayloadCount = status.activePayloadCount;
+    reducerInputs.satisfiedPayloadCount = status.satisfiedPayloadCount;
+    reducerInputs.presentedSubpixelOccurrenceCount =
+	status.presentedSubpixelOccurrenceCount;
+    reducerInputs.presentedStructuralBoxCount =
+	status.presentedStructuralBoxCount;
+    reducerInputs.terminalProxyOccurrenceCount =
+	status.terminalProxyOccurrenceCount;
+    reducerInputs.terminalOccurrenceFailureCount =
+	status.terminalOccurrenceFailureCount;
+    reducerInputs.memoryLimitedPayloadCount = status.memoryLimitedPayloadCount;
+    reducerInputs.missingMeshBudgetBlockedCount =
+	this->d->lodRetainedPass.missingMeshBudgetBlockedCount();
+    reducerInputs.pendingTasks = status.pendingTasks;
+    reducerInputs.inFlight = status.inFlight;
+    reducerInputs.queuedResults = status.queuedResults;
+    reducerInputs.sharedProducerLeases = status.sharedProducerLeases;
+    reducerInputs.queuedCacheWrites = status.queuedCacheWrites;
+    reducerInputs.stableResidentMeshBytes = status.stableResidentMeshBytes;
+    reducerInputs.residentMeshLimitBytes = status.residentMeshLimitBytes;
+    reducerInputs.gpuTrackedBufferBytes = status.gpuTrackedBufferBytes;
+    reducerInputs.failedSourceCount = status.failedSourceCount;
+    reducerInputs.structuralDiscovery = structuralDiscovery != FALSE;
+    reducerInputs.visibilityCensusComplete =
+	this->d->lodCoveragePolicy.hasCompleteVisibleCount();
+    reducerInputs.sourcePreparationCompletedUnits =
+	status.sourcePreparationCompletedUnits;
+    reducerInputs.sourcePreparationTotalUnits =
+	status.sourcePreparationTotalUnits;
+    reducerInputs.rendererPreparationRemainingUnits =
+	status.rendererPreparationRemainingUnits;
+    reducerInputs.rendererPreparationPreparingTargetCount =
+	status.rendererPreparationPreparingTargetCount;
+    reducerInputs.presentationQualityPending = presentationQualityPending;
+    reducerInputs.capacitySearchCompletedUnits =
+	status.capacitySearchCompletedUnits;
+    reducerInputs.capacitySearchTotalUnits = status.capacitySearchTotalUnits;
+    reducerInputs.progressiveWorkPending =
+	this->hasProgressiveWorkPending() != FALSE || residentAdmissionPending;
+    reducerInputs.gpuMemoryPressure = status.gpuMemoryPressure != FALSE;
+    reducerInputs.stableBudgetLimited = stableBudgetLimited;
+    reducerInputs.currentPresentationProven = viewState &&
+	viewState->lastCadPresentationFrameExact() &&
+	viewState->cadMeshPresentationsReady() &&
+	viewState->lastCadPresentedPrimitiveCount(presentedPrimitiveCount) &&
+	presentedPrimitiveCount > 0;
+    reducerInputs.pixelDemandPresentationProven =
+	status.currentAllocationPlanSerial != 0 &&
+	status.visibleTargetCount > 0 &&
+	allocationPresentationRealized && allocation.selectsPixelDemand();
+    reducerInputs.constrainedPresentationProven =
 	allocationConstraintPresented || staticDeadlineConstraintPresented ||
 	status.terminalProxyOccurrenceCount > 0;
-    convergenceInputs.presentationLimited =
+    reducerInputs.presentationLimited =
 	!this->d->forceTerminalLodRefinement &&
 	(this->d->lodInteractiveProgressiveCeiling >= 0 ||
 	 this->d->lodPresentationPointProxyPixelThreshold > 1.01f ||
-	 /* A rejected static-quality trial is completed-frame proof that the
-	  * next richer population missed this view epoch's hard presentation
-	  * deadline.  Its temporary renderer ceiling may already have been
-	  * reconciled and removed, but that must not make the accepted terminal
-	  * cut appear unconstrained to the HUD or qualification harness. */
 	 this->d->lodStaticQualityTrial.capacityRejected() ||
 	 status.terminalProxyOccurrenceCount > 0);
-    const BObolLodConvergencePolicy::Decision convergence =
-	this->d->lodConvergencePolicy.evaluate(convergenceInputs);
+    reducerInputs.externalProgressWitness = status.pendingTasks > 0 ||
+	status.inFlight > 0 || status.queuedResults > 0 ||
+	status.sharedProducerLeases > 0 ||
+	hostWork.pumpPending() || hostWork.renderPending() ||
+	hostWork.frameClaimed();
+    if (this->d->lodAdmissionEvidence.capacity().stableBudgetLimited())
+	reducerInputs.baseConstraintEvidenceMask |=
+	    BOBOL_LOD_CONSTRAINT_STABLE_BUDGET;
+    if (this->d->lodInteractiveProgressiveCeiling >= 0)
+	reducerInputs.baseConstraintEvidenceMask |=
+	    BOBOL_LOD_CONSTRAINT_PROGRESSIVE_CEILING;
+    if (this->d->lodPresentationPointProxyPixelThreshold > 1.01f)
+	reducerInputs.baseConstraintEvidenceMask |=
+	    BOBOL_LOD_CONSTRAINT_SUBPIXEL_AGGREGATION;
+    if (this->d->lodStaticQualityTrial.accepted() ||
+	this->d->lodStaticQualityTrial.capacityRejected())
+	reducerInputs.baseConstraintEvidenceMask |=
+	    BOBOL_LOD_CONSTRAINT_STATIC_DEADLINE;
 
-    /* A terminal decision proves that an outstanding result cannot be needed
-     * by the current presentation.  Report only the remaining foreground
-     * control facts in that state; queuedResults/backgroundPending retain the
-     * background-delivery diagnostic. */
-    const BObolLodControlRefinement::Inputs &effectiveControlInputs =
-	convergence.terminal ? nonResultControlInputs : controlInputs;
-    const BObolLodControlRefinement::Snapshot effectiveControl =
-	convergence.terminal ? nonResultControl : rawControl;
+    const BObolLodViewStatusReducer::Result reduced =
+	BObolLodViewStatusReducer::evaluate(
+	    this->d->lodConvergencePolicy, reducerInputs);
+    const BObolLodConvergencePolicy::Decision &convergence =
+	reduced.convergence;
+    const BObolLodControlRefinement::Snapshot &effectiveControl =
+	reduced.effectiveControl;
 
     static_assert(
 	static_cast<int>(BObolLodConvergencePolicy::Phase::IDLE) ==
@@ -9025,50 +8991,15 @@ BObolViewController::getLodConvergenceStatus(
 	    BObolLodControlRefinement::PresentationWitness::CLAIMED_FRAME) ==
 	    BOBOL_LOD_PRESENTATION_WITNESS_CLAIMED_FRAME,
 	"public and private presentation witnesses must agree");
+
     status.phase = static_cast<int>(convergence.phase);
     status.outcome = static_cast<int>(convergence.outcome);
-    status.controlFactMask =
-	BObolLodControlRefinement::factMask(effectiveControlInputs);
+    status.controlFactMask = reduced.controlFactMask;
     status.controlObligationMask = effectiveControl.obligations;
     status.controlOwner = static_cast<int>(effectiveControl.owner);
-
-    if (this->d->lodAdmissionEvidence.capacity().stableBudgetLimited())
-	status.constraintEvidenceMask |= BOBOL_LOD_CONSTRAINT_STABLE_BUDGET;
-    if (this->d->lodInteractiveProgressiveCeiling >= 0)
-	status.constraintEvidenceMask |=
-	    BOBOL_LOD_CONSTRAINT_PROGRESSIVE_CEILING;
-    if (this->d->lodPresentationPointProxyPixelThreshold > 1.01f)
-	status.constraintEvidenceMask |=
-	    BOBOL_LOD_CONSTRAINT_SUBPIXEL_AGGREGATION;
-    if (this->d->lodStaticQualityTrial.accepted() ||
-	this->d->lodStaticQualityTrial.capacityRejected())
-	status.constraintEvidenceMask |= BOBOL_LOD_CONSTRAINT_STATIC_DEADLINE;
-    if (convergence.memoryLimited)
-	status.constraintEvidenceMask |= BOBOL_LOD_CONSTRAINT_MEMORY;
-    if (status.terminalProxyOccurrenceCount > 0)
-	status.constraintEvidenceMask |= BOBOL_LOD_CONSTRAINT_TERMINAL_PROXY;
-    status.controlViolationMask = BObolLodControlRefinement::validate(
-	effectiveControl, convergence.terminal, convergence.viewReady,
-	convergence.terminalError, presentationProgressWitness,
-	convergence.performanceLimited,
-	status.constraintEvidenceMask != BOBOL_LOD_CONSTRAINT_NONE);
-    /* Host work remains an executable successor while its pump is pending or
-     * its render has already been claimed.  Treating only an unclaimed render
-     * as progress creates a false ownerless interval between BeginRender and
-     * the controller reducer which commits the frame. */
-    const bool externalProgressWitness = status.pendingTasks > 0 ||
-	status.inFlight > 0 || status.queuedResults > 0 ||
-	status.sharedProducerLeases > 0 ||
-	hostWork.pumpPending() || hostWork.renderPending() ||
-	hostWork.frameClaimed();
-    status.controlViolationMask |=
-	BObolLodControlRefinement::validateLiveness(
-	    effectiveControl, convergence.terminal, convergence.hasLodState,
-	    externalProgressWitness);
-    status.controlPresentationWitnessMask =
-	presentationProgress.witnessMask();
-    status.controlViolationMask |=
-	BObolLodControlRefinement::validateProducers(effectiveControlInputs);
+    status.constraintEvidenceMask = reduced.constraintEvidenceMask;
+    status.controlViolationMask = reduced.controlViolationMask;
+    status.controlPresentationWitnessMask = reduced.presentationWitnessMask;
     status.fraction = convergence.fraction;
     status.terminal = convergence.terminal ? TRUE : FALSE;
     status.terminalError = convergence.terminalError ? TRUE : FALSE;
@@ -9087,37 +9018,7 @@ BObolViewController::getLodConvergenceStatus(
     status.memoryLimited = convergence.memoryLimited ? TRUE : FALSE;
     status.performanceLimited =
 	convergence.performanceLimited ? TRUE : FALSE;
-
-    BObolLodProxyReasonClassifier::Inputs proxyReasonInputs;
-    proxyReasonInputs.presentedSubpixelOccurrenceCount =
-	status.presentedSubpixelOccurrenceCount;
-    proxyReasonInputs.presentedStructuralBoxCount =
-	status.presentedStructuralBoxCount;
-    proxyReasonInputs.terminalProxyOccurrenceCount =
-	status.terminalProxyOccurrenceCount;
-    proxyReasonInputs.terminalOccurrenceFailureCount =
-	status.terminalOccurrenceFailureCount;
-    proxyReasonInputs.missingMeshBudgetBlockedCount =
-	this->d->lodRetainedPass.missingMeshBudgetBlockedCount();
-    proxyReasonInputs.sourcePreparationPending =
-	status.sourcePreparationPending != FALSE;
-    proxyReasonInputs.visibilityPlanningPending =
-	!this->d->lodCoveragePolicy.hasCompleteVisibleCount() ||
-	effectiveControl.has(BObolLodControlRefinement::Work::INVENTORY) ||
-	effectiveControl.has(BObolLodControlRefinement::Work::PLANNING);
-    proxyReasonInputs.geometryPreparationPending = status.pendingTasks > 0 ||
-	status.inFlight > 0 || status.queuedResults > 0 ||
-	status.sharedProducerLeases > 0;
-    proxyReasonInputs.rendererPreparationPending =
-	status.rendererPreparationRemainingUnits > 0 ||
-	status.rendererPreparationPreparingTargetCount > 0 ||
-	status.publicationFramePending != FALSE;
-    proxyReasonInputs.frameBudgetLimited =
-	status.performanceLimited != FALSE;
-    proxyReasonInputs.memoryBudgetLimited = status.memoryLimited != FALSE ||
-	status.gpuMemoryPressure != FALSE;
-    status.proxyReasons =
-	BObolLodProxyReasonClassifier::classify(proxyReasonInputs);
+    status.proxyReasons = reduced.proxyReasons;
 
     const int64_t observationMicroseconds = bu_gettime();
     BObolLodEpisodeTracker::Inputs episodeInputs;

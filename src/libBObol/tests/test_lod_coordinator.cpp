@@ -11910,11 +11910,158 @@ test_point_quality_phase(void)
     return 0;
 }
 
+static int
+test_view_status_reducer(void)
+{
+    using Reducer = BObolLodViewStatusReducer;
+    using Stage = Reducer::Stage;
+    using Outcome = BObolLodConvergencePolicy::Outcome;
+
+    BObolLodConvergencePolicy policy;
+
+    /* 1. DISCOVERING: source preparation / inventory pending */
+    {
+	Reducer::Inputs in;
+	in.viewEpoch = 1;
+	in.policyEpoch = 1;
+	in.expectedLeafCount = 100;
+	in.availableLeafCount = 40;
+	in.control.inventory = true;
+	in.control.availability = true;
+	in.externalProgressWitness = true;
+	const Reducer::Result res = Reducer::evaluate(policy, in);
+	if (res.stage != Stage::DISCOVERING || res.convergence.terminal ||
+	    res.convergence.viewReady || res.controlViolationMask != 0) {
+	    std::fprintf(stderr,
+		"FAIL: view status reducer DISCOVERING state mismatch "
+		"(stage=%u terminal=%d violations=0x%x)\n",
+		static_cast<unsigned>(res.stage),
+		res.convergence.terminal ? 1 : 0, res.controlViolationMask);
+	    return 1;
+	}
+    }
+
+    /* 2. PLANNING: submission active */
+    {
+	Reducer::Inputs in;
+	in.viewEpoch = 1;
+	in.policyEpoch = 1;
+	in.expectedLeafCount = 100;
+	in.availableLeafCount = 100;
+	in.visibleTargetCount = 100;
+	in.visibilityCensusComplete = true;
+	in.control.submission = true;
+	in.externalProgressWitness = true;
+	const Reducer::Result res = Reducer::evaluate(policy, in);
+	if (res.stage != Stage::PLANNING || res.convergence.terminal ||
+	    res.controlViolationMask != 0) {
+	    std::fprintf(stderr,
+		"FAIL: view status reducer PLANNING state mismatch "
+		"(stage=%u terminal=%d violations=0x%x)\n",
+		static_cast<unsigned>(res.stage),
+		res.convergence.terminal ? 1 : 0, res.controlViolationMask);
+	    return 1;
+	}
+    }
+
+    /* 3. PRESENTING: publication frame barrier pending with render witness */
+    {
+	Reducer::Inputs in;
+	in.viewEpoch = 1;
+	in.policyEpoch = 1;
+	in.expectedLeafCount = 100;
+	in.availableLeafCount = 100;
+	in.visibleTargetCount = 100;
+	in.activePayloadCount = 100;
+	in.satisfiedPayloadCount = 100;
+	in.visibilityCensusComplete = true;
+	in.control.publication = true;
+	in.presentationProgress.renderPending = true;
+	in.externalProgressWitness = true;
+	const Reducer::Result res = Reducer::evaluate(policy, in);
+	if (res.stage != Stage::PRESENTING || res.convergence.terminal ||
+	    res.controlViolationMask != 0) {
+	    std::fprintf(stderr,
+		"FAIL: view status reducer PRESENTING state mismatch "
+		"(stage=%u terminal=%d violations=0x%x)\n",
+		static_cast<unsigned>(res.stage),
+		res.convergence.terminal ? 1 : 0, res.controlViolationMask);
+	    return 1;
+	}
+    }
+
+    /* 4. BACKGROUND: terminal view with cache writes remaining */
+    {
+	Reducer::Inputs in;
+	in.viewEpoch = 1;
+	in.policyEpoch = 1;
+	in.expectedLeafCount = 100;
+	in.availableLeafCount = 100;
+	in.visibleTargetCount = 100;
+	in.activePayloadCount = 100;
+	in.satisfiedPayloadCount = 100;
+	in.visibilityCensusComplete = true;
+	in.currentPresentationProven = true;
+	in.queuedCacheWrites = 3;
+	in.control.cacheWrite = true;
+	const Reducer::Result res = Reducer::evaluate(policy, in);
+	if (res.stage != Stage::BACKGROUND || !res.convergence.terminal ||
+	    !res.convergence.viewReady || !res.convergence.backgroundPending ||
+	    res.convergence.outcome != Outcome::READY ||
+	    res.controlViolationMask != 0) {
+	    std::fprintf(stderr,
+		"FAIL: view status reducer BACKGROUND state mismatch "
+		"(stage=%u terminal=%d ready=%d bg=%d violations=0x%x)\n",
+		static_cast<unsigned>(res.stage),
+		res.convergence.terminal ? 1 : 0,
+		res.convergence.viewReady ? 1 : 0,
+		res.convergence.backgroundPending ? 1 : 0,
+		res.controlViolationMask);
+	    return 1;
+	}
+    }
+
+    /* 5. IDLE + CONSTRAINED: terminal view limited by frame budget */
+    {
+	Reducer::Inputs in;
+	in.viewEpoch = 1;
+	in.policyEpoch = 1;
+	in.expectedLeafCount = 100;
+	in.availableLeafCount = 100;
+	in.visibleTargetCount = 100;
+	in.activePayloadCount = 100;
+	in.satisfiedPayloadCount = 100;
+	in.visibilityCensusComplete = true;
+	in.currentPresentationProven = true;
+	in.stableBudgetLimited = true;
+	in.constrainedPresentationProven = true;
+	in.baseConstraintEvidenceMask = BOBOL_LOD_CONSTRAINT_STABLE_BUDGET;
+	const Reducer::Result res = Reducer::evaluate(policy, in);
+	if (res.stage != Stage::IDLE || !res.convergence.terminal ||
+	    !res.convergence.viewReady ||
+	    res.convergence.outcome != Outcome::CONSTRAINED ||
+	    !res.convergence.performanceLimited ||
+	    res.controlViolationMask != 0) {
+	    std::fprintf(stderr,
+		"FAIL: view status reducer IDLE/CONSTRAINED mismatch "
+		"(stage=%u outcome=%u violations=0x%x)\n",
+		static_cast<unsigned>(res.stage),
+		static_cast<unsigned>(res.convergence.outcome),
+		res.controlViolationMask);
+	    return 1;
+	}
+    }
+
+    return 0;
+}
+
 int
 main(int argc, char **argv)
 {
     (void)argc;
     bu_setprogname(argv[0]);
+    if (test_view_status_reducer())
+	return 1;
     if (test_parallel_budget())
 	return 1;
     if (test_identity_exhaustion_contract())
