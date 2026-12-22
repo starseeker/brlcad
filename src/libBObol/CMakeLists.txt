@@ -9,6 +9,8 @@ set(
   compact_presentation_staging.cpp
   database_source_cache.cpp
   database_source_compact_access.cpp
+  database_source_compact_registry.cpp
+  database_source_material_color.cpp
   database_source_interaction.cpp
   database_source_mesh_geometry.cpp
   database_source.cpp
@@ -121,6 +123,8 @@ set_source_files_properties(
   compact_presentation_staging.cpp
   database_source_cache.cpp
   database_source_compact_access.cpp
+  database_source_compact_registry.cpp
+  database_source_material_color.cpp
   database_source_interaction.cpp
   database_source_mesh_geometry.cpp
   database_source.cpp
@@ -235,7 +239,11 @@ cmakefiles(
   compact_presentation_staging_private.h
   database_source_cache.cpp
   database_source_compact_access.cpp
+  database_source_compact_registry.cpp
+  database_source_compact_registry_private.h
   database_source_interaction.cpp
+  database_source_material_color.cpp
+  database_source_material_color_private.h
   database_source_mesh_geometry.cpp
   database_source_mesh_geometry_private.h
   database_source.cpp

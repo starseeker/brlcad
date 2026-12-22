@@ -338,4 +338,26 @@ void realized_vlist_shape_summary(const SoBRLVListShape *shape,
 void realized_mesh_shape_summary(const SoBRLMeshShape *shape,
     BObolRealizedShapeSummary &summary);
 
+int database_source_vec3f_equal(const SbVec3f &a, const SbVec3f &b);
+SbBool node_is_auxiliary_vlist(const SoNode *node);
+SbBool node_is_auxiliary_source(const SoNode *node);
+void remove_non_auxiliary_children(SoGroup *group);
+void canonicalize_affine_tail(SbMatrix &matrix);
+int source_has_auxiliary_children(const SoBRLDatabaseSource *source);
+void cad_shape_color(const SbBool selected,
+    const SbColor &selectedColor,
+    const SbBool highlighted,
+    const SbColor &highlightedColor,
+    const SbBool ghosted,
+    const SbColor &ghostedColor,
+    const SbBool colorOverride,
+    const SbColor &overrideColor,
+    const SbBool materialColorValid,
+    const SbColor &materialColor,
+    const SbColor &fallbackColor,
+    float transparency,
+    SbColor4f &colorOut);
+bool compact_sync_entry_from_source(BObolCompactInstanceEntry &entry,
+    const SoBRLDatabaseSource *source);
+
 #endif /* LIBBOBOL_DATABASE_SOURCE_PRIVATE_H */
