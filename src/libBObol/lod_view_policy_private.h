@@ -573,6 +573,50 @@ public:
 	this->lastViewChangeMicrosecondsValue = 0;
 	this->releaseCutFloorActiveValue = false;
 	this->ceilingFeedbackRenderSerialValue = 0;
+	this->resetStart();
+    }
+
+    void captureStart(const BObolLodViewScaleSnapshot &scale,
+	bool exactScale, bool startedFromReadyView, size_t stableBudget)
+    {
+	this->startStateValue = exactScale ?
+	    StartState::EXACT_SCALE : StartState::NO_SCALE;
+	this->startScaleValue = scale;
+	this->startedFromReadyViewValue = startedFromReadyView;
+	this->startStableBudgetValue = stableBudget;
+    }
+
+    void resetStart(void)
+    {
+	this->startStateValue = StartState::EMPTY;
+	this->startScaleValue = BObolLodViewScaleSnapshot();
+	this->startedFromReadyViewValue = false;
+	this->startStableBudgetValue = 0;
+    }
+
+    bool startCaptured(void) const
+    {
+	return this->startStateValue != StartState::EMPTY;
+    }
+
+    bool startExactScale(void) const
+    {
+	return this->startStateValue == StartState::EXACT_SCALE;
+    }
+
+    bool returnedToStartScale(const BObolLodViewScaleSnapshot &scale) const
+    {
+	return this->startExactScale() && this->startScaleValue.same(scale);
+    }
+
+    bool startedFromReadyView(void) const
+    {
+	return this->startCaptured() && this->startedFromReadyViewValue;
+    }
+
+    size_t startStableBudget(void) const
+    {
+	return this->startCaptured() ? this->startStableBudgetValue : 0;
     }
 
     bool hasNewCeilingFeedback(uint64_t renderCompletionSerial) const
@@ -609,81 +653,26 @@ private:
 	    nowMicroseconds - thenMicroseconds : 0;
     }
 
-    Phase phaseValue = Phase::QUIET;
-    uint64_t settleAfterRenderSerialValue = 0;
-    int64_t lastViewChangeMicrosecondsValue = 0;
-    bool releaseCutFloorActiveValue = false;
-    uint64_t ceilingFeedbackRenderSerialValue = 0;
-};
-
-static_assert(std::is_trivially_copyable<
-    BObolLodInteractionSession>::value,
-    "interaction sessions must remain allocation-free values");
-
-/* Evidence captured once at the start of a continuous camera-interaction
- * epoch.  Scale identity, prior readiness, and the last stable capacity are
- * one proof: independently clearing their former validity flags admitted
- * impossible half-captured states during service and renderer resets. */
-class BObolLodInteractionStartCertificate {
-public:
-    void capture(const BObolLodViewScaleSnapshot &scale,
-	bool exactScale, bool startedFromReadyView, size_t stableBudget)
-    {
-	this->stateValue = exactScale ? State::EXACT_SCALE : State::NO_SCALE;
-	this->scaleValue = scale;
-	this->startedFromReadyViewValue = startedFromReadyView;
-	this->stableBudgetValue = stableBudget;
-    }
-
-    void reset(void)
-    {
-	this->stateValue = State::EMPTY;
-	this->scaleValue = BObolLodViewScaleSnapshot();
-	this->startedFromReadyViewValue = false;
-	this->stableBudgetValue = 0;
-    }
-
-    bool captured(void) const
-    {
-	return this->stateValue != State::EMPTY;
-    }
-
-    bool exactScale(void) const
-    {
-	return this->stateValue == State::EXACT_SCALE;
-    }
-
-    bool returnedToScale(const BObolLodViewScaleSnapshot &scale) const
-    {
-	return this->exactScale() && this->scaleValue.same(scale);
-    }
-
-    bool startedFromReadyView(void) const
-    {
-	return this->captured() && this->startedFromReadyViewValue;
-    }
-
-    size_t stableBudget(void) const
-    {
-	return this->captured() ? this->stableBudgetValue : 0;
-    }
-
-private:
-    enum class State : uint8_t {
+    enum class StartState : uint8_t {
 	EMPTY = 0,
 	NO_SCALE,
 	EXACT_SCALE
     };
 
-    State stateValue = State::EMPTY;
-    BObolLodViewScaleSnapshot scaleValue;
+    Phase phaseValue = Phase::QUIET;
+    uint64_t settleAfterRenderSerialValue = 0;
+    int64_t lastViewChangeMicrosecondsValue = 0;
+    bool releaseCutFloorActiveValue = false;
+    uint64_t ceilingFeedbackRenderSerialValue = 0;
+    StartState startStateValue = StartState::EMPTY;
+    BObolLodViewScaleSnapshot startScaleValue;
     bool startedFromReadyViewValue = false;
-    size_t stableBudgetValue = 0;
+    size_t startStableBudgetValue = 0;
 };
 
 static_assert(std::is_trivially_copyable<
-    BObolLodInteractionStartCertificate>::value,
-    "interaction start certificates must remain allocation-free values");
+    BObolLodInteractionSession>::value,
+    "interaction sessions must remain allocation-free values");
 
 /*
  * Lifecycle of one event-driven static-quality trial.  The former active and

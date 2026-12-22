@@ -24,7 +24,6 @@
 #define LIBGED_DB_INDEX_PRIVATE_H
 
 #include "common.h"
-#include <set>
 #include <string>
 #include <vector>
 #include "ged/db_index.h"
@@ -64,23 +63,5 @@ const std::vector<ged_db_index_child_native> &ged_db_index_children_private(
     struct ged *gedp, ged_db_index_id parent);
 const ged_db_index_child_native *ged_db_index_child_private(struct ged *gedp,
     ged_db_index_id parent, ged_db_index_id child);
-
-/* These values describe the old index, before a mutation is queued.
- * Ancestors use canonical names, including the changed object when indexed.
- * Consumers invalidate cached paths by their object-name dependencies.
- * Delivery neither rebuilds a dirty index nor opens geometry records. */
-struct ged_db_index_change {
-    const char *name;
-    int kind;
-    std::set<std::string> ancestors;
-};
-typedef void (*ged_db_index_change_func_t)(struct ged *,
-    const ged_db_index_change &, void *);
-
-/* Bulk edits suppress per-object notifications and require a full rebuild. */
-void ged_db_index_invalidate_private(struct ged *gedp);
-
-void ged_db_index_change_callback_set_private(struct ged *gedp,
-    ged_db_index_change_func_t callback, void *data);
 
 #endif /* LIBGED_DB_INDEX_PRIVATE_H */

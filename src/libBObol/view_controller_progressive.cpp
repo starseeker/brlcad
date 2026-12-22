@@ -82,8 +82,6 @@ BObolViewController::registerProgressiveProvider(
     void *userData,
     BObolProgressiveUserDataFreeCallback userDataFree)
 {
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     if (!callback)
 	return 0;
 
@@ -108,8 +106,6 @@ BObolViewController::registerProgressiveProvider(
 void
 BObolViewController::unregisterProgressiveProvider(uint64_t token)
 {
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     if (!token)
 	return;
 
@@ -136,8 +132,6 @@ BObolViewController::unregisterProgressiveProvider(uint64_t token)
 void
 BObolViewController::clearProgressiveProviders(void)
 {
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     for (const BObolProgressiveProviderRecord &record :
 	 this->d->progressiveProviders)
 	if (record.userDataFree)
@@ -184,8 +178,6 @@ void
 BObolViewController::setDefaultProgressiveOptions(
     const BObolProgressiveOptions *options)
 {
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     if (options)
 	this->d->defaultProgressiveOptions = *options;
     else
@@ -213,7 +205,6 @@ BObolViewController::advanceProgressiveWork(
 	return deferredStatus.hasMore ? 1 : 0;
     }
 
-    BObolLodControlTransitionScope controlTransition(this);
     const uint64_t advanceStarted = this->beginRenderTiming();
 
     const bool controllerOwnedDefault = options == NULL;
@@ -298,7 +289,7 @@ BObolViewController::advanceProgressiveWork(
      * update here would invalidate work between replay slices.  Keep worker
      * queues bounded by their existing backpressure and let the already
      * requested successor frame commit before publishing more scene state. */
-    if (this->d->lodInterruptedPresentationReplay.pending()) {
+    if (this->d->lodPublicationScheduler.interruptedReplayPending()) {
 	localStatus.hasMore = 1;
 	/* The host consumes a render edge before traversal.  An abort can then
 	 * leave this closed replay transaction pending after that edge has gone,
@@ -379,7 +370,7 @@ BObolViewController::advanceProgressiveWork(
 		    probe.progressiveCeiling);
 		this->advanceLodPolicyRevision(
 		    LodPolicyTransition::PRESERVE_SCALE_DEMAND);
-		this->d->lodDiscretePopulationTrialPermit.grant();
+		this->d->lodFrameBudget.grantDiscreteTrial();
 		this->markProgressiveWorkPending();
 		this->requestLodCapacityRender("lod-scale-interaction-refine");
 	    }
@@ -391,7 +382,7 @@ BObolViewController::advanceProgressiveWork(
 		this->d->viewAttachment->getViewLodState();
 	    const bool returnedToStartingScale =
 		this->d->lodViewDemandPolicy.interactionScaleChanged() &&
-		this->d->lodInteractionStartCertificate.returnedToScale(
+		this->d->lodInteractionSession.returnedToStartScale(
 		    this->d->lodViewScaleSignature);
 	    const bool scaleChanged =
 		this->d->lodViewDemandPolicy.interactionScaleChanged() &&
@@ -440,9 +431,9 @@ BObolViewController::advanceProgressiveWork(
 	     * ready retained handoff, including zoom, begin capacity calibration at
 	     * the static deadline so the useful presentation is the lower bound
 	     * rather than an avoidable coarse calibration stage. */
-	    this->d->lodRetainedViewContinuity.beginQuiet(
+	    this->d->lodPublicationScheduler.beginQuietContinuity(
 		restoreInputs.orthographic, scaleChanged,
-		this->d->lodInteractionStartCertificate.startedFromReadyView(),
+		this->d->lodInteractionSession.startedFromReadyView(),
 		haveRetainedMeshPayloads);
 	    /* Orthographic depth is irrelevant, but rotation still changes
 	     * projected area and silhouette.  Perspective pose and scale changes
@@ -450,7 +441,7 @@ BObolViewController::advanceProgressiveWork(
 	     * authorizing a single redistribution of the retained scene budget. */
 	    const bool importanceCensusRequired =
 		!this->d->forceTerminalLodRefinement &&
-		this->d->lodInteractionStartCertificate.
+		this->d->lodInteractionSession.
 		    startedFromReadyView() &&
 		haveRetainedMeshPayloads;
 	    if (this->d->forceTerminalLodRefinement) {
@@ -498,21 +489,21 @@ BObolViewController::advanceProgressiveWork(
 	     * budget, not from the transient motion floor.  Genuine quiet-frame
 	     * overload evidence may still reduce this restored value. */
 	    if (!this->d->forceTerminalLodRefinement &&
-		this->d->lodInteractionStartCertificate.captured())
+		this->d->lodInteractionSession.startCaptured())
 		this->d->commitAdmissionPlan(
 		    BObolLodAdmissionPlanner::raiseCapacityBudget(
 			this->d->lodAdmissionEvidence,
 			this->d->lodAdmissionCursor,
-			this->d->lodInteractionStartCertificate.
-			    stableBudget()));
+			this->d->lodInteractionSession.
+			    startStableBudget()));
 	    if (restore.restoredExactView)
 		this->d->commitAdmissionPlan(
 		    BObolLodAdmissionPlanner::raiseCapacityBudget(
 			this->d->lodAdmissionEvidence,
 			this->d->lodAdmissionCursor,
 			restore.provenRenderCostCapacity));
-	    this->d->lodInteractionStartCertificate.reset();
-	    this->d->lodDiscretePopulationTrialPermit.revoke();
+	    this->d->lodInteractionSession.resetStart();
+	    this->d->lodFrameBudget.revokeDiscreteTrial();
 	    /* A motion ceiling also applies to native progressive wire stored in
 	     * the standing CAD assembly.  It has no view-state mesh payload and
 	     * therefore no occurrence pass capable of completing the mesh
@@ -1007,7 +998,7 @@ BObolViewController::advanceProgressiveWork(
 	 this->d->lodPresentationPolicy.handoffPending() ||
 	 this->d->lodPresentationTransaction.barrierPending() ||
 	 this->d->lodPresentationTransaction.publicationPending() ||
-	 this->d->lodPointAdmissionFrame.pending() ||
+	 this->d->lodPublicationScheduler.pointAdmissionFramePending() ||
 	 this->d->lodPointQualityPhase.pending() ||
 	 this->d->lodAvailabilityLedger.residentGrowthPending() ||
 	 this->d->lodAdmissionEvidence.headroom().retryPending());
@@ -1111,7 +1102,7 @@ BObolViewController::advanceProgressiveWork(
 	publicationGenerationWork.hasResultWork();
     const bool publicationSubmissionPaused =
 	BObolLodAdmissionPlanner::presentationPausesSubmission(
-	    this->d->lodPointAdmissionFrame.pending(),
+	    this->d->lodPublicationScheduler.pointAdmissionFramePending(),
 	    this->d->lodPointQualityPhase.presentationPending(),
 	    this->d->lodAdmissionEvidence.capacity().capacityAllocationPending(),
 	    this->d->lodAdmissionEvidence.capacity().presentationFramePending(),
@@ -1154,7 +1145,7 @@ BObolViewController::advanceProgressiveWork(
 	    this->d->lodPresentationTransaction.barrierPending() ||
 	    this->d->lodAdmissionEvidence.capacity().presentationFramePending() ||
 	    this->d->lodPresentationPolicy.handoffPresentationPending() ||
-	    this->d->lodPointAdmissionFrame.pending() ||
+	    this->d->lodPublicationScheduler.pointAdmissionFramePending() ||
 	    this->d->lodPointQualityPhase.presentationPending() ||
 	    this->d->lodAdmissionEvidence.headroom().retryPending();
 	/* A partial result installs its presentation barrier as soon as its
@@ -1179,7 +1170,7 @@ BObolViewController::advanceProgressiveWork(
 	producerInputs.submissionPending =
 	    this->d->lodSubmissionPass.active() != FALSE;
 	producerInputs.discoveryCalibrationPending =
-	    this->d->lodPointAdmissionFrame.pending();
+	    this->d->lodPublicationScheduler.pointAdmissionFramePending();
 	producerInputs.stableCalibrationPending =
 	    this->d->lodPointQualityPhase.presentationPending();
 	producerInputs.capacityAllocationPending =
@@ -1251,33 +1242,24 @@ BObolViewController::markProgressiveWorkPending(void)
      * records the pending producer edge.  Keeping this path tail-only after
      * notifyFrameRequest() also lets endpoint teardown safely release an
      * owned controller as soon as its in-flight callback has returned. */
-    this->d->lodControlPendingExternalEvent.store(
-	BOBOL_LOD_CONTROL_TRANSITION_PRODUCER_PROGRESS,
-	std::memory_order_release);
     this->publishProgressiveWorkPending();
 }
 
 void
 BObolViewController::notifyProgressiveSourceInputsChanged(void)
 {
-    /* The application has already committed its source journal before it can
-     * notify the controller.  Publish the corresponding admission revision
-     * before opening the trace scope, and label that pre-entry state delta as
-     * the external event.  This makes journal mutation + revision one semantic
-     * edge to observers instead of exposing a transient nonterminal state in
-     * the preceding revision. */
-    this->d->lodControlPendingExternalEvent.store(
-	BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT,
-	std::memory_order_release);
     /* Scene edits still change retained presentation and error outcomes with
-     * automatic LoD disabled.  Trace their publication without admitting
-     * automatic planning work. */
+     * automatic LoD disabled.  Only admit automatic planning work when
+     * automatic LoD control is enabled. */
     const SbBool changed = this->automaticLodControlEnabled() &&
 	this->publishPendingLodSourceRevision();
-    BObolLodControlTransitionScope controlTransition(
-	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
+    if (this->d->lodTelemetry)
+	this->d->lodTelemetry->recordInventorySnapshot(*this);
     if (!changed)
 	return;
+    this->d->lodPresentationTransaction.noteApplied(1, bu_gettime(),
+	this->d->lodViewRevision.value(),
+	this->d->lodPolicyRevision.value());
     this->publishProgressiveWorkPending();
 }
 
@@ -1318,7 +1300,6 @@ BObolViewController::publishProgressiveWorkPending(SbBool notifyEndpoint)
 void
 BObolViewController::clearProgressiveWorkPending(void)
 {
-    BObolLodControlTransitionScope controlTransition(this);
     std::lock_guard<std::mutex> lock(this->d->renderRequestMutex);
     if (!this->d->progressiveWorkPending)
 	return;
@@ -1326,10 +1307,59 @@ BObolViewController::clearProgressiveWorkPending(void)
     bobol_identity_advance(this->d->hostWorkRevision);
 }
 
+bool
+BObolViewController::computePendingPumpWork(void) const
+{
+    const BObolLodGenerationWorkStatus generationWork =
+	this->d->lodService ?
+	    this->d->lodService->generationWorkStatus(
+		this->d->lodActiveGeneration) :
+	    BObolLodGenerationWorkStatus();
+    const bool servicePending = !generationWork.isIdle();
+    const bool renderPending =
+	this->getHostWorkSnapshot().renderPending();
+    const std::vector<SoBRLDatabaseSource *> roots =
+	controller_render_database_source_roots(this);
+    const bool sourceInputsPending =
+	this->automaticLodControlEnabled() &&
+	controller_lod_source_inputs_unsubmitted(
+	    roots,
+	    this->d->lodSourceEvidence.submitted());
+    const bool compactInventoryPending =
+	controller_lod_compact_inventory_incomplete(roots);
+    const uint64_t residentAdmissionRevision = this->d->lodService ?
+	this->d->lodService->residentMeshAdmissionRevision() : 0;
+    const BObolViewLodState *viewState = this->d->viewAttachment ?
+	this->d->viewAttachment->getViewLodState() : NULL;
+    /* Capacity availability is a level-triggered producer input.  A worker
+     * may reclaim an obsolete asset while progressiveWorkPending is already
+     * true; its callback then needs no second host wake.  Include both the
+     * unobserved epoch and an already-adopted stale denial in the final
+     * clear-and-recheck so that edge cannot be erased at the end of the
+     * current owner-thread pump. */
+    const bool residentAdmissionPending =
+	this->automaticLodControlEnabled() && this->d->lodService &&
+	(residentAdmissionRevision !=
+	     this->d->lodResidentAdmissionRevision.load(
+		 std::memory_order_acquire) ||
+	 (viewState &&
+	  residentAdmissionRevision !=
+	      this->d->lodResidentAdmissionRetryRevision &&
+	  viewState->hasRetriableMemoryLimitedPayload(
+	      residentAdmissionRevision)));
+    const bool controllerPending = this->d->lodControllerPumpPending(
+	renderPending, generationWork.queuedResults != 0,
+	viewState && viewState->hasCadPresentationAssemblies());
+    const size_t providerPending =
+	this->d->lodAvailabilityLedger.providerPendingCount();
+    return controllerPending || providerPending > 0 ||
+	compactInventoryPending || servicePending || sourceInputsPending ||
+	residentAdmissionPending;
+}
+
 void
 BObolViewController::synchronizeProgressiveWorkPending(void)
 {
-    BObolLodControlTransitionScope controlTransition(this);
 
     /* A cumulative suffix may become active behind the exact frame's
      * renderer ceiling after the preceding planning pass has already retired.
@@ -1360,56 +1390,12 @@ BObolViewController::synchronizeProgressiveWorkPending(void)
 	this->d->lodStaticQualityTrial.rendererCeilingReplayRequired(
 	    presentationQualityPending, hostWork.renderPending(),
 	    hostWork.frameClaimed(),
-	    this->d->lodInterruptedPresentationReplay.pending()))
+	    this->d->lodPublicationScheduler.interruptedReplayPending()))
 	this->requestLodCapacityRender(
 	    "lod-static-overscan-resident-growth");
 
-    const auto workPending = [this]() {
-	const BObolLodGenerationWorkStatus generationWork =
-	    this->d->lodService ?
-		this->d->lodService->generationWorkStatus(
-		    this->d->lodActiveGeneration) :
-		BObolLodGenerationWorkStatus();
-	const bool servicePending = !generationWork.isIdle();
-	const bool renderPending =
-	    this->getHostWorkSnapshot().renderPending();
-	const bool sourceInputsPending =
-	    this->automaticLodControlEnabled() &&
-	    controller_lod_source_inputs_unsubmitted(
-		controller_render_database_source_roots(this),
-		this->d->lodSourceEvidence.submitted());
-	const uint64_t residentAdmissionRevision = this->d->lodService ?
-	    this->d->lodService->residentMeshAdmissionRevision() : 0;
-	const BObolViewLodState *viewState = this->d->viewAttachment ?
-	    this->d->viewAttachment->getViewLodState() : NULL;
-	/* Capacity availability is a level-triggered producer input.  A worker
-	 * may reclaim an obsolete asset while progressiveWorkPending is already
-	 * true; its callback then needs no second host wake.  Include both the
-	 * unobserved epoch and an already-adopted stale denial in the final
-	 * clear-and-recheck so that edge cannot be erased at the end of the
-	 * current owner-thread pump. */
-	const bool residentAdmissionPending =
-	    this->automaticLodControlEnabled() && this->d->lodService &&
-	    (residentAdmissionRevision !=
-		 this->d->lodResidentAdmissionRevision.load(
-		     std::memory_order_acquire) ||
-	     (viewState &&
-	      residentAdmissionRevision !=
-		  this->d->lodResidentAdmissionRetryRevision &&
-	      viewState->hasRetriableMemoryLimitedPayload(
-		  residentAdmissionRevision)));
-	const bool controllerPending = this->d->lodControllerPumpPending(
-	    renderPending, generationWork.queuedResults != 0,
-	    viewState && viewState->hasCadPresentationAssemblies());
-	const size_t providerPending =
-	    this->d->lodAvailabilityLedger.providerPendingCount();
-	const bool pending = controllerPending || providerPending > 0 ||
-	    servicePending || sourceInputsPending || residentAdmissionPending;
-	return pending;
-    };
-
-    if (workPending()) {
-	this->markProgressiveWorkPending();
+    if (this->computePendingPumpWork()) {
+	this->publishProgressiveWorkPending();
 	return;
     }
 
@@ -1432,7 +1418,7 @@ BObolViewController::synchronizeProgressiveWorkPending(void)
 	presentationState->cadMeshPresentationsReady() &&
 	presentationState->lastCadPresentedPrimitiveCount(
 	    presentedPrimitives) && presentedPrimitives > 0;
-    if (BObolLodExactPresentationFrame::payloadRepairRequired(
+    if (BObolLodPublicationScheduler::payloadRepairRequired(
 	    this->automaticLodControlEnabled() != FALSE,
 	    presentationState &&
 		presentationState->hasCadPresentationAssemblies(),
@@ -1475,7 +1461,7 @@ BObolViewController::synchronizeProgressiveWorkPending(void)
 	    return;
 	}
     }
-    if (BObolLodExactPresentationFrame::recoveryRequired(
+    if (BObolLodPublicationScheduler::exactRecoveryRequired(
 	    this->automaticLodControlEnabled() != FALSE,
 	    presentationState &&
 		presentationState->hasCadPresentationAssemblies(),
@@ -1494,8 +1480,8 @@ BObolViewController::synchronizeProgressiveWorkPending(void)
      * the level first and then recheck all producer and presentation debt so
      * a concurrent result-ready edge cannot be lost. */
     this->clearProgressiveWorkPending();
-    if (workPending())
-	this->markProgressiveWorkPending();
+    if (this->computePendingPumpWork())
+	this->publishProgressiveWorkPending();
 }
 
 SbBool

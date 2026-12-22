@@ -182,43 +182,6 @@ ged_draw_obol_database_source_count(
 }
 
 extern "C" int
-ged_draw_obol_database_source_paths_foreach(
-    struct ged *gedp,
-    int skip_overlay_groups,
-    ged_draw_obol_database_source_path_cb cb,
-    void *userdata)
-{
-    if (!gedp || !cb)
-	return -1;
-
-    BObolSceneController *scene = ged_draw_obol_scene_controller(gedp);
-    if (!scene)
-	return -1;
-
-    const int source_count = scene->getDatabaseSourceCount();
-    if (source_count <= 0)
-	return 1;
-
-    for (int i = 0; i < source_count; i++) {
-	BObolDatabaseSourceSummary summary;
-	if (!scene->getDatabaseSourceSummary(i, summary) || !summary.valid)
-	    continue;
-
-	if (skip_overlay_groups &&
-	    ged_obol_group_path_is_overlay(scene,
-					   summary.parentGroupPath.getString()))
-	    continue;
-
-	const char *source_path = summary.path.getString();
-	if (source_path && source_path[0] && !(*cb)(gedp, source_path,
-		userdata))
-	    return 0;
-    }
-
-    return 1;
-}
-
-extern "C" int
 ged_draw_obol_database_source_records_foreach(
     struct ged *gedp,
     int skip_overlay_groups,
@@ -503,92 +466,6 @@ ged_draw_obol_shape_paths_foreach(
 }
 
 extern "C" int
-ged_draw_obol_group_database_source_paths_foreach(
-    struct ged *gedp,
-    const char *group_path,
-    ged_draw_obol_database_source_path_cb cb,
-    void *userdata)
-{
-    if (!gedp || !group_path || !group_path[0] || !cb)
-	return -1;
-
-    BObolSceneController *scene = ged_draw_obol_scene_controller(gedp);
-    if (!scene)
-	return -1;
-
-    const std::string target_group =
-	ged_obol_group_path_from_record_path(group_path);
-    if (target_group.empty())
-	return -1;
-
-    const int source_count = scene->getDatabaseSourceCount();
-    for (int i = 0; i < source_count; i++) {
-	BObolDatabaseSourceSummary summary;
-	if (!scene->getDatabaseSourceSummary(i, summary) || !summary.valid)
-	    continue;
-
-	const std::string owner_group_path =
-	    ged_obol_database_source_owner_group_path_from_summary(summary);
-	if (!ged_obol_path_equal(owner_group_path.c_str(),
-				 target_group.c_str()) &&
-	    !ged_obol_path_has_prefix(owner_group_path.c_str(),
-				      target_group.c_str()))
-	    continue;
-
-	const char *source_path = summary.path.getString();
-	if (source_path && source_path[0] && !(*cb)(gedp, source_path,
-		userdata))
-	    return 0;
-    }
-
-    return 1;
-}
-
-extern "C" int
-ged_draw_obol_group_database_source_records_foreach(
-    struct ged *gedp,
-    const char *group_path,
-    ged_draw_obol_database_source_record_cb cb,
-    void *userdata)
-{
-    if (!gedp || !group_path || !group_path[0] || !cb)
-	return -1;
-
-    BObolSceneController *scene = ged_draw_obol_scene_controller(gedp);
-    if (!scene)
-	return -1;
-
-    const std::string target_group =
-	ged_obol_group_path_from_record_path(group_path);
-    if (target_group.empty())
-	return -1;
-
-    const int source_count = scene->getDatabaseSourceCount();
-    for (int i = 0; i < source_count; i++) {
-	BObolDatabaseSourceSummary summary;
-	if (!scene->getDatabaseSourceSummary(i, summary) || !summary.valid)
-	    continue;
-
-	const std::string owner_group_path =
-	    ged_obol_database_source_owner_group_path_from_summary(summary);
-	if (!ged_obol_path_equal(owner_group_path.c_str(),
-				 target_group.c_str()) &&
-	    !ged_obol_path_has_prefix(owner_group_path.c_str(),
-				      target_group.c_str()))
-	    continue;
-
-	struct ged_draw_obol_database_source_record record;
-	if (!ged_obol_database_source_record_from_summary(&record, summary))
-	    continue;
-	if (record.database_path && record.database_path[0] &&
-	    !(*cb)(gedp, &record, userdata))
-	    return 0;
-    }
-
-    return 1;
-}
-
-extern "C" int
 ged_draw_obol_database_source_owner_group_path_for_path(
     struct ged *gedp,
     const char *path,
@@ -612,182 +489,6 @@ ged_draw_obol_database_source_owner_group_path_for_path(
 
     bu_vls_strcpy(out, owner_group_path.c_str());
     return 1;
-}
-
-extern "C" int
-ged_draw_obol_database_source_remove_for_path(
-    struct ged *gedp,
-    const char *path)
-{
-    if (!gedp || !path || !path[0])
-	return 0;
-
-    BObolSceneController *scene = ged_draw_obol_scene_controller(gedp);
-    if (!scene)
-	return 0;
-
-    std::vector<std::string> paths;
-    ged_obol_append_unique_path(paths, path);
-    return ged_obol_remove_paths(paths, NULL, scene);
-}
-
-extern "C" int
-ged_draw_obol_database_sources_remove_for_path_prefix(
-    struct ged *gedp,
-    const char *path_prefix)
-{
-    if (!gedp || !path_prefix || !path_prefix[0])
-	return 0;
-
-    BObolSceneController *scene = ged_draw_obol_scene_controller(gedp);
-    if (!scene)
-	return 0;
-
-    std::vector<std::string> paths;
-    const int source_count = scene->getDatabaseSourceCount();
-    for (int i = 0; i < source_count; i++) {
-	SoBRLDatabaseSource *source = scene->getDatabaseSource(i);
-	if (!source)
-	    continue;
-	const char *source_path = source->path.getValue().getString();
-	if (ged_obol_path_has_prefix(source_path, path_prefix))
-	    ged_obol_append_unique_path(paths, source_path);
-    }
-    return ged_obol_remove_paths(paths, NULL, scene);
-}
-
-extern "C" int
-ged_draw_obol_database_sources_remove_for_path_prefix_in_scope(
-    struct ged *gedp,
-    const char *path_prefix,
-    struct ged_view_context *view_ctx)
-{
-    return ged_draw_obol_database_sources_remove_for_path_prefix_in_scope_mode(
-	       gedp, path_prefix, view_ctx, -1);
-}
-
-extern "C" int
-ged_draw_obol_database_sources_remove_for_path_prefix_in_scope_mode(
-    struct ged *gedp,
-    const char *path_prefix,
-    struct ged_view_context *view_ctx,
-    int mode)
-{
-    if (!gedp || !path_prefix || !path_prefix[0])
-	return 0;
-
-    BObolSceneController *scene = ged_draw_obol_scene_controller(gedp);
-    if (!scene)
-	return 0;
-
-    std::vector<std::string> instance_keys;
-    const int source_count = scene->getDatabaseSourceCount();
-    for (int i = 0; i < source_count; i++) {
-	BObolDatabaseSourceSummary summary;
-	if (!scene->getDatabaseSourceSummary(i, summary) ||
-	    !summary.valid ||
-	    !ged_obol_database_source_instance_in_scope(summary, view_ctx) ||
-	    !ged_obol_database_source_summary_matches_mode(summary, mode))
-	    continue;
-	const char *source_path = summary.path.getString();
-	if (ged_obol_path_has_prefix(source_path, path_prefix))
-	    ged_obol_append_database_source_instance_key(instance_keys,
-		    summary);
-    }
-    return ged_obol_remove_instance_keys(instance_keys, scene);
-}
-
-extern "C" int
-ged_draw_obol_active_database_sources_remove_for_path_prefix(
-    struct ged *gedp,
-    const char *path_prefix)
-{
-    return ged_draw_obol_active_database_sources_remove_for_path_prefix_mode(
-	       gedp, path_prefix, -1);
-}
-
-extern "C" int
-ged_draw_obol_active_database_sources_remove_for_path_prefix_mode(
-    struct ged *gedp,
-    const char *path_prefix,
-    int mode)
-{
-    if (!gedp || !path_prefix || !path_prefix[0])
-	return 0;
-
-    BObolSceneController *scene = ged_draw_obol_scene_controller(gedp);
-    if (!scene)
-	return 0;
-
-    std::vector<std::string> instance_keys;
-    const int source_count = scene->getDatabaseSourceCount();
-    for (int i = 0; i < source_count; i++) {
-	BObolDatabaseSourceSummary summary;
-	if (!scene->getDatabaseSourceSummary(i, summary) ||
-	    !summary.valid ||
-	    !ged_obol_database_source_summary_matches_mode(summary, mode))
-	    continue;
-	const char *source_path = summary.path.getString();
-	if (ged_obol_path_has_prefix(source_path, path_prefix))
-	    ged_obol_append_database_source_instance_key(instance_keys,
-		    summary);
-    }
-    return ged_obol_remove_instance_keys(instance_keys, scene);
-}
-
-extern "C" int
-ged_draw_obol_database_sources_remove_for_component_name(
-    struct ged *gedp,
-    const char *name,
-    int nonroot_only,
-    int mode)
-{
-    if (!gedp || !name || !name[0])
-	return 0;
-
-    BObolSceneController *scene = ged_draw_obol_scene_controller(gedp);
-    if (!scene)
-	return 0;
-
-    std::vector<std::string> targets;
-    ged_obol_append_unique_path(targets, name);
-
-    std::vector<std::string> paths;
-    const int source_count = scene->getDatabaseSourceCount();
-    for (int i = 0; i < source_count; i++) {
-	BObolDatabaseSourceSummary summary;
-	if (!scene->getDatabaseSourceSummary(i, summary) || !summary.valid)
-	    continue;
-	if (!ged_obol_database_source_summary_matches_mode(summary, mode))
-	    continue;
-	for (const std::string &target : targets) {
-	    if (ged_obol_path_has_component_name(summary.path.getString(),
-						 target.c_str(), nonroot_only ? 1 : 0)) {
-		ged_obol_append_unique_path(paths, summary.path.getString());
-		break;
-	    }
-	}
-    }
-
-    return ged_obol_remove_paths(paths, NULL, scene, mode);
-}
-
-extern "C" int
-ged_draw_obol_database_sources_clear(struct ged *gedp)
-{
-    if (!gedp)
-	return 0;
-
-    BObolSceneController *scene = ged_draw_obol_scene_controller(gedp);
-    if (!scene)
-	return 0;
-
-    int changed = (scene->clearDatabaseSources() > 0) ? 1 : 0;
-    if (ged_obol_prune_empty_groups(scene))
-	changed = 1;
-    if (changed)
-	scene->realizePending();
-    return changed;
 }
 
 extern "C" int
@@ -840,16 +541,6 @@ ged_obol_scene_clear_controller(BObolSceneController *scene)
     if (changed)
 	scene->realizePending();
     return changed;
-}
-
-extern "C" int
-ged_draw_obol_scene_clear(struct ged *gedp)
-{
-    if (!gedp)
-	return 0;
-
-    return ged_obol_scene_clear_controller(
-	       ged_draw_obol_scene_controller(gedp));
 }
 
 extern "C" int
@@ -914,50 +605,6 @@ ged_draw_obol_groups_remove_for_component_name(
 }
 
 extern "C" int
-ged_draw_obol_group_remove_for_path(
-    struct ged *gedp,
-    const char *path)
-{
-    if (!gedp || !path || !path[0])
-	return 0;
-
-    BObolSceneController *scene = ged_draw_obol_scene_controller(gedp);
-    if (!scene)
-	return 0;
-
-    const std::string group_path = ged_obol_group_path_from_record_path(path);
-    if (group_path.empty())
-	return 0;
-
-    const int removed = scene->removeGroup(group_path.c_str());
-    if (removed > 0)
-	scene->realizePending();
-    return removed > 0 ? 1 : 0;
-}
-
-extern "C" int
-ged_draw_obol_group_clear_for_path(
-    struct ged *gedp,
-    const char *path)
-{
-    if (!gedp || !path || !path[0])
-	return 0;
-
-    BObolSceneController *scene = ged_draw_obol_scene_controller(gedp);
-    if (!scene)
-	return 0;
-
-    const std::string group_path = ged_obol_group_path_from_record_path(path);
-    if (group_path.empty())
-	return 0;
-
-    const int cleared = scene->clearGroup(group_path.c_str());
-    if (cleared > 0)
-	scene->realizePending();
-    return cleared > 0 ? 1 : 0;
-}
-
-extern "C" int
 ged_draw_obol_group_rename_for_path(
     struct ged *gedp,
     const char *path,
@@ -1012,34 +659,6 @@ ged_draw_obol_group_rename_for_path(
 					    intent_path.c_str(), group_draw_mode, fallback_draw_mode, overlay,
 					    revalidation_revision);
     return changed >= 0 ? 1 : 0;
-}
-
-extern "C" int
-ged_draw_group_erase_subpath_for_path(
-    struct ged *gedp,
-    const char *parent_path,
-    const char *subpath)
-{
-    if (!gedp || !parent_path || !parent_path[0] ||
-	!subpath || !subpath[0])
-	return 0;
-
-    BObolSceneController *scene = ged_draw_obol_scene_controller(gedp);
-    if (!scene)
-	return 0;
-
-    const std::string group_path =
-	ged_obol_group_path_from_record_path(parent_path);
-    const std::string relative_path =
-	ged_obol_group_path_from_record_path(subpath);
-    if (group_path.empty() || relative_path.empty())
-	return 0;
-
-    const int erased = scene->eraseGroupSubpath(group_path.c_str(),
-		       relative_path.c_str());
-    if (erased > 0)
-	scene->realizePending();
-    return erased > 0 ? 1 : 0;
 }
 
 
@@ -1474,44 +1093,6 @@ ged_bobol_database_source_update_display_for_path(
 	material_revision);
 }
 
-extern "C" int
-ged_draw_obol_database_source_set_selected_for_instance_key(
-    struct ged *gedp,
-    const char *instance_key,
-    int selected)
-{
-    BObolSceneController *scene = ged_draw_obol_scene_controller(gedp);
-    if (!scene || !instance_key || !instance_key[0])
-	return 0;
-
-    SoBRLDatabaseSource *source =
-	scene->findDatabaseSourceInstance(instance_key);
-    if (!source)
-	return 0;
-
-    BObolDatabaseSourceSummary summary;
-    if (!source->getSummary(summary) || !summary.valid)
-	return 0;
-
-    const int changed = scene->setDatabaseSourceInstanceState(
-			    instance_key,
-			    FALSE,
-			    summary.sourceRevision,
-			    summary.inputsRevision,
-			    summary.visible,
-			    selected ? TRUE : FALSE,
-			    summary.highlighted,
-			    summary.lineStyle,
-			    summary.lineWidth,
-			    summary.transparency,
-			    summary.colorOverride,
-			    summary.color,
-			    summary.materialColorValid,
-			    summary.materialColor,
-			    summary.materialRevision);
-    return changed > 0 ? 1 : 0;
-}
-
 static int
 ged_obol_request_exact_selection_presentation(
     struct ged_view_context *UNUSED(view_ctx),
@@ -1545,69 +1126,6 @@ ged_obol_path_in_selected_set(const char *candidate,
 	    return true;
     }
     return false;
-}
-
-extern "C" int
-ged_draw_obol_database_sources_sync_selected_paths(
-    struct ged *gedp,
-    const char *const *paths,
-    size_t path_count)
-{
-    if (!gedp || !gedp->i || !gedp->i->ged_gdp)
-	return 0;
-
-    const ged_obol_database_source_owners owners =
-	ged_obol_attached_database_source_owners(gedp);
-    int applied = 0;
-    std::vector<SbString> compact_selected_paths;
-    compact_selected_paths.reserve(path_count);
-    for (size_t i = 0; i < path_count; i++) {
-	if (paths[i] && paths[i][0])
-	    compact_selected_paths.push_back(SbString(paths[i]));
-    }
-    for (const auto &entry : owners) {
-	SoBRLDatabaseSource *source = static_cast<SoBRLDatabaseSource *>(
-	    entry.second.source.get());
-	BObolSceneController *owner = entry.second.scene;
-	BObolDatabaseSourceSummary sourceSummary;
-	if (!source || !source->getSummary(sourceSummary) ||
-	    !sourceSummary.valid)
-	    continue;
-	/* Retain the selection rule before deferred compact geometry arrives.
-	 * Index installation and streamed additions will then apply it directly,
-	 * rather than performing a delayed full-scene catch-up during the next
-	 * unrelated draw or erase operation. */
-	const char *instanceKey = sourceSummary.instanceKey.getString();
-	const SbBool hasCompactInstances =
-	    source->getCompactInstanceCount() > 0;
-	const int compactChanged =
-	    owner->syncDatabaseSourceInstanceCompactSelectedPaths(
-		instanceKey, compact_selected_paths);
-	if (compactChanged > 0)
-	    applied += compactChanged;
-
-	/* Compact occurrences own their individual selection presentation.  Once
-	 * they exist, also selecting their aggregate source styles the retired
-	 * overview/root proxy a second time and can make a white box reappear over
-	 * an otherwise correct selected model. */
-	const SbBool sourceSelected = hasCompactInstances ?
-	    FALSE : (ged_obol_path_in_selected_set(
-		sourceSummary.path.getString(), paths, path_count) ? TRUE : FALSE);
-	if (sourceSummary.selected == sourceSelected)
-	    continue;
-	const int changed = owner->setDatabaseSourceInstanceState(instanceKey,
-	    FALSE,
-	    sourceSummary.sourceRevision, sourceSummary.inputsRevision,
-	    sourceSummary.visible, sourceSelected, sourceSummary.highlighted,
-	    sourceSummary.lineStyle, sourceSummary.lineWidth,
-	    sourceSummary.transparency, sourceSummary.colorOverride,
-	    sourceSummary.color, sourceSummary.materialColorValid,
-	    sourceSummary.materialColor, sourceSummary.materialRevision);
-	if (changed > 0)
-	    applied++;
-    }
-    ged_obol_selection_presentation_request(gedp, applied);
-    return applied;
 }
 
 struct ged_obol_selection_scene_collect_ctx {
@@ -1904,53 +1422,6 @@ ged_draw_obol_shape_update_display_for_path(
     }
 
     return 0;
-}
-
-extern "C" int
-ged_draw_obol_database_source_update_appearance_for_path(
-    struct ged *gedp,
-    const char *path,
-    int line_width_valid,
-    int line_width,
-    int transparency_valid,
-    fastf_t transparency,
-    int color_override_valid,
-    int color_override,
-    int color_valid,
-    const unsigned char color[3])
-{
-    if (color_valid && !color)
-	return 0;
-
-    BObolSceneController *scene = ged_draw_obol_scene_controller(gedp);
-    if (!scene)
-	return 0;
-
-    BObolDatabaseSourceDisplayPatch patch;
-    patch.lineWidthValid = line_width_valid ? TRUE : FALSE;
-    patch.lineWidth = line_width;
-    patch.transparencyValid = transparency_valid ? TRUE : FALSE;
-    patch.transparency = static_cast<float>(transparency);
-    patch.colorOverrideValid = color_override_valid ? TRUE : FALSE;
-    patch.colorOverride = color_override ? TRUE : FALSE;
-    patch.colorValid = color_valid ? TRUE : FALSE;
-    if (color_valid)
-	patch.color = ged_obol_color_from_rgb(color);
-
-    std::vector<std::string> instance_keys =
-	ged_obol_database_source_instance_keys_for_path(gedp, path, -1, 0);
-    if (instance_keys.empty())
-	return 0;
-
-    int applied = 0;
-    for (const std::string &source_instance_key : instance_keys) {
-	int changed = scene->setDatabaseSourceInstanceDisplayPatch(
-			  source_instance_key.c_str(), patch);
-	if (changed < 0)
-	    return 0;
-	applied = 1;
-    }
-    return applied;
 }
 
 extern "C" int

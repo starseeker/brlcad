@@ -880,6 +880,7 @@ struct BOBOL_EXPORT BObolCompactOccurrenceStream {
      * lifetime of this stream and counts resolved producer items whether they
      * produce LoD-backed or terminal geometry. */
     void setPreparationWorkCount(size_t count);
+    void addPreparationWorkCount(size_t delta);
     void notePreparationWorkCompleted(void);
     /** Close a producer whose finite preparation work was completed before
      * its denominator became known.  This is the post-walk counterpart to
@@ -1247,12 +1248,14 @@ public:
      * field sensors disabled.  After launch it is worker-exclusive until the
      * realization job publishes a terminal state. */
     SoBRLDatabaseSource *createDetachedRealizationTemplate(void) const;
-    /* Populate a detached template on a realization worker.  File-backed
-     * inputs use an independent read handle and therefore require the caller
-     * to reject the complete stream when its captured source revision is no
-     * longer current; non-reopenable inputs use an immutable closure
-     * snapshot.  The caller owns the returned database and any nonempty
-     * temporary snapshot path. */
+    /* Capture an immutable database closure for a detached realization job.
+     * Call on the database owner thread before worker submission.  The caller
+     * owns the returned database and any nonempty temporary snapshot path. */
+    struct db_i *createDetachedRealizationSnapshot(
+	SbString *snapshotPathOut = NULL) const;
+    /* Bind an independently owned immutable database closure to a detached
+     * template on a realization worker.  On success databaseOut receives the
+     * same handle; the caller must transfer ownership rather than close it. */
     SbBool initializeDetachedRealizationDatabase(
 	struct db_i *sourceDatabase,
 	struct db_i **databaseOut,
@@ -1530,6 +1533,9 @@ public:
      * that progress accessor clamps an uncertified expected count upward to
      * the currently published prefix. */
     SbBool hasCompleteCompactInstancePopulation(void) const;
+    /** Return TRUE while the compact registry still holds an uncertified
+     * synthetic overview placeholder awaiting deferred leaf streaming. */
+    SbBool hasCompactOverviewPlaceholder(void) const;
     SbBool getCompactSourceProfile(BObolCompactSourceProfile &profile) const;
     /** Resolve a stable compact occurrence identity to its source-local entry
      * index in expected O(1) time.  Used by retained view work frontiers; it

@@ -616,7 +616,12 @@ private:
 
     static constexpr float narrowBracketRatio(void)
     {
-	return 1.08f;
+	return 1.15f;
+    }
+
+    static constexpr unsigned int maxCalibrationSteps(void)
+    {
+	return 8;
     }
 
     static bool atMaximumPixelThreshold(float threshold)
@@ -821,6 +826,7 @@ public:
 	this->unsafeThreshold = 0.0f;
 	this->safeThreshold = 0.0f;
 	this->settledThreshold = 0.0f;
+	this->calibrationSteps = 0;
     }
 
 private:
@@ -932,6 +938,8 @@ private:
 	decision.threshold = next;
 	decision.changed = std::fabs(next - current) > 0.01f;
 	decision.continueRelaxation = decision.changed && next > 1.01f;
+	if (decision.changed)
+	    ++this->calibrationSteps;
 	this->settledThreshold = decision.changed ? 0.0f : current;
 	return decision;
     }
@@ -1032,7 +1040,8 @@ private:
 	 * should be tried.  The remembered safe/unsafe bracket still makes the
 	 * search bounded and prevents threshold chatter near the deadline. */
 	if (current <= 1.01f ||
-	    static_cast<long double>(renderNanoseconds) >= target * 0.80L) {
+	    static_cast<long double>(renderNanoseconds) >= target * 0.80L ||
+	    this->calibrationSteps >= maxCalibrationSteps()) {
 	    this->settledThreshold = current;
 	    return decision;
 	}
@@ -1040,7 +1049,7 @@ private:
 	float next = current;
 	if (this->unsafeThreshold > 0.0f &&
 	    this->safeThreshold > this->unsafeThreshold) {
-	    /* Once the bracket is within eight percent, retaining the proven
+	    /* Once the bracket is within fifteen percent, retaining the proven
 	     * safe side avoids visible threshold chatter for negligible quality. */
 	    if (this->safeThreshold / this->unsafeThreshold <=
 		    narrowBracketRatio()) {
@@ -1054,7 +1063,7 @@ private:
 	    const long double ratio = std::sqrt(
 		static_cast<long double>(renderNanoseconds) /
 		(target * 0.80L));
-	    const long double factor = std::max<long double>(0.75L,
+	    const long double factor = std::max<long double>(0.50L,
 		std::min<long double>(1.0L, ratio));
 	    next = static_cast<float>(std::max<long double>(1.0L,
 		static_cast<long double>(current) * factor));
@@ -1064,6 +1073,8 @@ private:
 	decision.threshold = next;
 	decision.changed = std::fabs(next - current) > 0.01f;
 	decision.continueRelaxation = decision.changed && next > 1.01f;
+	if (decision.changed)
+	    ++this->calibrationSteps;
 	this->settledThreshold = decision.changed ? 0.0f : current;
 	return decision;
     }
@@ -1141,6 +1152,7 @@ private:
      * the safe/unsafe bracket prevents source batching or cache warmth from
      * deciding whether the final relaxation sample happens to be requested. */
     float settledThreshold = 0.0f;
+    unsigned int calibrationSteps = 0;
 };
 
 /* Point aggregation serves two different presentation contracts.  The

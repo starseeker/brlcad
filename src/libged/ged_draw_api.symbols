@@ -77,7 +77,7 @@ ged_scene_default_draw_mode_set
 ged_scene_delta_affects_all
 ged_scene_delta_diagnostic
 ged_scene_delta_group_count
-ged_scene_delta_is_presentation_only
+ged_scene_delta_refresh_kind
 ged_scene_delta_kind
 ged_scene_delta_path_at
 ged_scene_delta_path_count

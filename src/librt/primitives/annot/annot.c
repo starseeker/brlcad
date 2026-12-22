@@ -2215,16 +2215,17 @@ rt_annot_tess(struct nmgregion **r, struct model *m,
 
 
 C_DECL int
-rt_annot_plot_with_styles(struct bu_list *vhead, struct rt_db_internal *ip,
+rt_annot_plot_with_styles_vlfree(struct bu_list *vhead,
+	struct bu_list *vlfree, struct rt_db_internal *ip,
 	const struct bg_tess_tol *ttol,
 	rt_annot_plot_range_callback callback, void *data)
 {
     struct rt_annot_internal *annot_ip;
     int ret;
     int myret=0;
-    struct bu_list *vlfree = &rt_vlfree;
 
     BU_CK_LIST_HEAD(vhead);
+    BU_CK_LIST_HEAD(vlfree);
     RT_CK_DB_INTERNAL(ip);
     annot_ip = (struct rt_annot_internal *)ip->idb_ptr;
     RT_ANNOT_CK_MAGIC(annot_ip);
@@ -2238,6 +2239,16 @@ rt_annot_plot_with_styles(struct bu_list *vhead, struct rt_db_internal *ip,
     }
 
     return myret;
+}
+
+
+C_DECL int
+rt_annot_plot_with_styles(struct bu_list *vhead, struct rt_db_internal *ip,
+	const struct bg_tess_tol *ttol,
+	rt_annot_plot_range_callback callback, void *data)
+{
+    return rt_annot_plot_with_styles_vlfree(vhead, &rt_vlfree, ip, ttol,
+	callback, data);
 }
 
 

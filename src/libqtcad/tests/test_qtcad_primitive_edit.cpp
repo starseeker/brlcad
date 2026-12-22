@@ -534,7 +534,7 @@ main(int argc, char **argv)
 	    !parameters->isEnabled() && !apply->isEnabled(),
 	    "command-originated ARB selection updates the custom widget state");
 	const char *moveEdge[] = {
-	    "edit", "-i", "arb8.s", "move_edge", "0", "2", "2", "2",
+	    "edit", "-i", "arb8.s", "move_edge", "0", "-0.25", "-0.25", "-0.25",
 	    nullptr
 	};
 	CHECK(ged_exec(gedp, 8, moveEdge) == BRLCAD_OK &&

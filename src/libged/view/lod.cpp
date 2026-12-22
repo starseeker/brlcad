@@ -549,8 +549,7 @@ _view_cmd_lod(void *bs, int argc, const char **argv)
 		host_work.frameClaimed() ? 1 : 0,
 		static_cast<unsigned int>(host_work.flags));
 	    bu_vls_printf(gedp->ged_result_str,
-		"control: facts=0x%x obligations=0x%x owner=%d violations=0x%x\n",
-		static_cast<unsigned int>(convergence.controlFactMask),
+		"control: obligations=0x%x owner=%d violations=0x%x\n",
 		static_cast<unsigned int>(convergence.controlObligationMask),
 		convergence.controlOwner,
 		static_cast<unsigned int>(convergence.controlViolationMask));

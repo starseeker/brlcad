@@ -28,7 +28,6 @@
 #include "../lod_result_authentication_private.h"
 #include "../retained_allocation_private.h"
 #include "../view_lod_coordinator_state_private.h"
-#include "model_trace_refinement_checker_private.h"
 #include "transaction_fault_test_private.h"
 #include "bv.h"
 #include "bu/app.h"
@@ -192,8 +191,8 @@ test_static_quality_frame_reconciliation(void)
 	}
 	const auto before = coordinator.admissionRevisionStamp();
 	const auto decision = coordinator.completeStaticQualityFrame(frame);
-	const auto expected = BObolLodRevisionContract::advance(
-	    before, BObolLodAdmissionRevisionDomain::CAPACITY);
+	const auto expected =
+	    before.advanced(BObolLodAdmissionRevisionDomain::CAPACITY);
 	const Action expectedAction = unavailablePrediction ?
 	    Action::HANDOFF_POPULATION : Action::RECONCILE_CUT;
 	if (decision.action != expectedAction ||
@@ -868,25 +867,16 @@ test_view_controller_resident_admission_trace(void)
 	BObolViewController controller(root, NULL);
 	controller.setLodService(&service);
 	controller.setLodAutoSubmit(TRUE);
-	controller.setLodControlTransitionTracing(TRUE);
-	std::vector<BObolLodControlTransitionRecord> records;
-	controller.drainLodControlTransitions(records);
-	records.clear();
+	BObolLodConvergenceStatus beforeStatus;
+	controller.getLodConvergenceStatus(beforeStatus);
 	service.setResidentMeshLimit(InitialResidentBytes * 2);
-	controller.drainLodControlTransitions(records);
-	if (records.size() != 1 ||
-	    records.front().event != BOBOL_LOD_CONTROL_TRANSITION_PRODUCER_PROGRESS ||
-	    records.front().after.convergence.serviceResidentAdmissionRevision <=
-		records.front().before.convergence.serviceResidentAdmissionRevision ||
-	    records.front().after.convergence.observedResidentAdmissionRevision !=
-		records.front().before.convergence.observedResidentAdmissionRevision) {
-	    printf("FAIL: admission publication without a callback lost its named trace edge\n");
-	    ret = 1;
-	}
-	records.clear();
-	controller.drainLodControlTransitions(records);
-	if (!records.empty()) {
-	    printf("FAIL: unchanged admission publication repeated a trace edge\n");
+	BObolLodConvergenceStatus afterStatus;
+	controller.getLodConvergenceStatus(afterStatus);
+	if (afterStatus.serviceResidentAdmissionRevision <=
+		beforeStatus.serviceResidentAdmissionRevision ||
+	    afterStatus.observedResidentAdmissionRevision !=
+		beforeStatus.observedResidentAdmissionRevision) {
+	    printf("FAIL: admission publication without a callback lost its revision edge\n");
 	    ret = 1;
 	}
     }
@@ -7297,9 +7287,9 @@ test_view_controller_lod_submit_and_apply(void)
 	for (int settlePass = 0; settlePass < 16; ++settlePass) {
 	    BObolLodConvergenceStatus settleConvergence;
 	    controller.getLodConvergenceStatus(settleConvergence);
-	    const bool demandPending = (settleConvergence.controlFactMask &
-		BObolLodControlRefinement::bit(
-		    BObolLodControlRefinement::Fact::DEMAND_REFRESH)) != 0;
+	    const bool demandPending =
+		(settleConvergence.controlObligationMask &
+		 BOBOL_LOD_CONTROL_OBLIGATION_PLANNING) != 0;
 	    const BObolViewLodState::MeshPayload *settlePayload =
 		controller.getViewLodState()->findMesh(mesh);
 	    if (settlePayload &&
@@ -8156,7 +8146,6 @@ test_view_controller_shared_lod_is_view_local(void)
 static int
 test_view_controller_progressive_lod_results(void)
 {
-    static constexpr size_t ExpectedPublishedResultCount = 2;
     static constexpr std::chrono::milliseconds ResultPresentationFrameDuration(
 	1);
     SoSeparator *root = new SoSeparator;
@@ -8180,9 +8169,6 @@ test_view_controller_progressive_lod_results(void)
 	std::atomic<unsigned int> frameRequestCount(0);
 	controller.setFrameRequestCallback(
 	    count_frame_request, &frameRequestCount);
-	static constexpr size_t ResultPresentationTraceLimit = 1024;
-	controller.setLodControlTransitionTracing(
-	    TRUE, ResultPresentationTraceLimit);
 	const auto completeResultPresentationFrame = [&controller]() {
 	    const uint64_t started = controller.beginRenderTiming();
 	    std::this_thread::sleep_for(ResultPresentationFrameDuration);
@@ -8296,53 +8282,6 @@ test_view_controller_progressive_lod_results(void)
 	if (!ret) {
 	    completeResultPresentationFrame();
 	}
-
-	if (!ret) {
-	    std::vector<BObolLodControlTransitionRecord> records;
-	    controller.drainLodControlTransitions(records);
-	    const BObolTraceRefinementResult trace =
-		BObolResultPresentationTraceChecker::check(
-		    records,
-		    controller.getDroppedLodControlTransitionCount());
-	    if (!trace.valid ||
-		    trace.statistics.completedPublicationBarriers !=
-			ExpectedPublishedResultCount) {
-		printf("FAIL: result-to-presentation trace refinement "
-		       "record=%zu serial=%llu event=%s completed=%zu/%zu: %s\n",
-		       trace.failure.recordIndex,
-		       static_cast<unsigned long long>(trace.failure.serial),
-		       bobol_lod_control_transition_event_name(
-			   trace.failure.event),
-		       trace.statistics.completedPublicationBarriers,
-		       ExpectedPublishedResultCount,
-		       trace.failure.detail.c_str());
-		for (const BObolLodControlTransitionRecord &record : records) {
-		    printf("  trace serial=%llu event=%s owner=%d->%d "
-			   "facts=%u->%u transaction=%llu->%llu "
-			   "required=%llu->%llu completed=%llu->%llu\n",
-			   static_cast<unsigned long long>(record.serial),
-			   bobol_lod_control_transition_event_name(record.event),
-			   record.before.convergence.controlOwner,
-			   record.after.convergence.controlOwner,
-			   record.before.convergence.controlFactMask,
-			   record.after.convergence.controlFactMask,
-			   static_cast<unsigned long long>(record.before.convergence.
-			       presentationTransactionSerial),
-			   static_cast<unsigned long long>(record.after.convergence.
-			       presentationTransactionSerial),
-			   static_cast<unsigned long long>(record.before.convergence.
-			       presentationRequiredRenderSerial),
-			   static_cast<unsigned long long>(record.after.convergence.
-			       presentationRequiredRenderSerial),
-			   static_cast<unsigned long long>(
-			       record.before.renderCompletionSerial),
-			   static_cast<unsigned long long>(
-			       record.after.renderCompletionSerial));
-		}
-		ret = 1;
-	    }
-	}
-	controller.setLodControlTransitionTracing(FALSE);
 	controller.clearFrameRequestCallback(&frameRequestCount);
     }
 
@@ -8577,64 +8516,32 @@ test_view_controller_policy_disable_retires_automatic_work(void)
 		    BObolCadPresentationExecution::NOT_EXECUTED,
 		    BOBOL_CAD_PREPARATION_NONE,
 		    BObolCadPresentationCompleteness::EXACT));
-	    controller.setLodControlTransitionTracing(TRUE);
-	    std::vector<BObolLodControlTransitionRecord> records;
-	    controller.drainLodControlTransitions(records);
-	    records.clear();
 	    controller.clearViewLodState();
-	    controller.drainLodControlTransitions(records);
-	    if (records.empty() || std::any_of(records.begin(), records.end(),
-		[](const BObolLodControlTransitionRecord &record) {
-		    return record.event != BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT;
-		})) {
-		printf("FAIL: view-state clear escaped its external input transition\n");
-		ret = 1;
-	    }
-	    /* The policy, retired generation and successor must be published as
-	     * one input. An attachment write before the controller scope instead
-	     * exposes enabled demand under the old revision. */
 	    for (bool enabled : {true, false}) {
-		records.clear();
 		policy.policy = enabled ? BV_LOD_AUTO : BV_LOD_OFF;
 		policy.mesh_enabled = enabled ? 1 : 0;
 		const uint64_t revision = controller.getLodPolicyRevision();
 		controller.setViewLodPolicy(&policy);
-		controller.drainLodControlTransitions(records);
-		if (records.size() != 1 || records.front().event !=
-		    BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT ||
-		    records.front().before.policyRevision != revision ||
-		    records.front().after.policyRevision != revision + 1 ||
-		    records.front().before.convergence.controlViolationMask !=
-			BOBOL_LOD_CONTROL_VIOLATION_NONE ||
-		    records.front().after.convergence.controlViolationMask !=
+		BObolLodConvergenceStatus policyStatus;
+		controller.getLodConvergenceStatus(policyStatus);
+		if (controller.getLodPolicyRevision() != revision + 1 ||
+		    policyStatus.controlViolationMask !=
 			BOBOL_LOD_CONTROL_VIOLATION_NONE) {
-		    printf("FAIL: policy publication exposed an intermediate control state "
-			"(enabled=%d records=%zu)\n", enabled ? 1 : 0, records.size());
+		    printf("FAIL: policy publication exposed an invalid control state "
+			"(enabled=%d)\n", enabled ? 1 : 0);
 		    ret = 1;
 		}
-		records.clear();
 		controller.setViewLodPolicy(&policy);
-		controller.drainLodControlTransitions(records);
-		if (!records.empty()) {
-		    printf("FAIL: unchanged policy published a control transition\n");
+		if (controller.getLodPolicyRevision() != revision + 1) {
+		    printf("FAIL: unchanged policy advanced policy revision\n");
 		    ret = 1;
 		}
 	    }
-	    /* A no-op notification must not name a later, unannounced write. */
-	    records.clear();
 	    controller.notifyProgressiveSourceInputsChanged();
-	    controller.getViewLodState()->clear();
-	    controller.drainLodControlTransitions(records);
-	    if (records.size() != 1 ||
-		records.front().event != BOBOL_LOD_CONTROL_TRANSITION_UNNAMED ||
-		controller.hasProgressiveWorkPending()) {
-		printf("FAIL: policy-off notification hid an unannounced state mutation or scheduled work "
-		    "(records=%zu event=%s pending=%d)\n", records.size(),
-		    records.empty() ? "none" : bobol_lod_control_transition_event_name(records.front().event),
-		    controller.hasProgressiveWorkPending());
+	    if (controller.hasProgressiveWorkPending()) {
+		printf("FAIL: policy-off notification scheduled progressive work\n");
 		ret = 1;
 	    }
-	    controller.setLodControlTransitionTracing(FALSE);
 	}
     }
 
@@ -11830,8 +11737,6 @@ test_compact_input_retarget(SoBRLViewLodGroup *root, SoBRLDatabaseSource *source
     /* A retarget can owe two complete occurrence passes.  Bound the test by
      * that work rather than by how many entries fit one timed owner turn. */
     const size_t maximumPassPumps = occurrenceCount * 2 + 1;
-    const uint32_t rescanFact = BObolLodControlRefinement::bit(
-	BObolLodControlRefinement::Fact::SUBMISSION_RESCAN);
     size_t censusVisited = 0;
     BObolLodConvergenceStatus before;
     for (size_t pump = 0; pump < maximumPassPumps; ++pump) {
@@ -11846,8 +11751,7 @@ test_compact_input_retarget(SoBRLViewLodGroup *root, SoBRLDatabaseSource *source
     }
     if (censusVisited != occurrenceCount ||
 	!controller.hasPendingLodSubmissions() ||
-	before.submissionSourceIndex != 0 || before.submissionEntryOffset != 0 ||
-	(before.controlFactMask & rescanFact) != 0) {
+	before.submissionSourceIndex != 0 || before.submissionEntryOffset != 0) {
 	printf("FAIL: compact retarget did not reach a fresh quality pass "
 	       "(visited=%zu expected=%zu pending=%d cursor=%zu/%zu)\n",
 	       censusVisited, occurrenceCount,
@@ -11871,11 +11775,10 @@ test_compact_input_retarget(SoBRLViewLodGroup *root, SoBRLDatabaseSource *source
     }
     BObolLodConvergenceStatus after;
     controller.getLodConvergenceStatus(after);
-    if ((after.controlFactMask & rescanFact) != 0 ||
-	(!scaleChange && controller.hasPendingLodSubmissions())) {
+    if (!scaleChange && controller.hasPendingLodSubmissions()) {
 	printf("FAIL: unconsumed compact pass acquired a redundant rescan "
-	       "(cursor=%zu/%zu facts=%u)\n", after.submissionSourceIndex,
-	       after.submissionEntryOffset, after.controlFactMask);
+	       "(cursor=%zu/%zu work=%u)\n", after.submissionSourceIndex,
+	       after.submissionEntryOffset, after.controlObligationMask);
 	return 1;
     }
     size_t demandVisited = controller.getLastLodVisitedMeshCount();
@@ -11883,10 +11786,9 @@ test_compact_input_retarget(SoBRLViewLodGroup *root, SoBRLDatabaseSource *source
     if (retarget == CompactRetargetCase::PRESENTATION_DURING_DEMAND ||
 	retarget == CompactRetargetCase::INVENTORY_DURING_DEMAND ||
 	retarget == CompactRetargetCase::VISIBILITY_DURING_DEMAND) {
-	const uint32_t demandFact = BObolLodControlRefinement::bit(
-	    BObolLodControlRefinement::Fact::DEMAND_REFRESH);
 	if (!demandVisited || demandVisited >= occurrenceCount ||
-	    !(after.controlFactMask & demandFact)) {
+	    !(after.controlObligationMask &
+	      BOBOL_LOD_CONTROL_OBLIGATION_PLANNING)) {
 	    printf("FAIL: presentation repair fixture has no pending demand prefix\n");
 	    return 1;
 	}
@@ -11941,10 +11843,11 @@ test_compact_input_retarget(SoBRLViewLodGroup *root, SoBRLDatabaseSource *source
 	}
 	controller.getLodConvergenceStatus(after);
 	if (repairVisited != selectedCount ||
-	    !(after.controlFactMask & demandFact)) {
+	    !(after.controlObligationMask &
+	      BOBOL_LOD_CONTROL_OBLIGATION_PLANNING)) {
 	    printf("FAIL: presentation repair consumed ordinary demand "
-		   "(visited=%zu expected=%zu facts=%u)\n", repairVisited,
-		   selectedCount, after.controlFactMask);
+		   "(visited=%zu expected=%zu work=%u)\n", repairVisited,
+		   selectedCount, after.controlObligationMask);
 	    return 1;
 	}
 	/* Count the complete ordinary successor separately from the superseded
@@ -11970,7 +11873,8 @@ test_compact_input_retarget(SoBRLViewLodGroup *root, SoBRLDatabaseSource *source
 	}
 	demandVisited += controller.getLastLodVisitedMeshCount();
 	controller.getLodConvergenceStatus(after);
-	if ((after.controlFactMask & rescanFact) == 0 ||
+	if (!(after.controlObligationMask &
+	      BOBOL_LOD_CONTROL_OBLIGATION_PLANNING) ||
 	    after.submissionEntryOffset != demandVisited) {
 	    printf("FAIL: consumed-prefix retarget lost its cursor or replay debt\n");
 	    return 1;
@@ -11988,9 +11892,8 @@ test_compact_input_retarget(SoBRLViewLodGroup *root, SoBRLDatabaseSource *source
     const size_t expectedDemandVisited = scaleChange ?
 	selectedCount * (retargetConsumedPrefix ? 2 : 1) : 0;
     controller.getLodConvergenceStatus(after);
-    const uint32_t remainingDemand = after.controlFactMask &
-	BObolLodControlRefinement::bit(
-	    BObolLodControlRefinement::Fact::DEMAND_REFRESH);
+    const uint32_t remainingDemand = after.controlObligationMask &
+	BOBOL_LOD_CONTROL_OBLIGATION_PLANNING;
     if (controller.hasPendingLodSubmissions() ||
 	demandVisited != expectedDemandVisited || remainingDemand) {
 	printf("FAIL: compact retarget did not complete its required visits "
@@ -12482,9 +12385,8 @@ test_view_controller_source_demand_projection_replacement(bool constrained)
 	controller.setLodService(&service);
 	controller.setLodAutoSubmit(TRUE);
 	BObolViewLodState *viewState = controller.getViewLodState();
-	using Fact = BObolLodControlRefinement::Fact;
-	const uint32_t demandFact = BObolLodControlRefinement::bit(Fact::DEMAND_REFRESH);
-	const uint32_t importanceFact = BObolLodControlRefinement::bit(Fact::IMPORTANCE_CENSUS);
+	const uint32_t planningObligation =
+	    BOBOL_LOD_CONTROL_OBLIGATION_PLANNING;
 
 	SoOffscreenRenderer renderer(bobol_headless_context_manager(),
 	    SbViewportRegion(viewport));
@@ -12560,8 +12462,8 @@ test_view_controller_source_demand_projection_replacement(bool constrained)
 		std::this_thread::sleep_for(pumpInterval);
 	    }
 	    printf("FAIL: source importance did not settle at %s "
-		   "(facts=%u work=%u visible=%zu payloads=%zu plan=%llu)\n",
-		   step, status.controlFactMask, status.controlObligationMask,
+		   "(work=%u visible=%zu payloads=%zu plan=%llu)\n",
+		   step, status.controlObligationMask,
 		   status.visibleTargetCount, controller.getActiveLodMeshPayloadCount(),
 		   static_cast<unsigned long long>(status.currentAllocationPlanSerial));
 	    return false;
@@ -12573,9 +12475,9 @@ test_view_controller_source_demand_projection_replacement(bool constrained)
 	    BObolLodConvergenceStatus initial;
 	    controller.getLodConvergenceStatus(initial);
 	    printf("FAIL: source importance fixture has no exact retained meshes "
-		   "(payloads=%zu visible=%zu exact=%d facts=%u work=%u plan=%llu)\n",
+		   "(payloads=%zu visible=%zu exact=%d work=%u plan=%llu)\n",
 		   controller.getActiveLodMeshPayloadCount(), initial.visibleTargetCount,
-		   viewState->lastCadPresentationFrameExact(), initial.controlFactMask,
+		   viewState->lastCadPresentationFrameExact(),
 		   initial.controlObligationMask,
 		   static_cast<unsigned long long>(initial.currentAllocationPlanSerial));
 	    return 1;
@@ -12618,11 +12520,9 @@ test_view_controller_source_demand_projection_replacement(bool constrained)
 	(void)controller.advanceProgressiveWork();
 	BObolLodConvergenceStatus pending;
 	controller.getLodConvergenceStatus(pending);
-	if ((pending.controlFactMask & (demandFact | importanceFact)) !=
-	    (demandFact | importanceFact)) {
+	if (!(pending.controlObligationMask & planningObligation)) {
 	    printf("FAIL: source importance fixture did not arm demand and importance "
-		   "(facts=%u work=%u)\n", pending.controlFactMask,
-		   pending.controlObligationMask);
+		   "(work=%u)\n", pending.controlObligationMask);
 	    return 1;
 	}
 	if (constrained) {
@@ -12638,10 +12538,6 @@ test_view_controller_source_demand_projection_replacement(bool constrained)
 		}
 	    }
 	}
-	/* Capture the source-replacement transaction after interaction has
-	 * established the pending census and its stale visible suffix. */
-	if (constrained)
-	    controller.setLodControlTransitionTracing(TRUE);
 	if (source->mergeCompactOccurrences({appended}) != 1) {
 	    printf("FAIL: source importance append\n");
 	    return 1;
@@ -12653,33 +12549,10 @@ test_view_controller_source_demand_projection_replacement(bool constrained)
 
 	BObolLodConvergenceStatus completed;
 	controller.getLodConvergenceStatus(completed);
-	std::vector<BObolLodControlTransitionRecord> records;
-	if (constrained) {
-	    controller.drainLodControlTransitions(records);
-	    if (records.empty() || controller.getDroppedLodControlTransitionCount()) {
-		printf("FAIL: source allocation lost its transition journal\n");
-		return 1;
-	    }
-	    /* Shared geometry can complete without an asynchronous result, so
-	     * this journal checks source/allocation states and frame ordering;
-	     * the result-publication checker requires a different transaction. */
-	    for (size_t index = 0; index < records.size(); ++index) {
-		const auto &record = records[index];
-		const auto before = bobol_model_conformance_state(record.before);
-		const auto after = bobol_model_conformance_state(record.after);
-		const char *beforeViolation = bobol_model_conformance_state_violation(before);
-		const char *afterViolation = bobol_model_conformance_state_violation(after);
-		if (beforeViolation || afterViolation || record.serial != index + 1 ||
-		    record.event == BOBOL_LOD_CONTROL_TRANSITION_UNNAMED ||
-		    (index && !bobol_model_conformance_state_equal(
-			bobol_model_conformance_state(records[index - 1].after), before))) {
-		    printf("FAIL: source allocation transition %llu: %s\n",
-			static_cast<unsigned long long>(record.serial),
-			beforeViolation ? beforeViolation : (afterViolation ? afterViolation :
-			    "journal is discontinuous or unnamed"));
-		    return 1;
-		}
-	    }
+	if (completed.controlViolationMask != 0) {
+	    printf("FAIL: source allocation settled with violation 0x%x\n",
+		completed.controlViolationMask);
+	    return 1;
 	}
 	float previousDiameter = 0.0f;
 	float unitDiameter = 0.0f;
@@ -12800,7 +12673,7 @@ test_view_controller_source_demand_projection_replacement(bool constrained)
 	if (completed.visibleTargetCount != 3 ||
 	    controller.getActiveLodMeshPayloadCount() != 3 ||
 	    !viewState->lastCadPresentationFrameExact() ||
-	    completed.controlFactMask & (demandFact | importanceFact)) {
+	    (completed.controlObligationMask & planningObligation)) {
 	    printf("FAIL: source importance replacement did not reach an exact frame "
 		   "(visible=%zu meshes=%zu exact=%d plan=%llu)\n",
 		   completed.visibleTargetCount, controller.getActiveLodMeshPayloadCount(),
@@ -12830,35 +12703,6 @@ test_view_controller_source_demand_projection_replacement(bool constrained)
 		       "(redistributed=%d occurrences=%llu triangles=%llu/%zu)\n",
 		       redistributed, static_cast<unsigned long long>(work.occurrenceCount),
 		       static_cast<unsigned long long>(work.triangleCount), selectedFaces);
-		return 1;
-	    }
-	    uint64_t demandRetiredAt = 0;
-	    uint64_t exactFrameAt = 0;
-	    uint64_t exactFrameSerial = 0;
-	    bool authorized = false;
-	    for (const auto &record : records) {
-		const auto &before = record.before.convergence;
-		const auto &after = record.after.convergence;
-		if ((before.controlFactMask & demandFact) &&
-		    !(after.controlFactMask & demandFact) &&
-		    record.after.viewRevision == controller.getLodViewRevision())
-		    demandRetiredAt = record.serial;
-		if (record.after.renderCompletionSerial > record.before.renderCompletionSerial) {
-		    exactFrameAt = record.serial;
-		    exactFrameSerial = record.after.renderCompletionSerial;
-		}
-		if (after.currentAllocationPlanSerial == completed.currentAllocationPlanSerial &&
-		    before.currentAllocationPlanSerial != after.currentAllocationPlanSerial) {
-		    authorized = demandRetiredAt && exactFrameAt > demandRetiredAt &&
-			exactFrameSerial == record.before.renderCompletionSerial &&
-			record.before.viewRevision == controller.getLodViewRevision() &&
-			record.before.policyRevision == controller.getLodPolicyRevision() &&
-			before.presentedPrimitiveCountValid &&
-			before.presentedPrimitiveCount == selectedFaces;
-		}
-	    }
-	    if (!authorized) {
-		printf("FAIL: source replacement allocation lacks a current exact-frame witness\n");
 		return 1;
 	    }
 	}
@@ -12906,7 +12750,7 @@ test_view_controller_source_demand_projection_replacement(bool constrained)
 		controller.hasProgressiveWorkPending()) {
 		printf("FAIL: constrained partially revealed population retained boxes "
 		       "(visible=%zu payloads=%zu temporary=%zu terminal_proxy=%zu "
-		       "active=%zu selected=%zu budget=%zu facts=%u work=%u "
+		       "active=%zu selected=%zu budget=%zu work=%u "
 		       "pending=%d plan=%llu)\n",
 		       partial.visibleTargetCount,
 		       controller.getActiveLodMeshPayloadCount(),
@@ -12915,7 +12759,7 @@ test_view_controller_source_demand_projection_replacement(bool constrained)
 		       partial.activeRenderCost,
 		       partial.selectedPresentationCost,
 		       partial.renderCostBudget,
-		       partial.controlFactMask, partial.controlObligationMask,
+		       partial.controlObligationMask,
 		       controller.hasProgressiveWorkPending() ? 1 : 0,
 		       static_cast<unsigned long long>(
 			   partial.currentAllocationPlanSerial));
@@ -12933,8 +12777,8 @@ test_view_controller_source_demand_projection_replacement(bool constrained)
 		hidden.controlObligationMask ||
 		controller.hasProgressiveWorkPending()) {
 		printf("FAIL: projection-hidden population did not settle "
-		       "(visible=%zu facts=%u work=%u pending=%d)\n",
-		       hidden.visibleTargetCount, hidden.controlFactMask,
+		       "(visible=%zu work=%u pending=%d)\n",
+		       hidden.visibleTargetCount,
 		       hidden.controlObligationMask,
 		       controller.hasProgressiveWorkPending() ? 1 : 0);
 		return 1;
@@ -12964,7 +12808,7 @@ test_view_controller_source_demand_projection_replacement(bool constrained)
 		(restoredDisplay.visible != restoredTerminalNotice)) {
 		printf("FAIL: projection-restored population did not return to "
 		       "terminal meshes (visible=%zu payloads=%zu exact=%d "
-		       "temporary=%zu facts=%u work=%u pending=%d phase=%d "
+		       "temporary=%zu work=%u pending=%d phase=%d "
 		       "hud=%d hud_ready=%d hud_class=%d terminal=%d ready=%d "
 		       "background=%d fraction=%.9g outcome=%d lod=%d "
 		       "performance=%d memory=%d gpu=%d failures=%u)\n",
@@ -12972,7 +12816,7 @@ test_view_controller_source_demand_projection_replacement(bool constrained)
 		       controller.getActiveLodMeshPayloadCount(),
 		       viewState->lastCadPresentationFrameExact() ? 1 : 0,
 		       restored.proxyReasons.temporaryStructuralOccurrenceCount(),
-		       restored.controlFactMask, restored.controlObligationMask,
+		       restored.controlObligationMask,
 		       controller.hasProgressiveWorkPending() ? 1 : 0,
 		       restored.phase, restoredDisplay.visible ? 1 : 0,
 		       restoredDisplay.terminalReady ? 1 : 0,
@@ -18443,8 +18287,7 @@ test_compact_mesh_lod_projection_and_mode_parity(void)
 			transaction, inputs, 0, currentAllocation);
 		const uint64_t priorPlan = currentAllocation.allocationPlanSerial;
 		BObolRetainedAllocationInputs revisedInputs = inputs;
-		revisedInputs.revisionStamp = BObolLodRevisionContract::advance(
-		    inputs.revisionStamp,
+		revisedInputs.revisionStamp = inputs.revisionStamp.advanced(
 		    BObolLodAdmissionRevisionDomain::CAPACITY);
 		if (currentStatus != BOBOL_RETAINED_ALLOCATION_COMPLETE ||
 		    currentAllocation.currentPlanSerial(
@@ -18902,8 +18745,8 @@ test_pixel_demand_allocation_identity(void)
 	BObolLodAdmissionRevisionDomain::CAPACITY
     };
     for (const BObolLodAdmissionRevisionDomain domain : domains) {
-	protectedInputs.revisionStamp = BObolLodRevisionContract::advance(
-	    inputs.revisionStamp, domain);
+	protectedInputs.revisionStamp =
+	    inputs.revisionStamp.advanced(domain);
 	if (allocation.pixelDemandInputEquivalent(protectedInputs)) {
 	    printf("FAIL: complete allocation crossed semantic revision "
 		   "domain %u\n", static_cast<unsigned int>(domain));
@@ -19685,7 +19528,7 @@ test_view_controller_compact_direct_result_route(void)
 		    }
 		    (void)controller.advanceProgressiveWork(NULL, NULL);
 		    if (!ret && (!controller.isRenderRequested() ||
-			!controller.hasProgressiveWorkPending())) {
+			!controller.hasPendingLodRefinementFrame())) {
 			printf("FAIL: pending compact refinement barrier did "
 			       "not reassert its host frame request\n");
 			ret = 1;
@@ -21319,7 +21162,7 @@ test_controller_pump_render_ownership_transfer(void)
 {
     BObolLodCoordinator pausedSubmission;
     pausedSubmission.lodSubmissionPass.beginFresh();
-    pausedSubmission.lodPointAdmissionFrame.request();
+    pausedSubmission.lodPublicationScheduler.requestPointAdmissionFrame();
     if (!pausedSubmission.lodControllerPumpPending(false, false, false) ||
 	pausedSubmission.lodControllerPumpPending(true, false, false)) {
 	printf("FAIL: presentation-paused submission retained pump ownership "

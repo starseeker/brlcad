@@ -1509,7 +1509,8 @@ ged_draw_frontier_absorb_draw(
 	    static_cast<int>(requested_paths.size());
 	result->affected_shapes +=
 	    static_cast<int>(requested_paths.size());
-	result->presentation_only = 1;
+	result->refresh_kind = presentation_refresh_roots ?
+	    GED_SCENE_REFRESH_APPEARANCE : GED_SCENE_REFRESH_VISIBILITY;
     }
     return (new_roots || structural_refresh_roots || presentation_refresh_roots) ? 0 :
 	static_cast<int>(requested_paths.size());
@@ -1842,6 +1843,6 @@ ged_draw_frontier_erase_path(struct ged *gedp, const char *path,
     }
     (void)prefix;
     if (result)
-	result->presentation_only = 1;
+	result->refresh_kind = GED_SCENE_REFRESH_VISIBILITY;
     return changed;
 }

@@ -40,24 +40,12 @@ class SoNode;
 class SoOffscreenRenderer;
 class SoBRLViewLodGroup;
 
-/* Keep the diagnostic transition stack's value type outside the exported
- * controller pimpl.  libstdc++ may emit an out-of-line vector growth helper;
- * nesting this type in BObolViewController::Impl consequently exposed a
- * private implementation name from libBObol. */
-struct BObolLodControlTransitionFrame {
-    uint64_t token = 0;
-    int64_t startedMicroseconds = 0;
-    BObolLodControlTransitionEvent event =
-	BOBOL_LOD_CONTROL_TRANSITION_UNNAMED;
-    SbBool ownerEvent = FALSE;
-    SbBool suppressed = FALSE;
-    BObolLodControlTraceState state;
-};
-
 std::vector<SoBRLDatabaseSource *> controller_render_database_sources(
     const BObolViewController *controller);
 std::vector<SoBRLDatabaseSource *> controller_render_database_source_roots(
     const BObolViewController *controller);
+bool controller_lod_compact_inventory_incomplete(
+    const std::vector<SoBRLDatabaseSource *> &sources);
 bool controller_lod_structural_population_settled(
     const std::vector<SoBRLDatabaseSource *> &sources,
     bool externalProducersSettled);
@@ -113,15 +101,6 @@ private:
     class Impl;
     std::unique_ptr<Impl> impl;
 };
-/* The visible section aid is deliberately presentation-only.  It lives in the
- * post-CAD overlay, so the plane that defines the cut cannot clip or occlude
- * its own user cue. */
-void controller_update_cutting_plane_affordance(SoViewport *viewport,
-	SoGroup *presentationRoot,
-	const SbPlane &plane,
-	SbBool enabled,
-	double horizontalSize,
-	double aspect);
 
 /* One level-triggered host render request.  Semantic presentation, LoD
  * planning presentation, and capacity sampling are increasing strengths of
@@ -254,53 +233,6 @@ struct BObolViewController::PreparedRenderContextPublication {
 struct BObolViewController::PreparedViewportPublication {
     BObolPreparedRenderRequest renderRequest;
     bool changed = false;
-};
-
-/* Diagnostic RAII boundary around one production effect transaction.  An
- * owner scope derives its event from the currently selected refinement owner;
- * explicit scopes are reserved for external input publication.  The outermost
- * scope is the commit boundary.  Nested scopes are implementation helpers and
- * must not expose a partially updated control ledger as a model state. */
-class BObolLodControlTransitionScope {
-public:
-    explicit BObolLodControlTransitionScope(BObolViewController *controller) :
-	controllerValue(controller),
-	tokenValue(begin(controller, BOBOL_LOD_CONTROL_TRANSITION_UNNAMED, TRUE))
-    {
-    }
-
-    BObolLodControlTransitionScope(BObolViewController *controller,
-	BObolLodControlTransitionEvent event) :
-	controllerValue(controller),
-	tokenValue(begin(controller, event, FALSE))
-    {
-    }
-
-    ~BObolLodControlTransitionScope()
-    {
-	if (!this->controllerValue || this->tokenValue == 0) return;
-	try { this->controllerValue->endLodControlTransition(this->tokenValue); }
-	catch (...) { this->controllerValue->discardLodControlTransition(); }
-    }
-
-    BObolLodControlTransitionScope(
-	const BObolLodControlTransitionScope &) = delete;
-    BObolLodControlTransitionScope &operator=(
-	const BObolLodControlTransitionScope &) = delete;
-
-private:
-    static uint64_t begin(BObolViewController *controller,
-	BObolLodControlTransitionEvent event, SbBool ownerEvent)
-    {
-	if (!controller) return 0;
-	try { return controller->beginLodControlTransition(event, ownerEvent); }
-	catch (...) {
-	    controller->discardLodControlTransition();
-	    throw;
-	}
-    }
-    BObolViewController *controllerValue;
-    uint64_t tokenValue;
 };
 
 /* Retire the host's in-flight frame witness immediately before the enclosing
@@ -622,32 +554,22 @@ struct BObolViewController::Impl : BObolLodCoordinator {
     mutable std::mutex presentationSyncMutex;
     BObolPresentationSyncCallback presentationSyncCallback = NULL;
     void *presentationSyncUserData = NULL;
-    /* The owner-thread transition capture feeds an optional bounded in-memory
-     * journal and the environment-selected streaming telemetry sink. */
-    bool lodControlTransitionActive(void) const
-    {
-	return this->lodControlTransitionJournalEnabled != FALSE ||
-	    this->lodTelemetry.get() != NULL;
-    }
-    SbBool lodControlTransitionJournalEnabled = FALSE;
-    size_t lodControlTransitionRecordLimit =
-	BOBOL_LOD_CONTROL_TRACE_DEFAULT_RECORD_LIMIT;
-    uint64_t lodControlTransitionNextToken = 1;
-    uint64_t lodControlTransitionNextSerial = 1;
-    uint64_t lodControlTransitionDropped = 0;
-    SbBool lodControlTransitionHasEndpoint = FALSE;
-    BObolLodControlTraceState lodControlTransitionEndpoint;
-    std::vector<BObolLodControlTransitionFrame> lodControlTransitionFrames;
-    std::vector<BObolLodControlTransitionRecord> lodControlTransitionRecords;
     std::unique_ptr<BObolLodTelemetry> lodTelemetry;
-    /* Worker callbacks cannot inspect Coin/controller state.  They publish
-     * only the finite event kind; the owner thread captures both endpoints at
-     * its next journal boundary. */
-    std::atomic<int> lodControlPendingExternalEvent {
-	BOBOL_LOD_CONTROL_TRANSITION_UNNAMED};
     BObolFeatureStore *featureStore = NULL;
     BObolPolygonStore *polygonStore = NULL;
     BObolSelectionStore *selectionStore = NULL;
 };
+
+inline uint64_t
+controller_lod_saturating_add_u64(uint64_t left, uint64_t right)
+{
+    return right > UINT64_MAX - left ? UINT64_MAX : left + right;
+}
+void controller_lod_effective_population_cost(
+    const BObolViewLodState *state,
+    size_t &activeCost,
+    size_t &minimumCost);
+BObolLodSourceSnapshotSet controller_lod_source_signature(
+    const BObolViewController *controller);
 
 #endif /* LIBBOBOL_VIEW_CONTROLLER_PRIVATE_H */

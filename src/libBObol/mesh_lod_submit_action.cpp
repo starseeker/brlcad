@@ -351,10 +351,17 @@ mesh_lod_brep_variant_demand(
     wantedBand = std::min<unsigned int>(wantedBand, 15);
 
     if (!allowGeneration) {
-	/* Interaction never launches a BREP tessellator.  Keep the already
-	 * presented representation even while its cheap PoP prefix changes. */
-	if (activePayload && activePayload->sourceContentHash)
+	/* Interaction never launches a finer BREP refinement band when a
+	 * representation is already presented.  A cold band-0 B-Rep with no
+	 * active payload still needs its canonical tessellation on cache miss. */
+	if (activePayload && activePayload->sourceContentHash) {
 	    demand.contentHash = activePayload->sourceContentHash;
+	    return demand;
+	}
+	demand.estimatedWorkingSetBytes =
+	    mesh_lod_brep_variant_working_set(
+		sourceSummary.sourceFaceCount, 0);
+	demand.generate = TRUE;
 	return demand;
     }
 
@@ -378,7 +385,9 @@ mesh_lod_brep_variant_demand(
     demand.estimatedWorkingSetBytes =
 	mesh_lod_brep_variant_working_set(
 	    sourceSummary.sourceFaceCount, admittedBand);
-    demand.generate = admittedBand > 0 ? TRUE : FALSE;
+    /* Allow on-demand generation for both finer close-up bands and cold
+     * canonical (band 0) B-Rep contracts that have not yet been cached. */
+    demand.generate = (admittedBand > 0 || !activePayload) ? TRUE : FALSE;
     return demand;
 }
 

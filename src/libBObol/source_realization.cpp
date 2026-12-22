@@ -321,6 +321,8 @@ source_realize_item(const std::shared_ptr<BObolSourceRealizationJobPrivate> &job
 		&item->snapshotPath)) {
 	    success = false;
 	}
+	if (item->database == item->snapshotSourceDatabase)
+	    item->snapshotSourceDatabase = NULL;
 	if (item->snapshotSourceDatabase) {
 	    db_close(item->snapshotSourceDatabase);
 	    item->snapshotSourceDatabase = NULL;

@@ -25,7 +25,6 @@
 #include "ged/db_index.h"
 #include "ged/selection.h"
 #include "./ged_private.h"
-#include "./ged_db_index_private.h"
 #include "./ged_draw_private.h"
 #include "./ged_event_private.h"
 
@@ -309,69 +308,11 @@ ged_event_events_affect_selection(const std::vector<ged_event_owned> &events)
 }
 
 static int
-ged_event_reconcile_db_index(struct ged *gedp, const ged_event_owned &event)
+ged_event_affects_db_index(struct ged *gedp, const ged_event_owned &event)
 {
-    int ret = 0;
-
-    switch (event.kind) {
-	case GED_EVENT_OBJECT_ADDED:
-	    if (!event.name.empty()) {
-		ret += ged_db_index_note_object_name_change(gedp,
-			event.name.c_str(), GED_DB_INDEX_OBJECT_ADDED);
-	    }
-	    break;
-	case GED_EVENT_OBJECT_REMOVED:
-	    if (!event.name.empty()) {
-		ret += ged_db_index_note_object_name_change(gedp,
-			event.name.c_str(), GED_DB_INDEX_OBJECT_REMOVED);
-	    }
-	    break;
-	case GED_EVENT_OBJECT_RENAMED:
-	    if (!event.name.empty()) {
-		ret += ged_db_index_note_object_name_change(gedp,
-			event.name.c_str(), GED_DB_INDEX_OBJECT_REMOVED);
-	    }
-	    if (!event.new_name.empty()) {
-		ret += ged_db_index_note_object_name_change(gedp,
-			event.new_name.c_str(), GED_DB_INDEX_OBJECT_ADDED);
-	    }
-	    break;
-	case GED_EVENT_OBJECT_MODIFIED:
-	case GED_EVENT_OBJECT_VISIBILITY_CHANGED:
-	case GED_EVENT_COMB_TREE_CHANGED:
-	    if (!event.name.empty()) {
-		ret += ged_db_index_note_object_name_change(gedp,
-			event.name.c_str(), GED_DB_INDEX_OBJECT_CHANGED);
-	    }
-	    break;
-	case GED_EVENT_ATTRIBUTE_CHANGED:
-	case GED_EVENT_MATERIAL_CHANGED:
-	    break;
-	case GED_EVENT_COMB_INSTANCE_REMOVED:
-	    if (!event.parent_name.empty()) {
-		ret += ged_db_index_note_object_name_change(gedp,
-			event.parent_name.c_str(), GED_DB_INDEX_OBJECT_CHANGED);
-	    }
-	    break;
-	case GED_EVENT_OBJECT_REFERENCES_REMOVED:
-	    if (!event.parent_name.empty()) {
-		ret += ged_db_index_note_object_name_change(gedp,
-			event.parent_name.c_str(), GED_DB_INDEX_OBJECT_CHANGED);
-	    }
-	    break;
-	case GED_EVENT_BATCH_REBUILD:
-	    if (ged_db_index_available(gedp)) {
-		ged_db_index_invalidate_private(gedp);
-		ret += 1;
-	    }
-	    break;
-	case GED_EVENT_DATABASE_METADATA_CHANGED:
-	case GED_EVENT_NONE:
-	default:
-	    break;
-    }
-
-    return ret;
+    return event.kind != GED_EVENT_NONE &&
+	event.kind != GED_EVENT_DATABASE_METADATA_CHANGED &&
+	ged_db_index_available(gedp);
 }
 
 enum ged_event_status
@@ -388,13 +329,7 @@ ged_scene_events_reconcile_private(struct ged *gedp,
 	    material_names.insert(event.name);
     }
     for (const ged_event_owned &event : coalesced)
-	index_status += ged_event_reconcile_db_index(gedp, event);
-    if (index_status && !ged_db_index_prepare_private(gedp)) {
-	result->diagnostic = "event index preparation failed; drawing is unchanged";
-	result->status = GED_EVENT_ERROR;
-	result->scene_revision_after = result->scene_revision_before;
-	return result->status;
-    }
+	index_status += ged_event_affects_db_index(gedp, event);
     for (const ged_event_owned &event : coalesced) {
 	/* A paired material event refreshes retained path metadata as well as
 	 * effective color.  Do not first treat the attribute notification as a

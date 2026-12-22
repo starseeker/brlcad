@@ -1276,7 +1276,6 @@ struct BObolFeatureStore::Impl {
 
     struct PreparedFeaturePresentation {
 	BObolViewController *controller = NULL;
-	std::optional<BObolLodControlTransitionScope> transition;
 	std::optional<BObolPreparedRenderRequest> request;
     };
 
@@ -1286,7 +1285,6 @@ struct BObolFeatureStore::Impl {
 	if (!target)
 	    return;
 	publication.controller = target;
-	publication.transition.emplace(target);
 	publication.request.emplace(target->prepareRenderRequest(reason,
 	    BObolViewController::RenderRequestIntent::PRESENTATION));
     }

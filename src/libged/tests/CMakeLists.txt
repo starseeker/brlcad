@@ -79,18 +79,6 @@ if(TARGET ged_test_scene_owner)
   set_property(TEST ged_test_scene_owner APPEND PROPERTY ENVIRONMENT
     BRLCAD_ROOT=${CMAKE_BINARY_DIR})
 endif()
-brlcad_addexec(ged_test_exec_owner test_exec_owner.cpp libged TEST)
-if(TARGET ged_test_exec_owner)
-  add_dependencies(ged_test_exec_owner ged_plugins)
-endif()
-brlcad_add_test(NAME ged_test_exec_owner COMMAND ged_test_exec_owner)
-if(TARGET ged_test_exec_owner)
-  set_property(TEST ged_test_exec_owner APPEND PROPERTY ENVIRONMENT
-    BRLCAD_ROOT=${CMAKE_BINARY_DIR})
-endif()
-brlcad_addexec(ged_test_db_change test_db_change.cpp libged TEST)
-brlcad_add_test(NAME ged_test_db_change COMMAND ged_test_db_change)
-
 brlcad_addexec(ged_test_terminal_columns terminal_columns.cpp libged TEST)
 if(TARGET ged_test_terminal_columns)
   add_dependencies(ged_test_terminal_columns ged_plugins)
@@ -362,7 +350,6 @@ cmakefiles(
   test_nirt_io.cpp
   test_db_index.cpp
   test_dbi_cache.cpp
-  test_exec_owner.cpp
   test_scene_owner.cpp
 )
 

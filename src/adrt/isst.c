@@ -722,10 +722,10 @@ Isst_Init(Tcl_Interp *interp)
 
 #ifdef HAVE_WINDOWS_H
 int APIENTRY
-WinMain(HINSTANCE hInstance,
-	HINSTANCE hPrevInstance,
-	LPSTR lpszCmdLine,
-	int nCmdShow)
+WinMain(HINSTANCE UNUSED(hInstance),
+	HINSTANCE UNUSED(hPrevInstance),
+	LPSTR UNUSED(lpszCmdLine),
+	int UNUSED(nCmdShow))
 {
     char **argv;
     int argc;

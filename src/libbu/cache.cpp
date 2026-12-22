@@ -429,7 +429,8 @@ cache_finish_write(struct bu_cache *c, MDB_txn *txn, bool commit)
 {
     int status = BRLCAD_ERROR;
     if (commit) {
-	if (!mdb_txn_commit(txn) && !mdb_env_sync(c->i->env, 0))
+	if (!mdb_txn_commit(txn) &&
+	    (c->i->defer_sync || !mdb_env_sync(c->i->env, 0)))
 	    status = BRLCAD_OK;
     } else {
 	mdb_txn_abort(txn);
@@ -482,18 +483,7 @@ bu_cache_write(void *data, size_t dsize, const char *key, struct bu_cache *c, st
 
 
     // Not doing multiple writes - proceed
-    rc |= mdb_txn_commit(txn);
-    txn = NULL;
-    if (!c->i->defer_sync)
-	mdb_env_sync(c->i->env, 0);
-
-    {
-	std::lock_guard<std::mutex> guard(c->i->write_txn_mutex);
-	c->i->write_txn_active = 0;
-    }
-
-    // If we were unsuccessful, return 0;
-    if (rc)
+    if (cache_finish_write(c, txn, rc == 0) != BRLCAD_OK)
 	return 0;
 
     // Since we're only writing out this one value, we can also make sure we can
@@ -528,13 +518,7 @@ bu_cache_write_commit(struct bu_cache *c, struct bu_cache_txn **t)
 	return BRLCAD_ERROR;
 
     struct bu_cache_txn *ctxn = *t;
-    int rc = 0;
-    rc = mdb_txn_commit(ctxn->txn);
-    {
-	std::lock_guard<std::mutex> guard(c->i->write_txn_mutex);
-	ctxn->cache->i->write_txn_active = 0;
-    }
-    const int synced = (rc || c->i->defer_sync) ? 0 : mdb_env_sync(c->i->env, 0);
+    const int status = cache_finish_write(c, ctxn->txn, true);
     ctxn->cache = NULL;
     BU_PUT(ctxn, struct bu_cache_txn);
     *t = NULL;
@@ -576,18 +560,7 @@ bu_cache_remove(const char *key, struct bu_cache *c, struct bu_cache_txn **t)
     const bool success = removed == 0 || removed == MDB_NOTFOUND;
     if (t)
 	return success ? BRLCAD_OK : BRLCAD_ERROR;
-    int committed = removed;
-    if (success)
-	committed = mdb_txn_commit(txn);
-    else
-	mdb_txn_abort(txn);
-    {
-	std::lock_guard<std::mutex> guard(c->i->write_txn_mutex);
-	c->i->write_txn_active = 0;
-    }
-    if (committed)
-	return BRLCAD_ERROR;
-    return (!c->i->defer_sync && mdb_env_sync(c->i->env, 0)) ? BRLCAD_ERROR : BRLCAD_OK;
+    return cache_finish_write(c, txn, success);
 }
 
 void
@@ -607,20 +580,8 @@ bu_cache_clear_all(struct bu_cache *c)
     if (!txn)
 	return BRLCAD_ERROR;
 
-    int rc = mdb_drop(txn, c->i->dbi, 0);
-    if (rc) {
-	mdb_txn_abort(txn);
-    } else {
-	rc = mdb_txn_commit(txn);
-	if (!rc && !c->i->defer_sync)
-	    mdb_env_sync(c->i->env, 0);
-    }
-    {
-	std::lock_guard<std::mutex> guard(c->i->write_txn_mutex);
-	c->i->write_txn_active = 0;
-    }
-
-    return rc ? BRLCAD_ERROR : BRLCAD_OK;
+    const int rc = mdb_drop(txn, c->i->dbi, 0);
+    return cache_finish_write(c, txn, rc == 0);
 }
 
 

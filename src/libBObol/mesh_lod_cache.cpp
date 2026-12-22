@@ -6147,8 +6147,8 @@ mesh_lod_name_cache_del(struct BObolMeshLodContext *context,
      * the shared hierarchy, and invalidated all aliases. */
     std::unique_lock<std::shared_mutex> lock(*context->i->accessMutex);
     std::unique_lock<std::shared_mutex> nameLock(*context->i->nameMutex);
-    bu_cache_clear(keystr, context->i->nameCache, NULL);
-    context->i->nameKeys->erase(name);
+    if (bu_cache_remove(keystr, context->i->nameCache, NULL) == BRLCAD_OK)
+	context->i->nameKeys->erase(name);
 }
 
 void

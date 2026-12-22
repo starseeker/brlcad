@@ -17,8 +17,8 @@
 #include "./ged_event_private.h"
 #include "./ged_scene_services_private.h"
 
-void ged_scene_cache_obol_invalidate_private(struct ged *,
-    const ged_db_index_change &, void *);
+void ged_scene_cache_obol_invalidate_private(const char *, int,
+    const std::unordered_set<unsigned long long> &, void *);
 enum ged_event_status ged_scene_events_reconcile_private(struct ged *,
     const std::vector<ged_event_owned> &, struct ged_event_result *, void *);
 int ged_scene_events_has_consumers_private(struct ged *, void *);
@@ -30,8 +30,8 @@ ged_scene_services_create_private(struct ged *gedp)
 {
     if (!gedp || !gedp->i || !gedp->i->i)
 	return;
-    ged_db_index_change_callback_set_private(gedp,
-	ged_scene_cache_obol_invalidate_private, nullptr);
+    ged_db_index_change_callback_private(gedp,
+	ged_scene_cache_obol_invalidate_private, gedp);
     ged_event_reconciler_set_private(gedp,
 	ged_scene_events_reconcile_private, nullptr,
 	ged_scene_events_has_consumers_private);
@@ -44,6 +44,6 @@ ged_scene_services_destroy_private(struct ged *gedp)
     if (!gedp || !gedp->i || !gedp->i->i)
 	return;
     ged_event_reconciler_set_private(gedp, nullptr, nullptr);
-    ged_db_index_change_callback_set_private(gedp, nullptr, nullptr);
+    ged_db_index_change_callback_private(gedp, nullptr, nullptr);
     ged_scene_selection_destroy_private(gedp);
 }

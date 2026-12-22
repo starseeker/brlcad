@@ -468,13 +468,20 @@ ged_event_process_work(void *work_data)
     for (const ged_event_owned &event : coalesced)
 	views.push_back(ged_event_view(event));
 
+    ged_event_reconcile_func_t reconcile = nullptr;
+    void *reconcile_data = nullptr;
     {
 	std::lock_guard<std::mutex> guard(service->state_mutex);
 	service->dispatch_depth++;
+	reconcile = service->reconcile;
+	reconcile_data = service->reconcile_data;
     }
     ged_db_change_record_private(service->gedp, views.data(), views.size());
     ged_event_dispatch_phase(service, GED_EVENT_OBSERVER_INTERNAL, views,
 	context->result);
+    if (reconcile)
+	context->result->status = reconcile(service->gedp, coalesced,
+	    context->result, reconcile_data);
     ged_event_dispatch_phase(service, GED_EVENT_OBSERVER_POST_RECONCILE, views,
 	context->result);
     {
@@ -525,7 +532,7 @@ ged_event_process(struct ged_event_service *service,
 	dispatch_result->diagnostic = "owner-context event dispatch failed";
 	return GED_EVENT_ERROR;
     }
-    return GED_EVENT_OK;
+    return dispatch_result->status;
 }
 
 static enum ged_event_status

@@ -1190,10 +1190,15 @@ bobol_draw_manifest_cache_invalidate_database(db_i *dbip)
 	    if (bobol_draw_cache_key_component_is(keys[i],
 		    BOBOL_DRAW_CACHE_MANIFEST) ||
 		bobol_draw_cache_key_component_is(keys[i],
-		    BOBOL_DRAW_CACHE_LOD_ASSET))
-		bu_cache_clear(keys[i], handle.cache, &writeTxn);
+		    BOBOL_DRAW_CACHE_LOD_ASSET)) {
+		if (bu_cache_remove(keys[i], handle.cache, &writeTxn) != BRLCAD_OK) {
+		    bu_cache_write_abort(&writeTxn);
+		    opened = 0;
+		    break;
+		}
+	    }
 	}
-	if (writeTxn &&
+	if (opened && writeTxn &&
 	    bu_cache_write_commit(handle.cache, &writeTxn) != BRLCAD_OK)
 	    opened = 0;
 	if (opened && handle.context) {
@@ -1286,11 +1291,15 @@ bobol_draw_proxy_cache_invalidate(db_i *dbip,
     int sem = bobol_draw_cache_semaphore();
     bu_semaphore_acquire(sem);
     BObolDrawCacheHandle handle;
+    int removed = 0;
     if (bobol_draw_cache_open(&handle, dbip)) {
-	bu_cache_clear(key, handle.cache, NULL);
+	removed = bu_cache_remove(key, handle.cache, NULL) == BRLCAD_OK;
 	bobol_draw_cache_close(&handle);
     }
     bu_semaphore_release(sem);
+
+    if (!removed)
+	return BRLCAD_ERROR;
 
     current.clearedCacheEntry = 1;
     current.hasCachedPayload = 0;
@@ -2011,13 +2020,22 @@ bobol_draw_metadata_cache_invalidate_for_component(
     int sem = bobol_draw_cache_semaphore();
     bu_semaphore_acquire(sem);
     BObolDrawCacheHandle handle;
+    int removed = 0;
     if (bobol_draw_cache_open(&handle, dbip)) {
-	bu_cache_clear(key, handle.cache, NULL);
-	if (pathIndexKey[0])
-	    bu_cache_clear(pathIndexKey, handle.cache, NULL);
+	struct bu_cache_txn *writeTxn = NULL;
+	removed = bu_cache_remove(key, handle.cache, &writeTxn) == BRLCAD_OK;
+	if (removed && pathIndexKey[0])
+	    removed = bu_cache_remove(pathIndexKey, handle.cache, &writeTxn) == BRLCAD_OK;
+	if (removed)
+	    removed = bu_cache_write_commit(handle.cache, &writeTxn) == BRLCAD_OK;
+	else
+	    bu_cache_write_abort(&writeTxn);
 	bobol_draw_cache_close(&handle);
     }
     bu_semaphore_release(sem);
+
+    if (!removed)
+	return BRLCAD_ERROR;
 
     current.clearedCacheEntry = 1;
     current.hasCachedPayload = 0;
@@ -2308,9 +2326,15 @@ bobol_draw_path_metadata_cache_invalidate_object(
 	}
 	bu_cache_get_done(&readTxn);
 	struct bu_cache_txn *writeTxn = NULL;
-	for (const std::string &clearKey : clearKeys)
-	    bu_cache_clear(clearKey.c_str(), handle.cache, &writeTxn);
-	if (writeTxn &&
+	for (const std::string &clearKey : clearKeys) {
+	    if (bu_cache_remove(clearKey.c_str(), handle.cache, &writeTxn) != BRLCAD_OK) {
+		bu_cache_write_abort(&writeTxn);
+		opened = 0;
+		cleared = 0;
+		break;
+	    }
+	}
+	if (opened && writeTxn &&
 	    bu_cache_write_commit(handle.cache, &writeTxn) != BRLCAD_OK) {
 	    opened = 0;
 	    cleared = 0;

@@ -452,6 +452,17 @@ RT_EXPORT extern int db_follow_path_for_state(struct db_tree_state *tsp,
 RT_EXPORT extern union tree *db_dup_subtree(const union tree *tp);
 RT_EXPORT extern void db_ck_tree(const union tree *tp);
 
+/**
+ * Visit database leaves in tree order with their effective drawing Boolean
+ * operation.  Complemented leaves are reported as OP_SUBTRACT; nested
+ * subtraction restores positive leaves to OP_UNION.  The input tree is not
+ * modified, and matrix storage is borrowed for the duration of the callback.
+ */
+typedef void (*rt_tree_draw_leaf_func_t)(const char *name,
+	const matp_t matrix, int bool_op, void *data);
+RT_EXPORT extern void rt_tree_draw_leaves(const union tree *tp, int bool_op,
+	int complemented, rt_tree_draw_leaf_func_t leaf, void *data);
+
 
 /**
  * Release all storage associated with node 'tp', including children

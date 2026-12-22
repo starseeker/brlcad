@@ -416,8 +416,7 @@ test_command_owner_dispatch(struct ged *gedp)
 static struct ged_db_change_set *
 test_headless_journal(struct ged *gedp)
 {
-    CHECK(!ged_scene_available(gedp) && ged_db_change_available(gedp),
-	"headless GED owns a journal");
+    CHECK(ged_db_change_available(gedp), "GED owns a journal");
     auto *snapshot = ged_db_change_set_create(gedp, 0);
     const uint64_t revision = ged_db_change_set_revision(snapshot);
     CHECK(revision && ged_db_change_set_object_count(snapshot,

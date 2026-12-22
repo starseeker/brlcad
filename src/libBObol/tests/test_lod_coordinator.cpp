@@ -301,9 +301,6 @@ static_assert(std::is_trivially_copyable<BObolLodViewDemandPolicy>::value,
     "view-demand policy must remain an allocation-free value");
 static_assert(std::is_trivially_copyable<BObolLodInteractionSession>::value,
     "interaction sessions must remain allocation-free values");
-static_assert(std::is_trivially_copyable<
-    BObolLodInteractionStartCertificate>::value,
-    "interaction start certificates must remain allocation-free values");
 static_assert(std::is_trivially_copyable<BObolLodPresentationPolicy>::value,
     "presentation policy must remain an allocation-free value");
 static_assert(std::is_trivially_copyable<
@@ -337,38 +334,21 @@ static_assert(std::is_trivially_copyable<
 static_assert(std::is_trivially_copyable<BObolLodSubmissionPass>::value,
     "submission-pass ownership must remain an allocation-free value");
 static_assert(std::is_trivially_copyable<
-    BObolLodDeadlineSafePresentation>::value,
-    "deadline-safe presentation evidence must remain allocation-free");
-static_assert(std::is_trivially_copyable<
-    BObolLodRetainedQualityEvidence>::value,
-    "retained quality evidence must remain allocation-free");
-static_assert(std::is_trivially_copyable<
-    BObolLodRendererPerformanceEvidence>::value,
-    "renderer performance evidence must remain allocation-free");
+    BObolLodFrameBudgetController>::value,
+    "frame-budget controller must remain allocation-free");
 static_assert(std::is_trivially_copyable<BObolLodSubmissionIntent>::value,
     "submission intent must remain an allocation-free value");
-static_assert(std::is_trivially_copyable<
-    BObolLodRetainedViewContinuity>::value,
-    "retained-view continuity must remain an allocation-free value");
 static_assert(std::is_trivially_copyable<
     BObolLodRetainedPassAnnotations>::value,
     "retained-pass annotations must remain an allocation-free value");
 static_assert(std::is_trivially_copyable<
-    BObolLodInterruptedPresentationReplay>::value,
-    "presentation replay ownership must remain allocation-free");
-static_assert(std::is_trivially_copyable<
-    BObolLodExactPresentationFrame>::value,
-    "exact-presentation ownership must remain allocation-free");
-static_assert(std::is_trivially_copyable<BObolLodPointAdmissionFrame>::value,
-    "point-admission frame ownership must remain allocation-free");
+    BObolLodPublicationScheduler>::value,
+    "publication scheduler must remain allocation-free");
 static_assert(std::is_trivially_copyable<BObolLodStructuralRepair>::value,
     "structural repair ownership must remain an allocation-free value");
 static_assert(std::is_trivially_copyable<
     BObolLodPlanningObligations>::value,
     "planning obligations must remain an allocation-free value");
-static_assert(std::is_trivially_copyable<
-    BObolLodDiscreteTrialPermit>::value,
-    "discrete trial permits must remain allocation-free values");
 static_assert(std::is_trivially_copyable<
     BObolLodTerminalQualityReducer::Inputs>::value,
     "terminal-quality inputs must remain allocation-free values");
@@ -467,36 +447,36 @@ test_submission_pass(void)
 static int
 test_deadline_safe_presentation(void)
 {
-    BObolLodDeadlineSafePresentation presentation;
-    if (presentation.ceilingFor(3, 7) != -1) {
+    BObolLodFrameBudgetController budget;
+    if (budget.deadlineSafeCeilingFor(3, 7) != -1) {
 	std::fprintf(stderr, "FAIL: empty deadline-safe presentation\n");
 	return 1;
     }
 
-    presentation.remember(5, 3, 7);
-    presentation.remember(2, 3, 7);
-    if (presentation.ceilingFor(3, 7) != 5 ||
-	presentation.ceilingFor(4, 7) != -1 ||
-	presentation.ceilingFor(3, 8) != -1) {
+    budget.rememberDeadlineSafeCeiling(5, 3, 7);
+    budget.rememberDeadlineSafeCeiling(2, 3, 7);
+    if (budget.deadlineSafeCeilingFor(3, 7) != 5 ||
+	budget.deadlineSafeCeilingFor(4, 7) != -1 ||
+	budget.deadlineSafeCeilingFor(3, 8) != -1) {
 	std::fprintf(stderr, "FAIL: deadline-safe presentation keying\n");
 	return 1;
     }
 
-    presentation.remember(4, 4, 8);
-    if (presentation.ceilingFor(3, 7) != -1 ||
-	presentation.ceilingFor(4, 8) != 4) {
+    budget.rememberDeadlineSafeCeiling(4, 4, 8);
+    if (budget.deadlineSafeCeilingFor(3, 7) != -1 ||
+	budget.deadlineSafeCeilingFor(4, 8) != 4) {
 	std::fprintf(stderr, "FAIL: deadline-safe presentation replacement\n");
 	return 1;
     }
 
-    presentation.remember(-1, 5, 9);
-    if (presentation.ceilingFor(4, 8) != 4) {
+    budget.rememberDeadlineSafeCeiling(-1, 5, 9);
+    if (budget.deadlineSafeCeilingFor(4, 8) != 4) {
 	std::fprintf(stderr, "FAIL: invalid presentation replaced evidence\n");
 	return 1;
     }
 
-    presentation.reset();
-    if (presentation.ceilingFor(4, 8) != -1) {
+    budget.resetDeadlineSafeCeiling();
+    if (budget.deadlineSafeCeilingFor(4, 8) != -1) {
 	std::fprintf(stderr, "FAIL: deadline-safe presentation reset\n");
 	return 1;
     }
@@ -507,29 +487,29 @@ static int
 test_retained_quality_evidence(void)
 {
     static constexpr double TEST_EPSILON = 1.0e-12;
-    BObolLodRetainedQualityEvidence evidence;
-    if (std::isfinite(evidence.maximumNormalizedError()) ||
-	std::isfinite(evidence.maximumProjectedErrorPixelsFor(2, 3, 1.0f))) {
+    BObolLodFrameBudgetController budget;
+    if (std::isfinite(budget.maximumNormalizedError()) ||
+	std::isfinite(budget.maximumProjectedErrorPixelsFor(2, 3, 1.0f))) {
 	std::fprintf(stderr, "FAIL: empty retained quality evidence\n");
 	return 1;
     }
 
-    evidence.remember(0.25, 0.75, 2, 3, 1.0f);
-    if (std::fabs(evidence.maximumNormalizedError() - 0.25) > TEST_EPSILON ||
-	std::fabs(evidence.maximumProjectedErrorPixelsFor(2, 3, 1.0f) - 0.75) >
+    budget.rememberRetainedQuality(0.25, 0.75, 2, 3, 1.0f);
+    if (std::fabs(budget.maximumNormalizedError() - 0.25) > TEST_EPSILON ||
+	std::fabs(budget.maximumProjectedErrorPixelsFor(2, 3, 1.0f) - 0.75) >
 	    TEST_EPSILON ||
-	std::isfinite(evidence.maximumProjectedErrorPixelsFor(4, 3, 1.0f)) ||
-	std::isfinite(evidence.maximumProjectedErrorPixelsFor(2, 4, 1.0f)) ||
-	std::isfinite(evidence.maximumProjectedErrorPixelsFor(2, 3, 1.1f)) ||
-	std::isfinite(evidence.maximumProjectedErrorPixelsFor(2, 3,
+	std::isfinite(budget.maximumProjectedErrorPixelsFor(4, 3, 1.0f)) ||
+	std::isfinite(budget.maximumProjectedErrorPixelsFor(2, 4, 1.0f)) ||
+	std::isfinite(budget.maximumProjectedErrorPixelsFor(2, 3, 1.1f)) ||
+	std::isfinite(budget.maximumProjectedErrorPixelsFor(2, 3,
 		std::numeric_limits<float>::quiet_NaN()))) {
 	std::fprintf(stderr, "FAIL: retained quality evidence keying\n");
 	return 1;
     }
 
-    evidence.reset();
-    if (std::isfinite(evidence.maximumNormalizedError()) ||
-	std::isfinite(evidence.maximumProjectedErrorPixelsFor(2, 3, 1.0f))) {
+    budget.resetRetainedQuality();
+    if (std::isfinite(budget.maximumNormalizedError()) ||
+	std::isfinite(budget.maximumProjectedErrorPixelsFor(2, 3, 1.0f))) {
 	std::fprintf(stderr, "FAIL: retained quality evidence reset\n");
 	return 1;
     }
@@ -539,17 +519,17 @@ test_retained_quality_evidence(void)
 static int
 test_renderer_performance_evidence(void)
 {
-    BObolLodRendererPerformanceEvidence evidence;
+    BObolLodFrameBudgetController evidence;
     if (evidence.lastGpuTimeNanoseconds() != 0 ||
 	evidence.reusableCadPresentationAt(2.0f)) {
 	std::fprintf(stderr, "FAIL: initial renderer performance evidence\n");
 	return 1;
     }
-    if (!BObolLodRendererPerformanceEvidence::pointThresholdMatches(
+    if (!BObolLodFrameBudgetController::pointThresholdMatches(
 	    2.0f, 2.005f) ||
-	BObolLodRendererPerformanceEvidence::pointThresholdMatches(
+	BObolLodFrameBudgetController::pointThresholdMatches(
 	    2.0f, 2.02f) ||
-	BObolLodRendererPerformanceEvidence::pointThresholdMatches(
+	BObolLodFrameBudgetController::pointThresholdMatches(
 	    std::numeric_limits<float>::quiet_NaN(), 2.0f)) {
 	std::fprintf(stderr, "FAIL: renderer point-threshold identity\n");
 	return 1;
@@ -652,72 +632,70 @@ test_submission_intent(void)
 static int
 test_retained_view_continuity(void)
 {
-    BObolLodRetainedViewContinuity continuity;
-    if (continuity.retainOccurrenceCuts() ||
-	continuity.startCapacityAtStatic() ||
-	continuity.visibilityCensusDeferred())
+    BObolLodPublicationScheduler scheduler;
+    if (scheduler.retainOccurrenceCuts() ||
+	scheduler.startCapacityAtStatic() ||
+	scheduler.visibilityCensusDeferred())
 	return 1;
 
-    continuity.beginQuiet(true, false, true, true);
-    continuity.deferVisibilityCensus();
-    if (!continuity.retainOccurrenceCuts() ||
-	!continuity.startCapacityAtStatic() ||
-	!continuity.visibilityCensusDeferred())
+    scheduler.beginQuietContinuity(true, false, true, true);
+    scheduler.deferVisibilityCensus();
+    if (!scheduler.retainOccurrenceCuts() ||
+	!scheduler.startCapacityAtStatic() ||
+	!scheduler.visibilityCensusDeferred())
 	return 1;
 
-    continuity.completeVisibilityCensus();
-    if (!continuity.retainOccurrenceCuts() ||
-	!continuity.startCapacityAtStatic() ||
-	continuity.visibilityCensusDeferred()) {
+    scheduler.completeVisibilityCensus();
+    if (!scheduler.retainOccurrenceCuts() ||
+	!scheduler.startCapacityAtStatic() ||
+	scheduler.visibilityCensusDeferred()) {
 	std::fprintf(stderr,
 	    "FAIL: visibility census completion discarded retained handoff\n");
 	return 1;
     }
 
-    /* Zoom and perspective pose require new demand cuts, but neither may
-     * restart a ready retained presentation at the preferred cadence. */
-    continuity.beginQuiet(true, true, true, true);
-    if (continuity.retainOccurrenceCuts() ||
-	!continuity.startCapacityAtStatic()) {
+    scheduler.beginQuietContinuity(true, true, true, true);
+    if (scheduler.retainOccurrenceCuts() ||
+	!scheduler.startCapacityAtStatic()) {
 	std::fprintf(stderr,
 	    "FAIL: zoom handoff did not preserve its static capacity start\n");
 	return 1;
     }
-    continuity.beginQuiet(false, false, true, true);
-    if (continuity.retainOccurrenceCuts() ||
-	!continuity.startCapacityAtStatic()) {
+    scheduler.beginQuietContinuity(false, false, true, true);
+    if (scheduler.retainOccurrenceCuts() ||
+	!scheduler.startCapacityAtStatic()) {
 	std::fprintf(stderr,
 	    "FAIL: perspective handoff did not preserve its static capacity start\n");
 	return 1;
     }
 
-    continuity.beginQuiet(true, false, false, true);
-    if (continuity.retainOccurrenceCuts() ||
-	continuity.startCapacityAtStatic()) {
+    scheduler.beginQuietContinuity(true, false, false, true);
+    if (scheduler.retainOccurrenceCuts() ||
+	scheduler.startCapacityAtStatic()) {
 	std::fprintf(stderr,
 	    "FAIL: non-ready view manufactured retained continuity\n");
 	return 1;
     }
-    continuity.beginQuiet(true, false, true, false);
-    if (continuity.retainOccurrenceCuts() ||
-	continuity.startCapacityAtStatic()) {
+    scheduler.beginQuietContinuity(true, false, true, false);
+    if (scheduler.retainOccurrenceCuts() ||
+	scheduler.startCapacityAtStatic()) {
 	std::fprintf(stderr,
 	    "FAIL: empty retained view manufactured continuity\n");
 	return 1;
     }
 
-    continuity.beginQuiet(true, false, true, true);
-    continuity.clearHandoff();
-    if (continuity.retainOccurrenceCuts() ||
-	continuity.startCapacityAtStatic()) {
+    scheduler.beginQuietContinuity(true, false, true, true);
+    scheduler.clearContinuityHandoff();
+    if (scheduler.retainOccurrenceCuts() ||
+	scheduler.startCapacityAtStatic()) {
 	std::fprintf(stderr, "FAIL: retained handoff did not clear\n");
 	return 1;
     }
 
-    continuity.reset();
-    return continuity.retainOccurrenceCuts() ||
-	continuity.startCapacityAtStatic() ||
-	continuity.visibilityCensusDeferred() ? 1 : 0;
+    scheduler.resetContinuity();
+    return scheduler.retainOccurrenceCuts() ||
+	scheduler.startCapacityAtStatic() ||
+	scheduler.visibilityCensusDeferred() ? 1 : 0;
 }
 
 static int
@@ -763,103 +741,112 @@ test_retained_pass_annotations(void)
 static int
 test_interrupted_presentation_replay(void)
 {
-    using Replay = BObolLodInterruptedPresentationReplay;
-    Replay replay;
-    if (replay.pending() || replay.state() != Replay::State::IDLE)
+    BObolLodPublicationScheduler scheduler;
+    if (scheduler.interruptedReplayPending())
 	return 1;
-    replay.arm();
-    if (!replay.pending() ||
-	replay.state() != Replay::State::AWAITING_FRAME)
+    scheduler.armInterruptedReplay();
+    if (!scheduler.interruptedReplayPending() || !scheduler.anyBarrierPending())
 	return 1;
-    replay.retire();
-    if (replay.pending() || replay.state() != Replay::State::IDLE)
+    scheduler.retireInterruptedReplay();
+    if (scheduler.interruptedReplayPending())
 	return 1;
-    replay.arm();
-    replay.reset();
-    return replay.pending() ? 1 : 0;
+    scheduler.armInterruptedReplay();
+    scheduler.reset();
+    return scheduler.interruptedReplayPending() ? 1 : 0;
 }
 
 static int
 test_exact_presentation_frame(void)
 {
-    using Frame = BObolLodExactPresentationFrame;
-    if (!Frame::recoveryRequired(true, true, false, false) ||
-	Frame::recoveryRequired(false, true, false, false) ||
-	Frame::recoveryRequired(true, false, false, false) ||
-	Frame::recoveryRequired(true, true, true, false) ||
-	Frame::recoveryRequired(true, true, false, true)) {
+    using Scheduler = BObolLodPublicationScheduler;
+    if (!Scheduler::exactRecoveryRequired(true, true, false, false) ||
+	Scheduler::exactRecoveryRequired(false, true, false, false) ||
+	Scheduler::exactRecoveryRequired(true, false, false, false) ||
+	Scheduler::exactRecoveryRequired(true, true, true, false) ||
+	Scheduler::exactRecoveryRequired(true, true, false, true)) {
 	std::fprintf(stderr,
 	    "FAIL: exact-frame recovery did not isolate an ownerless stale presentation\n");
 	return 1;
     }
-    if (!Frame::payloadRepairRequired(
+    if (!Scheduler::payloadRepairRequired(
 	    true, true, true, false, 1, 1, false) ||
-	Frame::payloadRepairRequired(
+	Scheduler::payloadRepairRequired(
 	    false, true, true, false, 1, 1, false) ||
-	Frame::payloadRepairRequired(
+	Scheduler::payloadRepairRequired(
 	    true, false, true, false, 1, 1, false) ||
-	Frame::payloadRepairRequired(
+	Scheduler::payloadRepairRequired(
 	    true, true, false, false, 1, 1, false) ||
-	Frame::payloadRepairRequired(
+	Scheduler::payloadRepairRequired(
 	    true, true, true, true, 1, 1, false) ||
-	Frame::payloadRepairRequired(
+	Scheduler::payloadRepairRequired(
 	    true, true, true, false, 0, 1, false) ||
-	Frame::payloadRepairRequired(
+	Scheduler::payloadRepairRequired(
 	    true, true, true, false, 1, 0, false) ||
-	Frame::payloadRepairRequired(
+	Scheduler::payloadRepairRequired(
 	    true, true, true, false, 1, 1, true)) {
 	std::fprintf(stderr,
 	    "FAIL: payload presentation repair admitted an invalid state\n");
 	return 1;
     }
-    Frame frame;
-    if (frame.pending() || frame.requestPending() || frame.framePending() ||
-	frame.state() != Frame::State::CURRENT)
+    Scheduler scheduler;
+    if (scheduler.exactFramePending() || scheduler.exactFrameRequestPending() ||
+	scheduler.exactFrameAwaiting() ||
+	scheduler.exactFrameState() != Scheduler::ExactFrameState::CURRENT)
 	return 1;
-    frame.require(10);
-    if (!frame.pending() || !frame.requestPending() || frame.framePending() ||
-	frame.state() != Frame::State::REQUEST_REQUIRED)
+    scheduler.requireExactFrame(10);
+    if (!scheduler.exactFramePending() ||
+	!scheduler.exactFrameRequestPending() ||
+	scheduler.exactFrameAwaiting() ||
+	scheduler.exactFrameState() !=
+	    Scheduler::ExactFrameState::REQUEST_REQUIRED)
 	return 1;
-    frame.noteFrameRequested();
-    if (!frame.pending() || frame.requestPending() || !frame.framePending() ||
-	frame.state() != Frame::State::AWAITING_FRAME)
+    scheduler.noteExactFrameRequested();
+    if (!scheduler.exactFramePending() ||
+	scheduler.exactFrameRequestPending() ||
+	!scheduler.exactFrameAwaiting() ||
+	scheduler.exactFrameState() !=
+	    Scheduler::ExactFrameState::AWAITING_FRAME)
 	return 1;
-    frame.noteRequestRetired();
-    if (!frame.requestPending() || frame.framePending())
+    scheduler.noteExactFrameRequestRetired();
+    if (!scheduler.exactFrameRequestPending() ||
+	scheduler.exactFrameAwaiting())
 	return 1;
-    frame.noteFrameRequested();
+    scheduler.noteExactFrameRequested();
     /* A newer semantic mutation supersedes the queued frame. */
-    frame.require(20);
-    if (!frame.requestPending() || frame.framePending())
+    scheduler.requireExactFrame(20);
+    if (!scheduler.exactFrameRequestPending() ||
+	scheduler.exactFrameAwaiting())
 	return 1;
     /* A frame which began before the newer mutation cannot acknowledge it. */
-    if (frame.confirm(19) || !frame.requestPending())
+    if (scheduler.confirmExactFrame(19) ||
+	!scheduler.exactFrameRequestPending())
 	return 1;
-    if (!frame.confirm(21))
+    if (!scheduler.confirmExactFrame(21))
 	return 1;
-    if (frame.pending() || frame.state() != Frame::State::CURRENT)
+    if (scheduler.exactFramePending() ||
+	scheduler.exactFrameState() != Scheduler::ExactFrameState::CURRENT)
 	return 1;
-    frame.require(30);
-    frame.reset();
-    return frame.pending() ? 1 : 0;
+    scheduler.requireExactFrame(30);
+    scheduler.resetExactFrame();
+    return scheduler.exactFramePending() ? 1 : 0;
 }
 
 static int
 test_point_admission_frame(void)
 {
-    using Frame = BObolLodPointAdmissionFrame;
-    Frame frame;
-    if (frame.pending() || frame.state() != Frame::State::IDLE)
+    BObolLodPublicationScheduler scheduler;
+    if (scheduler.pointAdmissionFramePending())
 	return 1;
-    frame.request();
-    if (!frame.pending() || frame.state() != Frame::State::AWAITING_FRAME)
+    scheduler.requestPointAdmissionFrame();
+    if (!scheduler.pointAdmissionFramePending() ||
+	!scheduler.anyBarrierPending())
 	return 1;
-    frame.setPending(false);
-    if (frame.pending())
+    scheduler.setPointAdmissionFramePending(false);
+    if (scheduler.pointAdmissionFramePending())
 	return 1;
-    frame.setPending(true);
-    frame.retire();
-    return frame.pending() ? 1 : 0;
+    scheduler.setPointAdmissionFramePending(true);
+    scheduler.retirePointAdmissionFrame();
+    return scheduler.pointAdmissionFramePending() ? 1 : 0;
 }
 
 static int
@@ -1033,19 +1020,18 @@ test_planning_obligations(void)
 static int
 test_discrete_trial_permit(void)
 {
-    BObolLodDiscreteTrialPermit permit;
-    if (permit.available() ||
-	permit.state() != BObolLodDiscreteTrialPermit::State::UNAVAILABLE)
+    BObolLodFrameBudgetController budget;
+    if (budget.discreteTrialAvailable())
 	return 1;
-    permit.grant();
-    if (!permit.available())
+    budget.grantDiscreteTrial();
+    if (!budget.discreteTrialAvailable())
 	return 1;
-    permit.consume();
-    if (permit.available())
+    budget.consumeDiscreteTrial();
+    if (budget.discreteTrialAvailable())
 	return 1;
-    permit.setAvailable(true);
-    permit.reset();
-    return permit.available() ? 1 : 0;
+    budget.setDiscreteTrialAvailable(true);
+    budget.reset();
+    return budget.discreteTrialAvailable() ? 1 : 0;
 }
 
 static int
@@ -1166,93 +1152,56 @@ test_control_refinement(void)
 
     struct FieldExpectation {
 	bool Refinement::Inputs::*field;
-	Refinement::Fact fact;
 	Refinement::Work work;
     };
     const FieldExpectation fields[] = {
-	{&Refinement::Inputs::interaction, Refinement::Fact::INTERACTION,
-	    Refinement::Work::INTERACTION},
-	{&Refinement::Inputs::inventory, Refinement::Fact::INVENTORY,
-	    Refinement::Work::INVENTORY},
-	{&Refinement::Inputs::availability, Refinement::Fact::AVAILABILITY,
-	    Refinement::Work::AVAILABILITY},
-	{&Refinement::Inputs::result, Refinement::Fact::RESULT,
-	    Refinement::Work::PUBLICATION},
-	{&Refinement::Inputs::publication, Refinement::Fact::PUBLICATION,
-	    Refinement::Work::PUBLICATION},
-	{&Refinement::Inputs::submission, Refinement::Fact::SUBMISSION,
-	    Refinement::Work::PLANNING},
-	{&Refinement::Inputs::demandRefresh,
-	    Refinement::Fact::DEMAND_REFRESH, Refinement::Work::PLANNING},
-	{&Refinement::Inputs::submissionRescan,
-	    Refinement::Fact::SUBMISSION_RESCAN, Refinement::Work::PLANNING},
-	{&Refinement::Inputs::submissionDelta,
-	    Refinement::Fact::SUBMISSION_DELTA, Refinement::Work::PLANNING},
-	{&Refinement::Inputs::qualityProbe, Refinement::Fact::QUALITY_PROBE,
-	    Refinement::Work::PLANNING},
-	{&Refinement::Inputs::retainedAllocation,
-	    Refinement::Fact::RETAINED_ALLOCATION, Refinement::Work::PLANNING},
+	{&Refinement::Inputs::interaction, Refinement::Work::INTERACTION},
+	{&Refinement::Inputs::inventory, Refinement::Work::INVENTORY},
+	{&Refinement::Inputs::availability, Refinement::Work::AVAILABILITY},
+	{&Refinement::Inputs::result, Refinement::Work::PUBLICATION},
+	{&Refinement::Inputs::publication, Refinement::Work::PUBLICATION},
+	{&Refinement::Inputs::submission, Refinement::Work::PLANNING},
+	{&Refinement::Inputs::demandRefresh, Refinement::Work::PLANNING},
+	{&Refinement::Inputs::submissionRescan, Refinement::Work::PLANNING},
+	{&Refinement::Inputs::submissionDelta, Refinement::Work::PLANNING},
+	{&Refinement::Inputs::qualityProbe, Refinement::Work::PLANNING},
+	{&Refinement::Inputs::retainedAllocation, Refinement::Work::PLANNING},
 	{&Refinement::Inputs::retainedAllocationTransaction,
-	    Refinement::Fact::RETAINED_ALLOCATION_TRANSACTION,
 	    Refinement::Work::PLANNING},
-	{&Refinement::Inputs::importanceCensus,
-	    Refinement::Fact::IMPORTANCE_CENSUS, Refinement::Work::PLANNING},
+	{&Refinement::Inputs::importanceCensus, Refinement::Work::PLANNING},
 	{&Refinement::Inputs::residentAdmissionRetry,
-	    Refinement::Fact::RESIDENT_ADMISSION_RETRY,
 	    Refinement::Work::PLANNING},
-	{&Refinement::Inputs::capacityAllocation,
-	    Refinement::Fact::CAPACITY_ALLOCATION, Refinement::Work::PLANNING},
-	{&Refinement::Inputs::residentGrowth, Refinement::Fact::RESIDENT_GROWTH,
-	    Refinement::Work::PLANNING},
+	{&Refinement::Inputs::capacityAllocation, Refinement::Work::PLANNING},
+	{&Refinement::Inputs::residentGrowth, Refinement::Work::PLANNING},
 	{&Refinement::Inputs::pointTriangleRecovery,
-	    Refinement::Fact::POINT_TRIANGLE_RECOVERY,
 	    Refinement::Work::PLANNING},
-	{&Refinement::Inputs::structuralFrontier,
-	    Refinement::Fact::STRUCTURAL_FRONTIER, Refinement::Work::PLANNING},
+	{&Refinement::Inputs::structuralFrontier, Refinement::Work::PLANNING},
 	{&Refinement::Inputs::presentationReplay,
-	    Refinement::Fact::PRESENTATION_REPLAY,
 	    Refinement::Work::PRESENTATION},
 	{&Refinement::Inputs::exactPresentation,
-	    Refinement::Fact::EXACT_PRESENTATION,
 	    Refinement::Work::PRESENTATION},
 	{&Refinement::Inputs::presentationBarrier,
-	    Refinement::Fact::PRESENTATION_BARRIER,
 	    Refinement::Work::PRESENTATION},
-	{&Refinement::Inputs::capacityFrame, Refinement::Fact::CAPACITY_FRAME,
-	    Refinement::Work::PRESENTATION},
+	{&Refinement::Inputs::capacityFrame, Refinement::Work::PRESENTATION},
 	{&Refinement::Inputs::pointAdmissionFrame,
-	    Refinement::Fact::POINT_ADMISSION_FRAME,
 	    Refinement::Work::PRESENTATION},
-	{&Refinement::Inputs::pointCalibration,
-	    Refinement::Fact::POINT_CALIBRATION,
-	    Refinement::Work::PRESENTATION},
+	{&Refinement::Inputs::pointCalibration, Refinement::Work::PRESENTATION},
 	{&Refinement::Inputs::capacityCalibration,
-	    Refinement::Fact::CAPACITY_CALIBRATION,
 	    Refinement::Work::PRESENTATION},
-	{&Refinement::Inputs::headroomProbe, Refinement::Fact::HEADROOM_PROBE,
-	    Refinement::Work::PRESENTATION},
-	{&Refinement::Inputs::handoff, Refinement::Fact::HANDOFF,
-	    Refinement::Work::HANDOFF},
-	{&Refinement::Inputs::compaction, Refinement::Fact::COMPACTION,
-	    Refinement::Work::COMPACTION},
-	{&Refinement::Inputs::cacheWrite, Refinement::Fact::CACHE_WRITE,
-	    Refinement::Work::CACHE_WRITE}
+	{&Refinement::Inputs::headroomProbe, Refinement::Work::PRESENTATION},
+	{&Refinement::Inputs::handoff, Refinement::Work::HANDOFF},
+	{&Refinement::Inputs::compaction, Refinement::Work::COMPACTION},
+	{&Refinement::Inputs::cacheWrite, Refinement::Work::CACHE_WRITE}
     };
     const uint32_t backgroundMask =
 	Refinement::bit(Refinement::Work::COMPACTION) |
 	Refinement::bit(Refinement::Work::CACHE_WRITE);
 
-    /* Every concrete latch must enter its declared abstract obligation.  The
-	 * ownership precedence primarily depends on the nine abstract work
-	 * classes.  Capacity allocation and interrupted replay are deliberate
-	 * exceptions, so include their exact facts with representative planning
-	 * and presentation aliases below. */
     for (const FieldExpectation &field : fields) {
 	inputs = Refinement::Inputs();
 	inputs.*field.field = true;
 	snapshot = Refinement::evaluate(inputs);
-	if (Refinement::factMask(inputs) != Refinement::bit(field.fact) ||
-	    !snapshot.has(field.work) || snapshot.obligations == 0 ||
+	if (!snapshot.has(field.work) || snapshot.obligations == 0 ||
 	    snapshot.owner == Refinement::Owner::NONE ||
 	    !(snapshot.obligations &
 	      Refinement::ownerObligation(snapshot.owner))) {
@@ -1543,7 +1492,6 @@ test_interaction_session(void)
 static int
 test_revision_contract(void)
 {
-    using Contract = BObolLodRevisionContract;
     const BObolLodAdmissionRevisionStamp stamp =
 	admission_revision_stamp(3, 5, 7, 11, 13, 17);
     BObolLodCapacityEvidence::Inputs planningInputs;
@@ -1566,8 +1514,7 @@ test_revision_contract(void)
 	BObolLodAdmissionRevisionDomain::CAPACITY
     };
     for (const BObolLodAdmissionRevisionDomain domain : domains) {
-	const BObolLodAdmissionRevisionStamp next =
-	    Contract::advance(stamp, domain);
+	const BObolLodAdmissionRevisionStamp next = stamp.advanced(domain);
 	const unsigned int changed =
 	    (next.inventory() != stamp.inventory() ? 1u : 0u) +
 	    (next.availability() != stamp.availability() ? 1u : 0u) +
@@ -1580,8 +1527,7 @@ test_revision_contract(void)
 		"FAIL: revision transition changed %u domains\n", changed);
 	    return 1;
 	}
-	if (Contract::planDisposition(stamp, next) !=
-		Contract::PlanDisposition::STALE ||
+	if (!stamp.isStaleFor(next) ||
 	    plan.certifiedFor(next) || plan.nextCursor.matches(next)) {
 	    std::fprintf(stderr,
 		"FAIL: domain %u did not stale every asynchronous identity\n",
@@ -1590,8 +1536,7 @@ test_revision_contract(void)
 	}
     }
 
-    const BObolLodAdmissionRevisionStamp policy =
-	Contract::setPolicy(stamp, 19);
+    const BObolLodAdmissionRevisionStamp policy = stamp.withPolicy(19);
     if (policy.policy().value() != 19 ||
 	policy.inventory() != stamp.inventory() ||
 	policy.availability() != stamp.availability() ||
@@ -1603,12 +1548,8 @@ test_revision_contract(void)
 
     const BObolLodAdmissionRevisionStamp empty =
 	BObolLodAdmissionRevisionStamp::administrative();
-    if (Contract::planDisposition(empty, stamp) !=
-	    Contract::PlanDisposition::ADMINISTRATIVE ||
-	Contract::planDisposition(stamp, stamp) !=
-	    Contract::PlanDisposition::CURRENT ||
-	Contract::planDisposition(policy, stamp) !=
-	    Contract::PlanDisposition::STALE) {
+    if (empty.isStaleFor(stamp) || stamp.isStaleFor(stamp) ||
+	!policy.isStaleFor(stamp)) {
 	std::fprintf(stderr, "FAIL: certified plan disposition\n");
 	return 1;
     }
@@ -2573,43 +2514,43 @@ test_projected_demand_cache(void)
 static int
 test_interaction_start_certificate(void)
 {
-    BObolLodInteractionStartCertificate certificate;
+    BObolLodInteractionSession session;
     BObolLodViewScaleSnapshot scale;
     scale.haveCamera = 1;
     scale.size = 8.0;
 
-    if (certificate.captured() || certificate.exactScale() ||
-	certificate.startedFromReadyView() || certificate.stableBudget() != 0 ||
-	certificate.returnedToScale(scale)) {
+    if (session.startCaptured() || session.startExactScale() ||
+	session.startedFromReadyView() || session.startStableBudget() != 0 ||
+	session.returnedToStartScale(scale)) {
 	std::fprintf(stderr, "FAIL: empty interaction certificate\n");
 	return 1;
     }
 
-    certificate.capture(scale, false, true, 4096);
-    if (!certificate.captured() || certificate.exactScale() ||
-	!certificate.startedFromReadyView() ||
-	certificate.stableBudget() != 4096 ||
-	certificate.returnedToScale(scale)) {
+    session.captureStart(scale, false, true, 4096);
+    if (!session.startCaptured() || session.startExactScale() ||
+	!session.startedFromReadyView() ||
+	session.startStableBudget() != 4096 ||
+	session.returnedToStartScale(scale)) {
 	std::fprintf(stderr, "FAIL: interaction certificate without scale proof\n");
 	return 1;
     }
 
-    certificate.capture(scale, true, false, 8192);
+    session.captureStart(scale, true, false, 8192);
     BObolLodViewScaleSnapshot changed = scale;
     changed.size = 4.0;
-    if (!certificate.exactScale() ||
-	certificate.startedFromReadyView() ||
-	certificate.stableBudget() != 8192 ||
-	!certificate.returnedToScale(scale) ||
-	certificate.returnedToScale(changed)) {
+    if (!session.startExactScale() ||
+	session.startedFromReadyView() ||
+	session.startStableBudget() != 8192 ||
+	!session.returnedToStartScale(scale) ||
+	session.returnedToStartScale(changed)) {
 	std::fprintf(stderr, "FAIL: exact interaction certificate\n");
 	return 1;
     }
 
-    certificate.reset();
-    if (certificate.captured() || certificate.exactScale() ||
-	certificate.startedFromReadyView() || certificate.stableBudget() != 0 ||
-	certificate.returnedToScale(scale)) {
+    session.resetStart();
+    if (session.startCaptured() || session.startExactScale() ||
+	session.startedFromReadyView() || session.startStableBudget() != 0 ||
+	session.returnedToStartScale(scale)) {
 	std::fprintf(stderr, "FAIL: reset interaction certificate\n");
 	return 1;
     }
@@ -2843,15 +2784,13 @@ test_static_quality_policy(void)
 	return 1;
     }
     BObolLodAdmissionRevisionStamp changedStamp =
-	BObolLodRevisionContract::advance(
-	    stamp, BObolLodAdmissionRevisionDomain::VIEW);
+	stamp.advanced(BObolLodAdmissionRevisionDomain::VIEW);
     if (trial.rejectedFor(changedStamp)) {
 	std::fprintf(stderr,
 	    "FAIL: stale static quality constraint remained current\n");
 	return 1;
     }
-    changedStamp = BObolLodRevisionContract::advance(
-	stamp, BObolLodAdmissionRevisionDomain::CAPACITY);
+    changedStamp = stamp.advanced(BObolLodAdmissionRevisionDomain::CAPACITY);
     if (!trial.rejectedFor(changedStamp)) {
 	std::fprintf(stderr,
 	    "FAIL: completed frame invalidated its capacity constraint\n");
@@ -2959,8 +2898,7 @@ test_static_quality_policy(void)
 	return 1;
     }
     const BObolLodAdmissionRevisionStamp staleConstraintStamp =
-	BObolLodRevisionContract::advance(
-	    stamp, BObolLodAdmissionRevisionDomain::VIEW);
+	stamp.advanced(BObolLodAdmissionRevisionDomain::VIEW);
     if (trial.constrainedPresentationBudgetFor(stamp) !=
 	    rejection.allowedCost ||
 	trial.constrainedPresentationBudgetFor(staleConstraintStamp) != 0) {
@@ -3002,8 +2940,7 @@ test_static_quality_policy(void)
 	return 1;
     }
 
-    changedStamp = BObolLodRevisionContract::advance(
-	stamp, BObolLodAdmissionRevisionDomain::VIEW);
+    changedStamp = stamp.advanced(BObolLodAdmissionRevisionDomain::VIEW);
     if (trial.acceptedRendererCeilingFor(changedStamp, 7, 0.625f)) {
 	std::fprintf(stderr,
 	    "FAIL: stale fractional static acceptance remained current\n");
@@ -6409,11 +6346,9 @@ test_admission_capacity(void)
 	return 1;
     }
     const BObolLodAdmissionRevisionStamp differentTerminalStamp =
-	BObolLodRevisionContract::advance(
-	    terminalStamp, BObolLodAdmissionRevisionDomain::VIEW);
+	terminalStamp.advanced(BObolLodAdmissionRevisionDomain::VIEW);
     const BObolLodAdmissionRevisionStamp visibilitySuccessorStamp =
-	BObolLodRevisionContract::advance(
-	    terminalStamp, BObolLodAdmissionRevisionDomain::VISIBILITY);
+	terminalStamp.advanced(BObolLodAdmissionRevisionDomain::VISIBILITY);
     if (terminalPolicy.terminalCertificateCovers(
 	    differentTerminalStamp, 100) ||
 	!terminalPolicy.terminalCertificateCovers(
@@ -7426,6 +7361,25 @@ test_quality_policy(void)
 	    finerCoarse.threshold)) {
 	std::fprintf(stderr,
 	    "FAIL: changed point cut inherited its predecessor's witness\n");
+	return 1;
+    }
+    /* Fast unbracketed relaxation from 64px to 1px must converge in at most
+     * 6 halving steps rather than dragging out over 15+ small decrements. */
+    pointCalibration.reset();
+    float relaxedThreshold = 64.0f;
+    unsigned int relaxationSteps = 0;
+    while (relaxedThreshold > 1.01f && relaxationSteps < 10) {
+	const auto step = apply_point_completed_plan(pointCalibration,
+	    relaxedThreshold, 2000000ULL, 20.0f, true);
+	if (!step.changed)
+	    break;
+	relaxedThreshold = step.threshold;
+	++relaxationSteps;
+    }
+    if (relaxedThreshold > 1.01f || relaxationSteps > 6) {
+	std::fprintf(stderr,
+	    "FAIL: fast unbracketed point relaxation took %u steps (final=%.2f)\n",
+	    relaxationSteps, relaxedThreshold);
 	return 1;
     }
     pointCalibration.reset();
@@ -11910,11 +11864,158 @@ test_point_quality_phase(void)
     return 0;
 }
 
+static int
+test_view_status_reducer(void)
+{
+    using Reducer = BObolLodViewStatusReducer;
+    using Stage = Reducer::Stage;
+    using Outcome = BObolLodConvergencePolicy::Outcome;
+
+    BObolLodConvergencePolicy policy;
+
+    /* 1. DISCOVERING: source preparation / inventory pending */
+    {
+	Reducer::Inputs in;
+	in.viewEpoch = 1;
+	in.policyEpoch = 1;
+	in.expectedLeafCount = 100;
+	in.availableLeafCount = 40;
+	in.control.inventory = true;
+	in.control.availability = true;
+	in.externalProgressWitness = true;
+	const Reducer::Result res = Reducer::evaluate(policy, in);
+	if (res.stage != Stage::DISCOVERING || res.convergence.terminal ||
+	    res.convergence.viewReady || res.controlViolationMask != 0) {
+	    std::fprintf(stderr,
+		"FAIL: view status reducer DISCOVERING state mismatch "
+		"(stage=%u terminal=%d violations=0x%x)\n",
+		static_cast<unsigned>(res.stage),
+		res.convergence.terminal ? 1 : 0, res.controlViolationMask);
+	    return 1;
+	}
+    }
+
+    /* 2. PLANNING: submission active */
+    {
+	Reducer::Inputs in;
+	in.viewEpoch = 1;
+	in.policyEpoch = 1;
+	in.expectedLeafCount = 100;
+	in.availableLeafCount = 100;
+	in.visibleTargetCount = 100;
+	in.visibilityCensusComplete = true;
+	in.control.submission = true;
+	in.externalProgressWitness = true;
+	const Reducer::Result res = Reducer::evaluate(policy, in);
+	if (res.stage != Stage::PLANNING || res.convergence.terminal ||
+	    res.controlViolationMask != 0) {
+	    std::fprintf(stderr,
+		"FAIL: view status reducer PLANNING state mismatch "
+		"(stage=%u terminal=%d violations=0x%x)\n",
+		static_cast<unsigned>(res.stage),
+		res.convergence.terminal ? 1 : 0, res.controlViolationMask);
+	    return 1;
+	}
+    }
+
+    /* 3. PRESENTING: publication frame barrier pending with render witness */
+    {
+	Reducer::Inputs in;
+	in.viewEpoch = 1;
+	in.policyEpoch = 1;
+	in.expectedLeafCount = 100;
+	in.availableLeafCount = 100;
+	in.visibleTargetCount = 100;
+	in.activePayloadCount = 100;
+	in.satisfiedPayloadCount = 100;
+	in.visibilityCensusComplete = true;
+	in.control.publication = true;
+	in.presentationProgress.renderPending = true;
+	in.externalProgressWitness = true;
+	const Reducer::Result res = Reducer::evaluate(policy, in);
+	if (res.stage != Stage::PRESENTING || res.convergence.terminal ||
+	    res.controlViolationMask != 0) {
+	    std::fprintf(stderr,
+		"FAIL: view status reducer PRESENTING state mismatch "
+		"(stage=%u terminal=%d violations=0x%x)\n",
+		static_cast<unsigned>(res.stage),
+		res.convergence.terminal ? 1 : 0, res.controlViolationMask);
+	    return 1;
+	}
+    }
+
+    /* 4. BACKGROUND: terminal view with cache writes remaining */
+    {
+	Reducer::Inputs in;
+	in.viewEpoch = 1;
+	in.policyEpoch = 1;
+	in.expectedLeafCount = 100;
+	in.availableLeafCount = 100;
+	in.visibleTargetCount = 100;
+	in.activePayloadCount = 100;
+	in.satisfiedPayloadCount = 100;
+	in.visibilityCensusComplete = true;
+	in.currentPresentationProven = true;
+	in.queuedCacheWrites = 3;
+	in.control.cacheWrite = true;
+	const Reducer::Result res = Reducer::evaluate(policy, in);
+	if (res.stage != Stage::BACKGROUND || !res.convergence.terminal ||
+	    !res.convergence.viewReady || !res.convergence.backgroundPending ||
+	    res.convergence.outcome != Outcome::READY ||
+	    res.controlViolationMask != 0) {
+	    std::fprintf(stderr,
+		"FAIL: view status reducer BACKGROUND state mismatch "
+		"(stage=%u terminal=%d ready=%d bg=%d violations=0x%x)\n",
+		static_cast<unsigned>(res.stage),
+		res.convergence.terminal ? 1 : 0,
+		res.convergence.viewReady ? 1 : 0,
+		res.convergence.backgroundPending ? 1 : 0,
+		res.controlViolationMask);
+	    return 1;
+	}
+    }
+
+    /* 5. IDLE + CONSTRAINED: terminal view limited by frame budget */
+    {
+	Reducer::Inputs in;
+	in.viewEpoch = 1;
+	in.policyEpoch = 1;
+	in.expectedLeafCount = 100;
+	in.availableLeafCount = 100;
+	in.visibleTargetCount = 100;
+	in.activePayloadCount = 100;
+	in.satisfiedPayloadCount = 100;
+	in.visibilityCensusComplete = true;
+	in.currentPresentationProven = true;
+	in.stableBudgetLimited = true;
+	in.constrainedPresentationProven = true;
+	in.baseConstraintEvidenceMask = BOBOL_LOD_CONSTRAINT_STABLE_BUDGET;
+	const Reducer::Result res = Reducer::evaluate(policy, in);
+	if (res.stage != Stage::IDLE || !res.convergence.terminal ||
+	    !res.convergence.viewReady ||
+	    res.convergence.outcome != Outcome::CONSTRAINED ||
+	    !res.convergence.performanceLimited ||
+	    res.controlViolationMask != 0) {
+	    std::fprintf(stderr,
+		"FAIL: view status reducer IDLE/CONSTRAINED mismatch "
+		"(stage=%u outcome=%u violations=0x%x)\n",
+		static_cast<unsigned>(res.stage),
+		static_cast<unsigned>(res.convergence.outcome),
+		res.controlViolationMask);
+	    return 1;
+	}
+    }
+
+    return 0;
+}
+
 int
 main(int argc, char **argv)
 {
     (void)argc;
     bu_setprogname(argv[0]);
+    if (test_view_status_reducer())
+	return 1;
     if (test_parallel_budget())
 	return 1;
     if (test_identity_exhaustion_contract())

@@ -3843,7 +3843,7 @@ struct ViewRealizationFixture {
 	view.setViewLodPolicy(&policy);
 	view.clearRenderRequest();
 	if (pending) view.requestPresentationRender("standing");
-	if (tracing) view.setLodControlTransitionTracing(TRUE);
+	(void)tracing;
     }
     CachedFixture target;
     BObolViewController view;
@@ -3937,7 +3937,6 @@ check_view_realization()
 	    if (!iteration) attempts = count;
 	    const bool old = before.matches(fixture.target.source);
 	    const auto after = fixture.view.getHostWorkSnapshot();
-	    if (fixture.view.getDroppedLodControlTransitionCount()) ++incompleteTraces;
 	    if (observer.incoherent || !(old || complete.matches(fixture.target.source)))
 		std::fprintf(stderr, "VIEW FAIL %s trace%d pending%d iteration=%zu allocations=%zu old=%d complete=%d observer=%zu wakes=%zu frame=%llu/%llu visited=%u realized=%u failed=%u pending=%d reason=%s\n",
 		    scenario.name, tracing, pending, iteration, count, old, complete.matches(fixture.target.source),
@@ -4000,7 +3999,7 @@ check_render_request_publication()
 	    BObolViewController view;
 	    view.clearRenderRequest();
 	    if (pending) view.requestPresentationRender(oldReason.c_str());
-	    if (tracing) view.setLodControlTransitionTracing(TRUE);
+	    (void)tracing;
 	    struct Wake {
 		BObolViewController &view;
 		const std::string &reason;
@@ -4038,60 +4037,6 @@ check_render_request_publication()
 	std::printf("PASS render-request-publication-trace%d-pending%d: %zu allocation positions, %zu preserved, %zu committed\n",
 	    tracing, pending, attempts + 1, preserved, committed);
     }
-}
-
-static void
-check_render_request_trace_unwind()
-{
-    BObolViewController view;
-    view.clearRenderRequest();
-    view.setLodControlTransitionTracing(TRUE);
-    const std::string reason(128, 'r');
-    struct Wake {
-	bool armed = false;
-	size_t calls = 0;
-	static void notify(void *data, const char *)
-	{
-	    auto &self = *static_cast<Wake *>(data);
-	    if (!self.armed) return;
-	    ++self.calls;
-	    observeAllocation = true;
-	    allocationsRemaining = 0;
-	}
-    } wake;
-    view.setFrameRequestCallback(Wake::notify, &wake); wake.armed = true;
-    try { view.requestPresentationRender(reason.c_str()); }
-    catch (...) { observeAllocation = false; throw; }
-    observeAllocation = false;
-    const bool requestTraceFailureObserved =
-	!allocationFailureInterceptsBObol ||
-	view.getDroppedLodControlTransitionCount() > 0;
-    require(wake.calls == 1 && view.isRenderRequested() &&
-	view.getRenderReason() == reason.c_str() && requestTraceFailureObserved,
-	"trace allocation failure aborted or concealed a committed request");
-    view.clearFrameRequestCallback(&wake);
-
-    ExternalPrimitiveInputs primitives;
-    const CachedScenario scenario{"prototype", false, false, CachedInvocation::Action, "prototype", false, true};
-    ViewRealizationFixture reference(scenario, primitives.database.get(), true, false, false);
-    reference.view.realizePending();
-    const ExternalSceneSnapshot complete(reference.target.source);
-    ViewRealizationFixture fixture(scenario, primitives.database.get(), true, false, false);
-    ViewRealizationObserver observer(fixture, complete, false);
-    observer.throwSource = observer.denyAfterWake = true;
-    bool threw = false;
-    try { fixture.view.realizePending(); }
-    catch (const SourceObserverFailure &) { threw = true; }
-    catch (...) { observeAllocation = false; throw; }
-    observeAllocation = false;
-    const bool realizationTraceFailureObserved =
-	!allocationFailureInterceptsBObol ||
-	fixture.view.getDroppedLodControlTransitionCount() > 0;
-    require(threw && !observer.incoherent && observer.wakeCalls == 1 &&
-	fixture.view.isRenderRequested() && realizationTraceFailureObserved &&
-	complete.matches(fixture.target.source),
-	"trace cleanup replaced the source exception or lost the committed host request");
-    std::printf("PASS render-request-trace-unwind: committed request and original source exception survive diagnostic allocation failure\n");
 }
 
 static void
@@ -4150,7 +4095,7 @@ check_view_realization_prefix()
 	for (size_t iteration = 0; iteration == 0 || iteration <= attempts + 1; ++iteration) {
 	    RealizationPrefixFixture fixture(primitives.database.get());
 	    BObolViewController view(fixture.root.get()); view.clearRenderRequest();
-	    if (tracing) view.setLodControlTransitionTracing(TRUE);
+	    (void)tracing;
 	    for (size_t i = 0; i < fixture.sources.size(); ++i)
 		fixture.before[i] = std::make_unique<ExternalSceneSnapshot>(*fixture.sources[i]);
 	    Observer observer(fixture, view);
@@ -4160,7 +4105,6 @@ check_view_realization_prefix()
 	    if (!iteration) attempts = count;
 	    const size_t completed = fixture.committed();
 	    if (iteration) ++populations[completed];
-	    if (view.getDroppedLodControlTransitionCount()) ++dropped;
 	    require(!observer.incoherent && observer.coherent() && observer.wakes == unsigned(completed > 0),
 		"view prefix lost its standing request, progress or wakeup");
 	    require(view.getLastDiagnostics() == (completed >= 2 ? diagnostic : SbString()),
@@ -4178,7 +4122,6 @@ check_view_realization_prefix()
 	for (size_t throwAt : {size_t(1), size_t(2)}) {
 	    RealizationPrefixFixture fixture(primitives.database.get());
 	    BObolViewController view(fixture.root.get()); view.clearRenderRequest();
-	    if (tracing) view.setLodControlTransitionTracing(TRUE);
 	    Observer observer(fixture, view); observer.throwAt = throwAt;
 	    bool threw = false;
 	    try { view.realizePending(); } catch (const SourceObserverFailure &) { threw = true; }
@@ -22346,7 +22289,6 @@ check_window_controller_attachment()
     BObolLodService teardownService;
     auto teardownController = std::make_unique<BObolViewController>();
     teardownController->setLodService(&teardownService);
-    teardownController->setLodControlTransitionTracing(TRUE, 4);
     failed = false;
     const size_t teardownAllocations = invoke_with_failure(
 	[&] { teardownController.reset(); }, 0, failed);
@@ -26013,7 +25955,7 @@ check_renderer_engine_publication()
 		    require(result, "renderer engine selection retry return");
 		} else {
 		    ++committed;
-		    if (failed) {
+		    if (failed || !result) {
 			result = fixture.publish();
 			require(result,
 			    "committed renderer engine retry return");
@@ -33716,7 +33658,6 @@ int main(int argc, char **argv)
 	    {"view-realization", check_view_realization},
 	    {"view-realization-prefix", check_view_realization_prefix},
 	    {"render-request-publication", check_render_request_publication},
-	    {"render-request-trace-unwind", check_render_request_trace_unwind},
 	    {"realization-state", check_realization_state},
 	    {"source-invalidation", check_source_invalidation, Group::State},
 	    {"source-configuration", check_source_configuration, Group::State},

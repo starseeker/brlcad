@@ -6159,10 +6159,8 @@ main(int UNUSED(argc), const char **UNUSED(argv))
 	FAIL("database-backed sketch shaded vlist coverage should pass");
     if (!exercise_generated_primitive(dbip, "extrude.s", 1, 1, viewport))
 	FAIL("database-backed extrude primitive coverage should pass");
-    if (!exercise_generated_primitive(dbip, "revolve.s", 1, 0, viewport))
-	FAIL("database-backed revolve wire primitive coverage should pass");
-    if (!exercise_generated_primitive_mesh_diagnostic(dbip, "revolve.s", "revolve", viewport))
-	FAIL("database-backed revolve shaded diagnostic coverage should pass");
+    if (!exercise_generated_primitive(dbip, "revolve.s", 1, 1, viewport))
+	FAIL("database-backed revolve primitive coverage should pass");
     if (!exercise_generated_primitive(dbip, "metaball.s", 1, 1, viewport, 0.01f))
 	FAIL("database-backed metaball primitive coverage should pass");
     if (!exercise_generated_primitive(dbip, "superell.s", 1, 0, viewport))

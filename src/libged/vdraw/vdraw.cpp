@@ -112,6 +112,7 @@
 #include "nmg.h"
 
 #include "../ged_bobol_private.hpp"
+#include "../ged_owner_private.h"
 #include "../ged_private.h"
 
 enum vdraw_command {
@@ -1156,7 +1157,9 @@ vdraw_cmd(struct ged *gedp, int argc, const char *argv[])
 int
 ged_vdraw_core(struct ged *gedp, int argc, const char *argv[])
 {
-    return vdraw_cmd(gedp, argc, argv);
+    return ged_owner_invoke_status(gedp, [&]() {
+	return vdraw_cmd(gedp, argc, argv);
+    });
 }
 
 

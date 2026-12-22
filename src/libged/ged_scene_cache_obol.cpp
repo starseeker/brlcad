@@ -12,8 +12,10 @@
  * Invalidate derived drawing caches against the index's pre-mutation snapshot.
  */
 #include "common.h"
+#include "bu/str.h"
 #include "ged.h"
-#include "./ged_db_index_private.h"
+#include "ged/db_index.h"
+#include <unordered_set>
 #include "BObol/BDrawCache.h"
 #include "BObol/BLodRealization.h"
 #include "BObol/BMeshLodCache.h"
@@ -32,20 +34,24 @@ ged_scene_cache_invalidate_name(struct ged *gedp, const std::string &name, bool 
 }
 
 void
-ged_scene_cache_obol_invalidate_private(struct ged *gedp,
-    const ged_db_index_change &change, void *UNUSED(data))
+ged_scene_cache_obol_invalidate_private(const char *name, int UNUSED(kind),
+    const std::unordered_set<unsigned long long> &dependencies,
+    void *data)
 {
-    if (!gedp || !gedp->dbip || !change.name || !change.name[0])
+    struct ged *gedp = static_cast<struct ged *>(data);
+    if (!gedp || !gedp->dbip || !name || !name[0])
 	return;
 
     /* Manifests describe complete draw roots, so any hierarchy edit can
      * invalidate them.  Mesh payloads depend only on their own object. */
     (void)bobol_draw_manifest_cache_invalidate_database(gedp->dbip);
     (void)bobol_draw_path_metadata_cache_invalidate_object(gedp->dbip,
-	change.name, NULL);
-    ged_scene_cache_invalidate_name(gedp, change.name, true);
-    for (const std::string &name : change.ancestors) {
-	if (name != change.name)
-	    ged_scene_cache_invalidate_name(gedp, name, false);
+	name, NULL);
+    ged_scene_cache_invalidate_name(gedp, name, true);
+    for (const unsigned long long id : dependencies) {
+	struct ged_db_index_record record;
+	if (ged_db_index_record_get(gedp, id, &record) && record.name &&
+	    !BU_STR_EQUAL(record.name, name))
+	    ged_scene_cache_invalidate_name(gedp, record.name, false);
     }
 }

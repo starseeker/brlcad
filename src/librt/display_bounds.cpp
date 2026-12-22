@@ -13,8 +13,10 @@
 
 #include "raytrace.h"
 #include "rt/display_bounds.h"
+#include "rt/primitives/brep.h"
 
 #include <cmath>
+#include <unordered_map>
 #include <unordered_set>
 
 namespace {
@@ -31,6 +33,7 @@ struct display_bound_context {
     struct bg_tess_tol tessellationTolerance = BG_TESS_TOL_INIT_TOL;
     struct bn_tol tolerance = BN_TOL_INIT_TOL;
     std::unordered_set<struct directory *> activeCombinations;
+    std::unordered_map<struct directory *, display_bound> brepLocalBounds;
     int (*cancel)(void *) = NULL;
     void *cancelData = NULL;
 
@@ -148,12 +151,107 @@ display_bound_tree(display_bound_context &context, const union tree *tree,
 }
 
 static bool
+display_bound_transform_box(const display_bound &local, const mat_t matrix,
+	display_bound &world)
+{
+    world = display_bound();
+    if (local.empty)
+	return true;
+    for (int ix = 0; ix < 2; ++ix) {
+	for (int iy = 0; iy < 2; ++iy) {
+	    for (int iz = 0; iz < 2; ++iz) {
+		point_t corner;
+		VSET(corner,
+		    ix ? local.maximum[X] : local.minimum[X],
+		    iy ? local.maximum[Y] : local.minimum[Y],
+		    iz ? local.maximum[Z] : local.minimum[Z]);
+		point_t transformed;
+		MAT4X3PNT(transformed, matrix, corner);
+		if (world.empty) {
+		    VMOVE(world.minimum, transformed);
+		    VMOVE(world.maximum, transformed);
+		    world.empty = false;
+		} else {
+		    VMIN(world.minimum, transformed);
+		    VMAX(world.maximum, transformed);
+		}
+	    }
+	}
+    }
+    return display_bound_finite(world);
+}
+
+static bool
+display_bound_brep_fast(display_bound_context &context, struct directory *dp,
+	const mat_t matrix, display_bound &bounds)
+{
+    if (!dp || db_version(context.dbip) != 5 ||
+	dp->d_minor_type != DB5_MINORTYPE_BRLCAD_BREP)
+	return false;
+
+    auto cached = context.brepLocalBounds.find(dp);
+    if (cached != context.brepLocalBounds.end()) {
+	if (cached->second.empty)
+	    return false;
+	return display_bound_transform_box(cached->second, matrix, bounds);
+    }
+
+    display_bound local;
+    struct bu_external external;
+    BU_EXTERNAL_INIT(&external);
+    size_t serializedBytes = 0;
+    const unsigned char *serialized = db_external_view(
+	context.dbip, dp, &serializedBytes);
+    bool borrowed = serialized != NULL;
+    if (!borrowed && db_get_external(&external, dp, context.dbip) >= 0) {
+	serialized = external.ext_buf;
+	serializedBytes = external.ext_nbytes;
+    }
+    if (serialized && serializedBytes) {
+	struct db5_raw_internal raw;
+	if (db5_get_raw_internal_ptr(&raw, serialized) != NULL &&
+	    raw.body.ext_buf && raw.body.ext_nbytes) {
+	    point_t bmin = VINIT_ZERO;
+	    point_t bmax = VINIT_ZERO;
+	    if (rt_brep_external_bbox(&raw.body, bmin, bmax) == 0) {
+		VMOVE(local.minimum, bmin);
+		VMOVE(local.maximum, bmax);
+		local.empty = false;
+	    }
+	}
+    }
+    if (!borrowed)
+	bu_free_external(&external);
+
+    if (local.empty) {
+	mat_t identity;
+	MAT_IDN(identity);
+	point_t bmin = VINIT_ZERO;
+	point_t bmax = VINIT_ZERO;
+	if (rt_bound_instance(&bmin, &bmax, dp, context.dbip,
+		&context.tessellationTolerance, &context.tolerance,
+		&identity) >= 0) {
+	    VMOVE(local.minimum, bmin);
+	    VMOVE(local.maximum, bmax);
+	    local.empty = false;
+	}
+    }
+
+    context.brepLocalBounds.emplace(dp, local);
+    if (local.empty)
+	return false;
+    return display_bound_transform_box(local, matrix, bounds);
+}
+
+static bool
 display_bound_object(display_bound_context &context, struct directory *dp,
 	const mat_t matrix, display_bound &bounds)
 {
     if (!dp || context.cancelled())
 	return false;
     if (!(dp->d_flags & RT_DIR_COMB)) {
+	if (display_bound_brep_fast(context, dp, matrix, bounds))
+	    return true;
 	mat_t primitiveMatrix;
 	MAT_COPY(primitiveMatrix, matrix);
 	point_t minimum;

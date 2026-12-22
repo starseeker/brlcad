@@ -126,6 +126,21 @@ ged_exec_callback(struct ged *gedp, bu_clbk_t callback, void *client_data,
     }, &request);
 }
 
+static void
+ged_exec_event_batch_end(struct ged *gedp, int started)
+{
+    if (!started)
+	return;
+    struct ged_event_result events;
+    if (ged_event_batch_end(gedp, &events) == GED_EVENT_OK)
+	return;
+    if (!events.diagnostic.empty())
+	bu_vls_printf(gedp->ged_result_str, "%s%s\n",
+	    bu_vls_strlen(gedp->ged_result_str) ? "\n" : "",
+	    events.diagnostic.c_str());
+    gedp->ged_results->ret |= BRLCAD_ERROR;
+}
+
 extern "C" int
 ged_exec(struct ged *gedp, int argc, const char *argv[])
 {
@@ -206,8 +221,6 @@ ged_exec(struct ged *gedp, int argc, const char *argv[])
 	return gedp->ged_results->ret;
     }
 
-    int event_batch_started = (ged_event_batch_begin(gedp) == GED_EVENT_OK);
-
     // Check for a pre-exec callback.
     bu_clbk_t callback = NULL;
     void *callback_data = NULL;
@@ -224,8 +237,13 @@ ged_exec(struct ged *gedp, int argc, const char *argv[])
 
     // Preliminaries complete - if the setup succeeded or wasn't needed, do the
     // actual command execution call
-    if (cret == BRLCAD_OK)
+    int event_batch_started = 0;
+    if (cret == BRLCAD_OK) {
+	event_batch_started = (ged_event_batch_begin(gedp) == GED_EVENT_OK);
 	gedp->ged_results->ret = fn(gedp, argc, argv);
+    }
+
+    ged_exec_event_batch_end(gedp, event_batch_started);
 
     // Command execution complete - check for a post command callback.  Note:
     // even in an error situation, there may be cases where a caller needs to
@@ -239,17 +257,6 @@ ged_exec(struct ged *gedp, int argc, const char *argv[])
 	if (cret != BRLCAD_OK) {
 	    bu_log("error running %s post-execution callback\n", cmdname.c_str());
 	    gedp->ged_results->ret = cret;
-	}
-    }
-
-    if (event_batch_started) {
-	struct ged_event_result events;
-	if (ged_event_batch_end(gedp, &events) != GED_EVENT_OK) {
-	    if (!events.diagnostic.empty())
-		bu_vls_printf(gedp->ged_result_str, "%s%s\n",
-		    bu_vls_strlen(gedp->ged_result_str) ? "\n" : "",
-		    events.diagnostic.c_str());
-	    gedp->ged_results->ret |= BRLCAD_ERROR;
 	}
     }
 

@@ -15,7 +15,6 @@
  */
 
 #include "common.h"
-#include "./ged_owner_private.h"
 
 #include <climits>
 #include <cmath>
@@ -24,6 +23,7 @@
 #include <vector>
 
 #include "bu/vls.h"
+#include "BObol/BDatabaseSource.h"
 #include "ged/db_index.h"
 #include "ged/scene.h"
 #include "ged/view.h"
@@ -48,19 +48,6 @@ static ged_scene_occurrence_ref ged_scene_occurrence_from_shape_ref(
     struct ged *gedp, ged_draw_shape_ref ref);
 static ged_draw_shape_ref ged_scene_occurrence_to_shape_ref(
     struct ged *gedp, ged_scene_occurrence_ref occurrence);
-
-static DbiState *
-ged_scene_renderer(const struct ged *gedp)
-{
-    return gedp && gedp->i && gedp->i->i ? gedp->i->i->scene_renderer : nullptr;
-}
-
-static BViewState *
-ged_scene_view_state(struct ged *gedp, ged_view_context *view)
-{
-    auto *renderer = ged_scene_renderer(gedp);
-    return renderer && view ? renderer->get_view_state(view) : nullptr;
-}
 
 static void
 ged_scene_result_reset(struct ged_scene_result *result)
@@ -1386,8 +1373,8 @@ ged_scene_edit_acquire_on_owner(struct ged *gedp,
 	    path_views.push_back(path.c_str());
 	ged_scene_delta_dispatch_internal(gedp, GED_SCENE_DELTA_EDIT_SCOPE,
 	    request->view, path_views.data(), path_views.size(),
-	    path_views.empty(), internal_result.replaced_root_count, 0, 1,
-	    revision_before, revision_after,
+	    path_views.empty(), internal_result.replaced_root_count, 0,
+	    GED_SCENE_REFRESH_VISIBILITY, revision_before, revision_after,
 	    bu_vls_cstr(&internal_result.errors));
     }
     ged_scene_edit_internal_result_free(&internal_result);
@@ -1438,7 +1425,8 @@ ged_scene_edit_release_on_owner(struct ged *gedp,
 	    path_views.push_back(path.c_str());
 	ged_scene_delta_dispatch_internal(gedp, GED_SCENE_DELTA_EDIT_SCOPE,
 	    NULL, path_views.data(), path_views.size(), path_views.empty(),
-	    internal_result.replaced_root_count, 0, 1, revision_before,
+	    internal_result.replaced_root_count, 0,
+	    GED_SCENE_REFRESH_VISIBILITY, revision_before,
 	    revision_after, bu_vls_cstr(&internal_result.errors));
     }
     ged_scene_edit_internal_result_free(&internal_result);
@@ -1457,7 +1445,7 @@ ged_scene_invoke(struct ged *gedp, Work &work)
 
 template <typename Value, typename Work>
 static Value
-ged_scene_owner_query(struct ged *gedp, Value fallback, Work query)
+ged_scene_owner_value(struct ged *gedp, Value fallback, Work query)
 {
     Value value = fallback;
     auto work = [&]() { value = query(); };
@@ -1466,10 +1454,11 @@ ged_scene_owner_query(struct ged *gedp, Value fallback, Work query)
 
 template <typename Work>
 static enum ged_scene_status
-ged_scene_owner_operation(struct ged *gedp, struct ged_scene_result *result, Work operation)
+ged_scene_owner_status(struct ged *gedp, struct ged_scene_result *result, Work operation)
 {
     enum ged_scene_status status = GED_SCENE_ERROR;
-    if (!ged_owner_invoke_private(gedp, [&]() { status = work(); })) {
+    auto work = [&]() { status = operation(); };
+    if (!ged_scene_invoke(gedp, work)) {
 	ged_scene_result_reset(result);
 	if (result) {
 	    result->status = GED_SCENE_ERROR;
@@ -1660,7 +1649,7 @@ ged_scene_path_state_ids(struct ged *gedp, struct ged_view_context *view,
 extern "C" int
 ged_scene_initialize(struct ged *gedp)
 {
-    return ged_scene_owner_query(gedp, 0, [&]() {
+    return ged_scene_owner_value<int>(gedp, 0, [&]() {
 	return ged_scene_initialize_on_owner(gedp);
     });
 }
@@ -1668,34 +1657,17 @@ ged_scene_initialize(struct ged *gedp)
 int
 ged_scene_path_color_private(struct ged *gedp, const char *path, struct bu_color *color)
 {
-    return ged_scene_owner_query(gedp, 0, [&]() {
-	return ged_scene_path_color_on_owner(gedp, path, color);
-    });
-}
-
-int
-ged_scene_available(const struct ged *gedp)
-{
-    return ged_scene_owner_query(const_cast<struct ged *>(gedp), 0, [&]() {
-	return ged_scene_available_on_owner(gedp);
-    });
-}
-
-uint64_t
-ged_scene_revision(const struct ged *gedp)
-{
-    return ged_scene_owner_query(const_cast<struct ged *>(gedp), uint64_t{0}, [&]() {
-	return ged_scene_revision_on_owner(gedp);
-    });
-}
-
-size_t
-ged_scene_paths_visit(struct ged *gedp, ged_view_context *view,
-	enum ged_scene_draw_mode mode, enum ged_scene_path_listing listing,
-	ged_scene_path_func_t callback, void *client_data)
-{
-    return ged_scene_owner_query(gedp, size_t{0}, [&]() {
-	return ged_scene_paths_visit_on_owner(gedp, view, mode, listing, callback, client_data);
+    return ged_scene_owner_value<int>(gedp, 0, [&]() {
+	if (!ged_scene_available_on_owner(gedp) || !gedp->dbip ||
+	    !path || !path[0] || !color)
+	    return 0;
+	SbColor resolved;
+	if (!bobol_database_source_path_material_color(gedp->dbip, path,
+		resolved))
+	    return 0;
+	const float *components = resolved.getValue();
+	fastf_t rgb[3] = {components[0], components[1], components[2]};
+	return bu_color_from_rgb_floats(color, rgb);
     });
 }
 
@@ -1703,8 +1675,8 @@ extern "C" enum ged_scene_status
 ged_scene_refresh(struct ged *gedp, const struct ged_scene_redraw_request *request,
 	struct ged_scene_result *result)
 {
-    return ged_scene_owner_operation(gedp, result, [&]() {
-	return ged_scene_update_on_owner(gedp, request, result, true);
+    return ged_scene_owner_status(gedp, result, [&]() {
+	return ged_scene_refresh_on_owner(gedp, request, result);
     });
 }
 

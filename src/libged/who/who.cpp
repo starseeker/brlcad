@@ -33,6 +33,7 @@
 #include "BObol/BViewController.h"
 #include "ged.h"
 #include "../ged_bobol_private.hpp"
+#include "../ged_owner_private.h"
 #include "../ged_private.h"
 
 extern "C" int ged_who2_core(struct ged *gedp, int argc, const char **argv);
@@ -169,8 +170,16 @@ ged_who_core(struct ged *gedp, int argc, const char *argv[])
 
 #include "../include/plugin.h"
 
+static int
+_who_owner_core(struct ged *gedp, int argc, const char *argv[])
+{
+    return ged_owner_invoke_status(gedp, [&]() {
+	return ged_who_core(gedp, argc, argv);
+    });
+}
+
 #define GED_WHO_COMMANDS(X, XID) \
-    X(who, ged_who_core, GED_CMD_DEFAULT) \
+    X(who, _who_owner_core, GED_CMD_DEFAULT) \
 
 GED_DECLARE_COMMAND_SET(GED_WHO_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_who", 1, GED_WHO_COMMANDS)

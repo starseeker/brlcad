@@ -64,7 +64,6 @@
 
 static constexpr int qged_test_canvas_ready_timeout_milliseconds = 5000;
 static constexpr int qged_test_event_pump_interval_milliseconds = 16;
-static constexpr qsizetype qged_test_control_trace_record_limit = 32768;
 
 static std::vector<BObolViewController *>
 qged_test_all_controllers(QgEdApp &app)
@@ -1574,165 +1573,6 @@ private:
     QString error_;
 };
 
-/* Drain the controller's opt-in transition journal.  Unlike the former
- * polling observer, this retains every named reducer endpoint even when
- * several transitions occur between Qt event-loop observations. */
-class QgedProgressiveControlTrace {
-public:
-    ~QgedProgressiveControlTrace()
-    {
-	for (BObolViewController *controller : controllers_) {
-	    if (controller)
-		controller->setLodControlTransitionTracing(FALSE);
-	}
-    }
-
-    void observe(BObolViewController *controller,
-	const BObolLodConvergenceStatus &status, int eventIndex,
-	const QString &action, qint64 elapsedMilliseconds, bool force = false)
-    {
-	(void)status;
-	(void)force;
-	if (!controller)
-	    return;
-	auto controllerPosition = std::find(
-	    controllers_.begin(), controllers_.end(), controller);
-	if (controllerPosition == controllers_.end()) {
-	    controller->setLodControlTransitionTracing(TRUE,
-		static_cast<size_t>(qged_test_control_trace_record_limit));
-	    controllers_.push_back(controller);
-	    controllerPosition = controllers_.end() - 1;
-	}
-	const qint64 controllerIndex = static_cast<qint64>(
-	    std::distance(controllers_.begin(), controllerPosition));
-
-	std::vector<BObolLodControlTransitionRecord> transitions;
-	controller->drainLodControlTransitions(transitions);
-	for (const BObolLodControlTransitionRecord &transition : transitions) {
-	    if (records_.size() >= qged_test_control_trace_record_limit) {
-		++locallyDropped_;
-		continue;
-	    }
-	    QJsonObject record;
-	    qged_append_progressive_control_diagnostics(
-		record, transition.after);
-	    const qint64 observation = observed_++;
-	    record.insert(QStringLiteral("transition_observation"), observation);
-	    record.insert(QStringLiteral("transition_serial"),
-		observation + 1);
-	    record.insert(QStringLiteral("transition_controller"),
-		controllerIndex);
-	    record.insert(QStringLiteral("transition_controller_serial"),
-		static_cast<qint64>(transition.serial));
-	    record.insert(QStringLiteral("transition_event"),
-		QString::fromLatin1(
-		    bobol_lod_control_transition_event_name(transition.event)));
-	    record.insert(QStringLiteral("transition_render_reason"),
-		QString::fromLocal8Bit(
-		    transition.after.renderReason.getString()));
-	    this->appendPriorEndpoint(record, transition.before);
-	    record.insert(QStringLiteral("event_index"), eventIndex);
-	    record.insert(QStringLiteral("action"), action);
-	    record.insert(QStringLiteral("elapsed_ms"), elapsedMilliseconds);
-	    records_.append(record);
-	}
-    }
-
-    void observe(BObolViewController *controller, int eventIndex,
-	const QString &action, qint64 elapsedMilliseconds, bool force = false)
-    {
-	if (!controller)
-	    return;
-	BObolLodConvergenceStatus status;
-	controller->getLodConvergenceStatus(status);
-	this->observe(controller, status, eventIndex, action,
-	    elapsedMilliseconds, force);
-    }
-
-    const QJsonArray &records(void) const
-    {
-	return records_;
-    }
-
-    qint64 dropped(void) const
-    {
-	uint64_t dropped = static_cast<uint64_t>(locallyDropped_);
-	for (const BObolViewController *controller : controllers_) {
-	    if (controller)
-		dropped += controller->getDroppedLodControlTransitionCount();
-	}
-	return dropped > static_cast<uint64_t>(
-		std::numeric_limits<qint64>::max()) ?
-	    std::numeric_limits<qint64>::max() :
-	    static_cast<qint64>(dropped);
-    }
-
-private:
-    static void appendPriorEndpoint(QJsonObject &record,
-	const BObolLodControlTraceState &state)
-    {
-	const BObolLodConvergenceStatus &status = state.convergence;
-	record.insert(QStringLiteral("transition_prior_fact_mask"),
-	    static_cast<qint64>(status.controlFactMask));
-	record.insert(QStringLiteral("transition_prior_obligation_mask"),
-	    static_cast<qint64>(status.controlObligationMask));
-	record.insert(QStringLiteral("transition_prior_owner"),
-	    static_cast<qint64>(status.controlOwner));
-	record.insert(QStringLiteral("transition_prior_inventory_revision"),
-	    static_cast<qint64>(status.inventoryRevision));
-	record.insert(QStringLiteral("transition_prior_availability_revision"),
-	    static_cast<qint64>(status.availabilityRevision));
-	record.insert(QStringLiteral("transition_prior_visibility_revision"),
-	    static_cast<qint64>(status.visibilityRevision));
-	record.insert(QStringLiteral("transition_prior_view_revision"),
-	    static_cast<qint64>(status.viewRevision));
-	record.insert(QStringLiteral("transition_prior_policy_revision"),
-	    static_cast<qint64>(status.policyRevision));
-	record.insert(QStringLiteral("transition_prior_capacity_revision"),
-	    static_cast<qint64>(status.capacityRevision));
-	record.insert(QStringLiteral("transition_prior_service_admission_revision"),
-	    static_cast<qint64>(status.serviceResidentAdmissionRevision));
-	record.insert(QStringLiteral("transition_prior_observed_admission_revision"),
-	    static_cast<qint64>(status.observedResidentAdmissionRevision));
-	record.insert(QStringLiteral("transition_prior_allocation_plan_serial"),
-	    static_cast<qint64>(status.currentAllocationPlanSerial));
-	record.insert(QStringLiteral("transition_prior_transaction_serial"),
-	    static_cast<qint64>(status.presentationTransactionSerial));
-	record.insert(QStringLiteral(
-		"transition_prior_required_render_serial"),
-	    static_cast<qint64>(status.presentationRequiredRenderSerial));
-	record.insert(QStringLiteral("transition_prior_presented_frame_serial"),
-	    static_cast<qint64>(status.presentedFrameSerial));
-	record.insert(QStringLiteral("transition_prior_render_completion_serial"),
-	    static_cast<qint64>(state.renderCompletionSerial));
-	record.insert(QStringLiteral("transition_prior_outcome"), status.outcome);
-	record.insert(QStringLiteral("transition_prior_render_reason"),
-	    QString::fromLocal8Bit(state.renderReason.getString()));
-	record.insert(QStringLiteral(
-		"transition_prior_renderer_preparation_target_signature"),
-	    static_cast<qint64>(
-		status.rendererPreparationTargetSignature));
-	record.insert(QStringLiteral(
-		"transition_prior_renderer_preparation_remaining_units"),
-	    static_cast<qint64>(std::min<uint64_t>(
-		status.rendererPreparationRemainingUnits,
-		static_cast<uint64_t>(
-		    std::numeric_limits<qint64>::max()))));
-    }
-
-    QJsonArray records_;
-    std::vector<BObolViewController *> controllers_;
-    qint64 observed_ = 0;
-    qint64 locallyDropped_ = 0;
-};
-
-static bool
-qged_test_is_explicit_control_input(const QString &action)
-{
-    return !action.isEmpty() && action != QLatin1String("checkpoint") &&
-	!action.startsWith(QLatin1String("wait"));
-}
-
 static bool
 qged_test_wait_subprocess_idle(QgEdApp &app, int timeoutMilliseconds,
     int quietMilliseconds, QString *error)
@@ -1806,9 +1646,7 @@ qged_test_progressive_controller_idle(BObolViewController *controller)
  * bounded cadence as the other GUI-test waits.  The presentation still uses
  * the real visible canvas and ordinary controller completion path. */
 static void
-qged_test_wait(QgEdApp &app, int waitMilliseconds,
-    QgedProgressiveControlTrace *controlTrace, int eventIndex,
-    const QElapsedTimer &sessionElapsed)
+qged_test_wait(QgEdApp &app, int waitMilliseconds)
 {
     waitMilliseconds = std::max(0, waitMilliseconds);
     QElapsedTimer elapsed;
@@ -1828,17 +1666,12 @@ qged_test_wait(QgEdApp &app, int waitMilliseconds,
 	    view->obolViewController() : nullptr;
 	if (controller && controller->isRenderRequested())
 	    qged_test_present_controller_frame(app, controller);
-	if (controlTrace)
-	    controlTrace->observe(controller, eventIndex,
-		QStringLiteral("wait"), sessionElapsed.elapsed());
     } while (elapsed.elapsed() < waitMilliseconds);
 }
 
 static bool
 qged_test_wait_progressive_idle(QgEdApp &app, int timeoutMilliseconds,
-    int quietMilliseconds, QString *error,
-    QgedProgressiveControlTrace *controlTrace, int eventIndex,
-    const QElapsedTimer &sessionElapsed)
+    int quietMilliseconds, QString *error)
 {
     QgView *currentView = app.w ? app.w->CurrentDisplay() : nullptr;
     BObolViewController *currentController = currentView ?
@@ -1864,10 +1697,6 @@ qged_test_wait_progressive_idle(QgEdApp &app, int timeoutMilliseconds,
     elapsed.start();
 
     while (elapsed.elapsed() <= timeoutMilliseconds) {
-	if (controlTrace)
-	    controlTrace->observe(currentController, eventIndex,
-		QStringLiteral("wait_progressive_idle"),
-		sessionElapsed.elapsed());
 	bool idle = true;
 	for (BObolViewController *controller : controllers) {
 	    if (!qged_test_progressive_controller_idle(controller)) {
@@ -1963,9 +1792,7 @@ qged_test_wait_progressive_idle(QgEdApp &app, int timeoutMilliseconds,
  * request cannot make an already terminal visible view unready. */
 static bool
 qged_test_wait_progressive_view_ready(QgEdApp &app,
-    int timeoutMilliseconds, int quietMilliseconds, QString *error,
-    QgedProgressiveControlTrace *controlTrace, int eventIndex,
-    const QElapsedTimer &sessionElapsed)
+    int timeoutMilliseconds, int quietMilliseconds, QString *error)
 {
     QgView *currentView = app.w ? app.w->CurrentDisplay() : nullptr;
     BObolViewController *controller = currentView ?
@@ -1988,10 +1815,6 @@ qged_test_wait_progressive_view_ready(QgEdApp &app,
 	if (controller->isRenderRequested())
 	    qged_test_present_controller_frame(app, controller);
 	controller->getLodConvergenceStatus(status);
-	if (controlTrace)
-	    controlTrace->observe(controller, status, eventIndex,
-		QStringLiteral("wait_progressive_view_ready"),
-		sessionElapsed.elapsed());
 	if (status.terminalError) {
 	    if (error)
 		*error = QStringLiteral(
@@ -2018,10 +1841,6 @@ qged_test_wait_progressive_view_ready(QgEdApp &app,
 		if (controller->isRenderRequested())
 		    qged_test_present_controller_frame(app, controller);
 		controller->getLodConvergenceStatus(status);
-		if (controlTrace)
-		    controlTrace->observe(controller, status, eventIndex,
-			QStringLiteral("wait_progressive_view_ready"),
-			sessionElapsed.elapsed());
 		if (status.terminalError) {
 		    if (error)
 			*error = QStringLiteral(
@@ -2450,9 +2269,7 @@ qged_test_wait_progressive_scope_ready(QgEdApp &app,
 
 static bool
 qged_test_wait_progressive_discovery_complete(QgEdApp &app,
-    int timeoutMilliseconds, int quietMilliseconds, QString *error,
-    QgedProgressiveControlTrace *controlTrace, int eventIndex,
-    const QElapsedTimer &sessionElapsed)
+    int timeoutMilliseconds, int quietMilliseconds, QString *error)
 {
     QgView *currentView = app.w ? app.w->CurrentDisplay() : nullptr;
     BObolViewController *controller = currentView ?
@@ -2477,10 +2294,6 @@ qged_test_wait_progressive_discovery_complete(QgEdApp &app,
     while (elapsed.elapsed() <= timeoutMilliseconds) {
 	BObolLodConvergenceStatus status;
 	controller->getLodConvergenceStatus(status);
-	if (controlTrace)
-	    controlTrace->observe(controller, status, eventIndex,
-		QStringLiteral("wait_progressive_discovery_complete"),
-		sessionElapsed.elapsed());
 	lastAvailable = status.availableLeafCount;
 	lastExpected = status.expectedLeafCount;
 	lastPhase = status.phase;
@@ -2540,7 +2353,6 @@ qged_schedule_gui_test(QgEdApp &app, const QString &script,
 	    QgEventPlayer player(app.w);
 	    QElapsedTimer elapsed;
 	    QJsonArray samples;
-	    QgedProgressiveControlTrace controlTrace;
 	    QHash<QString, QString> commandCaptures;
 	    QJsonObject report;
 	    std::shared_ptr<QgedPresentedFrameCapture> frameCapture;
@@ -2616,9 +2428,6 @@ qged_schedule_gui_test(QgEdApp &app, const QString &script,
 		/* Enable the controller journal before dispatching the input.  The
 		 * post-event observation below then drains every reducer transition
 		 * caused by this event, including transitions completed in a wait. */
-		controlTrace.observe(
-		    qged_progressive_event_controller(app, events[i]), i,
-		    QStringLiteral("checkpoint"), elapsed.elapsed());
 		QElapsedTimer eventElapsed;
 		eventElapsed.start();
 		QString commandOutput;
@@ -2738,7 +2547,7 @@ qged_schedule_gui_test(QgEdApp &app, const QString &script,
 			    QStringLiteral("timeout_ms")).toInt(30000),
 			events[i].arguments.value(
 			    QStringLiteral("quiet_ms")).toInt(100),
-		    &error, &controlTrace, i, elapsed);
+		    &error);
 	} else if (events[i].action ==
 	    QLatin1String("wait_progressive_view_ready")) {
 	    success = qged_test_wait_progressive_view_ready(app,
@@ -2746,7 +2555,7 @@ qged_schedule_gui_test(QgEdApp &app, const QString &script,
 		    QStringLiteral("timeout_ms")).toInt(30000),
 		events[i].arguments.value(
 		    QStringLiteral("quiet_ms")).toInt(100),
-		&error, &controlTrace, i, elapsed);
+		&error);
 	} else if (events[i].action ==
 		    QLatin1String("wait_progressive_payload_ready")) {
 		    success = qged_test_wait_progressive_payload_ready(app,
@@ -2785,11 +2594,10 @@ qged_schedule_gui_test(QgEdApp &app, const QString &script,
 			    QStringLiteral("timeout_ms")).toInt(30000),
 			events[i].arguments.value(
 			    QStringLiteral("quiet_ms")).toInt(50),
-			&error, &controlTrace, i, elapsed);
+			&error);
 		} else if (events[i].action == QLatin1String("wait")) {
 		    qged_test_wait(app, events[i].arguments.value(
-			QStringLiteral("ms")).toInt(), &controlTrace, i,
-			elapsed);
+			QStringLiteral("ms")).toInt());
 		} else {
 		    success = player.play(events[i], &error);
 		}
@@ -2828,21 +2636,10 @@ qged_schedule_gui_test(QgEdApp &app, const QString &script,
 		sample.insert(QStringLiteral("sample_duration_us"),
 		    sampleElapsed.nsecsElapsed() / 1000);
 		samples.append(sample);
-		controlTrace.observe(qged_progressive_event_controller(app, events[i]), i,
-		    events[i].action, elapsed.elapsed(),
-		    qged_test_is_explicit_control_input(events[i].action));
 	    }
 	    report.insert(QStringLiteral("success"), success);
 	    report.insert(QStringLiteral("elapsed_ms"), elapsed.elapsed());
 	    report.insert(QStringLiteral("samples"), samples);
-	    report.insert(QStringLiteral("control_transitions"),
-		controlTrace.records());
-	    report.insert(QStringLiteral("control_transition_trace_dropped"),
-		controlTrace.dropped());
-	    report.insert(QStringLiteral("control_transition_trace_truncated"),
-		controlTrace.dropped() != 0);
-	    report.insert(QStringLiteral("control_transition_trace_complete"),
-		controlTrace.dropped() == 0);
 	    if (frameCapture) {
 		frameCapture->finish();
 		report.insert(QStringLiteral("presented_frame_capture"),

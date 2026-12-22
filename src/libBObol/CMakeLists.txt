@@ -9,6 +9,8 @@ set(
   compact_presentation_staging.cpp
   database_source_cache.cpp
   database_source_compact_access.cpp
+  database_source_compact_registry.cpp
+  database_source_material_color.cpp
   database_source_interaction.cpp
   database_source_mesh_geometry.cpp
   database_source.cpp
@@ -96,6 +98,8 @@ set(
   view_controller.cpp
   view_controller_host.cpp
   view_controller_lighting.cpp
+  view_controller_lod_status.cpp
+  view_controller_lod_submit.cpp
   view_controller_picking.cpp
   view_controller_progressive.cpp
   view_controller_render.cpp
@@ -121,6 +125,8 @@ set_source_files_properties(
   compact_presentation_staging.cpp
   database_source_cache.cpp
   database_source_compact_access.cpp
+  database_source_compact_registry.cpp
+  database_source_material_color.cpp
   database_source_interaction.cpp
   database_source_mesh_geometry.cpp
   database_source.cpp
@@ -138,6 +144,8 @@ set_source_files_properties(
   view_controller.cpp
   view_controller_host.cpp
   view_controller_lighting.cpp
+  view_controller_lod_status.cpp
+  view_controller_lod_submit.cpp
   view_controller_picking.cpp
   view_controller_progressive.cpp
   view_controller_render.cpp
@@ -235,7 +243,11 @@ cmakefiles(
   compact_presentation_staging_private.h
   database_source_cache.cpp
   database_source_compact_access.cpp
+  database_source_compact_registry.cpp
+  database_source_compact_registry_private.h
   database_source_interaction.cpp
+  database_source_material_color.cpp
+  database_source_material_color_private.h
   database_source_mesh_geometry.cpp
   database_source_mesh_geometry_private.h
   database_source.cpp
@@ -325,6 +337,8 @@ cmakefiles(
   view_controller.cpp
   view_controller_host.cpp
   view_controller_lighting.cpp
+  view_controller_lod_status.cpp
+  view_controller_lod_submit.cpp
   view_controller_picking.cpp
   view_controller_private.h
   view_controller_progressive.cpp

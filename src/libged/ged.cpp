@@ -231,10 +231,11 @@ ged_init(struct ged *gedp)
     gedp->i->magic = GED_MAGIC;
     gedp->i->i = new Ged_Internal;
     gedp->i->i->gedp = gedp;
+    gedp->i->i->db_changes = ged_db_change_service_create();
     gedp->i->i->terminal_columns = _GED_TERMINAL_WIDTH;
     gedp->i->ged_view_state_ctx = NULL;
-    gedp->i->ged_db_indexp = ged_db_index_create(gedp);
     gedp->i->ged_event_servicep = ged_event_service_create(gedp);
+    gedp->i->ged_db_indexp = ged_db_index_create(gedp);
     gedp->i->ged_selection_statep = ged_selection_state_create(gedp);
 
     gedp->dbip = NULL;

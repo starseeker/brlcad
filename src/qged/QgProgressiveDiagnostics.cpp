@@ -107,8 +107,6 @@ qged_append_progressive_control_diagnostic_values(
     SbBool interactionActive)
 {
     sample.insert(QStringLiteral("controller_available"), true);
-    sample.insert(QStringLiteral("lod_control_fact_mask"),
-	static_cast<qint64>(status.controlFactMask));
     sample.insert(QStringLiteral("lod_control_obligation_mask"),
 	static_cast<qint64>(status.controlObligationMask));
     sample.insert(QStringLiteral("lod_control_owner"),
@@ -357,16 +355,6 @@ qged_append_progressive_control_diagnostics(
 	controller.getHostWorkSnapshot(), controller.getLodViewRevision(),
 	controller.getLodPolicyRevision(), controller.getRenderCompletionSerial(),
 	controller.isLodInteractionActive());
-}
-
-void
-qged_append_progressive_control_diagnostics(
-    QJsonObject &sample, const BObolLodControlTraceState &state)
-{
-    qged_append_progressive_control_diagnostic_values(sample,
-	state.convergence, state.hostWork, state.viewRevision,
-	state.policyRevision, state.renderCompletionSerial,
-	state.interactionActive);
 }
 
 QJsonObject

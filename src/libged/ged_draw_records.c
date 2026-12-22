@@ -1035,21 +1035,6 @@ ged_draw_paths_visit(struct ged *gedp,
     return count;
 }
 
-static int
-_draw_path_append(const char *path, void *data)
-{
-    bu_vls_printf((struct bu_vls *)data, "%s\n", path);
-    return 1;
-}
-
-size_t
-ged_draw_list_paths(struct ged *gedp, struct ged_view_context *view_ctx,
-    int mode, int expanded, struct bu_vls *result)
-{
-    return result ? ged_draw_paths_visit(gedp, view_ctx, mode, expanded,
-	_draw_path_append, result) : 0;
-}
-
 
 int
 ged_draw_has_paths(struct ged *gedp,

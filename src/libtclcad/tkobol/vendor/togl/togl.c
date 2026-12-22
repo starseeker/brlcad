@@ -3816,6 +3816,7 @@ Togl_UseLayer(Togl *togl, int layer)
 static void
 Togl_ShowOverlay(Togl *togl)
 {
+    (void) togl;
 #if defined(TOGL_X11)           /* not yet implemented on Windows */
     if (togl->OverlayWindow) {
         (void) XMapWindow(Tk_Display(togl->TkWin), togl->OverlayWindow);
@@ -3871,6 +3872,10 @@ Togl_IsMappedOverlay(const Togl *togl)
 unsigned long
 Togl_AllocColorOverlay(const Togl *togl, float red, float green, float blue)
 {
+    (void) togl;
+    (void) red;
+    (void) green;
+    (void) blue;
 #if defined(TOGL_X11)           /* not yet implemented on Windows */
     if (togl->OverlayFlag && togl->OverlayCmap) {
         XColor  xcol;
@@ -3890,6 +3895,8 @@ Togl_AllocColorOverlay(const Togl *togl, float red, float green, float blue)
 void
 Togl_FreeColorOverlay(const Togl *togl, unsigned long pixel)
 {
+    (void) togl;
+    (void) pixel;
 #if defined(TOGL_X11)           /* not yet implemented on Windows */
     if (togl->OverlayFlag && togl->OverlayCmap) {
         (void) XFreeColors(Tk_Display(togl->TkWin), togl->OverlayCmap, &pixel,

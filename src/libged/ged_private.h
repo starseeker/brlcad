@@ -48,7 +48,6 @@
 
 #ifdef __cplusplus
 
-#include "./ged_db_change_private.h"
 #include "./ged_scene_services_private.h"
 
 #include <atomic>
@@ -57,6 +56,7 @@
 #include <stack>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "rt/edit.h"
@@ -182,6 +182,41 @@ __END_DECLS
 
 #ifdef __cplusplus
 
+struct ged_db_change_service;
+
+struct ged_db_change_batch {
+    uint64_t revision = 0;
+    std::set<std::string> added;
+    std::set<std::string> modified;
+    std::set<std::string> removed;
+    std::map<std::string, std::string> renamed;
+    std::set<std::string> paths;
+    bool structural = false;
+    bool nref_dirty = false;
+    bool rebuild = false;
+};
+
+typedef unsigned int (*ged_db_change_reconcile_func_t)(struct ged *,
+	const ged_db_change_batch &, void *);
+ged_db_change_service *ged_db_change_service_create();
+void ged_db_change_service_destroy(ged_db_change_service *);
+void ged_db_change_reconciler_set_private(struct ged *,
+	ged_db_change_reconcile_func_t, void *);
+void ged_db_change_reconciler_clear_private(struct ged *, void *);
+void ged_db_change_database_reset_private(struct ged *);
+void ged_db_change_record_private(struct ged *, const struct ged_event *, size_t);
+bool ged_db_index_prepare_private(struct ged *);
+struct ged_db_index_child;
+bool ged_db_index_edge_private(struct ged *, unsigned long long,
+	unsigned long long, struct ged_db_index_child *);
+using ged_db_index_change_func_t = void (*)(const char *, int,
+	const std::unordered_set<unsigned long long> &, void *);
+void ged_db_index_change_callback_private(struct ged *,
+	ged_db_index_change_func_t, void *);
+void ged_db_index_dependencies_private(struct ged *,
+	const std::unordered_set<unsigned long long> &,
+	std::unordered_set<unsigned long long> &);
+
 GED_EXPORT std::vector<std::string> ged_scene_paths_collect_private(
     struct ged *gedp, struct ged_view_context *view,
     enum ged_scene_draw_mode mode, enum ged_scene_path_listing listing);
@@ -193,7 +228,7 @@ class Ged_Internal {
 	~Ged_Internal();
 
 	struct ged *gedp = nullptr;
-	ged_db_change_service *db_changes = ged_db_change_service_create();
+	ged_db_change_service *db_changes = nullptr;
 	GedSceneSelection *scene_selection = nullptr;
 	std::map<ged_func_ptr, std::pair<bu_clbk_t, void *>> cmd_prerun_clbk;
 	std::map<ged_func_ptr, std::pair<bu_clbk_t, void *>> cmd_during_clbk;
@@ -211,10 +246,6 @@ class Ged_Internal {
 	size_t terminal_columns = 0;
 	void *nirt_process = nullptr;
 	void (*nirt_process_destroy)(void *) = nullptr;
-	ged_exec_owner_dispatch_t owner_dispatch = nullptr;
-	void *owner_dispatch_data = nullptr;
-	std::atomic_bool exec_active {false};
-	std::atomic_bool exec_cancel_requested {false};
 
 	// Persisting state between loadview and preview
 	// commands and subcommands.

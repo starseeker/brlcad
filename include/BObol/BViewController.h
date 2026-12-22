@@ -434,10 +434,7 @@ struct BOBOL_EXPORT BObolLodConvergenceStatus {
 
     int phase;
     int outcome;
-    /** Concrete control facts corresponding one-for-one with the refinement
-     * contract.  This diagnostic identifies an unfinished alias when several
-     * implementation facts share one abstract obligation. */
-    uint32_t controlFactMask;
+    /** Active abstract work obligations and current control owner. */
     uint32_t controlObligationMask;
     int controlOwner;
     uint32_t controlViolationMask;
@@ -579,20 +576,10 @@ struct BOBOL_EXPORT BObolLodConvergenceStatus {
     size_t temporaryCoverageOccurrenceCount;
     size_t activeRenderCost;
     size_t renderCostBudget;
-    /** Retained motion throughput and the conservative renderer-only limit
-     * selected when the current interaction epoch began. */
-    double interactiveCalibratedRenderCostPerSecond;
     size_t interactiveEntryRenderCostBudget;
-    int interactiveEntryProgressiveCutCeiling;
     size_t selectedPresentationCost;
-    /** Retained and completed-frame cost domains used to audit an allocation
-     * certificate.  Point aggregation and view culling can make the exact
-     * presented value smaller than the retained mesh population. */
-    size_t retainedRenderCost;
-    size_t allocationManagedRenderCost;
     size_t allocationUnmanagedRenderCost;
     size_t presentedRenderCost;
-    SbBool presentedRenderCostValid;
     size_t certifiedPresentationBudget;
     size_t pixelDemandPresentationCost;
     size_t requestedPresentationBudget;
@@ -608,16 +595,12 @@ struct BOBOL_EXPORT BObolLodConvergenceStatus {
     size_t pointProxyCandidateCount;
     size_t reachablePointProxyCandidateCount;
     size_t selectedPointProxyCount;
-    int progressiveCutCeiling;
     int maximumActiveProgressiveCut;
     int maximumNonAggregatedProgressiveCut;
     SbBool maximumNonAggregatedProgressiveCutKnown;
     SbBool allocationCertificateCurrent;
     SbBool allocationCutsApplied;
-    size_t activeAllocationMismatchCount;
     SbBool allocationPresentationRealized;
-    SbBool presentationFrameExact;
-    SbBool pointProxyProtectionClassified;
     size_t prominentCandidateCount;
     size_t prominentQualityFloorViolationCount;
     double maximumNormalizedVisualError;
@@ -665,13 +648,8 @@ struct BOBOL_EXPORT BObolLodConvergenceStatus {
      * ranks instead of interpreting estimatedFraction as determinate
      * progress. */
     SbBool progressEstimateAvailable;
-    /** True when the estimate is based on several consecutive completed
-     * refinement frames.  remainingRefinementCycles is meaningful only in
-     * that case. */
-    SbBool progressEstimateRefinementCycleBased;
     float estimatedFraction;
     uint64_t estimatedRemainingMilliseconds;
-    uint64_t estimatedRemainingRefinementCycles;
     float fraction;
     /* terminal means the visible presentation has no remaining foreground
      * obligation.  viewReady includes a truthful constrained terminal view,
@@ -767,102 +745,6 @@ struct BOBOL_EXPORT BObolHostWorkSnapshot {
     SbBool frameClaimed(void) const;
     SbBool capacitySampleClaimed(void) const;
 };
-
-/** Finite event alphabet for the opt-in production control-transition
- * journal.  The nine owner events are numerically aligned with
- * BObolLodControlOwner; EXTERNAL_INPUT is the only event allowed to introduce
- * arbitrary user work.  PRODUCER_PROGRESS records an independently advancing
- * worker or a claimed renderer traversal; it refines to either a producer
- * action or a control-state stutter, not an owner-thread reducer action.
- * UNNAMED is emitted by the journal's audit boundary when observable state
- * changed outside every registered or independently witnessed transition. */
-enum BObolLodControlTransitionEvent {
-    BOBOL_LOD_CONTROL_TRANSITION_UNNAMED = 0,
-    BOBOL_LOD_CONTROL_TRANSITION_INITIAL,
-    BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT,
-    BOBOL_LOD_CONTROL_TRANSITION_INTERACTION,
-    BOBOL_LOD_CONTROL_TRANSITION_INVENTORY,
-    BOBOL_LOD_CONTROL_TRANSITION_AVAILABILITY,
-    BOBOL_LOD_CONTROL_TRANSITION_PUBLICATION,
-    BOBOL_LOD_CONTROL_TRANSITION_PLANNING,
-    BOBOL_LOD_CONTROL_TRANSITION_PRESENTATION,
-    BOBOL_LOD_CONTROL_TRANSITION_HANDOFF,
-    BOBOL_LOD_CONTROL_TRANSITION_COMPACTION,
-    BOBOL_LOD_CONTROL_TRANSITION_CACHE_WRITE,
-    BOBOL_LOD_CONTROL_TRANSITION_IDLE_SERVICE,
-    BOBOL_LOD_CONTROL_TRANSITION_PRODUCER_PROGRESS
-};
-
-BOBOL_EXPORT const char *bobol_lod_control_transition_event_name(
-    BObolLodControlTransitionEvent event);
-
-/** One immutable endpoint in a control-transition refinement witness. */
-struct BOBOL_EXPORT BObolLodControlTraceState {
-    BObolLodControlTraceState(void);
-
-    BObolLodConvergenceStatus convergence;
-    BObolHostWorkSnapshot hostWork;
-    /** Reason attached to the currently pending render, if any.  This is
-     * diagnostic provenance only; scheduling is defined by hostWork. */
-    SbString renderReason;
-    /** Exact CAD-frame completion clock used by presentation barriers.  This
-     * is distinct from convergence.presentedFrameSerial, which counts host
-     * presentations whether or not they satisfy the CAD control contract. */
-    uint64_t renderCompletionSerial;
-    /** Remaining deliberate presentation-to-refinement pacing delay.  This
-     * diagnostic clock is sampled with the transition endpoint and does not
-     * participate in control-state identity. */
-    uint64_t refinementCooldownRemainingMicroseconds;
-    /** Exact owner-thread submission state.  These diagnostic fields make a
-     * selective no-progress pass distinguishable from an idle cursor without
-     * recording database identities. */
-    size_t submissionDeltaTargetCount;
-    size_t submissionDeltaPlanCount;
-    size_t submissionDeltaEntryCount;
-    size_t structuralRepairFrontierCount;
-    size_t structuralRepairCoverageCostReservation;
-    size_t structuralProjectionVisibleCount;
-    size_t structuralUnresolvedOccurrenceCount;
-    uint64_t structuralSuccessorBlockerMask;
-    size_t submissionPassMissingMeshBudgetBlockedCount;
-    unsigned int lastSubmissionVisitedMeshCount;
-    unsigned int lastSubmissionSubmittedTaskCount;
-    unsigned int lastSubmissionUpdatedCutCount;
-    unsigned int lastSubmissionSkippedMeshCount;
-    uint64_t viewRevision;
-    uint64_t policyRevision;
-    SbBool interactionActive;
-    SbBool structuralRepairTerminalProxy;
-    SbBool structuralRepairPointRelaxation;
-    SbBool structuralOccurrenceCoverageExact;
-    SbBool structuralProjectionExact;
-    SbBool structuralPopulationSettled;
-    SbBool structuralCompleteVisibleCountValid;
-    SbBool structuralMeshFirstSceneSafe;
-    SbBool structuralPointAggregationOwner;
-    SbBool structuralPointPolicyExhausted;
-    SbBool structuralExternalProducersSettled;
-    SbBool structuralSuccessorBaseReady;
-    SbBool submissionPassAdmittedWork;
-    SbBool submissionPassCutAdvanced;
-    SbBool submissionPassRefinementPending;
-    SbBool submissionPassResidencyPending;
-    SbBool submissionPassBudgetBlocked;
-};
-
-/** One named production transition.  Both endpoints are retained so an
- * offline checker can prove continuity instead of trusting adjacent samples
- * that may have come from different observation times. */
-struct BOBOL_EXPORT BObolLodControlTransitionRecord {
-    BObolLodControlTransitionRecord(void);
-
-    uint64_t serial;
-    BObolLodControlTransitionEvent event;
-    BObolLodControlTraceState before;
-    BObolLodControlTraceState after;
-};
-
-static constexpr size_t BOBOL_LOD_CONTROL_TRACE_DEFAULT_RECORD_LIMIT = 4096;
 
 /* Runs on the controller/host owner thread immediately before a scene is
  * rendered.  Producers may use it to apply thread-safe image-stream updates
@@ -1377,14 +1259,6 @@ public:
     size_t getActiveLodCadPayloadCount(void) const;
     void getLodConvergenceStatus(
 	BObolLodConvergenceStatus &status) const;
-    /** Enable an owner-thread-only, bounded refinement witness.  This is
-     * diagnostic state and is never consulted by scheduling or policy. */
-    void setLodControlTransitionTracing(SbBool enabled,
-	size_t recordLimit = BOBOL_LOD_CONTROL_TRACE_DEFAULT_RECORD_LIMIT);
-    SbBool isLodControlTransitionTracing(void) const;
-    size_t drainLodControlTransitions(
-	std::vector<BObolLodControlTransitionRecord> &records);
-    uint64_t getDroppedLodControlTransitionCount(void) const;
 
     BObolSceneController *getSceneController(void);
     const BObolSceneController *getSceneController(void) const;
@@ -1605,7 +1479,6 @@ public:
 
 private:
     friend struct bobol_display_endpoint;
-    friend class BObolLodControlTransitionScope;
     friend class BObolRenderClaimCompletionScope;
     friend class BObolFeatureStore;
     friend class BObolHeadlessWindowHost;
@@ -1666,6 +1539,7 @@ private:
     void retireClaimedRender(void);
     void retireDisplayEndpointWork(void);
     void resumeDisplayEndpointWork(void);
+    bool computePendingPumpWork(void) const;
     void synchronizeProgressiveWorkPending(void);
     void setViewportSceneGraphWithLod(SoNode *root);
     void cancelActiveLodGeneration(void);
@@ -1675,15 +1549,6 @@ private:
     void retireAutomaticLodControl(void);
     void resetDiscoveryPointProxyFloor(SbBool requestFrame);
     void invalidateDatabaseSourceLodState(void);
-    BObolLodControlTraceState captureLodControlTraceState(void) const;
-    uint64_t beginLodControlTransition(
-	BObolLodControlTransitionEvent event, SbBool ownerEvent);
-    void endLodControlTransition(uint64_t token);
-    void discardLodControlTransition(void) noexcept;
-    void recordLodControlTransition(BObolLodControlTransitionEvent event,
-	const BObolLodControlTraceState &before,
-	const BObolLodControlTraceState &after, SbBool force = FALSE,
-	uint64_t durationMicroseconds = 0);
     void syncRenderManager(void);
     void prepareViewportRegionPublication(const SbViewportRegion &region,
 	const char *reason, PreparedViewportPublication &publication);

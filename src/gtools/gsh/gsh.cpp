@@ -707,11 +707,6 @@ GshState::view_update()
     if (!hashes.hash(gedp, true, qged_display_mode))
 	return;
 
-    struct bview *v = gedp->ged_gvp;
-    if (new_cmd_forms && ged_scene_available(gedp)) {
-	hashes.l = (effects & GED_DB_CHANGE_EFFECT_VIEW) || v->gv_s->gv_cleared;
-	v->gv_s->gv_cleared = 0;
-    }
     hashes.dirty(gedp, prev_hash);
 
     struct ged_view_context *view_ctx = ged_view_active_ctx(gedp);

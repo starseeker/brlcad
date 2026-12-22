@@ -41,6 +41,7 @@
 #include <vector>
 
 #include "bu/hash.h"
+#include "ged/event.h"
 #include "raytrace.h"
 #include "rt/db_discovery.h"
 #include "rt/view.h"
@@ -104,6 +105,7 @@ static_assert(std::is_nothrow_move_assignable<ged_db_index_snapshot>::value,
 struct ged_db_index : ged_db_index_snapshot {
     struct ged *gedp = nullptr;
     struct db_i *dbip = nullptr;
+    ged_event_observer_token event_observer = 0;
     ged_db_index_change_func_t change_callback = nullptr;
     void *change_data = nullptr;
     uint64_t revision = 0;
@@ -323,49 +325,18 @@ ged_db_index_dependencies_private(struct ged *gedp,
 
 
 static void
-ged_db_index_collect_leaves(union tree *tp,
-			    int bool_op,
-			    bool complemented,
-			    std::vector<ged_db_index_tree_leaf> &leaves)
+ged_db_index_collect_leaf(const char *name, const matp_t matrix, int bool_op,
+	void *data)
 {
-    if (!tp)
-	return;
-
-    RT_CK_TREE(tp);
-
-    switch (tp->tr_op) {
-	case OP_DB_LEAF:
-	    if (tp->tr_l.tl_name) {
-		ged_db_index_tree_leaf leaf;
-		leaf.name = tp->tr_l.tl_name;
-		leaf.bool_op = complemented ? OP_SUBTRACT : bool_op;
-		if (tp->tr_l.tl_mat) {
-		    leaf.matrix_valid = true;
-		    MAT_COPY(leaf.matrix, tp->tr_l.tl_mat);
-		}
-		leaves.push_back(leaf);
-	    }
-	    return;
-	case OP_UNION:
-	case OP_INTERSECT:
-	case OP_SUBTRACT:
-	case OP_XOR:
-	    ged_db_index_collect_leaves(tp->tr_b.tb_left, OP_UNION, complemented, leaves);
-	    ged_db_index_collect_leaves(tp->tr_b.tb_right,
-		tp->tr_op == OP_XOR ? bool_op : tp->tr_op == OP_INTERSECT ? OP_INTERSECT : OP_UNION,
-		complemented != (tp->tr_op == OP_SUBTRACT), leaves);
-	    return;
-	case OP_NOT:
-	    ged_db_index_collect_leaves(tp->tr_b.tb_left, OP_UNION, !complemented, leaves);
-	    return;
-	case OP_GUARD:
-	case OP_XNOP:
-	    ged_db_index_collect_leaves(tp->tr_b.tb_left, OP_UNION, complemented, leaves);
-	    return;
-	default:
-	    bu_log("ged_db_index: skipping unsupported tree operator %d\n", tp->tr_op);
-	    return;
+    auto *leaves = static_cast<std::vector<ged_db_index_tree_leaf> *>(data);
+    ged_db_index_tree_leaf leaf;
+    leaf.name = name;
+    leaf.bool_op = bool_op;
+    if (matrix) {
+	leaf.matrix_valid = true;
+	MAT_COPY(leaf.matrix, matrix);
     }
+    leaves->push_back(leaf);
 }
 
 
@@ -430,12 +401,13 @@ ged_db_index_add_child(struct ged_db_index_snapshot *index,
      * record with no live directory, matching the service's visibility
      * contract.
      */
-    const auto *source = ged_db_index_find_name(*index, child_name);
+    const auto *staged_source = ged_db_index_find_name(*index, child_name);
+    const auto *source = staged_source;
     if (!source && published)
 	source = ged_db_index_find_name(*published, child_name);
     struct directory *child_dp = source ? source->dp : nullptr;
 
-    if (is_instance || !source)
+    if (is_instance || !staged_source)
 	ged_db_index_record_put(index, child_id, object_id, instance_name,
 				child_dp, is_instance);
 
@@ -481,7 +453,8 @@ ged_db_index_add_comb_children(struct ged_db_index_snapshot *index,
 	return true;
 
     std::vector<ged_db_index_tree_leaf> leaves;
-    ged_db_index_collect_leaves(comb->tree, OP_UNION, false, leaves);
+    rt_tree_draw_leaves(comb->tree, OP_UNION, 0,
+	ged_db_index_collect_leaf, &leaves);
 
     ged_db_index_id parent_id = ged_db_index_name_hash(dp->d_namep);
     std::unordered_map<ged_db_index_id, unsigned long long> instance_counts;
@@ -549,7 +522,7 @@ ged_db_index_publish_snapshot(struct ged_db_index *index, struct ged_db_index &s
     index->tops_cache_valid = false;
     index->revision++;
     index->needs_rebuild = 0;
-    index->dirty_objects.clear();
+    index->dirty_names.clear();
 }
 
 
@@ -579,14 +552,10 @@ ged_db_index_rebuild(struct ged_db_index *index)
     } catch (const std::bad_alloc &) {
 	return 0;
     }
-    FOR_ALL_DIRECTORY_END;
-    FOR_ALL_DIRECTORY_START(dp, index->dbip) {
-	if (dp && !(dp->d_flags & DB_LS_HIDDEN) &&
-	    !ged_db_index_add_comb_children(&staged, dp))
-	    return 0;
-    }
-    FOR_ALL_DIRECTORY_END;
-    ged_db_index_publish_snapshot(index, staged);
+
+    index->revision++;
+    index->needs_rebuild = 0;
+    index->dirty_names.clear();
     return 1;
 }
 
@@ -825,7 +794,7 @@ ged_db_index_adopt_discovery(struct ged *gedp,
 	for (const auto &entry : child_use_counts)
 	    staged.parents[entry.first].reserve(entry.second);
 	for (struct directory *parent : explicit_trees)
-	    if (!ged_db_index_add_comb_children(&staged, parent))
+	    if (!ged_db_index_add_comb_children(&staged, gedp->dbip, parent, index))
 		return 0;
 
 	for (size_t i = 0; i < arc_count; ++i) {
@@ -851,11 +820,10 @@ ged_db_index_adopt_discovery(struct ged *gedp,
 	    else if (arc.operation == DB_OP_INTERSECT)
 		operation = OP_INTERSECT;
 	    ged_db_index_add_child(&staged, parent_id, arc.child_name, operation,
-		count, arc.matrix_valid != 0, arc.matrix, arc.child);
+		count, arc.matrix_valid != 0, arc.matrix, index);
 	}
 
 	ged_db_index_publish_snapshot(index, staged);
-	index->nref_dirty = false;
 	index->pending_flags = 0;
 	return 1;
     } catch (const std::bad_alloc &) {
@@ -1117,55 +1085,49 @@ ged_db_index_affected_paths(struct ged_db_index *index,
 
 
 static void
-ged_db_index_notify_change(struct ged_db_index *index,
-    const char *name, int kind)
+ged_db_index_event_callback(struct ged *gedp,
+	const struct ged_event *events, size_t event_count,
+	const struct ged_event_result *UNUSED(result), void *client_data)
 {
-    if (!index || !index->change_callback)
-	return;
-    ged_db_index_change change = {name, kind, {}};
-    if (index->revision) {
-	/* Invalidate existing cache dependencies, not every possible occurrence.
-	 * Repeated child instances must not multiply the ancestor traversal. */
-	std::vector<ged_db_index_id> pending = {ged_db_index_name_hash(name)};
-	std::unordered_set<ged_db_index_id> visited;
-	while (!pending.empty()) {
-	    const ged_db_index_id id = ged_db_index_canonical_object_id(index, pending.back());
-	    pending.pop_back();
-	    if (!id || !visited.insert(id).second)
-		continue;
-	    auto record = index->records.find(id);
-	    if (record != index->records.end() && !record->second.name.empty())
-		change.ancestors.insert(record->second.name);
-	    auto parents = index->parents.find(id);
-	    if (parents != index->parents.end()) {
-		for (const ged_db_index_use_native &use : parents->second)
-		    pending.push_back(use.parent_id);
-	    }
+    struct ged_db_index *index = static_cast<struct ged_db_index *>(client_data);
+    for (size_t i = 0; i < event_count; ++i) {
+	const struct ged_event &event = events[i];
+	switch (event.kind) {
+	    case GED_EVENT_OBJECT_REMOVED:
+		(void)ged_db_index_note_object_name_change(gedp, event.name,
+		    GED_DB_INDEX_OBJECT_REMOVED);
+		break;
+	    case GED_EVENT_OBJECT_RENAMED:
+		(void)ged_db_index_note_object_name_change(gedp, event.name,
+		    GED_DB_INDEX_OBJECT_REMOVED);
+		(void)ged_db_index_note_object_name_change(gedp, event.new_name,
+		    GED_DB_INDEX_OBJECT_ADDED);
+		break;
+	    case GED_EVENT_OBJECT_ADDED:
+		(void)ged_db_index_note_object_name_change(gedp, event.name,
+		    GED_DB_INDEX_OBJECT_ADDED);
+		break;
+	    case GED_EVENT_COMB_INSTANCE_REMOVED:
+	    case GED_EVENT_OBJECT_REFERENCES_REMOVED:
+		(void)ged_db_index_note_object_name_change(gedp,
+		    event.parent_name, GED_DB_INDEX_OBJECT_CHANGED);
+		break;
+	    case GED_EVENT_NONE:
+		break;
+	    case GED_EVENT_BATCH_REBUILD:
+	    case GED_EVENT_DATABASE_METADATA_CHANGED:
+		index->needs_rebuild = 1;
+		index->pending_flags |= GED_DB_INDEX_REFRESH_DB_CHANGE;
+		break;
+	    default:
+		if (!ged_db_index_note_object_name_change(gedp, event.name,
+		    GED_DB_INDEX_OBJECT_CHANGED)) {
+		    index->needs_rebuild = 1;
+		    index->pending_flags |= GED_DB_INDEX_REFRESH_DB_CHANGE;
+		}
+		break;
 	}
     }
-    index->change_callback(index->gedp, change, index->change_data);
-}
-
-void
-ged_db_index_change_callback_set_private(struct ged *gedp,
-    ged_db_index_change_func_t callback, void *data)
-{
-    struct ged_db_index *index = ged_db_index_state(gedp);
-    if (!index)
-	return;
-    index->change_callback = callback;
-    index->change_data = callback ? data : nullptr;
-}
-
-void
-ged_db_index_invalidate_private(struct ged *gedp)
-{
-    struct ged_db_index *index = ged_db_index_state(gedp);
-    if (!index)
-	return;
-    index->needs_rebuild = 1;
-    index->nref_dirty = true;
-    index->pending_flags |= GED_DB_INDEX_REFRESH_DB_CHANGE;
 }
 
 
@@ -1174,6 +1136,8 @@ ged_db_index_create(struct ged *gedp)
 {
     struct ged_db_index *index = new ged_db_index;
     index->gedp = gedp;
+    index->event_observer = ged_event_observer_add(gedp,
+	GED_EVENT_OBSERVER_INTERNAL, ged_db_index_event_callback, index);
     return index;
 }
 
@@ -1181,6 +1145,8 @@ ged_db_index_create(struct ged *gedp)
 void
 ged_db_index_destroy(struct ged_db_index *index)
 {
+    if (index && index->gedp && index->event_observer)
+	ged_event_observer_remove(index->gedp, index->event_observer);
     delete index;
 }
 

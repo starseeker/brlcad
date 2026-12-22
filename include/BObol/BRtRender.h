@@ -53,9 +53,9 @@ struct BOBOL_EXPORT BObolRtRenderStatus {
 /** Optional retained-ray outputs.  Depth is normalized camera depth in
  * [0, 1], where 1 denotes no hit.  sourceIdentity is zero for background and
  * otherwise resolves through BObolRtRenderer::getSourceIdentity(). */
-struct BOBOL_EXPORT BObolRtRenderPlanes {
-    BObolRtRenderPlanes(void);
-    void clear(void);
+struct BObolRtRenderPlanes {
+    BOBOL_EXPORT BObolRtRenderPlanes(void);
+    BOBOL_EXPORT void clear(void);
 
     std::vector<float> depth;
     std::vector<uint32_t> sourceIdentity;

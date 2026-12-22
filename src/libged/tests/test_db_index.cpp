@@ -36,7 +36,6 @@
 #include "ged/event.h"
 #include "ged/selection.h"
 #include "wdb.h"
-#include "../ged_db_index_tree_private.h"
 #include "../ged_private.h"
 #include "rt/db_discovery.h"
 

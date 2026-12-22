@@ -265,13 +265,13 @@ struct BOBOL_EXPORT BObolLabel {
     BObolLabel(void);
 };
 
-struct BOBOL_EXPORT BObolLineLayer {
+struct BObolLineLayer {
     SbString name;
     std::vector<SbVec3f> points;
     std::vector<int32_t> commands;
     BObolFeatureStyle style;
 
-    BObolLineLayer(void);
+    BOBOL_EXPORT BObolLineLayer(void);
 };
 
 struct BOBOL_EXPORT BObolFeatureMetadata {
@@ -281,20 +281,20 @@ struct BOBOL_EXPORT BObolFeatureMetadata {
     BObolFeatureMetadata(void);
 };
 
-struct BOBOL_EXPORT BObolFeaturePrimitiveMetadata {
+struct BObolFeaturePrimitiveMetadata {
     int32_t primitiveIndex;
     std::vector<BObolFeatureMetadata> metadata;
 
-    BObolFeaturePrimitiveMetadata(void);
+    BOBOL_EXPORT BObolFeaturePrimitiveMetadata(void);
 };
 
-struct BOBOL_EXPORT BObolFeaturePrimitivePick {
+struct BObolFeaturePrimitivePick {
     BObolFeatureHandle handle;
     SbString featureName;
     int32_t primitiveIndex;
     std::vector<BObolFeatureMetadata> metadata;
 
-    BObolFeaturePrimitivePick(void);
+    BOBOL_EXPORT BObolFeaturePrimitivePick(void);
 };
 
 struct BOBOL_EXPORT BObolFeatureSummary {
@@ -316,7 +316,7 @@ struct BOBOL_EXPORT BObolFeatureSummary {
     BObolFeatureSummary(void);
 };
 
-struct BOBOL_EXPORT BObolFeatureRecord {
+struct BObolFeatureRecord {
     BObolFeatureHandle handle;
     SbString name;
     BObolFeatureKind kind;
@@ -343,7 +343,7 @@ struct BOBOL_EXPORT BObolFeatureRecord {
     uint32_t sourceRevision;
     uint32_t inputsRevision;
 
-    BObolFeatureRecord(void);
+    BOBOL_EXPORT BObolFeatureRecord(void);
 };
 
 enum class BObolFeaturePublicationAction {
@@ -352,7 +352,7 @@ enum class BObolFeaturePublicationAction {
 };
 
 /** One entry in an atomic retained-feature presentation publication. */
-struct BOBOL_EXPORT BObolFeaturePublication {
+struct BObolFeaturePublication {
     BObolFeaturePublicationAction action;
     SbString name;
     BObolFeatureKind kind;
@@ -372,15 +372,15 @@ struct BOBOL_EXPORT BObolFeaturePublication {
     uint32_t inputsRevision;
     SoNode *customNode;
 
-    BObolFeaturePublication(void);
+    BOBOL_EXPORT BObolFeaturePublication(void);
 };
 
 /** One store contribution to a coordinated retained-feature publication. */
-struct BOBOL_EXPORT BObolFeatureStorePublication {
+struct BObolFeatureStorePublication {
     BObolFeatureStore *store;
     std::vector<BObolFeaturePublication> features;
 
-    BObolFeatureStorePublication(void);
+    BOBOL_EXPORT BObolFeatureStorePublication(void);
 };
 
 /** Allocation-free state change made between preparation and publication. */

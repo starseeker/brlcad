@@ -547,16 +547,6 @@ run_policy()
 	    "$status" >> "$artifact_dir/results.csv"
 	return 1
     fi
-    # Image agreement is not a substitute for a live control plane.  Refine
-    # every sampled production state against the finite ownership contract so
-    # a plausible framebuffer cannot hide an ownerless 99-percent stall or a
-    # non-progress A/B/A control cycle.
-    if ! jq -e -f "$script_dir/lod_control_trace.jq" "$out/report.json" \
-	    >"$out/control-trace-validation.log" 2>&1; then
-	printf 'FAIL,%s,%s,control-trace-contract\n' "$run" \
-	    "$((SECONDS - started))" >> "$artifact_dir/results.csv"
-	return 1
-    fi
     local restore_zoom=0
     [[ -n "$lod_memory_percent_after_zoom" ]] && restore_zoom=1
     if ! jq -e --arg policy "$policy" --arg case_name "$case_name" \

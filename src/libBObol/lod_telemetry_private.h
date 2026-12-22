@@ -17,7 +17,6 @@
 #include <vector>
 
 class BObolViewController;
-struct BObolLodControlTransitionRecord;
 
 /* Privacy-safe summary of one owner-thread result drain.  It records only
  * finite enums, counters, replay causes, and source-local dense indices;
@@ -168,9 +167,10 @@ public:
     BObolLodTelemetry(const BObolLodTelemetry &) = delete;
     BObolLodTelemetry &operator=(const BObolLodTelemetry &) = delete;
 
-    void recordTransition(const BObolViewController &controller,
-	const BObolLodControlTransitionRecord &transition,
-	uint64_t durationMicroseconds) noexcept;
+    void recordControllerStart(
+	const BObolViewController &controller) noexcept;
+    void recordInventorySnapshot(
+	const BObolViewController &controller) noexcept;
     void recordForegroundCommand(const BObolViewController &controller,
 	uint64_t serial, SbBool complete, uint64_t durationMicroseconds,
 	SbBool deferredProgressiveWork) noexcept;

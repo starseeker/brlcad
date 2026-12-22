@@ -48,12 +48,6 @@ ged_draw_active_view_ctx(struct ged *gedp)
 }
 
 
-void
-ged_draw_active_view_ctx_set(struct ged *gedp, struct ged_view_context *view_ctx)
-{
-    ged_view_active_ctx_set(gedp, view_ctx);
-}
-
 
 /*
  * Lazily create (on first draw) and return the per-GED retained scene root.

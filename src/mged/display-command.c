@@ -1,4 +1,4 @@
-/*                    D M - G E N E R I C . C
+/*              D I S P L A Y - C O M M A N D . C
  * BRL-CAD
  *
  * Copyright (c) 2004-2026 United States Government as represented by
@@ -17,13 +17,15 @@
  * License along with this file; see the file named COPYING for more
  * information.
  */
-/** @file mged/dm-generic.c
+/** @file mged/display-command.c
  *
- * Routines common to MGED's interface to LIBDM.
+ * Endpoint-native implementation of MGED's retained `dm` command surface.
  *
  */
 
 #include "common.h"
+
+#include "ged/display_obol_private.h"
 
 #include <stdlib.h>
 #include <math.h>
@@ -39,30 +41,44 @@
 #  include "tk.h"
 #endif
 
+#include "bv.h"
 #include "vmath.h"
 #include "raytrace.h"
 #include "ged.h"
+#include "ged/view.h"
+#include "BObol/BDisplayEndpoint.h"
+#include "rt/view.h"
 
 #include "./mged.h"
 #include "./sedit.h"
-#include "./mged_dm.h"
+#include "./mged_display.h"
 #include "./menu.h"
 
 int
-common_dm(struct mged_state *s, int argc, const char *argv[])
+mged_display_command_common(struct mged_state *s, int argc, const char *argv[])
 {
     int status;
+    struct bv_adc_state adc_record = {0};
+    struct bv_adc_state *adc = &adc_record;
+    struct bv_grid_state grid_record = BV_GRID_STATE_INIT;
+    struct bv_grid_state *grid = &grid_record;
     struct bu_vls vls = BU_VLS_INIT_ZERO;
 
     if (s->dbip == DBI_NULL)
 	return TCL_OK;
 
+    (void)mged_display_adc_state_get(s->mged_curr_display, adc);
+    (void)mged_display_grid_state_get(s->mged_curr_display, grid);
+
     if (BU_STR_EQUAL(argv[0], "idle")) {
 
 	/* redraw after scaling */
-	if (s->gedp && s->gedp->ged_gvp &&
-	    s->gedp->ged_gvp->gv_s->adaptive_plot_csg &&
-	    s->gedp->ged_gvp->gv_s->redraw_on_zoom &&
+	ged_view_lod_policy lod_policy = BV_LOD_POLICY_INIT;
+	struct ged_view_context *active_view_ctx = s->gedp ? ged_view_active_ctx(s->gedp) : NULL;
+	if (active_view_ctx &&
+	    ged_view_lod_policy_get(&lod_policy, active_view_ctx) &&
+	    lod_policy.csg_enabled &&
+	    lod_policy.zoom_refresh &&
 	    (am_mode == AMM_SCALE ||
 	     am_mode == AMM_CON_SCALE_X ||
 	     am_mode == AMM_CON_SCALE_Y ||
@@ -74,12 +90,19 @@ common_dm(struct mged_state *s, int argc, const char *argv[])
 	}
 
 	am_mode = AMM_IDLE;
+	mged_obol_input_action_layer_sync(s);
 	scroll_active = 0;
 	if (rubber_band->rb_active) {
 	    rubber_band->rb_active = 0;
 
-	    if (mged_variables->mv_mouse_behavior == 'p')
-		mged_rect_mark_dirty(s);
+	    if (mged_variables->mv_mouse_behavior == 'p') {
+		/* need dummy values for func signature--they are unused in the func */
+		const struct bu_structparse *sdp = 0;
+		const char name[] = "name";
+		void *base = 0;
+		const char value[] = "value";
+		rb_set_dirty_flag(sdp, name, base, value, s);
+	    }
 	    else if (mged_variables->mv_mouse_behavior == 'r')
 		rt_rect_area(s);
 	    else if (mged_variables->mv_mouse_behavior == 'z')
@@ -95,6 +118,11 @@ common_dm(struct mged_state *s, int argc, const char *argv[])
 	int old_orig_gui;
 	int stolen = 0;
 	fastf_t fx, fy;
+	mat_t view_center;
+	mat_t model2view;
+	mat_t view2model;
+	struct ged_view_context *view_ctx = view_state->vs_gvp;
+	const struct bv *view = bv_context_view_const((const struct bv_context *)view_ctx);
 
 	if (argc < 3) {
 	    Tcl_AppendResult(s->interp, "dm m: need more parameters\n",
@@ -104,10 +132,19 @@ common_dm(struct mged_state *s, int argc, const char *argv[])
 
 	old_orig_gui = mged_variables->mv_orig_gui;
 
-	fx = dm_Xx2Normal(DMP, atoi(argv[1]));
-	fy = dm_Xy2Normal(DMP, atoi(argv[2]), 0);
-	x = fx * BV_MAX;
-	y = fy * BV_MAX;
+	if (!bv_screen_to_view(&fx, &fy, view, atoi(argv[1]), atoi(argv[2]))) {
+	    Tcl_AppendResult(s->interp, "dm m: view has no usable dimensions\n",
+		    (char *)NULL);
+	    return TCL_ERROR;
+	}
+	const int view_width = bv_width_get(view);
+	const int view_height = bv_height_get(view);
+	const fastf_t aspect = (fastf_t)view_width / (fastf_t)view_height;
+	x = fx * RT_VIEW_MAX;
+	y = fy * aspect * RT_VIEW_MAX;
+	bv_center_mat_get(view_center, view);
+	bv_model2view_get(model2view, view);
+	bv_view2model_get(view2model, view);
 
 	if (mged_variables->mv_faceplate &&
 	    mged_variables->mv_orig_gui) {
@@ -125,15 +162,14 @@ common_dm(struct mged_state *s, int argc, const char *argv[])
 	}
 
 	mged_variables->mv_orig_gui = 0;
-	fy = dm_Xy2Normal(DMP, atoi(argv[2]), 1);
-	y = fy * BV_MAX;
+	y = fy * RT_VIEW_MAX;
 
     end:
 	if (mged_variables->mv_mouse_behavior == 'q' && !stolen) {
 	    point_t view_pt;
 	    point_t model_pt;
 
-	    if (grid_state->snap)
+	    if (grid->snap)
 		snap_to_grid(s, &fx, &fy);
 
 	    if (mged_variables->mv_perspective_mode)
@@ -141,9 +177,9 @@ common_dm(struct mged_state *s, int argc, const char *argv[])
 	    else
 		VSET(view_pt, fx, fy, 1.0);
 
-	    MAT4X3PNT(model_pt, view_state->vs_gvp->gv_view2model, view_pt);
+	    MAT4X3PNT(model_pt, view2model, view_pt);
 	    VSCALE(model_pt, model_pt, s->dbip->dbi_base2local);
-	    if (dm_get_zclip(DMP))
+	    if (bv_zclip_get(view))
 		bu_vls_printf(&vls, "nirt -c --xyz %lf %lf %lf",
 			      model_pt[X], model_pt[Y], model_pt[Z]);
 	    else
@@ -153,7 +189,7 @@ common_dm(struct mged_state *s, int argc, const char *argv[])
 		    mged_variables->mv_mouse_behavior == 'r' ||
 		    mged_variables->mv_mouse_behavior == 'z') && !stolen) {
 
-	    if (grid_state->snap)
+	    if (grid->snap)
 		snap_to_grid(s, &fx, &fy);
 
 	    rubber_band->rb_active = 1;
@@ -162,7 +198,14 @@ common_dm(struct mged_state *s, int argc, const char *argv[])
 	    rubber_band->rb_width = 0.0;
 	    rubber_band->rb_height = 0.0;
 	    rect_view2image(s);
-	    mged_rect_mark_dirty(s);
+	    {
+		/* need dummy values for func signature--they are unused in the func */
+		const struct bu_structparse *sdp = 0;
+		const char name[] = "name";
+		void *base = 0;
+		const char value[] = "value";
+		rb_set_dirty_flag(sdp, name, base, value, s);
+	    }
 	} else if (mged_variables->mv_mouse_behavior == 's' && !stolen) {
 	    bu_vls_printf(&vls, "mouse_solid_edit_select %d %d", x, y);
 	} else if (mged_variables->mv_mouse_behavior == 'm' && !stolen) {
@@ -171,42 +214,42 @@ common_dm(struct mged_state *s, int argc, const char *argv[])
 	    bu_vls_printf(&vls, "mouse_comb_edit_select %d %d", x, y);
 	} else if (mged_variables->mv_mouse_behavior == 'o' && !stolen) {
 	    bu_vls_printf(&vls, "mouse_rt_obj_select %d %d", x, y);
-	} else if (adc_state->adc_draw && mged_variables->mv_transform == 'a' && !stolen) {
+	} else if (adc->draw && mged_variables->mv_transform == 'a' && !stolen) {
 	    point_t model_pt;
 	    point_t view_pt;
 
-	    if (grid_state->snap)
+	    if (grid->snap)
 		snap_to_grid(s, &fx, &fy);
 
 	    VSET(view_pt, fx, fy, 1.0);
-	    MAT4X3PNT(model_pt, view_state->vs_gvp->gv_view2model, view_pt);
+	    MAT4X3PNT(model_pt, view2model, view_pt);
 	    VSCALE(model_pt, model_pt, s->dbip->dbi_base2local);
 	    bu_vls_printf(&vls, "adc xyz %lf %lf %lf\n", model_pt[X], model_pt[Y], model_pt[Z]);
-	} else if (grid_state->snap && !stolen &&
+	} else if (grid->snap && !stolen &&
 		   SEDIT_TRAN && mged_variables->mv_transform == 'e') {
 	    point_t view_pt;
 	    point_t model_pt;
 
 	    snap_to_grid(s, &fx, &fy);
-	    MAT4X3PNT(view_pt, view_state->vs_gvp->gv_model2view, MEDIT(s)->curr_e_axes_pos);
+	    MAT4X3PNT(view_pt, model2view, MEDIT(s)->curr_e_axes_pos);
 	    view_pt[X] = fx;
 	    view_pt[Y] = fy;
-	    MAT4X3PNT(model_pt, view_state->vs_gvp->gv_view2model, view_pt);
+	    MAT4X3PNT(model_pt, view2model, view_pt);
 	    VSCALE(model_pt, model_pt, s->dbip->dbi_base2local);
 	    bu_vls_printf(&vls, "p %lf %lf %lf", model_pt[X], model_pt[Y], model_pt[Z]);
-	} else if (grid_state->snap && !stolen &&
+	} else if (grid->snap && !stolen &&
 		   OEDIT_TRAN && mged_variables->mv_transform == 'e') {
 	    point_t view_pt;
 	    point_t model_pt;
 
 	    snap_to_grid(s, &fx, &fy);
-	    MAT4X3PNT(view_pt, view_state->vs_gvp->gv_model2view, MEDIT(s)->curr_e_axes_pos);
+	    MAT4X3PNT(view_pt, model2view, MEDIT(s)->curr_e_axes_pos);
 	    view_pt[X] = fx;
 	    view_pt[Y] = fy;
-	    MAT4X3PNT(model_pt, view_state->vs_gvp->gv_view2model, view_pt);
+	    MAT4X3PNT(model_pt, view2model, view_pt);
 	    VSCALE(model_pt, model_pt, s->dbip->dbi_base2local);
 	    bu_vls_printf(&vls, "translate %lf %lf %lf", model_pt[X], model_pt[Y], model_pt[Z]);
-	} else if (grid_state->snap && !stolen &&
+	} else if (grid->snap && !stolen &&
 		   s->global_editing_state != ST_S_PICK && s->global_editing_state != ST_O_PICK &&
 		   s->global_editing_state != ST_O_PATH && !SEDIT_PICK && !EDIT_SCALE) {
 	    point_t view_pt;
@@ -214,11 +257,11 @@ common_dm(struct mged_state *s, int argc, const char *argv[])
 	    point_t vcenter;
 
 	    snap_to_grid(s, &fx, &fy);
-	    MAT_DELTAS_GET_NEG(vcenter, view_state->vs_gvp->gv_center);
-	    MAT4X3PNT(view_pt, view_state->vs_gvp->gv_model2view, vcenter);
+	    MAT_DELTAS_GET_NEG(vcenter, view_center);
+	    MAT4X3PNT(view_pt, model2view, vcenter);
 	    view_pt[X] = fx;
 	    view_pt[Y] = fy;
-	    MAT4X3PNT(model_pt, view_state->vs_gvp->gv_view2model, view_pt);
+	    MAT4X3PNT(model_pt, view2model, view_pt);
 	    VSCALE(model_pt, model_pt, s->dbip->dbi_base2local);
 	    bu_vls_printf(&vls, "center %lf %lf %lf", model_pt[X], model_pt[Y], model_pt[Z]);
 	} else
@@ -238,7 +281,7 @@ common_dm(struct mged_state *s, int argc, const char *argv[])
 	    return TCL_ERROR;
 	}
 
-	return mged_dm_motion(s, atoi(argv[1]), atoi(argv[2]));
+	return mged_display_motion(s, atoi(argv[1]), atoi(argv[2]));
     }
 
     if (BU_STR_EQUAL(argv[0], "am")) {
@@ -248,8 +291,8 @@ common_dm(struct mged_state *s, int argc, const char *argv[])
 	    return TCL_ERROR;
 	}
 
-	dm_omx = atoi(argv[2]);
-	dm_omy = atoi(argv[3]);
+	pointer_x = atoi(argv[2]);
+	pointer_y = atoi(argv[3]);
 
 	switch (*argv[1]) {
 	    case 'r':
@@ -258,7 +301,7 @@ common_dm(struct mged_state *s, int argc, const char *argv[])
 	    case 't':
 		am_mode = AMM_TRAN;
 
-		if (grid_state->snap) {
+		if (grid->snap) {
 		    int save_edflag;
 		    int save_edit_mode = RT_EDIT_DEFAULT;
 
@@ -304,12 +347,17 @@ common_dm(struct mged_state *s, int argc, const char *argv[])
 		return TCL_ERROR;
 	}
 
+	mged_obol_input_action_layer_sync(s);
 	return TCL_OK;
     }
 
     if (BU_STR_EQUAL(argv[0], "adc")) {
 	fastf_t fx, fy;
 	fastf_t td; /* tick distance */
+	fastf_t view_local_scale;
+	mat_t view2model;
+	struct ged_view_context *view_ctx = view_state->vs_gvp;
+	const struct bv *view = bv_context_view_const((const struct bv_context *)view_ctx);
 
 	if (argc < 4) {
 	    Tcl_AppendResult(s->interp, "dm adc: need more parameters\n",
@@ -317,13 +365,23 @@ common_dm(struct mged_state *s, int argc, const char *argv[])
 	    return TCL_ERROR;
 	}
 
-	dm_omx = atoi(argv[2]);
-	dm_omy = atoi(argv[3]);
+	pointer_x = atoi(argv[2]);
+	pointer_y = atoi(argv[3]);
+	fastf_t mouse_view_x = 0.0;
+	fastf_t mouse_view_y = 0.0;
+	if (!bv_screen_to_view(&mouse_view_x, &mouse_view_y, view,
+		pointer_x, pointer_y)) {
+	    Tcl_AppendResult(s->interp,
+		    "dm adc: view has no usable dimensions\n", (char *)NULL);
+	    return TCL_ERROR;
+	}
+	view_local_scale = bv_scale_get(view) * s->dbip->dbi_base2local;
+	bv_view2model_get(view2model, view);
 
 	switch (*argv[1]) {
 	    case '1':
-		fx = dm_Xx2Normal(DMP, dm_omx) * BV_MAX - adc_state->adc_dv_x;
-		fy = dm_Xy2Normal(DMP, dm_omy, 1) * BV_MAX - adc_state->adc_dv_y;
+		fx = mouse_view_x * RT_VIEW_MAX - adc->dv_x;
+		fy = mouse_view_y * RT_VIEW_MAX - adc->dv_y;
 
 		bu_vls_printf(&vls, "adc a1 %lf\n", RAD2DEG*atan2(fy, fx));
 		Tcl_Eval(s->interp, bu_vls_addr(&vls));
@@ -332,8 +390,8 @@ common_dm(struct mged_state *s, int argc, const char *argv[])
 		am_mode = AMM_ADC_ANG1;
 		break;
 	    case '2':
-		fx = dm_Xx2Normal(DMP, dm_omx) * BV_MAX - adc_state->adc_dv_x;
-		fy = dm_Xy2Normal(DMP, dm_omy, 1) * BV_MAX - adc_state->adc_dv_y;
+		fx = mouse_view_x * RT_VIEW_MAX - adc->dv_x;
+		fy = mouse_view_y * RT_VIEW_MAX - adc->dv_y;
 
 		bu_vls_printf(&vls, "adc a2 %lf\n", RAD2DEG*atan2(fy, fx));
 		Tcl_Eval(s->interp, bu_vls_addr(&vls));
@@ -346,12 +404,12 @@ common_dm(struct mged_state *s, int argc, const char *argv[])
 		    point_t model_pt;
 		    point_t view_pt;
 
-		    VSET(view_pt, dm_Xx2Normal(DMP, dm_omx), dm_Xy2Normal(DMP, dm_omy, 1), 0.0);
+		    VSET(view_pt, mouse_view_x, mouse_view_y, 0.0);
 
-		    if (grid_state->snap)
+		    if (grid->snap)
 			snap_to_grid(s, &view_pt[X], &view_pt[Y]);
 
-		    MAT4X3PNT(model_pt, view_state->vs_gvp->gv_view2model, view_pt);
+		    MAT4X3PNT(model_pt, view2model, view_pt);
 		    VSCALE(model_pt, model_pt, s->dbip->dbi_base2local);
 
 		    bu_vls_printf(&vls, "adc xyz %lf %lf %lf\n", model_pt[X], model_pt[Y], model_pt[Z]);
@@ -363,10 +421,10 @@ common_dm(struct mged_state *s, int argc, const char *argv[])
 
 		break;
 	    case 'd':
-		fx = (dm_Xx2Normal(DMP, dm_omx) * BV_MAX -
-		      adc_state->adc_dv_x) * view_state->vs_gvp->gv_scale * s->dbip->dbi_base2local * INV_BV;
-		fy = (dm_Xy2Normal(DMP, dm_omy, 1) * BV_MAX -
-		      adc_state->adc_dv_y) * view_state->vs_gvp->gv_scale * s->dbip->dbi_base2local * INV_BV;
+		fx = (mouse_view_x * RT_VIEW_MAX -
+		      adc->dv_x) * view_local_scale * RT_INV_VIEW;
+		fy = (mouse_view_y * RT_VIEW_MAX -
+		      adc->dv_y) * view_local_scale * RT_INV_VIEW;
 
 		td = sqrt(fx * fx + fy * fy);
 
@@ -382,6 +440,7 @@ common_dm(struct mged_state *s, int argc, const char *argv[])
 		return TCL_ERROR;
 	}
 
+	mged_obol_input_action_layer_sync(s);
 	return TCL_OK;
     }
 
@@ -393,8 +452,8 @@ common_dm(struct mged_state *s, int argc, const char *argv[])
 	    return TCL_ERROR;
 	}
 
-	dm_omx = atoi(argv[3]);
-	dm_omy = atoi(argv[4]);
+	pointer_x = atoi(argv[3]);
+	pointer_y = atoi(argv[4]);
 
 	switch (*argv[1]) {
 	    case 'a':
@@ -503,15 +562,19 @@ common_dm(struct mged_state *s, int argc, const char *argv[])
 		return TCL_ERROR;
 	}
 
+	mged_obol_input_action_layer_sync(s);
 	return TCL_OK;
     }
 
     if (BU_STR_EQUAL(argv[0], "size")) {
 	int width, height;
+	struct ged_view_context *view_ctx = view_state->vs_gvp;
+	struct bv *view = mged_view_context_view(view_ctx);
 
 	/* get the window size */
 	if (argc == 1) {
-	    bu_vls_printf(&vls, "%d %d", dm_get_width(DMP), dm_get_height(DMP));
+	    bu_vls_printf(&vls, "%d %d", bv_width_get(view),
+		    bv_height_get(view));
 	    Tcl_AppendResult(s->interp, bu_vls_addr(&vls), (char *)NULL);
 	    bu_vls_free(&vls);
 
@@ -522,9 +585,23 @@ common_dm(struct mged_state *s, int argc, const char *argv[])
 	if (argc == 3) {
 	    width = atoi(argv[1]);
 	    height = atoi(argv[2]);
+	    if (width <= 0 || height <= 0) {
+		Tcl_AppendResult(s->interp,
+			"dm size: width and height must be positive\n",
+			(char *)NULL);
+		return TCL_ERROR;
+	    }
 
-	    dm_set_width(DMP, width);
-	    dm_set_height(DMP, height);
+	    bobol_display_endpoint_t *endpoint =
+		ged_view_context_obol_endpoint_get(view_ctx);
+	    if (endpoint && !bobol_display_endpoint_resize(endpoint,
+		    (unsigned int)width, (unsigned int)height, 1.0)) {
+		Tcl_AppendResult(s->interp,
+			"dm size: endpoint resize failed\n", (char *)NULL);
+		return TCL_ERROR;
+	    }
+	    (void)bv_dimensions_set(view, width, height);
+	    mged_refresh_request_view(s, view_state, GED_VIEW_REFRESH_VIEW);
 	    return TCL_OK;
 	}
 
@@ -532,136 +609,31 @@ common_dm(struct mged_state *s, int argc, const char *argv[])
 	return TCL_ERROR;
     }
 
-    if (BU_STR_EQUAL(argv[0], "getx")) {
-	struct bu_vls tmp_vls = BU_VLS_INIT_ZERO;
-	if (argc == 1) {
-	    /* Bare set command, print out current settings */
-	    dm_internal_var(&tmp_vls, DMP, NULL);
-	} else if (argc == 2) {
-	    dm_internal_var(&tmp_vls, DMP, argv[1]);
-	}
-	Tcl_AppendResult(s->interp, bu_vls_addr(&tmp_vls), (char *)NULL);
-	bu_vls_free(&tmp_vls);
-	return TCL_OK;
-    }
-
-    if (BU_STR_EQUAL(argv[0], "bg")) {
-	int r, g, b;
-
-	if (argc != 1 && argc != 4) {
-	    bu_vls_printf(&vls, "Usage: dm bg [r g b]");
-	    Tcl_AppendResult(s->interp, bu_vls_addr(&vls), (char *)NULL);
-	    bu_vls_free(&vls);
-
-	    return TCL_ERROR;
-	}
-
-	/* return background color of current display manager */
-	if (argc == 1) {
-	    unsigned char *dm_bg;
-	    dm_get_bg(&dm_bg, NULL, DMP);
-	    bu_vls_printf(&vls, "%d %d %d", dm_bg[0], dm_bg[1], dm_bg[2]);
-	    Tcl_AppendResult(s->interp, bu_vls_addr(&vls), (char *)NULL);
-	    bu_vls_free(&vls);
-
-	    return TCL_OK;
-	}
-
-	if (sscanf(argv[1], "%d", &r) != 1 ||
-	    sscanf(argv[2], "%d", &g) != 1 ||
-	    sscanf(argv[3], "%d", &b) != 1) {
-	    bu_vls_printf(&vls, "Usage: dm bg r g b");
-	    Tcl_AppendResult(s->interp, bu_vls_addr(&vls), (char *)NULL);
-	    bu_vls_free(&vls);
-
-	    return TCL_ERROR;
-	}
-
-	DMP_dirty = 1;
-	dm_set_dirty(DMP, 1);
-	(void)dm_make_current(DMP);
-	return dm_set_bg(DMP, r, g, b, r, g, b);
-    }
-
     Tcl_AppendResult(s->interp, "dm: bad command - ", argv[0], "\n", (char *)NULL);
     return TCL_ERROR;
 }
 
-/* common sp_hook functions */
-
-void
-view_state_flag_hook(const struct bu_structparse *UNUSED(sdp),
-		const char *UNUSED(name),
-		void *UNUSED(base),
-		const char *UNUSED(value),
-                void *data)
-{
-    struct mged_view_hook_state *hs = (struct mged_view_hook_state *)data;
-    if (hs->vs)
-	hs->vs->vs_flag = 1;
-}
-
-void
-dirty_hook(const struct bu_structparse *UNUSED(sdp),
-	const char *UNUSED(name),
-	void *UNUSED(base),
-	const char *UNUSED(value),
-	void *data)
-{
-    struct mged_view_hook_state *hs = (struct mged_view_hook_state *)data;
-    *(hs->dirty_global) = 1;
-}
-
-void
-zclip_hook(const struct bu_structparse *sdp,
-	const char *name,
-	void *base,
-	const char *value,
-	void *data)
-{
-    struct mged_view_hook_state *hs = (struct mged_view_hook_state *)data;
-    hs->vs->vs_gvp->gv_s->gv_zclip = dm_get_zclip(hs->hs_dmp);
-    dirty_hook(sdp, name, base, value, data);
-}
-
-void *
-set_hook_data(struct mged_state *s, struct mged_view_hook_state *hs) {
-    hs->hs_dmp = DMP;
-    hs->vs = view_state;
-    hs->dirty_global = &(DMP_dirty);
-    return (void *)hs;
-}
-
-struct bu_structparse_map vparse_map[] = {
-    {"depthcue",	view_state_flag_hook      },
-    {"zclip",		zclip_hook		  },
-    {"zbuffer",		view_state_flag_hook      },
-    {"lighting",	view_state_flag_hook      },
-    {"transparency",	view_state_flag_hook      },
-    {"fastfog",		view_state_flag_hook      },
-    {"density",		dirty_hook  		  },
-    {"bound",		dirty_hook  		  },
-    {"useBound",	dirty_hook  	  	  },
-    {(char *)0,		BU_STRUCTPARSE_FUNC_NULL  }
-};
-
 int
-dm_commands(int argc, const char *argv[], void *data)
+mged_display_command(int argc, const char *argv[], void *data)
 {
     struct mged_state *s = (struct mged_state *)data;
     MGED_CK_STATE(s);
-    if (BU_STR_EQUAL(argv[0], "set") || BU_STR_EQUAL(argv[0], "bg") ||
-        BU_STR_EQUAL(argv[0], "debug") || BU_STR_EQUAL(argv[0], "get") ||
-        BU_STR_EQUAL(argv[0], "height") || BU_STR_EQUAL(argv[0], "initmsg") ||
-        BU_STR_EQUAL(argv[0], "list") || BU_STR_EQUAL(argv[0], "type") ||
-        BU_STR_EQUAL(argv[0], "types") ||
-        BU_STR_EQUAL(argv[0], "width")) {
-        if (!s->gedp->ged_gvp)
-            s->gedp->ged_gvp = view_state->vs_gvp;
-        if (s->gedp->ged_gvp)
-            s->gedp->ged_gvp->dmp = (void *)s->mged_curr_dm->dm_dmp;
-
-        const char **av = (const char **)bu_calloc((size_t)argc + 2, sizeof(char *), "dm forward argv");
+    if (BU_STR_EQUAL(argv[0], "bg") ||
+	BU_STR_EQUAL(argv[0], "close") ||
+	BU_STR_EQUAL(argv[0], "diagnostics") ||
+	BU_STR_EQUAL(argv[0], "get") ||
+	BU_STR_EQUAL(argv[0], "host") ||
+	BU_STR_EQUAL(argv[0], "list") ||
+	BU_STR_EQUAL(argv[0], "open") ||
+	BU_STR_EQUAL(argv[0], "renderer") ||
+	BU_STR_EQUAL(argv[0], "set") ||
+	BU_STR_EQUAL(argv[0], "status")) {
+	struct ged_view_context *active_view_ctx = ged_view_active_ctx(s->gedp);
+        if (!active_view_ctx) {
+            ged_view_active_ctx_set(s->gedp, view_state->vs_gvp);
+	    active_view_ctx = ged_view_active_ctx(s->gedp);
+	}
+	const char **av = (const char **)bu_calloc((size_t)argc + 2, sizeof(char *), "dm forward argv");
         av[0] = "dm";
         for (int i = 0; i < argc; i++)
             av[i + 1] = argv[i];
@@ -675,7 +647,7 @@ dm_commands(int argc, const char *argv[], void *data)
         return (ret == BRLCAD_OK || (ret & GED_HELP)) ? TCL_OK : TCL_ERROR;
     }
 
-    return common_dm(s, argc, argv);
+    return mged_display_command_common(s, argc, argv);
 }
 
 struct bv *

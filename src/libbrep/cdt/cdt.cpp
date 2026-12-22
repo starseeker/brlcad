@@ -157,6 +157,7 @@ refine_triangulation(struct ON_Brep_CDT_State *s_cdt, cdt_mesh_t *fmesh,
 	    return true;
 	if (!s_cdt->face_deadline || bu_gettime() < s_cdt->face_deadline)
 	    return false;
+	s_cdt->timed_out_faces.insert(fmesh->f_id);
 	const std::string message = "rigorous face triangulation exceeded its " +
 	    std::to_string(s_cdt->max_face_time_ms) +
 	    " ms wall-clock limit during adaptive refinement";
@@ -2227,6 +2228,8 @@ refine_failed_shared_chords(struct ON_Brep_CDT_State *s_cdt)
 	 * then rebuild both incident faces from the shared samples. */
 	std::map<std::pair<int, double>, bedge_seg_t *> chords;
 	for (const auto &failed : s_cdt->failed_face_diagnostics) {
+	    if (s_cdt->timed_out_faces.count(failed.first))
+		continue;
 	    cdt_mesh_t &mesh = s_cdt->fmeshes.at(failed.first);
 	    const bool adaptive = failed.second.stage ==
 		BREP_CDT_STAGE_ADAPTIVE_REFINEMENT;
@@ -2253,6 +2256,9 @@ refine_failed_shared_chords(struct ON_Brep_CDT_State *s_cdt)
 	    const ON_BrepTrim &second = s_cdt->brep->m_T[segment->tseg2->trim_ind];
 	    const int first_face = first.Face()->m_face_index;
 	    const int second_face = second.Face()->m_face_index;
+	    if (s_cdt->timed_out_faces.count(first_face) ||
+		    s_cdt->timed_out_faces.count(second_face))
+		continue;
 	    if (split_edge_seg(s_cdt, segment, 1, NULL, 0).empty())
 		continue;
 	    changed_faces.insert(first_face);
@@ -2278,8 +2284,12 @@ retry_deferred_chart_cleanup(struct ON_Brep_CDT_State *state)
 {
     auto failure = state->failed_face_diagnostics.begin();
     while (failure != state->failed_face_diagnostics.end()) {
+	if (cdt_cancelled(state))
+	    return;
 	const auto current = failure++;
 	const int face = current->first;
+	if (state->timed_out_faces.count(face))
+	    continue;
 	if (current->second.stage == BREP_CDT_STAGE_PSLG_VALIDATION &&
 		!state->fmeshes.at(face).crossing_boundary_segments().empty())
 	    (void)triangulate_face(state, face);
@@ -2294,7 +2304,11 @@ refine_folded_face_sampling(struct ON_Brep_CDT_State *state)
 
     auto failure = state->failed_face_diagnostics.begin();
     while (failure != state->failed_face_diagnostics.end()) {
+	if (cdt_cancelled(state))
+	    return;
 	const auto current = failure++;
+	if (state->timed_out_faces.count(current->first))
+	    continue;
 	if (current->second.stage != BREP_CDT_STAGE_ADAPTIVE_REFINEMENT ||
 		current->second.result != BREP_CDT_RESULT_REFINEMENT_LIMIT)
 	    continue;
@@ -2320,7 +2334,7 @@ triangulate_selected_faces(struct ON_Brep_CDT_State *s_cdt,
 	return -1;
     const bool all_faces = !face_cnt || !faces;
     const int count = all_faces ? s_cdt->brep->m_F.Count() : face_cnt;
-    const bool refine_shared = all_faces && !s_cdt->max_face_time_ms;
+    const bool refine_shared = all_faces;
     s_cdt->defer_chart_cleanup = refine_shared;
     for (int i = 0; i < count; ++i) {
 	if (cdt_cancelled(s_cdt))
@@ -2489,7 +2503,9 @@ certify_assembled_mesh(struct ON_Brep_CDT_State *s_cdt, int face_successes)
 	const bool have_intersection_faces =
 	    intersection_faces[0] >= 0 && intersection_faces[1] >= 0;
 	const bool can_resample = only_intersection && have_intersection_faces &&
-	    !s_cdt->max_face_time_ms && resampling_budget &&
+	    !s_cdt->timed_out_faces.count(intersection_faces[0]) &&
+	    !s_cdt->timed_out_faces.count(intersection_faces[1]) &&
+	    resampling_budget &&
 	    resampling_rounds < maximum_resampling_rounds;
 
 	/* Trim-proximity filtering can leave periodic charts under-sampled.

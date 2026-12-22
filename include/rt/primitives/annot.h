@@ -68,6 +68,14 @@ RT_EXPORT extern int rt_annot_plot_with_styles(struct bu_list *vhead,
 	struct rt_db_internal *ip, const struct bg_tess_tol *ttol,
 	rt_annot_plot_range_callback callback, void *data);
 
+/** Plot an annotation using a caller-owned vlist free pool.  Parallel callers
+ * must use independent pools because the default rt_vlfree pool is not
+ * parallel-safe. */
+RT_EXPORT extern int rt_annot_plot_with_styles_vlfree(struct bu_list *vhead,
+	struct bu_list *vlfree, struct rt_db_internal *ip,
+	const struct bg_tess_tol *ttol,
+	rt_annot_plot_range_callback callback, void *data);
+
 __END_DECLS
 
 /** @} */

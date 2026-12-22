@@ -112,7 +112,10 @@ SoBRLDatabaseSource::textureImage(const SbString &shader) const
 	this->d->textures.clear();
 	this->d->textureDatabase = this->getDatabase();
     }
-    const std::string key(shader.getString());
+    const char *raw = shader.getString();
+    if (!this->getDatabase() || !raw || !raw[0] || !strstr(raw, "texture"))
+	return {};
+    const std::string key(raw);
     const auto revision = this->materialRevision.getValue();
     auto found = this->d->textures.find(key);
     if (found != this->d->textures.end() && found->second.revision == revision) {

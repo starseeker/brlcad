@@ -31,6 +31,7 @@
 #include "ged.h"
 
 #include "../ged_bobol_private.hpp"
+#include "../ged_owner_private.h"
 #include "../ged_draw_private.h"
 #include "../ged_private.h"
 
@@ -131,8 +132,16 @@ ged_get_autoview_core(struct ged *gedp, int argc, const char *argv[])
 
 #include "../include/plugin.h"
 
+static int
+_get_autoview_owner_core(struct ged *gedp, int argc, const char *argv[])
+{
+    return ged_owner_invoke_status(gedp, [&]() {
+	return ged_get_autoview_core(gedp, argc, argv);
+    });
+}
+
 #define GED_GET_AUTOVIEW_COMMANDS(X, XID) \
-    X(get_autoview, ged_get_autoview_core, GED_CMD_DEFAULT) \
+    X(get_autoview, _get_autoview_owner_core, GED_CMD_DEFAULT) \
 
 GED_DECLARE_COMMAND_SET(GED_GET_AUTOVIEW_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_get_autoview", 1, GED_GET_AUTOVIEW_COMMANDS)

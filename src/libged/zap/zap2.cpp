@@ -119,14 +119,6 @@ ged_zap2_core(struct ged *gedp, int argc, const char *argv[])
 	clear_view_objs = 1;
     }
 
-    auto clear_scene = [&](struct bview *view) {
-	struct ged_scene_clear_request request;
-	ged_scene_clear_request_init(&request);
-	request.scope = GED_SCENE_CLEAR_VIEW;
-	request.view = view;
-	(void)ged_scene_clear(gedp, &request, nullptr);
-    };
-
     if (!clear_all_views && bu_vls_strlen(&cvls)) {
 
 	if (shared_only) {

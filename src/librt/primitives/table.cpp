@@ -2827,7 +2827,8 @@ const struct rt_functab OBJ[] = {
 	NULL, /* keypoint */
 	RTFUNCTAB_FUNC_MAT_CAST(rt_vdb_mat),
 	NULL, /* perturb */
-	NULL, /* scene_obj */
+	NULL, /* indexed_face_set */
+	NULL, /* wireframe_line_set */
 	RTFUNCTAB_FUNC_VALIDATE_CAST(rt_vdb_functab_validate),
 	NULL /* canonicalize */
     },

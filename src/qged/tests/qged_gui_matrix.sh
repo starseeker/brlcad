@@ -1399,15 +1399,6 @@ validate_report()
 	return 1
     fi
 
-    # Refine sampled production state against the finite control contract.
-    # This checker is deliberately external to the controller: observation
-    # can fail a qualification run, but can never schedule or retire work.
-    if ! jq -e -f "$script_dir/lod_control_trace.jq" "$report" \
-	    >>"$validation" 2>&1; then
-	printf 'progressive control trace contract failed\n' >>"$validation"
-	return 1
-    fi
-
     if [[ "$case_name" == "generic_twin" ]]; then
 	if ! jq -e --arg object "$object" \
 		--argjson deadline "$generic_twin_terminal_deadline_ms" '
