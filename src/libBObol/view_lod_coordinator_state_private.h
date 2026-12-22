@@ -1404,12 +1404,20 @@ struct BObolLodCoordinator {
      * Database progressive providers are intentionally absent from this
      * transaction.  They also realize ordinary no-LoD geometry and therefore
      * keep their independent providerPendingCount/wakeup contract. */
-    void retireAutomaticLodControl(void)
+    enum class LodResetScope : uint8_t {
+	GENERATION_CANCEL,
+	FULL_RETIRE
+    };
+
+    /* Single canonical reset sequence shared by generation cancellation and
+     * full automatic-LoD retirement so policy, coverage, census, and exact-
+     * presentation invariants cannot drift or execute out of order. */
+    void resetLodState(LodResetScope scope)
     {
 	if (lodService && lodActiveGeneration != 0)
 	    lodService->cancelGeneration(lodActiveGeneration);
 	lodActiveGeneration = 0;
-	invalidateResidentMeshCompactionSnapshot();
+
 	lodAvailabilityLedger.resetResultQueueObservation();
 	lodAvailabilityLedger.resetResidentGrowth();
 	lodAvailabilityLedger.commitInventoryDelta();
@@ -1421,37 +1429,59 @@ struct BObolLodCoordinator {
 	lodLastSubmittedViewRevision.reset();
 	lodLastSubmittedPolicyRevision.reset();
 	lodSourceEvidence.reset();
-	lodPlanningObligations.reset();
 	lodViewDemandPolicy.reset();
 	lodDiscretePopulationTrialPermit.revoke();
-	lodInteractionSession.reset();
-	lodInteractionStartCertificate.reset();
-	lodRetainedViewContinuity.reset();
 	lodPresentationPolicy.reset();
 	lodPresentationTransaction.reset();
 	lodInterruptedPresentationReplay.retire();
-	resetExactPresentationFrame();
-	lodPointAdmissionFrame.retire();
 	lodPointQualityPhase.reset();
-	lodStaticQualityTrial.reset();
 	lodStructuralRepair.reset();
 	resetRetainedPassAnnotations();
-	lodCompactionPolicy.retire();
 	lodRefinementNotBeforeMicroseconds = 0;
 	lodCoveragePolicy.reset();
-	lodCoveragePolicy.setRequired(false);
 	clearLodConvergenceCandidates();
-	resetLodConvergenceFraction();
-	applyAdmissionEvidenceAction(
-	    BObolLodAdmissionPlanner::EvidenceAction::RESET_CAPACITY);
-	applyAdmissionEvidenceAction(
-	    BObolLodAdmissionPlanner::EvidenceAction::CANCEL_HEADROOM_RETRY);
-	applyAdmissionEvidenceAction(
-	    BObolLodAdmissionPlanner::EvidenceAction::RESET_POINT_PROXY);
-	applyAdmissionEvidenceAction(
-	    BObolLodAdmissionPlanner::EvidenceAction::RESET_STRUCTURAL_ADMISSION);
-	applyAdmissionEvidenceAction(
-	    BObolLodAdmissionPlanner::EvidenceAction::MARK_RESOURCE_RECOVERY_HANDLED);
+
+	if (scope == LodResetScope::FULL_RETIRE) {
+	    invalidateResidentMeshCompactionSnapshot();
+	    lodPlanningObligations.reset();
+	    lodInteractionSession.reset();
+	    lodInteractionStartCertificate.reset();
+	    lodRetainedViewContinuity.reset();
+	    lodPointAdmissionFrame.retire();
+	    lodStaticQualityTrial.reset();
+	    lodCompactionPolicy.retire();
+	    lodCoveragePolicy.setRequired(false);
+	    resetLodConvergenceFraction();
+	    applyAdmissionEvidenceAction(
+		BObolLodAdmissionPlanner::EvidenceAction::RESET_CAPACITY);
+	    applyAdmissionEvidenceAction(
+		BObolLodAdmissionPlanner::EvidenceAction::CANCEL_HEADROOM_RETRY);
+	    applyAdmissionEvidenceAction(
+		BObolLodAdmissionPlanner::EvidenceAction::RESET_POINT_PROXY);
+	    applyAdmissionEvidenceAction(
+		BObolLodAdmissionPlanner::EvidenceAction::RESET_STRUCTURAL_ADMISSION);
+	    applyAdmissionEvidenceAction(
+		BObolLodAdmissionPlanner::EvidenceAction::MARK_RESOURCE_RECOVERY_HANDLED);
+	    resetExactPresentationFrame();
+	} else {
+	    lodPlanningObligations.retireResidentAdmissionRetry();
+	    applyAdmissionEvidenceAction(
+		BObolLodAdmissionPlanner::EvidenceAction::INVALIDATE_CAPACITY_MEASUREMENT);
+	    applyAdmissionEvidenceAction(
+		BObolLodAdmissionPlanner::EvidenceAction::CLEAR_RETAINED_QUALITY_FLOOR);
+	    advanceAdmissionRevision(
+		BObolLodAdmissionRevisionDomain::CAPACITY);
+	    lodInteractionSession.clearMotionFrameGate();
+	    applyAdmissionEvidenceAction(
+		BObolLodAdmissionPlanner::EvidenceAction::RESET_POINT_PROXY);
+	    applyAdmissionEvidenceAction(
+		BObolLodAdmissionPlanner::EvidenceAction::RESET_STRUCTURAL_ADMISSION);
+	}
+    }
+
+    void retireAutomaticLodControl(void)
+    {
+	this->resetLodState(LodResetScope::FULL_RETIRE);
     }
 
     void retireAutomaticLodControlNoexcept(void) noexcept

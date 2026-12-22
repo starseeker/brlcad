@@ -1326,6 +1326,56 @@ BObolViewController::clearProgressiveWorkPending(void)
     bobol_identity_advance(this->d->hostWorkRevision);
 }
 
+bool
+BObolViewController::computePendingPumpWork(void) const
+{
+    const BObolLodGenerationWorkStatus generationWork =
+	this->d->lodService ?
+	    this->d->lodService->generationWorkStatus(
+		this->d->lodActiveGeneration) :
+	    BObolLodGenerationWorkStatus();
+    const bool servicePending = !generationWork.isIdle();
+    const bool renderPending =
+	this->getHostWorkSnapshot().renderPending();
+    const std::vector<SoBRLDatabaseSource *> roots =
+	controller_render_database_source_roots(this);
+    const bool sourceInputsPending =
+	this->automaticLodControlEnabled() &&
+	controller_lod_source_inputs_unsubmitted(
+	    roots,
+	    this->d->lodSourceEvidence.submitted());
+    const bool compactInventoryPending =
+	controller_lod_compact_inventory_incomplete(roots);
+    const uint64_t residentAdmissionRevision = this->d->lodService ?
+	this->d->lodService->residentMeshAdmissionRevision() : 0;
+    const BObolViewLodState *viewState = this->d->viewAttachment ?
+	this->d->viewAttachment->getViewLodState() : NULL;
+    /* Capacity availability is a level-triggered producer input.  A worker
+     * may reclaim an obsolete asset while progressiveWorkPending is already
+     * true; its callback then needs no second host wake.  Include both the
+     * unobserved epoch and an already-adopted stale denial in the final
+     * clear-and-recheck so that edge cannot be erased at the end of the
+     * current owner-thread pump. */
+    const bool residentAdmissionPending =
+	this->automaticLodControlEnabled() && this->d->lodService &&
+	(residentAdmissionRevision !=
+	     this->d->lodResidentAdmissionRevision.load(
+		 std::memory_order_acquire) ||
+	 (viewState &&
+	  residentAdmissionRevision !=
+	      this->d->lodResidentAdmissionRetryRevision &&
+	  viewState->hasRetriableMemoryLimitedPayload(
+	      residentAdmissionRevision)));
+    const bool controllerPending = this->d->lodControllerPumpPending(
+	renderPending, generationWork.queuedResults != 0,
+	viewState && viewState->hasCadPresentationAssemblies());
+    const size_t providerPending =
+	this->d->lodAvailabilityLedger.providerPendingCount();
+    return controllerPending || providerPending > 0 ||
+	compactInventoryPending || servicePending || sourceInputsPending ||
+	residentAdmissionPending;
+}
+
 void
 BObolViewController::synchronizeProgressiveWorkPending(void)
 {
@@ -1364,56 +1414,7 @@ BObolViewController::synchronizeProgressiveWorkPending(void)
 	this->requestLodCapacityRender(
 	    "lod-static-overscan-resident-growth");
 
-    const auto workPending = [this]() {
-	const BObolLodGenerationWorkStatus generationWork =
-	    this->d->lodService ?
-		this->d->lodService->generationWorkStatus(
-		    this->d->lodActiveGeneration) :
-		BObolLodGenerationWorkStatus();
-	const bool servicePending = !generationWork.isIdle();
-	const bool renderPending =
-	    this->getHostWorkSnapshot().renderPending();
-	const std::vector<SoBRLDatabaseSource *> roots =
-	    controller_render_database_source_roots(this);
-	const bool sourceInputsPending =
-	    this->automaticLodControlEnabled() &&
-	    controller_lod_source_inputs_unsubmitted(
-		roots,
-		this->d->lodSourceEvidence.submitted());
-	const bool compactInventoryPending =
-	    controller_lod_compact_inventory_incomplete(roots);
-	const uint64_t residentAdmissionRevision = this->d->lodService ?
-	    this->d->lodService->residentMeshAdmissionRevision() : 0;
-	const BObolViewLodState *viewState = this->d->viewAttachment ?
-	    this->d->viewAttachment->getViewLodState() : NULL;
-	/* Capacity availability is a level-triggered producer input.  A worker
-	 * may reclaim an obsolete asset while progressiveWorkPending is already
-	 * true; its callback then needs no second host wake.  Include both the
-	 * unobserved epoch and an already-adopted stale denial in the final
-	 * clear-and-recheck so that edge cannot be erased at the end of the
-	 * current owner-thread pump. */
-	const bool residentAdmissionPending =
-	    this->automaticLodControlEnabled() && this->d->lodService &&
-	    (residentAdmissionRevision !=
-		 this->d->lodResidentAdmissionRevision.load(
-		     std::memory_order_acquire) ||
-	     (viewState &&
-	      residentAdmissionRevision !=
-		  this->d->lodResidentAdmissionRetryRevision &&
-	      viewState->hasRetriableMemoryLimitedPayload(
-		  residentAdmissionRevision)));
-	const bool controllerPending = this->d->lodControllerPumpPending(
-	    renderPending, generationWork.queuedResults != 0,
-	    viewState && viewState->hasCadPresentationAssemblies());
-	const size_t providerPending =
-	    this->d->lodAvailabilityLedger.providerPendingCount();
-	const bool pending = controllerPending || providerPending > 0 ||
-	    compactInventoryPending || servicePending || sourceInputsPending ||
-	    residentAdmissionPending;
-	return pending;
-    };
-
-    if (workPending()) {
+    if (this->computePendingPumpWork()) {
 	this->publishProgressiveWorkPending();
 	return;
     }
@@ -1499,7 +1500,7 @@ BObolViewController::synchronizeProgressiveWorkPending(void)
      * the level first and then recheck all producer and presentation debt so
      * a concurrent result-ready edge cannot be lost. */
     this->clearProgressiveWorkPending();
-    if (workPending())
+    if (this->computePendingPumpWork())
 	this->publishProgressiveWorkPending();
 }
 

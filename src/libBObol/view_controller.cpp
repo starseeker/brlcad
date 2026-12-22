@@ -2140,51 +2140,13 @@ BObolViewController::cancelActiveLodGeneration(void)
 {
     BObolLodControlTransitionScope controlTransition(
 	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
-    if (this->d->lodService && this->d->lodActiveGeneration != 0) {
-	this->d->lodService->cancelGeneration(this->d->lodActiveGeneration);
-    }
-    this->d->lodActiveGeneration = 0;
-    this->d->rewindLodSubmissionCursor();
-    this->d->lodSubmissionPass.retire();
-    this->d->lodSubmissionIntent.reset();
-    this->d->lodViewDemandPolicy.reset();
-    this->d->lodDiscretePopulationTrialPermit.revoke();
-    this->d->lodAvailabilityLedger.resetResidentGrowth();
-    this->d->lodAvailabilityLedger.commitInventoryDelta();
-    this->d->lodAvailabilityLedger.resetProvisionalAllocation();
-    this->d->lodPlanningObligations.retireResidentAdmissionRetry();
-    this->d->resetRetainedPassAnnotations();
-    this->d->lodStructuralRepair.reset();
-    this->d->applyAdmissionEvidenceAction(
-        BObolLodAdmissionPlanner::EvidenceAction::INVALIDATE_CAPACITY_MEASUREMENT);
-    this->d->applyAdmissionEvidenceAction(
-        BObolLodAdmissionPlanner::EvidenceAction::CLEAR_RETAINED_QUALITY_FLOOR);
-    this->d->advanceAdmissionRevision(
-        BObolLodAdmissionRevisionDomain::CAPACITY);
-    this->d->lodInteractionSession.clearMotionFrameGate();
-    this->d->lodAvailabilityLedger.resetResultQueueObservation();
-    this->d->lodLastSubmittedViewRevision.reset();
-    this->d->lodLastSubmittedPolicyRevision.reset();
-    this->d->lodCoveragePolicy.reset();
-    this->d->clearLodConvergenceCandidates();
-    this->d->lodSourceEvidence.reset();
-    this->d->lodSubmissionDelta.reset();
-    this->d->lodPresentationTransaction.reset();
-    this->d->lodRefinementNotBeforeMicroseconds = 0;
-    this->d->lodInterruptedPresentationReplay.retire();
+    this->d->resetLodState(
+	BObolLodCoordinator::LodResetScope::GENERATION_CANCEL);
     this->d->resetCadPresentationLimits();
-    this->d->applyAdmissionEvidenceAction(
-        BObolLodAdmissionPlanner::EvidenceAction::RESET_POINT_PROXY);
-    this->d->applyAdmissionEvidenceAction(
-        BObolLodAdmissionPlanner::EvidenceAction::RESET_STRUCTURAL_ADMISSION);
-    this->d->lodPointQualityPhase.reset();
     this->resetDiscoveryPointProxyFloor(FALSE);
-    this->d->lodPresentationPolicy.reset();
     if (this->d->viewAttachment &&
 	this->d->viewAttachment->getViewLodState())
-	{
-	    this->d->publishCadCameraMotionFrameReuse(FALSE);
-	}
+	this->d->publishCadCameraMotionFrameReuse(FALSE);
     this->d->resetExactPresentationFrame();
 }
 
@@ -2241,8 +2203,9 @@ BObolViewController::retireAutomaticLodControl(void)
 	viewState->setCadPresentationCameraMotionFrameReuse(FALSE);
 
     /* The shared pump also owns database realization.  Clear its old LoD
-     * edge only when no independent provider has reported work remaining. */
-    if (this->d->lodAvailabilityLedger.providerPendingCount() == 0)
+     * edge only when no independent provider or overview placeholder still
+     * owes work. */
+    if (!this->computePendingPumpWork())
 	this->clearProgressiveWorkPending();
 }
 

@@ -1666,6 +1666,7 @@ private:
     void retireClaimedRender(void);
     void retireDisplayEndpointWork(void);
     void resumeDisplayEndpointWork(void);
+    bool computePendingPumpWork(void) const;
     void synchronizeProgressiveWorkPending(void);
     void setViewportSceneGraphWithLod(SoNode *root);
     void cancelActiveLodGeneration(void);
