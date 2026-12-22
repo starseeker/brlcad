@@ -387,9 +387,11 @@ set(
   db_change.cpp
   db_index.cpp
   draw_obol.cpp
+  draw_obol_bounds.cpp
   draw_obol_endpoint.cpp
   draw_obol_geometry.cpp
   draw_obol_overlay.cpp
+  draw_obol_progressive.cpp
   draw_obol_scene_records.cpp
   ged_obol_pick_private.cpp
   ged_obol_polygon_private.cpp
@@ -446,9 +448,11 @@ cmakefiles(canonicalize_private.h)
 set(
   GED_OBOL_PRIVATE_BRIDGE_SOURCES
   draw_obol.cpp
+  draw_obol_bounds.cpp
   draw_obol_endpoint.cpp
   draw_obol_geometry.cpp
   draw_obol_overlay.cpp
+  draw_obol_progressive.cpp
   draw_obol_scene_records.cpp
   ged_scene_backend_obol.cpp
   ged_obol_pick_private.cpp
@@ -970,6 +974,7 @@ set(
   ged_bobol_private.hpp
   ged_obol_output_private.hpp
   draw_obol_bridge_private.hpp
+  draw_obol_progressive_private.hpp
   ged_draw_private.h
   ged_draw_plugin_private.h
   ged_draw_view_private.h
