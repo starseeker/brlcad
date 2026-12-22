@@ -1410,12 +1410,12 @@ BObolViewController::advanceStableLodReducerIfReady(void)
      * cost reported by the same frame. */
     const uint64_t reusableCadSampleNanoseconds =
 	presentedRenderCostObserved ?
-	this->d->lodRendererPerformanceEvidence.cadPresentationNanosecondsAt(
+	this->d->lodFrameBudget.cadPresentationNanosecondsAt(
 	    this->d->lodPresentationPointProxyPixelThreshold,
 	    presentedRenderCost) : 0;
     const uint64_t structuralSampleNanoseconds =
 	presentedRenderCostObserved ?
-	this->d->lodRendererPerformanceEvidence.
+	this->d->lodFrameBudget.
 	    structuralPresentationNanosecondsAt(
 		this->d->lodPresentationPointProxyPixelThreshold,
 		presentedRenderCost) : 0;
@@ -1785,13 +1785,13 @@ BObolViewController::advanceStableLodReducerIfReady(void)
 	viewLodState->lastCadPresentedRenderCost(structuralPresentedCost);
     const uint64_t structuralCadSampleNanoseconds =
 	structuralRenderCostObserved ?
-	    this->d->lodRendererPerformanceEvidence.
+	    this->d->lodFrameBudget.
 		cadPresentationNanosecondsAt(
 		    this->d->lodPresentationPointProxyPixelThreshold,
 		    structuralPresentedCost) : 0;
     const uint64_t structuralFallbackSampleNanoseconds =
 	structuralRenderCostObserved ?
-	    this->d->lodRendererPerformanceEvidence.
+	    this->d->lodFrameBudget.
 		structuralPresentationNanosecondsAt(
 		    this->d->lodPresentationPointProxyPixelThreshold,
 		    structuralPresentedCost) : 0;
@@ -2334,7 +2334,7 @@ BObolViewController::advanceStableLodReducerIfReady(void)
 		       currentCadSampleNanoseconds / 1000000.0);
 	}
 	const bool reusablePointSample =
-	    this->d->lodRendererPerformanceEvidence.
+	    this->d->lodFrameBudget.
 		reusableCadPresentationAt(
 		    this->d->lodPresentationPointProxyPixelThreshold) &&
 	    currentCadSampleNanoseconds > 0;
@@ -3050,7 +3050,7 @@ BObolViewController::completePointTriangleRecoveryIfReady(void)
 	    exactStructuralProjection ? structuralProjection.visibleCount :
 		SIZE_MAX);
     const SbBool pointCutChanged =
-	!BObolLodRendererPerformanceEvidence::pointThresholdMatches(
+	!BObolLodFrameBudgetController::pointThresholdMatches(
 	    recoveredPointThreshold,
 	    this->d->lodPresentationPointProxyPixelThreshold) ? TRUE : FALSE;
 
@@ -3196,7 +3196,7 @@ BObolViewController::recordCompletedRenderTiming(uint64_t startedNanoseconds,
 		size_t presentedRenderCost = 0;
 		if (presentationState->lastCadPresentedRenderCost(
 			presentedRenderCost))
-		    this->d->lodRendererPerformanceEvidence.
+		    this->d->lodFrameBudget.
 			noteStructuralPresentation(elapsed,
 			    this->d->lodPresentationPointProxyPixelThreshold,
 			    presentedRenderCost);
@@ -3315,7 +3315,7 @@ BObolViewController::recordCompletedRenderTiming(uint64_t startedNanoseconds,
 	    gpuCadPointProxyPixelThreshold);
     const SbBool newGpuCadMeasurement =
 	measuredGpuCadPresentation &&
-	this->d->lodRendererPerformanceEvidence.acceptGpuMeasurement(
+	this->d->lodFrameBudget.acceptGpuMeasurement(
 	    gpuCadSampleSerial, gpuCadNanoseconds);
     if (newGpuCadMeasurement) {
 	calibrationCost = costForPresentedFaces(gpuCadFaces);
@@ -3477,7 +3477,7 @@ BObolViewController::recordCompletedRenderTiming(uint64_t startedNanoseconds,
      * once their cumulative upload counters stop changing, an unchanged
      * traversal is an equally valid sustainable-throughput sample. */
     if (cadPresentationExecuted)
-	this->d->lodRendererPerformanceEvidence.noteCadPresentation(
+	this->d->lodFrameBudget.noteCadPresentation(
 	    elapsed, this->d->lodPresentationPointProxyPixelThreshold,
 	    measuredCadRenderCost ?
 		std::optional<size_t>(presentedCadRenderCost) :
@@ -3490,7 +3490,7 @@ BObolViewController::recordCompletedRenderTiming(uint64_t startedNanoseconds,
 	newGpuCadMeasurement ? gpuCadNanoseconds : elapsed;
     const SbBool gpuPointProxySampleMatchesCurrent =
 	newGpuCadMeasurement &&
-	BObolLodRendererPerformanceEvidence::pointThresholdMatches(
+	BObolLodFrameBudgetController::pointThresholdMatches(
 	    gpuCadPointProxyPixelThreshold,
 	    this->d->lodPresentationPointProxyPixelThreshold) ?
 	    TRUE : FALSE;
@@ -3515,12 +3515,12 @@ BObolViewController::recordCompletedRenderTiming(uint64_t startedNanoseconds,
 	!this->d->lodInteractionSession.active();
     const SbBool transientStablePreparation =
 	(!cadPresentationExecuted ||
-	 !this->d->lodRendererPerformanceEvidence.reusableCadPresentationAt(
+	 !this->d->lodFrameBudget.reusableCadPresentationAt(
 	     this->d->lodPresentationPointProxyPixelThreshold)) &&
 	!this->d->lodInteractionSession.active();
     const SbBool reusableCadWorkSample =
 	cadPresentationExecuted &&
-	this->d->lodRendererPerformanceEvidence.reusableCadPresentationAt(
+	this->d->lodFrameBudget.reusableCadPresentationAt(
 	    this->d->lodPresentationPointProxyPixelThreshold) &&
 	((haveCadPresentationAssemblies && measuredCadRenderCost) ||
 	 (!haveCadPresentationAssemblies && activeCalibrationCost > 0)) ?
@@ -3925,7 +3925,7 @@ BObolViewController::recordCompletedRenderTiming(uint64_t startedNanoseconds,
 		       measuredCadRenderCost ? 1 : 0,
 		       newGpuCadMeasurement ? 1 : 0,
 		       preparedCadReplay ? 1 : 0,
-		   this->d->lodRendererPerformanceEvidence.
+		   this->d->lodFrameBudget.
 			   reusableCadPresentationAt(
 			       this->d->lodPresentationPointProxyPixelThreshold) ?
 			   1 : 0,

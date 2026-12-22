@@ -173,6 +173,7 @@ public:
 	this->resetDeadlineSafeCeiling();
 	this->resetRetainedQuality();
 	this->revokeDiscreteTrial();
+	this->resetRendererPerformance();
     }
 
     void resetDeadlineSafeCeiling(void)
@@ -262,45 +263,13 @@ public:
 	return this->discreteTrialAvailableValue;
     }
 
-private:
-    static constexpr float POINT_PROXY_THRESHOLD_EPSILON = 1.0e-6f;
-
-    bool deadlineValidFor(uint64_t candidateViewRevision,
-	uint64_t candidateQualityDomainRevision) const
-    {
-	return this->progressiveCeiling >= 0 &&
-	    this->deadlineViewRevision == candidateViewRevision &&
-	    this->deadlineQualityDomainRevision ==
-		candidateQualityDomainRevision;
-    }
-
-    int progressiveCeiling = -1;
-    uint64_t deadlineViewRevision = 0;
-    uint64_t deadlineQualityDomainRevision = 0;
-    double maximumNormalizedErrorValue =
-	std::numeric_limits<double>::infinity();
-    double maximumProjectedErrorPixelsValue =
-	std::numeric_limits<double>::infinity();
-    uint64_t qualityViewRevision = 0;
-    uint64_t qualityPolicyRevision = 0;
-    float qualityPointProxyPixelThreshold =
-	std::numeric_limits<float>::quiet_NaN();
-    bool discreteTrialAvailableValue = false;
-};
-
-/* Renderer timing, point threshold, and retained-upload observations form one
- * epoch-local sample.  Time and upload/reuse bookkeeping must advance
- * together; otherwise an old duration can be paired with a new threshold or
- * a first upload can be mistaken for sustainable retained replay. */
-class BObolLodRendererPerformanceEvidence {
-public:
     static bool pointThresholdMatches(float first, float second)
     {
 	return std::isfinite(first) && std::isfinite(second) &&
 	    std::fabs(first - second) <= POINT_THRESHOLD_SAMPLE_EPSILON;
     }
 
-    void reset(void)
+    void resetRendererPerformance(void)
     {
 	this->lastGpuSampleSerial = 0;
 	this->lastGpuTimeNanosecondsValue = 0;
@@ -372,12 +341,6 @@ public:
 		this->lastCadTimeNanosecondsValue : 0;
     }
 
-    /* A point/box classifier frame contains no managed mesh population, so
-     * it must not calibrate sustainable mesh throughput.  It is nevertheless
-     * the only measured cost available when structural repair decides how
-     * many boxes may be replaced in its first mesh wave.  Keep that evidence
-     * in a separate channel so the repair planner can consume it without
-     * teaching the ordinary retained allocator from a transient frame. */
     void noteStructuralPresentation(uint64_t elapsedNanoseconds,
 	float pointProxyPixelThreshold, size_t presentedRenderCost)
     {
@@ -407,8 +370,30 @@ public:
     }
 
 private:
+    static constexpr float POINT_PROXY_THRESHOLD_EPSILON = 1.0e-6f;
     static constexpr float POINT_THRESHOLD_SAMPLE_EPSILON = 0.01f;
 
+    bool deadlineValidFor(uint64_t candidateViewRevision,
+	uint64_t candidateQualityDomainRevision) const
+    {
+	return this->progressiveCeiling >= 0 &&
+	    this->deadlineViewRevision == candidateViewRevision &&
+	    this->deadlineQualityDomainRevision ==
+		candidateQualityDomainRevision;
+    }
+
+    int progressiveCeiling = -1;
+    uint64_t deadlineViewRevision = 0;
+    uint64_t deadlineQualityDomainRevision = 0;
+    double maximumNormalizedErrorValue =
+	std::numeric_limits<double>::infinity();
+    double maximumProjectedErrorPixelsValue =
+	std::numeric_limits<double>::infinity();
+    uint64_t qualityViewRevision = 0;
+    uint64_t qualityPolicyRevision = 0;
+    float qualityPointProxyPixelThreshold =
+	std::numeric_limits<float>::quiet_NaN();
+    bool discreteTrialAvailableValue = false;
     uint64_t lastGpuSampleSerial = 0;
     uint64_t lastGpuTimeNanosecondsValue = 0;
     std::optional<uint64_t> lastGeometryUploadBytes;

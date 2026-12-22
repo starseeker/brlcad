@@ -1134,7 +1134,7 @@ struct BObolLodCoordinator {
 	lodPerformanceResetPending = false;
 	lastRenderTimeNanoseconds = 0;
 	smoothedRenderTimeNanoseconds = 0;
-	lodRendererPerformanceEvidence.reset();
+	lodFrameBudget.resetRendererPerformance();
 	lodInteractionSession.resetStart();
 	resetRetainedPassAnnotations();
 
@@ -1606,7 +1606,6 @@ struct BObolLodCoordinator {
     /* Full CAD plan/atlas construction is a real latency problem, but not a
      * measurement of steady triangle throughput.  Only a prepared replay or
      * an unchanged retained upload population may drive quiet capacity cuts. */
-    BObolLodRendererPerformanceEvidence lodRendererPerformanceEvidence;
     uint64_t lastProgressiveAdvanceTimeNanoseconds = 0;
     uint64_t lastLodResultProcessingTimeNanoseconds = 0;
     uint64_t lastProgressiveProviderTimeNanoseconds = 0;

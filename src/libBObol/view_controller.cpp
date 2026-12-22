@@ -3387,7 +3387,7 @@ BObolViewController::submitLodRequests(BObolLodService *service,
 	 * with the current population here manufactured false overloads and made
 	 * large scenes oscillate between coarse and rich cuts. */
 	const uint64_t observedStableNanoseconds =
-	    this->d->lodRendererPerformanceEvidence.cadPresentationNanosecondsAt(
+	    this->d->lodFrameBudget.cadPresentationNanosecondsAt(
 		this->d->lodPresentationPointProxyPixelThreshold);
 	BObolLodCapacityEvidence::Inputs budgetInputs;
 	budgetInputs.activeCost = activeCost;
@@ -5321,7 +5321,7 @@ BObolViewController::submitLodRequests(BObolLodService *service,
 	 * reusing that duration after the occurrence population changes is not a
 	 * current-cut deadline measurement. */
 	const uint64_t observedStableNanoseconds =
-	    this->d->lodRendererPerformanceEvidence.cadPresentationNanosecondsAt(
+	    this->d->lodFrameBudget.cadPresentationNanosecondsAt(
 		this->d->lodPresentationPointProxyPixelThreshold);
 	/* A probe is useful only while it can establish a larger affordable cut.
 	 * Three unchanged samples reject one-time setup noise.  Capacity growth is
@@ -6057,7 +6057,7 @@ BObolViewController::submitLodRequests(BObolLodService *service,
 			presentedCadCost);
 	    }
 	    const uint64_t currentCadSampleNanoseconds =
-		this->d->lodRendererPerformanceEvidence.
+		this->d->lodFrameBudget.
 		    cadPresentationNanosecondsAt(
 			this->d->lodPresentationPointProxyPixelThreshold);
 	    const size_t staticBudget = BObolLodQualityPolicy::
@@ -7549,7 +7549,7 @@ BObolViewController::beginLodInteraction(void)
     const float previousPixelError = this->d->lodTargetPixelError;
     const bool newInteractionEpoch = !this->d->lodInteractionSession.active();
     const uint64_t priorCadSampleNanoseconds =
-	this->d->lodRendererPerformanceEvidence.cadPresentationNanosecondsAt(
+	this->d->lodFrameBudget.cadPresentationNanosecondsAt(
 	    this->d->lodPresentationPointProxyPixelThreshold);
     int initialQualityFloor = -1;
     if (newInteractionEpoch) {
@@ -7625,7 +7625,7 @@ BObolViewController::beginLodInteraction(void)
      * its work in the traversal time, so the same maximum is portable. */
     const uint64_t interactionTimingSample = std::max(
 	this->d->smoothedRenderTimeNanoseconds,
-	this->d->lodRendererPerformanceEvidence.lastGpuTimeNanoseconds());
+	this->d->lodFrameBudget.lastGpuTimeNanoseconds());
     this->d->lodTargetPixelError =
 	BObolLodQualityPolicy::interactivePixelError(
 	    interactionTimingSample,
@@ -9197,7 +9197,7 @@ BObolViewController::syncLodViewSignature(SbBool advanceOnChange,
     const BObolLodViewScaleSnapshot priorScaleSignature =
 	this->d->lodViewScaleSignature;
     const uint64_t priorCadSampleNanoseconds =
-	this->d->lodRendererPerformanceEvidence.cadPresentationNanosecondsAt(
+	this->d->lodFrameBudget.cadPresentationNanosecondsAt(
 	    this->d->lodPresentationPointProxyPixelThreshold);
     /* advanceLodViewRevision() clears the view-local visibility census.  Its
      * transient zero must not discard an already proven aggregate point cut;
@@ -9343,7 +9343,7 @@ BObolViewController::syncLodViewSignature(SbBool advanceOnChange,
 		continuingInteractive ? priorCadSampleNanoseconds : 0;
 	    const uint64_t interactiveRenderSample = std::max(
 		endpointRenderSample,
-		this->d->lodRendererPerformanceEvidence.
+		this->d->lodFrameBudget.
 		    lastGpuTimeNanoseconds());
 	    this->d->lodTargetPixelError =
 		reusePriorScalePresentation ? 1.0f :

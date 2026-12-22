@@ -336,9 +336,6 @@ static_assert(std::is_trivially_copyable<BObolLodSubmissionPass>::value,
 static_assert(std::is_trivially_copyable<
     BObolLodFrameBudgetController>::value,
     "frame-budget controller must remain allocation-free");
-static_assert(std::is_trivially_copyable<
-    BObolLodRendererPerformanceEvidence>::value,
-    "renderer performance evidence must remain allocation-free");
 static_assert(std::is_trivially_copyable<BObolLodSubmissionIntent>::value,
     "submission intent must remain an allocation-free value");
 static_assert(std::is_trivially_copyable<
@@ -522,17 +519,17 @@ test_retained_quality_evidence(void)
 static int
 test_renderer_performance_evidence(void)
 {
-    BObolLodRendererPerformanceEvidence evidence;
+    BObolLodFrameBudgetController evidence;
     if (evidence.lastGpuTimeNanoseconds() != 0 ||
 	evidence.reusableCadPresentationAt(2.0f)) {
 	std::fprintf(stderr, "FAIL: initial renderer performance evidence\n");
 	return 1;
     }
-    if (!BObolLodRendererPerformanceEvidence::pointThresholdMatches(
+    if (!BObolLodFrameBudgetController::pointThresholdMatches(
 	    2.0f, 2.005f) ||
-	BObolLodRendererPerformanceEvidence::pointThresholdMatches(
+	BObolLodFrameBudgetController::pointThresholdMatches(
 	    2.0f, 2.02f) ||
-	BObolLodRendererPerformanceEvidence::pointThresholdMatches(
+	BObolLodFrameBudgetController::pointThresholdMatches(
 	    std::numeric_limits<float>::quiet_NaN(), 2.0f)) {
 	std::fprintf(stderr, "FAIL: renderer point-threshold identity\n");
 	return 1;
