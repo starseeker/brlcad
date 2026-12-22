@@ -58,6 +58,8 @@ std::vector<SoBRLDatabaseSource *> controller_render_database_sources(
     const BObolViewController *controller);
 std::vector<SoBRLDatabaseSource *> controller_render_database_source_roots(
     const BObolViewController *controller);
+bool controller_lod_compact_inventory_incomplete(
+    const std::vector<SoBRLDatabaseSource *> &sources);
 bool controller_lod_structural_population_settled(
     const std::vector<SoBRLDatabaseSource *> &sources,
     bool externalProducersSettled);

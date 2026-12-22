@@ -1373,11 +1373,15 @@ BObolViewController::synchronizeProgressiveWorkPending(void)
 	const bool servicePending = !generationWork.isIdle();
 	const bool renderPending =
 	    this->getHostWorkSnapshot().renderPending();
+	const std::vector<SoBRLDatabaseSource *> roots =
+	    controller_render_database_source_roots(this);
 	const bool sourceInputsPending =
 	    this->automaticLodControlEnabled() &&
 	    controller_lod_source_inputs_unsubmitted(
-		controller_render_database_source_roots(this),
+		roots,
 		this->d->lodSourceEvidence.submitted());
+	const bool compactInventoryPending =
+	    controller_lod_compact_inventory_incomplete(roots);
 	const uint64_t residentAdmissionRevision = this->d->lodService ?
 	    this->d->lodService->residentMeshAdmissionRevision() : 0;
 	const BObolViewLodState *viewState = this->d->viewAttachment ?
@@ -1404,12 +1408,13 @@ BObolViewController::synchronizeProgressiveWorkPending(void)
 	const size_t providerPending =
 	    this->d->lodAvailabilityLedger.providerPendingCount();
 	const bool pending = controllerPending || providerPending > 0 ||
-	    servicePending || sourceInputsPending || residentAdmissionPending;
+	    compactInventoryPending || servicePending || sourceInputsPending ||
+	    residentAdmissionPending;
 	return pending;
     };
 
     if (workPending()) {
-	this->markProgressiveWorkPending();
+	this->publishProgressiveWorkPending();
 	return;
     }
 
@@ -1495,7 +1500,7 @@ BObolViewController::synchronizeProgressiveWorkPending(void)
      * a concurrent result-ready edge cannot be lost. */
     this->clearProgressiveWorkPending();
     if (workPending())
-	this->markProgressiveWorkPending();
+	this->publishProgressiveWorkPending();
 }
 
 SbBool

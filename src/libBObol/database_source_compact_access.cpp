@@ -160,6 +160,14 @@ SoBRLDatabaseSource::hasCompleteCompactInstancePopulation(void) const
 }
 
 SbBool
+SoBRLDatabaseSource::hasCompactOverviewPlaceholder(void) const
+{
+    if (!this->d->compactIndex || !this->d->compactIndex->overviewCount)
+	return FALSE;
+    return !this->hasCompleteCompactInstancePopulation() ? TRUE : FALSE;
+}
+
+SbBool
 SoBRLDatabaseSource::getCompactSourceProfile(
     BObolCompactSourceProfile &profile) const
 {

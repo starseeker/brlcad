@@ -1651,7 +1651,7 @@ controller_render_database_source_roots(
  * after every delta makes cold discovery quadratic in the number of batches.
  * The final equality is the producer witness which permits one authoritative
  * all-source coverage pass. */
-static bool
+bool
 controller_lod_compact_inventory_incomplete(
     const std::vector<SoBRLDatabaseSource *> &sources)
 {
@@ -1662,6 +1662,8 @@ controller_lod_compact_inventory_incomplete(
 	if (!source || source->realizationStatus.getValue() ==
 		SoBRLDatabaseSource::FAILED)
 	    continue;
+	if (source->hasCompactOverviewPlaceholder())
+	    return true;
 	const size_t expected = source->getCompactExpectedInstanceCount();
 	if (!expected)
 	    continue;

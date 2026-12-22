@@ -1530,6 +1530,9 @@ public:
      * that progress accessor clamps an uncertified expected count upward to
      * the currently published prefix. */
     SbBool hasCompleteCompactInstancePopulation(void) const;
+    /** Return TRUE while the compact registry still holds an uncertified
+     * synthetic overview placeholder awaiting deferred leaf streaming. */
+    SbBool hasCompactOverviewPlaceholder(void) const;
     SbBool getCompactSourceProfile(BObolCompactSourceProfile &profile) const;
     /** Resolve a stable compact occurrence identity to its source-local entry
      * index in expected O(1) time.  Used by retained view work frontiers; it
