@@ -3783,7 +3783,7 @@ test_events(struct ged *gedp)
     CHECK(threeptarb_post_token != 0,
 	  "3ptarb observer must register");
     const char *threeptarb_av[16] = {"3ptarb", threeptarb_event_dst,
-				     "0", "0", "0", "1", "0", "0", "0", "1", "0", "z", "1", "1",
+				     "0", "0", "0", "1", "0", "0", "1", "1", "0", "z", "0", "1",
 				     "1", NULL
 				    };
     CHECK(ged_exec(gedp, 15, threeptarb_av) == BRLCAD_OK,
