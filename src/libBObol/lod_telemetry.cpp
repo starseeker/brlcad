@@ -653,13 +653,9 @@ telemetry_progress(const BObolLodConvergenceStatus &status)
     result.real("fraction", status.fraction);
     result.boolean("estimate_available",
 	status.progressEstimateAvailable != FALSE);
-    result.boolean("estimate_refinement_cycle_based",
-	status.progressEstimateRefinementCycleBased != FALSE);
     result.real("estimated_fraction", status.estimatedFraction);
     result.integer("estimated_remaining_ms",
 	status.estimatedRemainingMilliseconds);
-    result.integer("estimated_remaining_refinement_cycles",
-	status.estimatedRemainingRefinementCycles);
     result.boolean("terminal", status.terminal != FALSE);
     result.boolean("terminal_error", status.terminalError != FALSE);
     result.boolean("view_ready", status.viewReady != FALSE);
@@ -745,21 +741,12 @@ telemetry_allocation(const BObolLodConvergenceStatus &status)
     result.integer("committed_plan_serial",
 	status.committedAllocationPlanSerial);
     result.integer("active_render_cost", status.activeRenderCost);
-    result.integer("retained_render_cost", status.retainedRenderCost);
-    result.integer("allocation_managed_render_cost",
-	status.allocationManagedRenderCost);
     result.integer("allocation_unmanaged_render_cost",
 	status.allocationUnmanagedRenderCost);
-    result.boolean("presented_render_cost_valid",
-	status.presentedRenderCostValid != FALSE);
     result.integer("presented_render_cost", status.presentedRenderCost);
     result.integer("render_cost_budget", status.renderCostBudget);
-    result.real("interactive_calibrated_render_cost_per_second",
-	status.interactiveCalibratedRenderCostPerSecond);
     result.integer("interactive_entry_render_cost_budget",
 	status.interactiveEntryRenderCostBudget);
-    result.integer("interactive_entry_progressive_cut_ceiling",
-	status.interactiveEntryProgressiveCutCeiling);
     result.integer("selected_presentation_cost",
 	status.selectedPresentationCost);
     result.integer("certified_presentation_budget",
@@ -784,7 +771,6 @@ telemetry_allocation(const BObolLodConvergenceStatus &status)
     result.integer("reachable_point_proxy_candidates",
 	status.reachablePointProxyCandidateCount);
     result.integer("selected_point_proxies", status.selectedPointProxyCount);
-    result.integer("progressive_cut_ceiling", status.progressiveCutCeiling);
     result.integer("maximum_active_progressive_cut",
 	status.maximumActiveProgressiveCut);
     result.boolean("maximum_nonaggregated_progressive_cut_known",
@@ -794,13 +780,8 @@ telemetry_allocation(const BObolLodConvergenceStatus &status)
     result.boolean("certificate_current",
 	status.allocationCertificateCurrent != FALSE);
     result.boolean("cuts_applied", status.allocationCutsApplied != FALSE);
-    result.integer("active_mismatch_count",
-	status.activeAllocationMismatchCount);
     result.boolean("presentation_realized",
 	status.allocationPresentationRealized != FALSE);
-    result.boolean("frame_exact", status.presentationFrameExact != FALSE);
-    result.boolean("point_proxy_protection_classified",
-	status.pointProxyProtectionClassified != FALSE);
     result.integer("prominent_candidates", status.prominentCandidateCount);
     result.integer("prominent_floor_violations",
 	status.prominentQualityFloorViolationCount);

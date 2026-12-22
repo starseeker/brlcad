@@ -211,21 +211,13 @@ validate_sanitized_log(const std::string &log,
 			"presented_structural_boxes") &&
 		    after.at("allocation").contains("render_cost_budget") &&
 		    after.at("allocation").contains(
-			"interactive_calibrated_render_cost_per_second") &&
-		    after.at("allocation").contains(
 			"interactive_entry_render_cost_budget") &&
-		    after.at("allocation").contains(
-			"interactive_entry_progressive_cut_ceiling") &&
-		    after.at("allocation").contains("retained_render_cost") &&
-		    after.at("allocation").contains(
-			"allocation_managed_render_cost") &&
 		    after.at("allocation").contains(
 			"allocation_unmanaged_render_cost") &&
 		    after.at("allocation").contains(
 			"maximum_nonaggregated_progressive_cut") &&
 		after.at("allocation").contains("certificate_current") &&
 		after.at("allocation").contains("cuts_applied") &&
-		after.at("allocation").contains("active_mismatch_count") &&
 		after.at("allocation").contains("presentation_realized") &&
 		    after.at("work").contains("producer_stage") &&
 		    after.at("pending").contains(

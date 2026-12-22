@@ -1426,15 +1426,10 @@ BObolLodConvergenceStatus::clear(void)
     this->temporaryCoverageOccurrenceCount = 0;
     this->activeRenderCost = 0;
     this->renderCostBudget = 0;
-    this->interactiveCalibratedRenderCostPerSecond = 0.0;
     this->interactiveEntryRenderCostBudget = 0;
-    this->interactiveEntryProgressiveCutCeiling = -1;
     this->selectedPresentationCost = 0;
-    this->retainedRenderCost = 0;
-    this->allocationManagedRenderCost = 0;
     this->allocationUnmanagedRenderCost = 0;
     this->presentedRenderCost = 0;
-    this->presentedRenderCostValid = FALSE;
     this->certifiedPresentationBudget = 0;
     this->pixelDemandPresentationCost = 0;
     this->requestedPresentationBudget = 0;
@@ -1447,16 +1442,12 @@ BObolLodConvergenceStatus::clear(void)
     this->pointProxyCandidateCount = 0;
     this->reachablePointProxyCandidateCount = 0;
     this->selectedPointProxyCount = 0;
-    this->progressiveCutCeiling = -1;
     this->maximumActiveProgressiveCut = -1;
     this->maximumNonAggregatedProgressiveCut = -1;
     this->maximumNonAggregatedProgressiveCutKnown = FALSE;
     this->allocationCertificateCurrent = FALSE;
     this->allocationCutsApplied = FALSE;
-    this->activeAllocationMismatchCount = 0;
     this->allocationPresentationRealized = FALSE;
-    this->presentationFrameExact = FALSE;
-    this->pointProxyProtectionClassified = FALSE;
     this->prominentCandidateCount = 0;
     this->prominentQualityFloorViolationCount = 0;
     this->maximumNormalizedVisualError =
@@ -1497,10 +1488,8 @@ BObolLodConvergenceStatus::clear(void)
     this->gpuTriangleAtlasReclamationCount = 0;
     this->gpuResourceSampleSerial = 0;
     this->progressEstimateAvailable = FALSE;
-    this->progressEstimateRefinementCycleBased = FALSE;
     this->estimatedFraction = 0.0f;
     this->estimatedRemainingMilliseconds = 0;
-    this->estimatedRemainingRefinementCycles = 0;
     this->fraction = 0.0f;
     this->terminal = TRUE;
     this->terminalError = FALSE;
@@ -8327,14 +8316,8 @@ BObolViewController::getLodConvergenceStatus(
     status.activeFaces = this->getActiveLodFaceCount();
     status.activeRenderCost = this->getActiveLodRenderCost();
     status.renderCostBudget = this->getCurrentLodRenderCostBudget();
-    status.interactiveCalibratedRenderCostPerSecond =
-	static_cast<double>(std::min(
-	    this->d->lodInteractiveCalibratedRenderCostPerSecond,
-	    static_cast<long double>(std::numeric_limits<double>::max())));
     status.interactiveEntryRenderCostBudget =
 	this->d->lodInteractiveEntryRenderCostBudget;
-    status.interactiveEntryProgressiveCutCeiling =
-	this->d->lodInteractiveEntryProgressiveCeiling;
     const BObolRetainedAllocationResult &allocation =
 	this->d->lodRetainedAllocationCertificate;
     status.selectedPresentationCost = allocation.selectedPresentationCost;
@@ -8359,8 +8342,6 @@ BObolViewController::getLodConvergenceStatus(
     status.reachablePointProxyCandidateCount =
 	allocation.reachablePointProxyCandidateCount;
     status.selectedPointProxyCount = allocation.selectedPointProxyCount;
-    status.progressiveCutCeiling =
-	this->d->lodInteractiveProgressiveCeiling;
     status.maximumNonAggregatedProgressiveCut =
 	allocation.maximumNonAggregatedProgressiveCut;
     status.maximumNonAggregatedProgressiveCutKnown =
@@ -8403,27 +8384,17 @@ BObolViewController::getLodConvergenceStatus(
     const BObolViewLodState *viewState =
 	this->d->viewAttachment->getViewLodState();
     if (viewState) {
-	status.retainedRenderCost = viewState->activeRenderCost();
-	status.allocationManagedRenderCost =
-	    viewState->allocationManagedCadRenderCost();
 	status.allocationUnmanagedRenderCost =
 	    viewState->allocationUnmanagedRenderCost();
-	status.presentedRenderCostValid =
-	    viewState->lastCadPresentedRenderCost(
-		status.presentedRenderCost);
+	(void)viewState->lastCadPresentedRenderCost(
+	    status.presentedRenderCost);
 	status.maximumActiveProgressiveCut =
 	    viewState->maximumActiveProgressiveCut();
-	status.presentationFrameExact =
-	    viewState->lastCadPresentationFrameExact();
-	status.pointProxyProtectionClassified =
-	    viewState->cadPointProxyProtectionClassified();
 	status.allocationCertificateCurrent =
 	    this->d->retainedAllocationCertificateCurrent(viewState) ?
 		TRUE : FALSE;
 	status.allocationCutsApplied =
 	    this->d->retainedAllocationCutsApplied(viewState) ? TRUE : FALSE;
-	status.activeAllocationMismatchCount =
-	    viewState->cadAllocationMismatchCount();
 	status.allocationPresentationRealized =
 	    this->d->retainedAllocationPresentationRealized(viewState) ?
 		TRUE : FALSE;
@@ -9135,12 +9106,8 @@ BObolViewController::getLodConvergenceStatus(
     const BObolLodProgressEstimator::Estimate estimate =
 	this->d->lodProgressEstimator.evaluate(estimateInputs);
     status.progressEstimateAvailable = estimate.available ? TRUE : FALSE;
-    status.progressEstimateRefinementCycleBased =
-	estimate.refinementCycleBased ? TRUE : FALSE;
     status.estimatedFraction = estimate.fraction;
     status.estimatedRemainingMilliseconds = estimate.remainingMilliseconds;
-    status.estimatedRemainingRefinementCycles =
-	estimate.remainingRefinementCycles;
 }
 
 double

@@ -576,20 +576,10 @@ struct BOBOL_EXPORT BObolLodConvergenceStatus {
     size_t temporaryCoverageOccurrenceCount;
     size_t activeRenderCost;
     size_t renderCostBudget;
-    /** Retained motion throughput and the conservative renderer-only limit
-     * selected when the current interaction epoch began. */
-    double interactiveCalibratedRenderCostPerSecond;
     size_t interactiveEntryRenderCostBudget;
-    int interactiveEntryProgressiveCutCeiling;
     size_t selectedPresentationCost;
-    /** Retained and completed-frame cost domains used to audit an allocation
-     * certificate.  Point aggregation and view culling can make the exact
-     * presented value smaller than the retained mesh population. */
-    size_t retainedRenderCost;
-    size_t allocationManagedRenderCost;
     size_t allocationUnmanagedRenderCost;
     size_t presentedRenderCost;
-    SbBool presentedRenderCostValid;
     size_t certifiedPresentationBudget;
     size_t pixelDemandPresentationCost;
     size_t requestedPresentationBudget;
@@ -605,16 +595,12 @@ struct BOBOL_EXPORT BObolLodConvergenceStatus {
     size_t pointProxyCandidateCount;
     size_t reachablePointProxyCandidateCount;
     size_t selectedPointProxyCount;
-    int progressiveCutCeiling;
     int maximumActiveProgressiveCut;
     int maximumNonAggregatedProgressiveCut;
     SbBool maximumNonAggregatedProgressiveCutKnown;
     SbBool allocationCertificateCurrent;
     SbBool allocationCutsApplied;
-    size_t activeAllocationMismatchCount;
     SbBool allocationPresentationRealized;
-    SbBool presentationFrameExact;
-    SbBool pointProxyProtectionClassified;
     size_t prominentCandidateCount;
     size_t prominentQualityFloorViolationCount;
     double maximumNormalizedVisualError;
@@ -662,13 +648,8 @@ struct BOBOL_EXPORT BObolLodConvergenceStatus {
      * ranks instead of interpreting estimatedFraction as determinate
      * progress. */
     SbBool progressEstimateAvailable;
-    /** True when the estimate is based on several consecutive completed
-     * refinement frames.  remainingRefinementCycles is meaningful only in
-     * that case. */
-    SbBool progressEstimateRefinementCycleBased;
     float estimatedFraction;
     uint64_t estimatedRemainingMilliseconds;
-    uint64_t estimatedRemainingRefinementCycles;
     float fraction;
     /* terminal means the visible presentation has no remaining foreground
      * obligation.  viewReady includes a truthful constrained terminal view,
