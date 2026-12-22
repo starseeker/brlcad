@@ -15358,7 +15358,7 @@ compact_coverage_recover_warm_brep_cache(
 {
     if (!source || !source->getDatabase() || !asset.dp ||
 	asset.dp->d_minor_type != DB5_MINORTYPE_BRLCAD_BREP ||
-	source->drawMode.getValue() == SoBRLDatabaseSource::WIREFRAME)
+	source->getEffectiveLodDrawMode() == BOBOL_LOD_DRAW_WIRE)
 	return false;
 
     const struct bg_tess_tol ttol = source_tess_tol(source);
@@ -15757,6 +15757,16 @@ compact_stream_publish_parallel_coverage(
     };
     const auto detailWorker = [&]() {
 	bu_nice_set(5);
+	std::vector<BObolCompactOccurrence> detailBatch;
+	detailBatch.reserve(compact_coverage_work_batch_size);
+	int64_t lastFlush = bu_gettime();
+	const auto flushDetailBatch = [&]() {
+	    if (!detailBatch.empty()) {
+		stream->pushBatch(std::move(detailBatch));
+		detailBatch.clear();
+		lastFlush = bu_gettime();
+	    }
+	};
 	for (;;) {
 	    compact_coverage_work_item item;
 	    {
@@ -15864,8 +15874,7 @@ compact_stream_publish_parallel_coverage(
 			    }
 			}
 	    } else if (intern.idb_type == ID_BREP && intern.idb_ptr &&
-		source->drawMode.getValue() ==
-		    SoBRLDatabaseSource::WIREFRAME) {
+		source->getEffectiveLodDrawMode() == BOBOL_LOD_DRAW_WIRE) {
 		/* BREP wire is a first-class progressive representation.  Its
 		 * ranges all reference one immutable line buffer and the renderer
 		 * selects the view cut directly.  Building the shaded face-set PoP
@@ -16115,12 +16124,16 @@ compact_stream_publish_parallel_coverage(
 		occurrence.summary.bounds = asset.geometry->shaded->bounds;
 	    }
 	    stream->recordManifestOccurrence(occurrence);
-	    stream->push(std::move(occurrence));
+	    detailBatch.push_back(std::move(occurrence));
 	    if (!asset.coverageReady)
 		publishedTerminalOnly.fetch_add(1);
 	    publishedContracts.fetch_add(1);
 	    stream->notePreparationWorkCompleted();
+	    if (detailBatch.size() >= compact_coverage_work_batch_size ||
+		bu_gettime() - lastFlush >= 50000)
+		flushDetailBatch();
 	}
+	flushDetailBatch();
     };
     std::vector<std::thread> workers;
     BObolParallelBudgetLease coverageBudget;

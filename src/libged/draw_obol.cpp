@@ -6997,10 +6997,18 @@ ged_obol_leaf_manifest_cache_identity(const SoBRLDatabaseSource *source,
 {
     if (!source || rootPath.empty())
 	return std::string();
+    int cacheDrawMode = source->drawMode.getValue();
+    int cacheRepresentationMode = source->representationMode.getValue();
+    /* Hidden-line mode shares the exact same mesh realization, bounds, and PoP
+     * asset contracts as shaded mode; only the GPU draw pass differs. */
+    if (cacheRepresentationMode == SoBRLDatabaseSource::REPRESENTATION_HIDDEN_LINE) {
+	cacheDrawMode = SoBRLDatabaseSource::SHADED;
+	cacheRepresentationMode = SoBRLDatabaseSource::REPRESENTATION_SHADED;
+    }
     char variant[320] = {0};
     snprintf(variant, sizeof(variant),
 	"|leaf-v5|draw=%d|representation=%d|bot=%u|tess=%.17g,%.17g,%.17g",
-	source->drawMode.getValue(), source->representationMode.getValue(),
+	cacheDrawMode, cacheRepresentationMode,
 	source->lodBotThreshold.getValue(),
 	static_cast<double>(source->tessellationAbsTol.getValue()),
 	static_cast<double>(source->tessellationRelTol.getValue()),
