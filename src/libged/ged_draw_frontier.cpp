@@ -1504,7 +1504,8 @@ ged_draw_frontier_absorb_draw(
 	else if (presentation_refresh[i])
 	    presentation_refresh_roots++;
     }
-    if (result && changed_roots && !new_roots && !structural_refresh_roots) {
+    if (result && changed_roots && !new_roots && !structural_refresh_roots &&
+	!presentation_refresh_roots) {
 	result->affected_groups +=
 	    static_cast<int>(requested_paths.size());
 	result->affected_shapes +=
