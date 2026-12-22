@@ -415,14 +415,11 @@ struct BObolLodCoordinator {
 
     BObolLodAdmissionRevisionStamp admissionRevisionStamp(void) const
     {
-	/* All six owners and every caller are confined to the controller thread.
-	 * Capture them in one expression so an asynchronous request receives one
-	 * immutable value, never a caller-assembled mixture of epochs. */
 	return BObolLodAdmissionRevisionStamp(
-	    this->lodAdmissionInventoryRevision,
-	    this->lodAdmissionAvailabilityRevision,
-	    this->lodAdmissionVisibilityRevision, this->lodViewRevision,
-	    this->lodPolicyRevision, this->lodAdmissionCapacityRevision);
+	    this->lodAdmissionStamp.inventory(),
+	    this->lodAdmissionStamp.availability(),
+	    this->lodAdmissionStamp.visibility(), this->lodViewRevision,
+	    this->lodPolicyRevision, this->lodAdmissionStamp.capacity());
     }
 
     bool observeLodSources(const BObolLodSourceSnapshotSet &sources)
@@ -574,26 +571,15 @@ struct BObolLodCoordinator {
 	 * is subordinate to the admission plan, never another presentation owner. */
 	this->invalidateResidentMeshCompactionSnapshot();
 	const BObolLodAdmissionRevisionStamp next =
-	    BObolLodRevisionContract::advance(
-		this->admissionRevisionStamp(), domain);
+	    this->admissionRevisionStamp().advanced(domain);
 	const bool startsNewLodEpisode =
 	    this->lodViewRevision != next.view() ||
 	    this->lodPolicyRevision != next.policy();
-	this->lodAdmissionInventoryRevision = next.inventory();
-	this->lodAdmissionAvailabilityRevision = next.availability();
-	this->lodAdmissionVisibilityRevision = next.visibility();
+	this->lodAdmissionStamp = next;
 	this->lodViewRevision = next.view();
 	this->lodPolicyRevision = next.policy();
-	this->lodAdmissionCapacityRevision = next.capacity();
-	/* View and policy revisions usually describe a new user-visible request.
-	 * A static-quality successor is different: it is an internal refinement
-	 * tier selected while satisfying the same request.  Keep its admission
-	 * epoch distinct without restarting elapsed time, milestones, or progress
-	 * confidence for the enclosing episode. */
 	if (startsNewLodEpisode && !preserveLodEpisode)
 	    this->beginLodEpisode();
-	/* No caller may observe or consume progress certified by the preceding
-	 * tuple after this semantic edge. */
 	this->lodAdmissionCursor.reset();
     }
 
@@ -603,23 +589,17 @@ struct BObolLodCoordinator {
 	    this->lodPolicyRevision.value() != revision;
 	if (startsNewLodEpisode)
 	    this->invalidateResidentMeshCompactionSnapshot();
-	const BObolLodAdmissionRevisionStamp next =
-	    BObolLodRevisionContract::setPolicy(
-		this->admissionRevisionStamp(), revision);
-	this->lodPolicyRevision = next.policy();
+	this->lodAdmissionStamp =
+	    this->admissionRevisionStamp().withPolicy(revision);
+	this->lodPolicyRevision = this->lodAdmissionStamp.policy();
 	if (startsNewLodEpisode)
 	    this->beginLodEpisode();
-	/* An externally supplied policy epoch has the same invalidation contract
-	 * as an incremented one.  Keeping this reset here prevents public policy
-	 * synchronization from becoming a sixth revision owner. */
 	this->lodAdmissionCursor.reset();
     }
 
     bool commitAdmissionPlan(const BObolLodAdmissionPlan &plan)
     {
-	if (BObolLodRevisionContract::planDisposition(
-		plan.revisionStamp, this->admissionRevisionStamp()) ==
-	    BObolLodRevisionContract::PlanDisposition::STALE)
+	if (plan.revisionStamp.isStaleFor(this->admissionRevisionStamp()))
 	    return false;
 	this->lodAdmissionEvidence = plan.nextEvidence;
 	this->lodAdmissionCursor = plan.nextCursor;
@@ -1953,10 +1933,11 @@ struct BObolLodCoordinator {
      * may finish in a stable memory-limited presentation rather than loop. */
     BObolLodAdmissionEvidence lodAdmissionEvidence;
     BObolLodAdmissionCursor lodAdmissionCursor;
-    BObolLodInventoryEpoch lodAdmissionInventoryRevision {1};
-    BObolLodAvailabilityEpoch lodAdmissionAvailabilityRevision {1};
-    BObolLodVisibilityEpoch lodAdmissionVisibilityRevision {1};
-    BObolLodCapacityEpoch lodAdmissionCapacityRevision {1};
+    BObolLodAdmissionRevisionStamp lodAdmissionStamp {
+	BObolLodInventoryEpoch(1), BObolLodAvailabilityEpoch(1),
+	BObolLodVisibilityEpoch(1), BObolLodViewEpoch(1),
+	BObolLodPolicyEpoch(1), BObolLodCapacityEpoch(1)
+    };
     /* Read by the service's worker-thread availability callback and advanced
      * by the presentation owner after it observes that capacity epoch. */
     std::atomic<uint64_t> lodResidentAdmissionRevision {0};

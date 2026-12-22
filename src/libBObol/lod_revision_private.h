@@ -128,6 +128,50 @@ public:
 	    this->policyValue == 0 && this->capacityValue == 0;
     }
 
+    BObolLodAdmissionRevisionStamp advanced(
+	BObolLodAdmissionRevisionDomain domain) const
+    {
+	BObolLodInventoryEpoch inv = this->inventoryValue;
+	BObolLodAvailabilityEpoch avail = this->availabilityValue;
+	BObolLodVisibilityEpoch vis = this->visibilityValue;
+	BObolLodViewEpoch vw = this->viewValue;
+	BObolLodPolicyEpoch pol = this->policyValue;
+	BObolLodCapacityEpoch cap = this->capacityValue;
+	switch (domain) {
+	    case BObolLodAdmissionRevisionDomain::INVENTORY:
+		inv.advance();
+		break;
+	    case BObolLodAdmissionRevisionDomain::AVAILABILITY:
+		avail.advance();
+		break;
+	    case BObolLodAdmissionRevisionDomain::VISIBILITY:
+		vis.advance();
+		break;
+	    case BObolLodAdmissionRevisionDomain::VIEW:
+		vw.advance();
+		break;
+	    case BObolLodAdmissionRevisionDomain::POLICY:
+		pol.advance();
+		break;
+	    case BObolLodAdmissionRevisionDomain::CAPACITY:
+		cap.advance();
+		break;
+	}
+	return BObolLodAdmissionRevisionStamp(inv, avail, vis, vw, pol, cap);
+    }
+
+    BObolLodAdmissionRevisionStamp withPolicy(uint64_t revision) const
+    {
+	return BObolLodAdmissionRevisionStamp(this->inventoryValue,
+	    this->availabilityValue, this->visibilityValue, this->viewValue,
+	    BObolLodPolicyEpoch(revision), this->capacityValue);
+    }
+
+    bool isStaleFor(const BObolLodAdmissionRevisionStamp &current) const
+    {
+	return !this->empty() && !this->same(current);
+    }
+
 private:
     BObolLodInventoryEpoch inventoryValue;
     BObolLodAvailabilityEpoch availabilityValue;
@@ -143,69 +187,5 @@ static_assert(!std::is_default_constructible<
 static_assert(std::is_trivially_copyable<
 	BObolLodAdmissionRevisionStamp>::value,
     "admission revision stamps must remain allocation-free values");
-
-/* Executable refinement boundary for the six-domain formal revision tuple.
- * Production revision owners use this pure value transition, and focused
- * tests exercise it without constructing a Coin controller. */
-class BObolLodRevisionContract {
-public:
-    enum class PlanDisposition : uint8_t {
-	ADMINISTRATIVE = 0,
-	CURRENT,
-	STALE
-    };
-
-    static BObolLodAdmissionRevisionStamp advance(
-	const BObolLodAdmissionRevisionStamp &current,
-	BObolLodAdmissionRevisionDomain domain)
-    {
-	BObolLodInventoryEpoch inventory = current.inventory();
-	BObolLodAvailabilityEpoch availability = current.availability();
-	BObolLodVisibilityEpoch visibility = current.visibility();
-	BObolLodViewEpoch view = current.view();
-	BObolLodPolicyEpoch policy = current.policy();
-	BObolLodCapacityEpoch capacity = current.capacity();
-	switch (domain) {
-	    case BObolLodAdmissionRevisionDomain::INVENTORY:
-		inventory.advance();
-		break;
-	    case BObolLodAdmissionRevisionDomain::AVAILABILITY:
-		availability.advance();
-		break;
-	    case BObolLodAdmissionRevisionDomain::VISIBILITY:
-		visibility.advance();
-		break;
-	    case BObolLodAdmissionRevisionDomain::VIEW:
-		view.advance();
-		break;
-	    case BObolLodAdmissionRevisionDomain::POLICY:
-		policy.advance();
-		break;
-	    case BObolLodAdmissionRevisionDomain::CAPACITY:
-		capacity.advance();
-		break;
-	}
-	return BObolLodAdmissionRevisionStamp(inventory, availability,
-	    visibility, view, policy, capacity);
-    }
-
-    static BObolLodAdmissionRevisionStamp setPolicy(
-	const BObolLodAdmissionRevisionStamp &current, uint64_t revision)
-    {
-	return BObolLodAdmissionRevisionStamp(current.inventory(),
-	    current.availability(), current.visibility(), current.view(),
-	    BObolLodPolicyEpoch(revision), current.capacity());
-    }
-
-    static PlanDisposition planDisposition(
-	const BObolLodAdmissionRevisionStamp &plan,
-	const BObolLodAdmissionRevisionStamp &current)
-    {
-	if (plan.empty())
-	    return PlanDisposition::ADMINISTRATIVE;
-	return plan.same(current) ? PlanDisposition::CURRENT :
-	    PlanDisposition::STALE;
-    }
-};
 
 #endif /* LIBBOBOL_LOD_REVISION_PRIVATE_H */

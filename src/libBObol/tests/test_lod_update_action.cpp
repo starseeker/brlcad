@@ -191,8 +191,8 @@ test_static_quality_frame_reconciliation(void)
 	}
 	const auto before = coordinator.admissionRevisionStamp();
 	const auto decision = coordinator.completeStaticQualityFrame(frame);
-	const auto expected = BObolLodRevisionContract::advance(
-	    before, BObolLodAdmissionRevisionDomain::CAPACITY);
+	const auto expected =
+	    before.advanced(BObolLodAdmissionRevisionDomain::CAPACITY);
 	const Action expectedAction = unavailablePrediction ?
 	    Action::HANDOFF_POPULATION : Action::RECONCILE_CUT;
 	if (decision.action != expectedAction ||
@@ -18435,8 +18435,7 @@ test_compact_mesh_lod_projection_and_mode_parity(void)
 			transaction, inputs, 0, currentAllocation);
 		const uint64_t priorPlan = currentAllocation.allocationPlanSerial;
 		BObolRetainedAllocationInputs revisedInputs = inputs;
-		revisedInputs.revisionStamp = BObolLodRevisionContract::advance(
-		    inputs.revisionStamp,
+		revisedInputs.revisionStamp = inputs.revisionStamp.advanced(
 		    BObolLodAdmissionRevisionDomain::CAPACITY);
 		if (currentStatus != BOBOL_RETAINED_ALLOCATION_COMPLETE ||
 		    currentAllocation.currentPlanSerial(
@@ -18894,8 +18893,8 @@ test_pixel_demand_allocation_identity(void)
 	BObolLodAdmissionRevisionDomain::CAPACITY
     };
     for (const BObolLodAdmissionRevisionDomain domain : domains) {
-	protectedInputs.revisionStamp = BObolLodRevisionContract::advance(
-	    inputs.revisionStamp, domain);
+	protectedInputs.revisionStamp =
+	    inputs.revisionStamp.advanced(domain);
 	if (allocation.pixelDemandInputEquivalent(protectedInputs)) {
 	    printf("FAIL: complete allocation crossed semantic revision "
 		   "domain %u\n", static_cast<unsigned int>(domain));

@@ -1495,7 +1495,6 @@ test_interaction_session(void)
 static int
 test_revision_contract(void)
 {
-    using Contract = BObolLodRevisionContract;
     const BObolLodAdmissionRevisionStamp stamp =
 	admission_revision_stamp(3, 5, 7, 11, 13, 17);
     BObolLodCapacityEvidence::Inputs planningInputs;
@@ -1518,8 +1517,7 @@ test_revision_contract(void)
 	BObolLodAdmissionRevisionDomain::CAPACITY
     };
     for (const BObolLodAdmissionRevisionDomain domain : domains) {
-	const BObolLodAdmissionRevisionStamp next =
-	    Contract::advance(stamp, domain);
+	const BObolLodAdmissionRevisionStamp next = stamp.advanced(domain);
 	const unsigned int changed =
 	    (next.inventory() != stamp.inventory() ? 1u : 0u) +
 	    (next.availability() != stamp.availability() ? 1u : 0u) +
@@ -1532,8 +1530,7 @@ test_revision_contract(void)
 		"FAIL: revision transition changed %u domains\n", changed);
 	    return 1;
 	}
-	if (Contract::planDisposition(stamp, next) !=
-		Contract::PlanDisposition::STALE ||
+	if (!stamp.isStaleFor(next) ||
 	    plan.certifiedFor(next) || plan.nextCursor.matches(next)) {
 	    std::fprintf(stderr,
 		"FAIL: domain %u did not stale every asynchronous identity\n",
@@ -1542,8 +1539,7 @@ test_revision_contract(void)
 	}
     }
 
-    const BObolLodAdmissionRevisionStamp policy =
-	Contract::setPolicy(stamp, 19);
+    const BObolLodAdmissionRevisionStamp policy = stamp.withPolicy(19);
     if (policy.policy().value() != 19 ||
 	policy.inventory() != stamp.inventory() ||
 	policy.availability() != stamp.availability() ||
@@ -1555,12 +1551,8 @@ test_revision_contract(void)
 
     const BObolLodAdmissionRevisionStamp empty =
 	BObolLodAdmissionRevisionStamp::administrative();
-    if (Contract::planDisposition(empty, stamp) !=
-	    Contract::PlanDisposition::ADMINISTRATIVE ||
-	Contract::planDisposition(stamp, stamp) !=
-	    Contract::PlanDisposition::CURRENT ||
-	Contract::planDisposition(policy, stamp) !=
-	    Contract::PlanDisposition::STALE) {
+    if (empty.isStaleFor(stamp) || stamp.isStaleFor(stamp) ||
+	!policy.isStaleFor(stamp)) {
 	std::fprintf(stderr, "FAIL: certified plan disposition\n");
 	return 1;
     }
@@ -2795,15 +2787,13 @@ test_static_quality_policy(void)
 	return 1;
     }
     BObolLodAdmissionRevisionStamp changedStamp =
-	BObolLodRevisionContract::advance(
-	    stamp, BObolLodAdmissionRevisionDomain::VIEW);
+	stamp.advanced(BObolLodAdmissionRevisionDomain::VIEW);
     if (trial.rejectedFor(changedStamp)) {
 	std::fprintf(stderr,
 	    "FAIL: stale static quality constraint remained current\n");
 	return 1;
     }
-    changedStamp = BObolLodRevisionContract::advance(
-	stamp, BObolLodAdmissionRevisionDomain::CAPACITY);
+    changedStamp = stamp.advanced(BObolLodAdmissionRevisionDomain::CAPACITY);
     if (!trial.rejectedFor(changedStamp)) {
 	std::fprintf(stderr,
 	    "FAIL: completed frame invalidated its capacity constraint\n");
@@ -2911,8 +2901,7 @@ test_static_quality_policy(void)
 	return 1;
     }
     const BObolLodAdmissionRevisionStamp staleConstraintStamp =
-	BObolLodRevisionContract::advance(
-	    stamp, BObolLodAdmissionRevisionDomain::VIEW);
+	stamp.advanced(BObolLodAdmissionRevisionDomain::VIEW);
     if (trial.constrainedPresentationBudgetFor(stamp) !=
 	    rejection.allowedCost ||
 	trial.constrainedPresentationBudgetFor(staleConstraintStamp) != 0) {
@@ -2954,8 +2943,7 @@ test_static_quality_policy(void)
 	return 1;
     }
 
-    changedStamp = BObolLodRevisionContract::advance(
-	stamp, BObolLodAdmissionRevisionDomain::VIEW);
+    changedStamp = stamp.advanced(BObolLodAdmissionRevisionDomain::VIEW);
     if (trial.acceptedRendererCeilingFor(changedStamp, 7, 0.625f)) {
 	std::fprintf(stderr,
 	    "FAIL: stale fractional static acceptance remained current\n");
@@ -6361,11 +6349,9 @@ test_admission_capacity(void)
 	return 1;
     }
     const BObolLodAdmissionRevisionStamp differentTerminalStamp =
-	BObolLodRevisionContract::advance(
-	    terminalStamp, BObolLodAdmissionRevisionDomain::VIEW);
+	terminalStamp.advanced(BObolLodAdmissionRevisionDomain::VIEW);
     const BObolLodAdmissionRevisionStamp visibilitySuccessorStamp =
-	BObolLodRevisionContract::advance(
-	    terminalStamp, BObolLodAdmissionRevisionDomain::VISIBILITY);
+	terminalStamp.advanced(BObolLodAdmissionRevisionDomain::VISIBILITY);
     if (terminalPolicy.terminalCertificateCovers(
 	    differentTerminalStamp, 100) ||
 	!terminalPolicy.terminalCertificateCovers(
