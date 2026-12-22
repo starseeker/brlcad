@@ -2055,8 +2055,8 @@ BObolViewController::setLodService(BObolLodService *service)
     this->d->lodSubmissionPass.retire();
     this->d->lodSubmissionIntent.reset();
     this->d->lodViewDemandPolicy.reset();
-    this->d->lodInteractionStartCertificate.reset();
-    this->d->lodRetainedViewContinuity.reset();
+    this->d->lodInteractionSession.resetStart();
+    this->d->lodPublicationScheduler.resetContinuity();
     this->d->lodPlanningObligations.reset();
     this->d->lodAvailabilityLedger.resetResidentGrowth();
     this->d->lodAvailabilityLedger.commitInventoryDelta();
@@ -2914,7 +2914,7 @@ BObolViewController::submitLodRequestsIfNeeded(SbBool refreshMissing,
 	    this->d->lodCoveragePolicy.activate(true);
 	/* Source coverage can defer physical demand, but cannot discharge it.
 	 * Preserve the ordinary census across source and presentation work. */
-	this->d->lodRetainedViewContinuity.clearHandoff();
+	this->d->lodPublicationScheduler.clearContinuityHandoff();
 	this->d->lodPlanningObligations.retireImportanceCensus();
 	this->d->applyAdmissionEvidenceAction(
 	    BObolLodAdmissionPlanner::EvidenceAction::CLEAR_RETAINED_QUALITY_FLOOR);
@@ -3026,7 +3026,7 @@ BObolViewController::submitLodRequestsIfNeeded(SbBool refreshMissing,
 	     * prerequisite, and reallocate its budget only after that frame.  A
 	     * missing or stale delta journal never reaches this branch and retains
 	     * the conservative full invalidation below. */
-	    this->d->lodRetainedViewContinuity.beginStableMutation(
+	    this->d->lodPublicationScheduler.beginStableMutationContinuity(
 		this->getActiveLodMeshPayloadCount() > 0);
 	    this->d->requireExactPresentationFrame();
 	    this->d->lodPlanningObligations.
@@ -3294,7 +3294,7 @@ BObolViewController::submitLodRequests(BObolLodService *service,
 	!this->d->lodSubmissionDelta.active() &&
 	!this->d->lodStructuralRepair.active() &&
 	!this->d->lodCoveragePolicy.active() &&
-	!this->d->lodRetainedViewContinuity.visibilityCensusDeferred() &&
+	!this->d->lodPublicationScheduler.visibilityCensusDeferred() &&
 	!this->d->lodPlanningObligations.importanceCensusPending() &&
 	!this->d->lodPlanningObligations.residentAdmissionRetryPending() &&
 	!this->d->lodPlanningObligations.
@@ -3359,7 +3359,7 @@ BObolViewController::submitLodRequests(BObolLodService *service,
 	 * made an accepted static phase recompute the identical constrained plan
 	 * indefinitely instead of using (or rejecting) its bounded static budget. */
 	const bool retainedStaticPresentation =
-	    this->d->lodRetainedViewContinuity.startCapacityAtStatic();
+	    this->d->lodPublicationScheduler.startCapacityAtStatic();
 	const SbBool hardDeadlinePresentation =
 	    !this->d->lodInteractionSession.active() &&
 	    (this->d->lodStructuralRepair.active() ||
@@ -3430,7 +3430,7 @@ BObolViewController::submitLodRequests(BObolLodService *service,
 	budgetInputs.hardDeadlinePresentation =
 	    hardDeadlinePresentation != FALSE;
 	budgetInputs.preserveActivePopulation =
-	    this->d->lodRetainedViewContinuity.retainOccurrenceCuts() ||
+	    this->d->lodPublicationScheduler.retainOccurrenceCuts() ||
 	    retainedStaticPresentation;
 	budgetInputs.structuralCoverageRepair =
 	    this->d->lodStructuralRepair.active();
@@ -3471,7 +3471,7 @@ BObolViewController::submitLodRequests(BObolLodService *service,
 		   this->d->lodAdmissionCursor.refinementRemaining(),
 		   this->d->lodAdmissionCursor.retainedAdmission() ? 1 : 0,
 		   targetFps, hardDeadlinePresentation ? 1 : 0,
-		   this->d->lodRetainedViewContinuity.retainOccurrenceCuts() ? 1 : 0,
+		   this->d->lodPublicationScheduler.retainOccurrenceCuts() ? 1 : 0,
 		   retainedStaticPresentation ? 1 : 0);
 	}
 	const BObolLodAdmissionPlan admissionPlan =
@@ -3928,14 +3928,14 @@ BObolViewController::submitLodRequests(BObolLodService *service,
 	(this->d->lodInteractionSession.active() ? 3000 : 8000);
     const int64_t submissionPassStarted = bu_gettime();
     if (!this->d->lodInteractionSession.active() &&
-	this->d->lodRetainedViewContinuity.visibilityCensusDeferred()) {
+	this->d->lodPublicationScheduler.visibilityCensusDeferred()) {
 	/* The motion fast path may have advanced the source cursor to its end
 	 * without projecting any occurrences.  Start the first quiet pass from
 	 * the beginning and discard any partial coverage counters so its terminal
 	 * denominator belongs wholly to this camera. */
 	this->d->rewindLodSubmissionCursor();
 	this->d->lodCoveragePolicy.clearPassCounters();
-	this->d->lodRetainedViewContinuity.completeVisibilityCensus();
+	this->d->lodPublicationScheduler.completeVisibilityCensus();
     }
     for (size_t i = this->d->lodSubmissionSourceIndex;
 	 i < sources.size();) {
@@ -4016,7 +4016,7 @@ BObolViewController::submitLodRequests(BObolLodService *service,
 	     * Keep the responsive retained frame, leave coverage active, and let the
 	     * first quiet policy pass perform the authoritative camera census before
 	     * convergence or quality history can become terminal. */
-	    this->d->lodRetainedViewContinuity.deferVisibilityCensus();
+	    this->d->lodPublicationScheduler.deferVisibilityCensus();
 	    this->d->positionLodSubmissionCursor(++i);
 	    continue;
 	}
@@ -4109,7 +4109,7 @@ BObolViewController::submitLodRequests(BObolLodService *service,
 	 * previously settled, expensive cut cannot pin interactive FPS. */
 	const SbBool scaleDemandChanged =
 	    (!this->d->lodInteractionSession.active() &&
-	     !this->d->lodRetainedViewContinuity.retainOccurrenceCuts()) ||
+	     !this->d->lodPublicationScheduler.retainOccurrenceCuts()) ||
 	    scaleInteraction;
 	/*
 	 * A pose-only interaction already has the assembly-wide render ceiling
@@ -4911,7 +4911,7 @@ BObolViewController::submitLodRequests(BObolLodService *service,
     const BObolLodCoveragePolicy::Completion coverageCompletion =
 	this->d->lodCoveragePolicy.completeIfReady(
 	    completedPass &&
-		!this->d->lodRetainedViewContinuity.visibilityCensusDeferred(),
+		!this->d->lodPublicationScheduler.visibilityCensusDeferred(),
 	    this->d->lodSubmissionPass.rescanPending());
     BObolLodCoveragePolicy::ProviderWaitInputs providerWaitInputs;
     providerWaitInputs.completedPass = completedPass;
@@ -7453,7 +7453,7 @@ BObolViewController::advanceLodViewRevision(void)
     this->d->applyAdmissionEvidenceAction(
         BObolLodAdmissionPlanner::EvidenceAction::RESET_POINT_PROXY);
     this->d->lodPresentationPolicy.viewInvalidated();
-    this->d->lodRetainedViewContinuity.clearHandoff();
+    this->d->lodPublicationScheduler.clearContinuityHandoff();
     this->d->lodPlanningObligations.retireImportanceCensus();
     this->d->resetDeadlineSafePresentation();
     if (automaticLod) {
@@ -7555,7 +7555,7 @@ BObolViewController::beginLodInteraction(void)
     if (newInteractionEpoch) {
 	BObolLodConvergenceStatus priorStatus;
 	this->getLodConvergenceStatus(priorStatus);
-	this->d->lodInteractionStartCertificate.capture(
+	this->d->lodInteractionSession.captureStart(
 	    this->d->lodViewScaleSignature,
 	    this->d->lodViewSignature.has_value(),
 	    priorStatus.viewReady,
@@ -7590,7 +7590,7 @@ BObolViewController::beginLodInteraction(void)
 	this->d->updateInteractiveEntryLimit(snapshotState,
 	    this->d->lodInteractiveProgressiveCeiling);
     }
-    this->d->lodRetainedViewContinuity.clearHandoff();
+    this->d->lodPublicationScheduler.clearContinuityHandoff();
     this->d->lodPlanningObligations.retireImportanceCensus();
     this->d->lodInteractionSession.beginGesture(bu_gettime());
     this->d->lodViewDemandPolicy.beginGesture(newInteractionEpoch);
@@ -9274,7 +9274,7 @@ BObolViewController::syncLodViewSignature(SbBool advanceOnChange,
 		 * this point.  Preserve the values sampled above so a sequence of
 		 * unbracketed wheel events can prove that it returned exactly to its
 		 * starting scale rather than forcing a 50k-leaf stable retarget. */
-		this->d->lodInteractionStartCertificate.capture(
+		this->d->lodInteractionSession.captureStart(
 		    priorScaleSignature,
 		    priorViewSignatureValid != FALSE,
 		    priorViewReady,
@@ -9310,7 +9310,7 @@ BObolViewController::syncLodViewSignature(SbBool advanceOnChange,
 		this->d->updateInteractiveEntryLimit(snapshotState,
 		    this->d->lodInteractiveProgressiveCeiling);
 	    }
-	    this->d->lodRetainedViewContinuity.clearHandoff();
+	    this->d->lodPublicationScheduler.clearContinuityHandoff();
 	    this->d->lodPlanningObligations.retireImportanceCensus();
 	    this->d->lodViewDemandPolicy.beginCameraInteraction(
 		!continuingInteractive, scaleChanged != FALSE);

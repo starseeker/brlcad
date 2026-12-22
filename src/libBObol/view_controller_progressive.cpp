@@ -391,7 +391,7 @@ BObolViewController::advanceProgressiveWork(
 		this->d->viewAttachment->getViewLodState();
 	    const bool returnedToStartingScale =
 		this->d->lodViewDemandPolicy.interactionScaleChanged() &&
-		this->d->lodInteractionStartCertificate.returnedToScale(
+		this->d->lodInteractionSession.returnedToStartScale(
 		    this->d->lodViewScaleSignature);
 	    const bool scaleChanged =
 		this->d->lodViewDemandPolicy.interactionScaleChanged() &&
@@ -440,9 +440,9 @@ BObolViewController::advanceProgressiveWork(
 	     * ready retained handoff, including zoom, begin capacity calibration at
 	     * the static deadline so the useful presentation is the lower bound
 	     * rather than an avoidable coarse calibration stage. */
-	    this->d->lodRetainedViewContinuity.beginQuiet(
+	    this->d->lodPublicationScheduler.beginQuietContinuity(
 		restoreInputs.orthographic, scaleChanged,
-		this->d->lodInteractionStartCertificate.startedFromReadyView(),
+		this->d->lodInteractionSession.startedFromReadyView(),
 		haveRetainedMeshPayloads);
 	    /* Orthographic depth is irrelevant, but rotation still changes
 	     * projected area and silhouette.  Perspective pose and scale changes
@@ -450,7 +450,7 @@ BObolViewController::advanceProgressiveWork(
 	     * authorizing a single redistribution of the retained scene budget. */
 	    const bool importanceCensusRequired =
 		!this->d->forceTerminalLodRefinement &&
-		this->d->lodInteractionStartCertificate.
+		this->d->lodInteractionSession.
 		    startedFromReadyView() &&
 		haveRetainedMeshPayloads;
 	    if (this->d->forceTerminalLodRefinement) {
@@ -498,20 +498,20 @@ BObolViewController::advanceProgressiveWork(
 	     * budget, not from the transient motion floor.  Genuine quiet-frame
 	     * overload evidence may still reduce this restored value. */
 	    if (!this->d->forceTerminalLodRefinement &&
-		this->d->lodInteractionStartCertificate.captured())
+		this->d->lodInteractionSession.startCaptured())
 		this->d->commitAdmissionPlan(
 		    BObolLodAdmissionPlanner::raiseCapacityBudget(
 			this->d->lodAdmissionEvidence,
 			this->d->lodAdmissionCursor,
-			this->d->lodInteractionStartCertificate.
-			    stableBudget()));
+			this->d->lodInteractionSession.
+			    startStableBudget()));
 	    if (restore.restoredExactView)
 		this->d->commitAdmissionPlan(
 		    BObolLodAdmissionPlanner::raiseCapacityBudget(
 			this->d->lodAdmissionEvidence,
 			this->d->lodAdmissionCursor,
 			restore.provenRenderCostCapacity));
-	    this->d->lodInteractionStartCertificate.reset();
+	    this->d->lodInteractionSession.resetStart();
 	    this->d->lodFrameBudget.revokeDiscreteTrial();
 	    /* A motion ceiling also applies to native progressive wire stored in
 	     * the standing CAD assembly.  It has no view-state mesh payload and

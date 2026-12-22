@@ -301,9 +301,6 @@ static_assert(std::is_trivially_copyable<BObolLodViewDemandPolicy>::value,
     "view-demand policy must remain an allocation-free value");
 static_assert(std::is_trivially_copyable<BObolLodInteractionSession>::value,
     "interaction sessions must remain allocation-free values");
-static_assert(std::is_trivially_copyable<
-    BObolLodInteractionStartCertificate>::value,
-    "interaction start certificates must remain allocation-free values");
 static_assert(std::is_trivially_copyable<BObolLodPresentationPolicy>::value,
     "presentation policy must remain an allocation-free value");
 static_assert(std::is_trivially_copyable<
@@ -344,9 +341,6 @@ static_assert(std::is_trivially_copyable<
     "renderer performance evidence must remain allocation-free");
 static_assert(std::is_trivially_copyable<BObolLodSubmissionIntent>::value,
     "submission intent must remain an allocation-free value");
-static_assert(std::is_trivially_copyable<
-    BObolLodRetainedViewContinuity>::value,
-    "retained-view continuity must remain an allocation-free value");
 static_assert(std::is_trivially_copyable<
     BObolLodRetainedPassAnnotations>::value,
     "retained-pass annotations must remain an allocation-free value");
@@ -641,72 +635,70 @@ test_submission_intent(void)
 static int
 test_retained_view_continuity(void)
 {
-    BObolLodRetainedViewContinuity continuity;
-    if (continuity.retainOccurrenceCuts() ||
-	continuity.startCapacityAtStatic() ||
-	continuity.visibilityCensusDeferred())
+    BObolLodPublicationScheduler scheduler;
+    if (scheduler.retainOccurrenceCuts() ||
+	scheduler.startCapacityAtStatic() ||
+	scheduler.visibilityCensusDeferred())
 	return 1;
 
-    continuity.beginQuiet(true, false, true, true);
-    continuity.deferVisibilityCensus();
-    if (!continuity.retainOccurrenceCuts() ||
-	!continuity.startCapacityAtStatic() ||
-	!continuity.visibilityCensusDeferred())
+    scheduler.beginQuietContinuity(true, false, true, true);
+    scheduler.deferVisibilityCensus();
+    if (!scheduler.retainOccurrenceCuts() ||
+	!scheduler.startCapacityAtStatic() ||
+	!scheduler.visibilityCensusDeferred())
 	return 1;
 
-    continuity.completeVisibilityCensus();
-    if (!continuity.retainOccurrenceCuts() ||
-	!continuity.startCapacityAtStatic() ||
-	continuity.visibilityCensusDeferred()) {
+    scheduler.completeVisibilityCensus();
+    if (!scheduler.retainOccurrenceCuts() ||
+	!scheduler.startCapacityAtStatic() ||
+	scheduler.visibilityCensusDeferred()) {
 	std::fprintf(stderr,
 	    "FAIL: visibility census completion discarded retained handoff\n");
 	return 1;
     }
 
-    /* Zoom and perspective pose require new demand cuts, but neither may
-     * restart a ready retained presentation at the preferred cadence. */
-    continuity.beginQuiet(true, true, true, true);
-    if (continuity.retainOccurrenceCuts() ||
-	!continuity.startCapacityAtStatic()) {
+    scheduler.beginQuietContinuity(true, true, true, true);
+    if (scheduler.retainOccurrenceCuts() ||
+	!scheduler.startCapacityAtStatic()) {
 	std::fprintf(stderr,
 	    "FAIL: zoom handoff did not preserve its static capacity start\n");
 	return 1;
     }
-    continuity.beginQuiet(false, false, true, true);
-    if (continuity.retainOccurrenceCuts() ||
-	!continuity.startCapacityAtStatic()) {
+    scheduler.beginQuietContinuity(false, false, true, true);
+    if (scheduler.retainOccurrenceCuts() ||
+	!scheduler.startCapacityAtStatic()) {
 	std::fprintf(stderr,
 	    "FAIL: perspective handoff did not preserve its static capacity start\n");
 	return 1;
     }
 
-    continuity.beginQuiet(true, false, false, true);
-    if (continuity.retainOccurrenceCuts() ||
-	continuity.startCapacityAtStatic()) {
+    scheduler.beginQuietContinuity(true, false, false, true);
+    if (scheduler.retainOccurrenceCuts() ||
+	scheduler.startCapacityAtStatic()) {
 	std::fprintf(stderr,
 	    "FAIL: non-ready view manufactured retained continuity\n");
 	return 1;
     }
-    continuity.beginQuiet(true, false, true, false);
-    if (continuity.retainOccurrenceCuts() ||
-	continuity.startCapacityAtStatic()) {
+    scheduler.beginQuietContinuity(true, false, true, false);
+    if (scheduler.retainOccurrenceCuts() ||
+	scheduler.startCapacityAtStatic()) {
 	std::fprintf(stderr,
 	    "FAIL: empty retained view manufactured continuity\n");
 	return 1;
     }
 
-    continuity.beginQuiet(true, false, true, true);
-    continuity.clearHandoff();
-    if (continuity.retainOccurrenceCuts() ||
-	continuity.startCapacityAtStatic()) {
+    scheduler.beginQuietContinuity(true, false, true, true);
+    scheduler.clearContinuityHandoff();
+    if (scheduler.retainOccurrenceCuts() ||
+	scheduler.startCapacityAtStatic()) {
 	std::fprintf(stderr, "FAIL: retained handoff did not clear\n");
 	return 1;
     }
 
-    continuity.reset();
-    return continuity.retainOccurrenceCuts() ||
-	continuity.startCapacityAtStatic() ||
-	continuity.visibilityCensusDeferred() ? 1 : 0;
+    scheduler.resetContinuity();
+    return scheduler.retainOccurrenceCuts() ||
+	scheduler.startCapacityAtStatic() ||
+	scheduler.visibilityCensusDeferred() ? 1 : 0;
 }
 
 static int
@@ -2533,43 +2525,43 @@ test_projected_demand_cache(void)
 static int
 test_interaction_start_certificate(void)
 {
-    BObolLodInteractionStartCertificate certificate;
+    BObolLodInteractionSession session;
     BObolLodViewScaleSnapshot scale;
     scale.haveCamera = 1;
     scale.size = 8.0;
 
-    if (certificate.captured() || certificate.exactScale() ||
-	certificate.startedFromReadyView() || certificate.stableBudget() != 0 ||
-	certificate.returnedToScale(scale)) {
+    if (session.startCaptured() || session.startExactScale() ||
+	session.startedFromReadyView() || session.startStableBudget() != 0 ||
+	session.returnedToStartScale(scale)) {
 	std::fprintf(stderr, "FAIL: empty interaction certificate\n");
 	return 1;
     }
 
-    certificate.capture(scale, false, true, 4096);
-    if (!certificate.captured() || certificate.exactScale() ||
-	!certificate.startedFromReadyView() ||
-	certificate.stableBudget() != 4096 ||
-	certificate.returnedToScale(scale)) {
+    session.captureStart(scale, false, true, 4096);
+    if (!session.startCaptured() || session.startExactScale() ||
+	!session.startedFromReadyView() ||
+	session.startStableBudget() != 4096 ||
+	session.returnedToStartScale(scale)) {
 	std::fprintf(stderr, "FAIL: interaction certificate without scale proof\n");
 	return 1;
     }
 
-    certificate.capture(scale, true, false, 8192);
+    session.captureStart(scale, true, false, 8192);
     BObolLodViewScaleSnapshot changed = scale;
     changed.size = 4.0;
-    if (!certificate.exactScale() ||
-	certificate.startedFromReadyView() ||
-	certificate.stableBudget() != 8192 ||
-	!certificate.returnedToScale(scale) ||
-	certificate.returnedToScale(changed)) {
+    if (!session.startExactScale() ||
+	session.startedFromReadyView() ||
+	session.startStableBudget() != 8192 ||
+	!session.returnedToStartScale(scale) ||
+	session.returnedToStartScale(changed)) {
 	std::fprintf(stderr, "FAIL: exact interaction certificate\n");
 	return 1;
     }
 
-    certificate.reset();
-    if (certificate.captured() || certificate.exactScale() ||
-	certificate.startedFromReadyView() || certificate.stableBudget() != 0 ||
-	certificate.returnedToScale(scale)) {
+    session.resetStart();
+    if (session.startCaptured() || session.startExactScale() ||
+	session.startedFromReadyView() || session.startStableBudget() != 0 ||
+	session.returnedToStartScale(scale)) {
 	std::fprintf(stderr, "FAIL: reset interaction certificate\n");
 	return 1;
     }

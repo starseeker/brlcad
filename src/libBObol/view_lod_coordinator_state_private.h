@@ -946,7 +946,7 @@ struct BObolLodCoordinator {
 		this->lodPresentationPointProxyPixelThreshold,
 		maximumBudget, minimumBudget,
 		this->lodStaticQualityTrial.usesStaticDeadline() ||
-		    this->lodRetainedViewContinuity.startCapacityAtStatic());
+		    this->lodPublicationScheduler.startCapacityAtStatic());
 	key.preferredBudgetCeiling =
 	    this->lodAdmissionEvidence.capacity().deadlineCapacityCeiling();
 	key.maximumBudgetCeiling =
@@ -983,7 +983,7 @@ struct BObolLodCoordinator {
 		capacitySearch.key().preferredTargetNanoseconds;
 	if (lodStaticQualityTrial.usesStaticDeadline() ||
 	    lodPointQualityPhase.staticCalibrationPending() ||
-	    lodRetainedViewContinuity.startCapacityAtStatic() ||
+	    lodPublicationScheduler.startCapacityAtStatic() ||
 	    capacitySearchUsesStaticDeadline)
 	    return prominentQualityPresentationDeadline();
 	return stablePresentationFrameDeadlineNanoseconds;
@@ -1155,7 +1155,7 @@ struct BObolLodCoordinator {
 	lastRenderTimeNanoseconds = 0;
 	smoothedRenderTimeNanoseconds = 0;
 	lodRendererPerformanceEvidence.reset();
-	lodInteractionStartCertificate.reset();
+	lodInteractionSession.resetStart();
 	resetRetainedPassAnnotations();
 
 	/* Capacity ceilings, overload witnesses, and handoff proofs were all
@@ -1250,7 +1250,7 @@ struct BObolLodCoordinator {
 	BObolLodControlRefinement::Inputs inputs;
 	inputs.interaction = lodInteractionSession.active();
 	inputs.inventory = lodCoveragePolicy.effectiveActive() ||
-	    lodRetainedViewContinuity.visibilityCensusDeferred() ||
+	    lodPublicationScheduler.visibilityCensusDeferred() ||
 	    lodAvailabilityLedger.inventoryFirstPendingMicroseconds() > 0;
 	inputs.result = resultPending;
 	inputs.publication = lodPresentationTransaction.publicationPending();
@@ -1448,8 +1448,7 @@ struct BObolLodCoordinator {
 	    invalidateResidentMeshCompactionSnapshot();
 	    lodPlanningObligations.reset();
 	    lodInteractionSession.reset();
-	    lodInteractionStartCertificate.reset();
-	    lodRetainedViewContinuity.reset();
+	    lodPublicationScheduler.resetContinuity();
 	    lodPublicationScheduler.retirePointAdmissionFrame();
 	    lodStaticQualityTrial.reset();
 	    lodCompactionPolicy.retire();
@@ -1538,10 +1537,10 @@ struct BObolLodCoordinator {
 	    !lodCoveragePolicy.demandCensusRequired();
 	const bool interactionRetired =
 	    !lodInteractionSession.active() &&
-	    !lodInteractionStartCertificate.captured() &&
-	    !lodRetainedViewContinuity.retainOccurrenceCuts() &&
-	    !lodRetainedViewContinuity.startCapacityAtStatic() &&
-	    !lodRetainedViewContinuity.visibilityCensusDeferred();
+	    !lodInteractionSession.startCaptured() &&
+	    !lodPublicationScheduler.retainOccurrenceCuts() &&
+	    !lodPublicationScheduler.startCapacityAtStatic() &&
+	    !lodPublicationScheduler.visibilityCensusDeferred();
 	const bool presentationRetired =
 	    !lodPresentationPolicy.handoffPending() &&
 	    !lodPresentationTransaction.barrierPending() &&
@@ -1708,12 +1707,6 @@ struct BObolLodCoordinator {
      * entry indices are dense and source-stable, so a 150k-occurrence source
      * costs only 150 kB and an exact edit delta updates it in constant time. */
     BObolLodVisibilityCensus lodConvergenceCandidateCensus;
-    /* Pose-only motion may reuse the retained assembly without projecting the
-     * complete source population.  Keep that missing-proof obligation across
-     * progressive pump calls; a function-local flag lets a later empty pump
-     * publish the preceding pose's visibility count as if it described the
-     * new camera. */
-    BObolLodRetainedViewContinuity lodRetainedViewContinuity;
     size_t lodSourceLogicalOccurrenceCount = 0;
     /* Camera/geometric projection evidence is denser than the visibility
      * census but still bounded (roughly a few dozen bytes per occurrence).
@@ -1756,7 +1749,7 @@ struct BObolLodCoordinator {
     void clearLodConvergenceCandidates(void)
     {
 	lodConvergenceCandidateCensus.clear();
-	lodRetainedViewContinuity.completeVisibilityCensus();
+	lodPublicationScheduler.completeVisibilityCensus();
 	lodCoveragePolicy.clearCompleteVisibleCount();
     }
     void resetLodConvergenceFraction(void)
@@ -1929,17 +1922,6 @@ struct BObolLodCoordinator {
     BObolLodSubmissionDelta lodSubmissionDelta;
     std::optional<BObolLodViewSnapshot> lodViewSignature;
     BObolLodViewScaleSnapshot lodViewScaleSignature;
-
-    /* Net scale, not the mere presence of a wheel event, decides whether a
-     * quiet orthographic view must retarget every occurrence.  Keep the
-     * signature and ready-view proof from the start of the continuous input
-     * epoch.  A bracketed pose gesture may begin before an unbracketed wheel
-     * epoch's debounce expires; in that case these values deliberately keep
-     * describing the original stable view. */
-    BObolLodInteractionStartCertificate lodInteractionStartCertificate;
-    /* A completed, fully covered orthographic pose may verify visibility,
-     * selection, and resource pressure, but may not rewrite retained PoP
-     * cuts merely because the interaction debounce ended. */
     /* A settled retained camera epoch first records exact projected demand
      * for every visible occurrence, then performs one scene-budgeted
      * importance reallocation.  Keeping this as a census-completion latch

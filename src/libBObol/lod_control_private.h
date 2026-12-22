@@ -515,71 +515,6 @@ private:
  * coherent presentation is already useful and must not first be discarded to
  * rediscover the preferred redraw cadence.  The current-view visibility
  * census remains a separate readiness obligation. */
-class BObolLodRetainedViewContinuity {
-public:
-    void beginQuiet(bool orthographic, bool scaleChanged,
-	bool startedFromReadyView, bool retainedMeshPayloads)
-    {
-	const bool retainedReadyPresentation =
-	    startedFromReadyView && retainedMeshPayloads;
-	this->retainOccurrenceCutsValue = retainedReadyPresentation &&
-	    orthographic && !scaleChanged;
-	this->startCapacityAtStaticValue = retainedReadyPresentation;
-    }
-
-    void beginStableMutation(bool retainedMeshPayloads)
-    {
-	/* A visibility-only hierarchy edit keeps the camera and immutable mesh
-	 * population unchanged.  Its current occurrence cuts are therefore the
-	 * coherent baseline, and any replacement capacity question belongs to the
-	 * event-driven static deadline rather than the interactive redraw target. */
-	this->retainOccurrenceCutsValue = retainedMeshPayloads;
-	this->startCapacityAtStaticValue = retainedMeshPayloads;
-    }
-
-    void clearHandoff(void)
-    {
-	this->retainOccurrenceCutsValue = false;
-	this->startCapacityAtStaticValue = false;
-    }
-
-    bool retainOccurrenceCuts(void) const
-    {
-	return this->retainOccurrenceCutsValue;
-    }
-
-    bool startCapacityAtStatic(void) const
-    {
-	return this->startCapacityAtStaticValue;
-    }
-
-    void deferVisibilityCensus(void)
-    {
-	this->visibilityCensusDeferredValue = true;
-    }
-
-    void completeVisibilityCensus(void)
-    {
-	this->visibilityCensusDeferredValue = false;
-    }
-
-    bool visibilityCensusDeferred(void) const
-    {
-	return this->visibilityCensusDeferredValue;
-    }
-
-    void reset(void)
-    {
-	this->clearHandoff();
-	this->visibilityCensusDeferredValue = false;
-    }
-
-private:
-    bool retainOccurrenceCutsValue = false;
-    bool startCapacityAtStaticValue = false;
-    bool visibilityCensusDeferredValue = false;
-};
-
 /* Complete annotations produced by one bounded retained-admission pass.
  * These facts may coexist, but they share one pass lifetime.  Keeping their
  * mutation private prevents a successor pass from inheriting a convenient
@@ -757,11 +692,65 @@ public:
 	    this->pointAdmissionFramePendingValue;
     }
 
+    void beginQuietContinuity(bool orthographic, bool scaleChanged,
+	bool startedFromReadyView, bool retainedMeshPayloads)
+    {
+	const bool retainedReadyPresentation =
+	    startedFromReadyView && retainedMeshPayloads;
+	this->retainOccurrenceCutsValue = retainedReadyPresentation &&
+	    orthographic && !scaleChanged;
+	this->startCapacityAtStaticValue = retainedReadyPresentation;
+    }
+
+    void beginStableMutationContinuity(bool retainedMeshPayloads)
+    {
+	this->retainOccurrenceCutsValue = retainedMeshPayloads;
+	this->startCapacityAtStaticValue = retainedMeshPayloads;
+    }
+
+    void clearContinuityHandoff(void)
+    {
+	this->retainOccurrenceCutsValue = false;
+	this->startCapacityAtStaticValue = false;
+    }
+
+    bool retainOccurrenceCuts(void) const
+    {
+	return this->retainOccurrenceCutsValue;
+    }
+
+    bool startCapacityAtStatic(void) const
+    {
+	return this->startCapacityAtStaticValue;
+    }
+
+    void deferVisibilityCensus(void)
+    {
+	this->visibilityCensusDeferredValue = true;
+    }
+
+    void completeVisibilityCensus(void)
+    {
+	this->visibilityCensusDeferredValue = false;
+    }
+
+    bool visibilityCensusDeferred(void) const
+    {
+	return this->visibilityCensusDeferredValue;
+    }
+
+    void resetContinuity(void)
+    {
+	this->clearContinuityHandoff();
+	this->visibilityCensusDeferredValue = false;
+    }
+
     void reset(void)
     {
 	this->resetExactFrame();
 	this->retireInterruptedReplay();
 	this->retirePointAdmissionFrame();
+	this->resetContinuity();
     }
 
     static bool exactRecoveryRequired(bool automatic, bool hasPresentation,
@@ -786,6 +775,9 @@ private:
     uint64_t exactMutationNanoseconds = 0;
     bool interruptedReplayPendingValue = false;
     bool pointAdmissionFramePendingValue = false;
+    bool retainOccurrenceCutsValue = false;
+    bool startCapacityAtStaticValue = false;
+    bool visibilityCensusDeferredValue = false;
 };
 
 /* One exact non-terminal structural-box frontier and the per-occurrence cost
