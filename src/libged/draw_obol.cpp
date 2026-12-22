@@ -4827,7 +4827,7 @@ ged_bobol_database_source_ensure_for_path_with_placement(
 	draw_center, draw_size_valid, draw_size);
 }
 
-extern "C" int
+static int
 ged_draw_obol_database_source_rename_for_path(
     struct ged *gedp,
     const char *path,
@@ -6356,7 +6356,7 @@ ged_obol_transaction_preserves_empty_lod_preparation(
 	state->payloadCount() == 0;
 }
 
-extern "C" int
+static int
 ged_draw_obol_scene_sync_attached_transaction(
     struct ged *gedp,
     const struct ged_scene_reducer_request *txn,

@@ -3468,7 +3468,7 @@ ged_draw_shape_context_obol_path_apply(
 }
 
 
-const struct db_full_path *
+static const struct db_full_path *
 ged_scene_node_fullpath(struct ged *gedp, ged_scene_node_ref node)
 {
     return ged_draw_scene_handle_fullpath(

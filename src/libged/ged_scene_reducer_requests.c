@@ -747,7 +747,7 @@ ged_draw_autoview_for_transaction(struct ged *gedp,
 }
 
 
-int
+static int
 ged_draw_apply_draw_inner(struct ged *gedp,
 			  const struct ged_scene_reducer_request *txn,
 			  const char *path,

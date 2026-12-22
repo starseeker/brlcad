@@ -2248,7 +2248,7 @@ ged_obol_submit_region_bounds_async(
     return submitted;
 }
 
-extern "C" size_t
+static size_t
 ged_draw_obol_database_source_prewarm_child_aabb_proxies(
     struct ged *gedp,
     struct ged_view_context *view_ctx,

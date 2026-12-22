@@ -39,43 +39,6 @@ ged_draw_overlay_erase_name(struct ged *gedp, const char *name)
     ged_draw_overlay_erase_name_context(gedp, view_ctx, name);
 }
 
-
-int
-ged_draw_overlay_geometry_insert(struct ged *gedp, const char *name,
-	const struct ged_draw_overlay_geometry *geometry,
-	long int rgb, fastf_t transparency, int draw_mode, int csoltab,
-	ged_draw_shape_ref *out)
-{
-    if (out)
-	*out = GED_DRAW_SHAPE_REF_NULL;
-    if (!gedp || !name || !geometry)
-	return -1;
-    struct ged_view_context *view_ctx = ged_draw_active_view_ctx(gedp);
-    if (!view_ctx)
-	return 0;
-
-    struct db_i *dbip = gedp->dbip;
-    if (dbip == DBI_NULL)
-	return 0;
-
-    if (db_lookup(dbip, name, LOOKUP_QUIET) != RT_DIR_NULL) {
-	bu_log("ged_draw_overlay_geometry_insert(%s) would clobber existing database entry, "
-		"ignored\n", name);
-	return -1;
-    }
-
-    ged_draw_overlay_erase_name(gedp, name);
-
-    unsigned char basecolor[3] = {
-	(unsigned char)((rgb >> 16) & 0xFF),
-	(unsigned char)((rgb >>  8) & 0xFF),
-	(unsigned char)(rgb & 0xFF)
-    };
-
-    return ged_draw_overlay_geometry_insert_context(gedp, view_ctx, name,
-	    geometry, basecolor, transparency, draw_mode, csoltab, out);
-}
-
 /*
  * Local Variables:
  * tab-width: 8

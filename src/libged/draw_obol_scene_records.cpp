@@ -661,34 +661,6 @@ ged_draw_obol_group_rename_for_path(
     return changed >= 0 ? 1 : 0;
 }
 
-extern "C" int
-ged_draw_group_erase_subpath_for_path(
-    struct ged *gedp,
-    const char *parent_path,
-    const char *subpath)
-{
-    if (!gedp || !parent_path || !parent_path[0] ||
-	!subpath || !subpath[0])
-	return 0;
-
-    BObolSceneController *scene = ged_draw_obol_scene_controller(gedp);
-    if (!scene)
-	return 0;
-
-    const std::string group_path =
-	ged_obol_group_path_from_record_path(parent_path);
-    const std::string relative_path =
-	ged_obol_group_path_from_record_path(subpath);
-    if (group_path.empty() || relative_path.empty())
-	return 0;
-
-    const int erased = scene->eraseGroupSubpath(group_path.c_str(),
-		       relative_path.c_str());
-    if (erased > 0)
-	scene->realizePending();
-    return erased > 0 ? 1 : 0;
-}
-
 
 struct ged_obol_database_source_owner {
     SbModernUtils::SoNodeRef source;

@@ -63,35 +63,6 @@ ged_draw_source_stale_reason_name(ged_draw_stale_reason reason)
     }
 }
 
-void
-#ifdef USE_GED_DRAW_LOG
-ged_draw_log(int level, const char *fmt, ...)
-#else
-ged_draw_log(int UNUSED(level), const char *UNUSED(fmt), ...)
-#endif
-{
-#ifdef USE_GED_DRAW_LOG
-    if (level < 0 || !fmt)
-	return;
-
-    const char *draw_log_level = getenv("GED_DRAW_LOG");
-    if (!draw_log_level)
-	return;
-
-    if (atoi(draw_log_level) < level)
-	return;
-
-    va_list ap;
-    struct bu_vls msg = BU_VLS_INIT_ZERO;
-    va_start(ap, fmt);
-    bu_vls_vprintf(&msg, fmt, ap);
-    va_end(ap);
-
-    bu_log("%s\n", bu_vls_cstr(&msg));
-    bu_vls_free(&msg);
-#endif
-}
-
 int
 ged_draw_default_mode(const struct ged *gedp)
 {
