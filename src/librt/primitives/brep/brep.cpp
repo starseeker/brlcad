@@ -3046,19 +3046,22 @@ protected:
 
 private:
     size_t pos;
+    const char *m_ro_data;
+    size_t m_ro_size;
     std::vector<char> m_buffer;
 };
 
 
 RT_MemoryArchive::RT_MemoryArchive()
-    : ON_BinaryArchive(ON::archive_mode::write3dm), pos(0), m_buffer()
+    : ON_BinaryArchive(ON::archive_mode::write3dm), pos(0),
+      m_ro_data(NULL), m_ro_size(0), m_buffer()
 {
 }
 
 
 RT_MemoryArchive::RT_MemoryArchive(const void *memory, size_t len)
     : ON_BinaryArchive(ON::archive_mode::read3dm), pos(0),
-      m_buffer((char *)memory, (char *)memory + len)
+      m_ro_data(static_cast<const char *>(memory)), m_ro_size(len), m_buffer()
 {
 }
 
@@ -3084,7 +3087,8 @@ RT_MemoryArchive::Internal_CurrentPositionOverride() const
 bool
 RT_MemoryArchive::SeekFromCurrentPosition(int seek_to)
 {
-    if (pos > m_buffer.size())
+    const size_t total_size = m_ro_data ? m_ro_size : m_buffer.size();
+    if (pos > total_size)
 	return false;
 
     if (seek_to < 0) {
@@ -3096,7 +3100,7 @@ RT_MemoryArchive::SeekFromCurrentPosition(int seek_to)
     }
 
     const size_t distance = (size_t)seek_to;
-    if (distance > m_buffer.size() - pos)
+    if (distance > total_size - pos)
 	return false;
     pos += distance;
     return true;
@@ -3118,7 +3122,8 @@ RT_MemoryArchive::Internal_SeekToStartOverride()
 bool
 RT_MemoryArchive::SeekFromStart(size_t seek_to)
 {
-    if (seek_to > m_buffer.size())
+    const size_t total_size = m_ro_data ? m_ro_size : m_buffer.size();
+    if (seek_to > total_size)
 	return false;
     pos = seek_to;
     return true;
@@ -3139,22 +3144,26 @@ RT_MemoryArchive::Internal_WriteOverride(size_t amount, const void* buf)
 bool
 RT_MemoryArchive::AtEnd() const
 {
-    return pos >= m_buffer.size();
+    const size_t total_size = m_ro_data ? m_ro_size : m_buffer.size();
+    return pos >= total_size;
 }
 
 
 size_t
 RT_MemoryArchive::Size() const
 {
-    return m_buffer.size();
+    return m_ro_data ? m_ro_size : m_buffer.size();
 }
 
 
 uint8_t*
 RT_MemoryArchive::CreateCopy() const
 {
-    uint8_t *memory = (uint8_t *)bu_malloc(m_buffer.size() * sizeof(uint8_t), "rt_memoryarchive createcopy");
-    std::copy(m_buffer.begin(), m_buffer.end(), memory);
+    const size_t total_size = m_ro_data ? m_ro_size : m_buffer.size();
+    const char *src = m_ro_data ? m_ro_data : m_buffer.data();
+    uint8_t *memory = (uint8_t *)bu_malloc(total_size * sizeof(uint8_t), "rt_memoryarchive createcopy");
+    if (total_size)
+	memcpy(memory, src, total_size);
     return memory;
 }
 
@@ -3162,14 +3171,17 @@ RT_MemoryArchive::CreateCopy() const
 size_t
 RT_MemoryArchive::Read(size_t amount, void* buf)
 {
+    const size_t total_size = m_ro_data ? m_ro_size : m_buffer.size();
     if (!amount)
 	return 0;
-    if (!buf || pos > m_buffer.size())
+    if (!buf || pos > total_size)
 	return 0;
 
-    const size_t available = m_buffer.size() - pos;
+    const size_t available = total_size - pos;
     const size_t read_amount = std::min(amount, available);
-    std::copy(m_buffer.begin() + pos, m_buffer.begin() + pos + read_amount, (char *)buf);
+    const char *src = m_ro_data ? m_ro_data : m_buffer.data();
+    if (read_amount)
+	memcpy(buf, src + pos, read_amount);
     pos += read_amount;
     return read_amount;
 }
@@ -3200,49 +3212,233 @@ RT_MemoryArchive::Flush()
 }
 
 
-/* ONX_Model deserialization is not reentrant.  In addition to ON::Begin()
- * modifying process-wide state, model settings construction reaches
- * openNURBS code that uses the C runtime's process-wide local-time state.
- * Keep all BREP archive reads behind one narrow serialization point. */
-static std::mutex &
-rt_brep_archive_read_mutex()
+static void
+rt_brep_ensure_opennurbs_initialized()
 {
-    static std::mutex mutex;
-    return mutex;
+    static std::once_flag once;
+    std::call_once(once, []() { ON::Begin(); });
 }
 
 
+/* Construct one process-wide default ON_3dmSettings under call_once so
+ * worker threads can copy-initialize their local settings struct without
+ * invoking ON_SunEngine's non-reentrant localtime() default constructor. */
+static const ON_3dmSettings &
+rt_brep_default_settings()
+{
+    rt_brep_ensure_opennurbs_initialized();
+    static const ON_3dmSettings *default_settings = new ON_3dmSettings();
+    return *default_settings;
+}
+
+
+/* Deserialize the ON_Brep directly from the 3DM object table without
+ * constructing an ONX_Model.  Skipping ONX_Model avoids both its
+ * non-reentrant localtime()/gmtime() initialization and the extra
+ * ON_Brep::New() deep copy, allowing concurrent BREP imports across
+ * worker threads. */
 static ON_Brep *
-brep_read_archive(const void *buffer, size_t buffer_size, ON_TextLog *log)
+brep_read_archive(const void *buffer, size_t buffer_size, ON_TextLog *UNUSED(log))
 {
     if (!buffer || !buffer_size)
 	return NULL;
 
-    std::lock_guard<std::mutex> archive_guard(rt_brep_archive_read_mutex());
-    ON::Begin();
+    const ON_3dmSettings &default_settings = rt_brep_default_settings();
 
     RT_MemoryArchive archive(buffer, buffer_size);
-    ONX_Model model;
-    const unsigned int object_filter = ON::brep_object;
-    if (!model.Read(archive, 0, object_filter, log))
+    int version = 0;
+    ON_String start_comments;
+    if (!archive.Read3dmStartSection(&version, start_comments))
 	return NULL;
 
-    const ON_ComponentManifestItem *geometry =
-	model.Manifest().FirstItem(ON_ModelComponent::Type::ModelGeometry);
-    if (!geometry)
+    ON_3dmProperties properties;
+    if (!archive.Read3dmProperties(properties))
 	return NULL;
 
-    if (model.Manifest().NextItem(geometry))
-	bu_log("WARNING: geometry may be getting lost\n");
-
-    ON_ModelComponentReference geometry_ref = model.ModelGeometryFromId(geometry->Id());
-    const ON_ModelGeometryComponent *geometry_component =
-	ON_ModelGeometryComponent::Cast(geometry_ref.ModelComponent());
-    if (!geometry_component)
+    ON_3dmSettings settings(default_settings);
+    if (!archive.Read3dmSettings(settings))
 	return NULL;
 
-    const ON_Brep *brep = ON_Brep::Cast(geometry_component->Geometry(NULL));
-    return brep ? ON_Brep::New(*brep) : NULL;
+    if (!archive.BeginRead3dmObjectTable())
+	return NULL;
+
+    ON_Brep *result = NULL;
+    for (;;) {
+	ON_Object *obj = NULL;
+	const int rc = archive.Read3dmObject(&obj, NULL, ON::brep_object);
+	if (rc <= 0) {
+	    delete obj;
+	    if (rc < 0) {
+		delete result;
+		archive.EndRead3dmObjectTable();
+		return NULL;
+	    }
+	    break;
+	}
+	if (rc == 2 || !obj) {
+	    delete obj;
+	    continue;
+	}
+	ON_Brep *brep = ON_Brep::Cast(obj);
+	if (!brep) {
+	    delete obj;
+	    continue;
+	}
+	if (result) {
+	    bu_log("WARNING: geometry may be getting lost\n");
+	    delete brep;
+	    continue;
+	}
+	result = brep;
+    }
+
+    if (!archive.EndRead3dmObjectTable()) {
+	delete result;
+	return NULL;
+    }
+
+    return result;
+}
+
+
+/* Extract ON_Brep::m_bbox directly from the 3DM archive by skipping the eight
+ * geometry/topology array chunks in O(1) seek time instead of deserializing
+ * every NURBS curve and surface. */
+static bool
+brep_read_archive_bbox(const void *buffer, size_t buffer_size, ON_BoundingBox &bbox)
+{
+    bbox = ON_BoundingBox::EmptyBoundingBox;
+    if (!buffer || !buffer_size)
+	return false;
+
+    const ON_3dmSettings &default_settings = rt_brep_default_settings();
+
+    RT_MemoryArchive archive(buffer, buffer_size);
+    int version = 0;
+    ON_String start_comments;
+    if (!archive.Read3dmStartSection(&version, start_comments))
+	return false;
+
+    ON_3dmProperties properties;
+    if (!archive.Read3dmProperties(properties))
+	return false;
+
+    ON_3dmSettings settings(default_settings);
+    if (!archive.Read3dmSettings(settings))
+	return false;
+
+    if (!archive.BeginRead3dmObjectTable())
+	return false;
+
+    const ON_UUID brep_uuid = ON_CLASS_ID(ON_Brep);
+    bool found = false;
+    while (!archive.AtEnd()) {
+	unsigned int rec_tcode = 0;
+	ON__INT64 rec_val = 0;
+	if (!archive.BeginRead3dmBigChunk(&rec_tcode, &rec_val))
+	    break;
+	if (rec_tcode == TCODE_ENDOFTABLE) {
+	    archive.EndRead3dmChunk();
+	    break;
+	}
+	if (rec_tcode == TCODE_OBJECT_RECORD) {
+	    while (!archive.AtEnd()) {
+		unsigned int sub_tcode = 0;
+		ON__INT64 sub_val = 0;
+		if (!archive.BeginRead3dmBigChunk(&sub_tcode, &sub_val))
+		    break;
+		if (sub_tcode == TCODE_OBJECT_RECORD_END) {
+		    archive.EndRead3dmChunk();
+		    break;
+		}
+		if (sub_tcode == TCODE_OPENNURBS_CLASS) {
+		    bool is_brep = false;
+		    while (!archive.AtEnd()) {
+			unsigned int cls_tcode = 0;
+			ON__INT64 cls_val = 0;
+			if (!archive.BeginRead3dmBigChunk(&cls_tcode, &cls_val))
+			    break;
+			if (cls_tcode == TCODE_OPENNURBS_CLASS_END) {
+			    archive.EndRead3dmChunk();
+			    break;
+			}
+			if (cls_tcode == TCODE_OPENNURBS_CLASS_UUID) {
+			    ON_UUID uuid = ON_nil_uuid;
+			    if (archive.ReadUuid(uuid) && uuid == brep_uuid)
+				is_brep = true;
+			} else if (cls_tcode == TCODE_OPENNURBS_CLASS_DATA && is_brep) {
+			    int major = 0;
+			    int minor = 0;
+			    if (archive.Read3dmChunkVersion(&major, &minor) && major >= 3) {
+				/* Skip m_C2, m_C3, m_S, m_V, m_E, m_T, m_L, m_F chunks. */
+				bool ok = true;
+				for (int i = 0; i < 8; ++i) {
+				    unsigned int arr_tcode = 0;
+				    ON__INT64 arr_val = 0;
+				    if (!archive.BeginRead3dmBigChunk(&arr_tcode, &arr_val) ||
+					!archive.EndRead3dmChunk()) {
+					ok = false;
+					break;
+				    }
+				}
+				if (ok) {
+				    ON_3dPoint bmin, bmax;
+				    if (archive.ReadPoint(bmin) && archive.ReadPoint(bmax) &&
+					bmin.IsValid() && bmax.IsValid() &&
+					bmin.x <= bmax.x && bmin.y <= bmax.y && bmin.z <= bmax.z) {
+					bbox.m_min = bmin;
+					bbox.m_max = bmax;
+					found = true;
+				    }
+				}
+			    }
+			}
+			if (!archive.EndRead3dmChunk()) {
+			    found = false;
+			    break;
+			}
+			if (found)
+			    break;
+		    }
+		}
+		if (!archive.EndRead3dmChunk()) {
+		    found = false;
+		    break;
+		}
+		if (found)
+		    break;
+	    }
+	}
+	if (!archive.EndRead3dmChunk()) {
+	    found = false;
+	    break;
+	}
+	if (found)
+	    break;
+    }
+
+    archive.EndRead3dmObjectTable();
+    return found && bbox.IsValid();
+}
+
+
+extern "C" int
+rt_brep_external_bbox(const struct bu_external *ep, point_t min, point_t max)
+{
+    if (!ep || !ep->ext_buf || !ep->ext_nbytes || !min || !max)
+	return -1;
+
+    ON_BoundingBox bbox;
+    try {
+	if (!brep_read_archive_bbox(ep->ext_buf, ep->ext_nbytes, bbox))
+	    return -1;
+    } catch (...) {
+	return -1;
+    }
+
+    VSET(min, bbox.m_min.x, bbox.m_min.y, bbox.m_min.z);
+    VSET(max, bbox.m_max.x, bbox.m_max.y, bbox.m_max.z);
+    return 0;
 }
 
 #define ON_opennurbs4_id { 0x17b3ecda, 0x17ba, 0x4e45,{ 0x9e, 0x67, 0xa2, 0xb8, 0xd9, 0xbe, 0x52, 0xd } }
