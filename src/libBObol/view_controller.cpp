@@ -2062,7 +2062,7 @@ BObolViewController::setLodService(BObolLodService *service)
     this->d->lodPlanningObligations.reset();
     this->d->lodAvailabilityLedger.resetResidentGrowth();
     this->d->lodAvailabilityLedger.commitInventoryDelta();
-    this->d->lodDiscretePopulationTrialPermit.revoke();
+    this->d->lodFrameBudget.revokeDiscreteTrial();
     this->d->lodStaticQualityTrial.reset();
     this->d->lodCoveragePolicy.reset();
     if (service && automaticLod)
@@ -2094,7 +2094,7 @@ BObolViewController::setLodService(BObolLodService *service)
 	service != NULL, bu_gettime(), 750000);
     this->d->lodPresentationTransaction.reset();
     this->d->lodRefinementNotBeforeMicroseconds = 0;
-    this->d->lodInterruptedPresentationReplay.retire();
+    this->d->lodPublicationScheduler.retireInterruptedReplay();
     this->d->resetExactPresentationFrame();
 
     if (this->d->lodService)
@@ -2127,7 +2127,7 @@ BObolViewController::resetDiscoveryPointProxyFloor(SbBool requestFrame)
 	this->d->lodDiscoveryPointProxyPixelThreshold);
     this->d->publishCadDiscoveryPointProxyThreshold(
 	BObolViewController::Impl::POINT_PROXY_PIXEL_THRESHOLD_MINIMUM);
-    this->d->lodPointAdmissionFrame.retire();
+    this->d->lodPublicationScheduler.retirePointAdmissionFrame();
     if (requestFrame && this->automaticLodControlEnabled() &&
 	this->d->lodPresentationPointProxyPixelThreshold + 1.0e-6f <
 	    oldEffective) {
@@ -3147,7 +3147,7 @@ BObolViewController::submitLodRequests(BObolLodService *service,
 	this->d->viewAttachment ?
 	    this->d->viewAttachment->getViewLodState() : NULL;
     if (BObolLodAdmissionPlanner::presentationPausesSubmission(
-	    this->d->lodPointAdmissionFrame.pending(),
+	    this->d->lodPublicationScheduler.pointAdmissionFramePending(),
 	    this->d->lodPointQualityPhase.presentationPending(),
 	    this->d->lodAdmissionEvidence.capacity().capacityAllocationPending(),
 	    this->d->lodAdmissionEvidence.capacity().presentationFramePending(),
@@ -3305,7 +3305,7 @@ BObolViewController::submitLodRequests(BObolLodService *service,
 	presentationReconciliationBudget == 0 &&
 	!this->d->lodPresentationPolicy.handoffPending() &&
 	!this->d->lodPresentationTransaction.barrierPending() &&
-	!this->d->lodPointAdmissionFrame.pending() &&
+	!this->d->lodPublicationScheduler.pointAdmissionFramePending() &&
 	!this->d->lodPointQualityPhase.pending() &&
 	!this->d->lodAdmissionEvidence.headroom().retryPending() &&
 	!this->d->exactPresentationFramePending();
@@ -3892,7 +3892,7 @@ BObolViewController::submitLodRequests(BObolLodService *service,
 	if (allocationSucceeded)
 	    this->d->lodAvailabilityLedger.completeProvisionalAllocation(
 		provisionalInputs);
-	this->d->lodRetainedAdmissionQualityEvidence.remember(
+	this->d->lodFrameBudget.rememberRetainedQuality(
 	    allocationSucceeded ? allocation.maximumNormalizedError :
 		std::numeric_limits<double>::infinity(),
 	    allocationSucceeded ? allocation.maximumProjectedErrorPixels :
@@ -3908,7 +3908,7 @@ BObolViewController::submitLodRequests(BObolLodService *service,
 		   "budget=%zu selected=%zu certified=%zu "
 		   "marginal_limit=%zu protected_limit=%zu reused=%d "
 		   "elapsed_us=%lld\n",
-		   this->d->lodRetainedAdmissionQualityEvidence.
+		   this->d->lodFrameBudget.
 		       maximumNormalizedError(),
 		   this->d->lodAdmissionEvidence.capacity().currentBudget(),
 		   this->d->lodRetainedAllocationCertificate.
@@ -4210,7 +4210,7 @@ BObolViewController::submitLodRequests(BObolLodService *service,
 	if (this->d->lodAdmissionCursor.singleOccurrenceBootstrap())
 	    action.setInitialProviderCostBudget(
 		this->d->lodAdmissionCursor.refinementRemaining());
-	if (this->d->lodDiscretePopulationTrialPermit.available()) {
+	if (this->d->lodFrameBudget.discreteTrialAvailable()) {
 	    size_t discreteAllowance =
 		BObolLodQualityPolicy::discreteTrialOverBudgetAllowance(
 		    sceneActiveCost,
@@ -4226,7 +4226,7 @@ BObolViewController::submitLodRequests(BObolLodService *service,
 		this->d->lodAdmissionCursor.retainedAdmissionRemaining());
 	if (applyRetainedAdmission)
 	    action.setRetainedSceneMaximumNormalizedError(
-		this->d->lodRetainedAdmissionQualityEvidence.
+		this->d->lodFrameBudget.
 		    maximumNormalizedError());
 	action.setSubmissionTaskLimit(capacity);
 	/* Planning and request construction execute on the host thread.  Give
@@ -4586,7 +4586,7 @@ BObolViewController::submitLodRequests(BObolLodService *service,
 		    sourceSubmissionTimeLimitMicroseconds),
 		this->d->forceTerminalLodRefinement ? 1 : 0);
 	if (action.getOneOverBudgetRefinementUsed())
-	    this->d->lodDiscretePopulationTrialPermit.consume();
+	    this->d->lodFrameBudget.consumeDiscreteTrial();
 	if (source->hasCompactInstanceIndex())
 	    this->d->observeLodConvergenceCandidateVisibility(source,
 		static_cast<size_t>(std::max(0, compactCount)),
@@ -4984,7 +4984,7 @@ BObolViewController::submitLodRequests(BObolLodService *service,
 	this->d->resetRetainedPassAnnotations();
 	this->d->lodSubmissionIntent.setRetainedAdmission(false);
 	this->d->lodSubmissionIntent.setPresentationRepair(false);
-	this->d->lodDiscretePopulationTrialPermit.revoke();
+	this->d->lodFrameBudget.revokeDiscreteTrial();
 	return 0;
     }
     const bool retainedImportanceCensusCompleted =
@@ -6277,7 +6277,7 @@ BObolViewController::submitLodRequests(BObolLodService *service,
     if (completedPass)
 	this->advanceStableLodReducerIfReady();
     if (completedPass && !this->d->lodSubmissionPass.active())
-	this->d->lodDiscretePopulationTrialPermit.revoke();
+	this->d->lodFrameBudget.revokeDiscreteTrial();
     if (completedPass)
 	this->d->lodSubmissionIntent.setRetainedAdmission(false);
     if (completedPass)
@@ -7159,7 +7159,7 @@ BObolViewController::applyLodResults(BObolLodService *service,
 	const bool serviceProducer = generationWork.hasResultWork();
     const bool submissionPausedByPresentation =
 	BObolLodAdmissionPlanner::presentationPausesSubmission(
-	    this->d->lodPointAdmissionFrame.pending(),
+	    this->d->lodPublicationScheduler.pointAdmissionFramePending(),
 	    this->d->lodPointQualityPhase.presentationPending(),
 	    this->d->lodAdmissionEvidence.capacity().capacityAllocationPending(),
 	    this->d->lodAdmissionEvidence.capacity().presentationFramePending(),
@@ -7424,7 +7424,7 @@ BObolViewController::advanceLodViewRevision(void)
 	this->automaticLodControlEnabled() != FALSE;
     this->d->advanceAdmissionRevision(
 	BObolLodAdmissionRevisionDomain::VIEW);
-    this->d->lodInterruptedPresentationReplay.retire();
+    this->d->lodPublicationScheduler.retireInterruptedReplay();
     BObolViewLodState *presentationState =
 	this->d->viewAttachment->getViewLodState();
     if (automaticLod && presentationState &&
@@ -7486,7 +7486,7 @@ BObolViewController::advanceLodPolicyRevision(
 	this->d->viewAttachment->getViewLodState();
     if (presentationState)
 	presentationState->clearCadOccurrenceTerminalFailures();
-    this->d->lodInterruptedPresentationReplay.retire();
+    this->d->lodPublicationScheduler.retireInterruptedReplay();
     if (presentationState && presentationState->hasCadPresentationAssemblies())
 	this->d->requireExactPresentationFrame();
     else
@@ -7598,7 +7598,7 @@ BObolViewController::beginLodInteraction(void)
     this->d->lodViewDemandPolicy.beginGesture(newInteractionEpoch);
     if (newInteractionEpoch)
 	this->d->lodViewDemandPolicy.seedQualityFloor(initialQualityFloor);
-    this->d->lodDiscretePopulationTrialPermit.revoke();
+    this->d->lodFrameBudget.revokeDiscreteTrial();
     this->d->lodPresentationPolicy.cancelHandoff();
     this->d->applyAdmissionEvidenceAction(
         BObolLodAdmissionPlanner::EvidenceAction::INVALIDATE_CAPACITY_MEASUREMENT);
@@ -7714,7 +7714,7 @@ BObolViewController::endLodInteraction(void)
 
     (void)this->d->lodInteractionSession.endGesture(bu_gettime());
     this->d->lodViewDemandPolicy.endGesture();
-    this->d->lodDiscretePopulationTrialPermit.revoke();
+    this->d->lodFrameBudget.revokeDiscreteTrial();
     {
 	std::lock_guard<std::mutex> lock(this->d->presentationTimingMutex);
 	this->d->lastInteractivePresentationTimestampNanoseconds = 0;
@@ -8675,7 +8675,7 @@ BObolViewController::getLodConvergenceStatus(
     pointProducerInputs.submissionPending =
 	this->d->lodSubmissionPass.active() != FALSE;
     pointProducerInputs.discoveryCalibrationPending =
-	this->d->lodPointAdmissionFrame.pending();
+	this->d->lodPublicationScheduler.pointAdmissionFramePending();
     pointProducerInputs.stableCalibrationPending =
 	this->d->lodPointQualityPhase.presentationPending();
     pointProducerInputs.capacityAllocationPending =
@@ -8727,11 +8727,11 @@ BObolViewController::getLodConvergenceStatus(
     status.stablePresentationHandoffPending =
 	this->d->lodPresentationPolicy.handoffPending() ? TRUE : FALSE;
     status.pointProxyCalibrationPending =
-	(this->d->lodPointAdmissionFrame.pending() ||
+	(this->d->lodPublicationScheduler.pointAdmissionFramePending() ||
 	 this->d->lodPointQualityPhase.pending() ||
 	 this->d->lodStructuralRepair.pointRelaxationPending()) ? TRUE : FALSE;
     status.pointProxyAdmissionFramePending =
-	this->d->lodPointAdmissionFrame.pending() ? TRUE : FALSE;
+	this->d->lodPublicationScheduler.pointAdmissionFramePending() ? TRUE : FALSE;
     status.stablePointProxyCalibrationPending =
 	this->d->lodPointQualityPhase.presentationPending() ? TRUE : FALSE;
     status.pointProxyTriangleRecoveryPending =
@@ -9238,7 +9238,7 @@ BObolViewController::syncLodViewSignature(SbBool advanceOnChange,
 	    this->d->lodViewDemandPolicy.observeCameraChange(
 		scaleChanged != FALSE,
 		priorCadSampleNanoseconds);
-	this->d->lodDiscretePopulationTrialPermit.revoke();
+	this->d->lodFrameBudget.revokeDiscreteTrial();
 	const SbBool retainPriorQualityCeiling =
 	    demandChange.retainPriorQualityCeiling ? TRUE : FALSE;
 	this->advanceLodViewRevision();

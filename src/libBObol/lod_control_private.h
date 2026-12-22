@@ -163,79 +163,71 @@ private:
  * exact view and source-quality domain which produced it.  Keep the key and
  * value inseparable so a partial controller update cannot authorize a stale
  * progressive cut. */
-class BObolLodDeadlineSafePresentation {
+/* Consolidated frame-budget evidence owner combining deadline-safe ceiling
+ * tracking, retained quality error bounds, and discrete population trial
+ * authorization into one cohesive state object. */
+class BObolLodFrameBudgetController {
 public:
     void reset(void)
     {
-	this->progressiveCeiling = -1;
-	this->viewRevision = 0;
-	this->qualityDomainRevision = 0;
+	this->resetDeadlineSafeCeiling();
+	this->resetRetainedQuality();
+	this->revokeDiscreteTrial();
     }
 
-    void remember(int candidateCeiling, uint64_t candidateViewRevision,
+    void resetDeadlineSafeCeiling(void)
+    {
+	this->progressiveCeiling = -1;
+	this->deadlineViewRevision = 0;
+	this->deadlineQualityDomainRevision = 0;
+    }
+
+    void rememberDeadlineSafeCeiling(int candidateCeiling,
+	uint64_t candidateViewRevision,
 	uint64_t candidateQualityDomainRevision)
     {
 	if (candidateCeiling < 0)
 	    return;
-	if (this->validFor(candidateViewRevision,
+	if (this->deadlineValidFor(candidateViewRevision,
 		candidateQualityDomainRevision)) {
 	    if (candidateCeiling > this->progressiveCeiling)
 		this->progressiveCeiling = candidateCeiling;
 	    return;
 	}
 	this->progressiveCeiling = candidateCeiling;
-	this->viewRevision = candidateViewRevision;
-	this->qualityDomainRevision = candidateQualityDomainRevision;
+	this->deadlineViewRevision = candidateViewRevision;
+	this->deadlineQualityDomainRevision = candidateQualityDomainRevision;
     }
 
-    int ceilingFor(uint64_t candidateViewRevision,
+    int deadlineSafeCeilingFor(uint64_t candidateViewRevision,
 	uint64_t candidateQualityDomainRevision) const
     {
-	return this->validFor(candidateViewRevision,
+	return this->deadlineValidFor(candidateViewRevision,
 		candidateQualityDomainRevision) ? this->progressiveCeiling : -1;
     }
 
-private:
-    bool validFor(uint64_t candidateViewRevision,
-	uint64_t candidateQualityDomainRevision) const
-    {
-	return this->progressiveCeiling >= 0 &&
-	    this->viewRevision == candidateViewRevision &&
-	    this->qualityDomainRevision == candidateQualityDomainRevision;
-    }
-
-    int progressiveCeiling = -1;
-    uint64_t viewRevision = 0;
-    uint64_t qualityDomainRevision = 0;
-};
-
-/* The retained allocator's error bounds are meaningful only with the view,
- * policy, and point-proxy threshold which produced them.  The normalized
- * error also drives the next retained update, while the projected error is
- * exported to exact-view history only when the complete key still matches. */
-class BObolLodRetainedQualityEvidence {
-public:
-    void reset(void)
+    void resetRetainedQuality(void)
     {
 	this->maximumNormalizedErrorValue =
 	    std::numeric_limits<double>::infinity();
 	this->maximumProjectedErrorPixelsValue =
 	    std::numeric_limits<double>::infinity();
-	this->viewRevision = 0;
-	this->policyRevision = 0;
-	this->pointProxyPixelThreshold =
+	this->qualityViewRevision = 0;
+	this->qualityPolicyRevision = 0;
+	this->qualityPointProxyPixelThreshold =
 	    std::numeric_limits<float>::quiet_NaN();
     }
 
-    void remember(double maximumNormalizedError,
+    void rememberRetainedQuality(double maximumNormalizedError,
 	double maximumProjectedErrorPixels, uint64_t currentViewRevision,
 	uint64_t currentPolicyRevision, float currentPointProxyPixelThreshold)
     {
 	this->maximumNormalizedErrorValue = maximumNormalizedError;
 	this->maximumProjectedErrorPixelsValue = maximumProjectedErrorPixels;
-	this->viewRevision = currentViewRevision;
-	this->policyRevision = currentPolicyRevision;
-	this->pointProxyPixelThreshold = currentPointProxyPixelThreshold;
+	this->qualityViewRevision = currentViewRevision;
+	this->qualityPolicyRevision = currentPolicyRevision;
+	this->qualityPointProxyPixelThreshold =
+	    currentPointProxyPixelThreshold;
     }
 
     double maximumNormalizedError(void) const
@@ -247,27 +239,53 @@ public:
 	uint64_t currentPolicyRevision,
 	float currentPointProxyPixelThreshold) const
     {
-	if (this->viewRevision != currentViewRevision ||
-	    this->policyRevision != currentPolicyRevision ||
-	    !std::isfinite(this->pointProxyPixelThreshold) ||
+	if (this->qualityViewRevision != currentViewRevision ||
+	    this->qualityPolicyRevision != currentPolicyRevision ||
+	    !std::isfinite(this->qualityPointProxyPixelThreshold) ||
 	    !std::isfinite(currentPointProxyPixelThreshold) ||
-	    std::fabs(this->pointProxyPixelThreshold -
-		currentPointProxyPixelThreshold) > POINT_PROXY_THRESHOLD_EPSILON)
+	    std::fabs(this->qualityPointProxyPixelThreshold -
+		currentPointProxyPixelThreshold) >
+		POINT_PROXY_THRESHOLD_EPSILON)
 	    return std::numeric_limits<double>::infinity();
 	return this->maximumProjectedErrorPixelsValue;
+    }
+
+    void grantDiscreteTrial(void) { this->discreteTrialAvailableValue = true; }
+    void revokeDiscreteTrial(void) { this->discreteTrialAvailableValue = false; }
+    void consumeDiscreteTrial(void) { this->revokeDiscreteTrial(); }
+    void setDiscreteTrialAvailable(bool available)
+    {
+	this->discreteTrialAvailableValue = available;
+    }
+    bool discreteTrialAvailable(void) const
+    {
+	return this->discreteTrialAvailableValue;
     }
 
 private:
     static constexpr float POINT_PROXY_THRESHOLD_EPSILON = 1.0e-6f;
 
+    bool deadlineValidFor(uint64_t candidateViewRevision,
+	uint64_t candidateQualityDomainRevision) const
+    {
+	return this->progressiveCeiling >= 0 &&
+	    this->deadlineViewRevision == candidateViewRevision &&
+	    this->deadlineQualityDomainRevision ==
+		candidateQualityDomainRevision;
+    }
+
+    int progressiveCeiling = -1;
+    uint64_t deadlineViewRevision = 0;
+    uint64_t deadlineQualityDomainRevision = 0;
     double maximumNormalizedErrorValue =
 	std::numeric_limits<double>::infinity();
     double maximumProjectedErrorPixelsValue =
 	std::numeric_limits<double>::infinity();
-    uint64_t viewRevision = 0;
-    uint64_t policyRevision = 0;
-    float pointProxyPixelThreshold =
+    uint64_t qualityViewRevision = 0;
+    uint64_t qualityPolicyRevision = 0;
+    float qualityPointProxyPixelThreshold =
 	std::numeric_limits<float>::quiet_NaN();
+    bool discreteTrialAvailableValue = false;
 };
 
 /* Renderer timing, point threshold, and retained-upload observations form one
@@ -631,140 +649,143 @@ private:
     size_t missingMeshBudgetBlockedCountValue = 0;
 };
 
-/* Exclusive owner-thread gate for one interrupted retained traversal.  The
- * replay is either absent or waiting for its exact successor frame; source
- * publication cannot infer or clear this state indirectly. */
-class BObolLodInterruptedPresentationReplay {
+/* Consolidated frame-barrier and replay scheduler owning exact-frame proof
+ * obligations, interrupted presentation replay, and point-admission frame
+ * barriers in one state object. */
+class BObolLodPublicationScheduler {
 public:
-    enum class State : uint8_t {
-	IDLE = 0,
-	AWAITING_FRAME
-    };
-
-    void arm(void) { this->stateValue = State::AWAITING_FRAME; }
-    void retire(void) { this->stateValue = State::IDLE; }
-    void reset(void) { this->retire(); }
-    bool pending(void) const
-    {
-	return this->stateValue == State::AWAITING_FRAME;
-    }
-    State state(void) const { return this->stateValue; }
-
-private:
-    State stateValue = State::IDLE;
-};
-
-/* Level-triggered proof obligation for the current CAD presentation and its
- * renderer controls.  Unlike BObolLodInterruptedPresentationReplay this latch
- * does not freeze scene publication: a producer may supersede the incomplete
- * target, but some exact successor frame must still commit before the view can
- * become terminal. */
-class BObolLodExactPresentationFrame {
-public:
-    enum class State : uint8_t {
+    enum class ExactFrameState : uint8_t {
 	CURRENT = 0,
 	REQUEST_REQUIRED,
 	AWAITING_FRAME
     };
 
-    /* A semantic mutation supersedes every frame which began at or before
-     * the mutation boundary.  The timestamp is captured from the same steady
-     * clock as presentation timing, so an older in-flight frame cannot retire
-     * a newer style or geometry obligation merely because it completed last. */
-    void require(uint64_t mutationBoundaryNanoseconds)
+    void requireExactFrame(uint64_t mutationBoundaryNanoseconds)
     {
-	this->stateValue = State::REQUEST_REQUIRED;
-	this->mutationNanoseconds = std::max(
-	    this->mutationNanoseconds, mutationBoundaryNanoseconds);
+	this->exactStateValue = ExactFrameState::REQUEST_REQUIRED;
+	this->exactMutationNanoseconds = std::max(
+	    this->exactMutationNanoseconds, mutationBoundaryNanoseconds);
     }
-    void noteFrameRequested(void)
+
+    void noteExactFrameRequested(void)
     {
-	if (this->stateValue == State::REQUEST_REQUIRED)
-	    this->stateValue = State::AWAITING_FRAME;
+	if (this->exactStateValue == ExactFrameState::REQUEST_REQUIRED)
+	    this->exactStateValue = ExactFrameState::AWAITING_FRAME;
     }
-    void noteRequestRetired(void)
+
+    void noteExactFrameRequestRetired(void)
     {
-	if (this->stateValue == State::AWAITING_FRAME)
-	    this->stateValue = State::REQUEST_REQUIRED;
+	if (this->exactStateValue == ExactFrameState::AWAITING_FRAME)
+	    this->exactStateValue = ExactFrameState::REQUEST_REQUIRED;
     }
-    bool confirm(uint64_t frameStartedNanoseconds)
+
+    bool confirmExactFrame(uint64_t frameStartedNanoseconds)
     {
-	if (this->stateValue != State::CURRENT &&
-	    frameStartedNanoseconds <= this->mutationNanoseconds)
+	if (this->exactStateValue != ExactFrameState::CURRENT &&
+	    frameStartedNanoseconds <= this->exactMutationNanoseconds)
 	    return false;
-	this->stateValue = State::CURRENT;
-	this->mutationNanoseconds = 0;
+	this->exactStateValue = ExactFrameState::CURRENT;
+	this->exactMutationNanoseconds = 0;
 	return true;
     }
+
+    void resetExactFrame(void)
+    {
+	this->exactStateValue = ExactFrameState::CURRENT;
+	this->exactMutationNanoseconds = 0;
+    }
+
+    bool exactFramePending(void) const
+    {
+	return this->exactStateValue != ExactFrameState::CURRENT;
+    }
+
+    bool exactFrameRequestPending(void) const
+    {
+	return this->exactStateValue == ExactFrameState::REQUEST_REQUIRED;
+    }
+
+    bool exactFrameAwaiting(void) const
+    {
+	return this->exactStateValue == ExactFrameState::AWAITING_FRAME;
+    }
+
+    ExactFrameState exactFrameState(void) const
+    {
+	return this->exactStateValue;
+    }
+
+    void armInterruptedReplay(void)
+    {
+	this->interruptedReplayPendingValue = true;
+    }
+
+    void retireInterruptedReplay(void)
+    {
+	this->interruptedReplayPendingValue = false;
+    }
+
+    bool interruptedReplayPending(void) const
+    {
+	return this->interruptedReplayPendingValue;
+    }
+
+    void requestPointAdmissionFrame(void)
+    {
+	this->pointAdmissionFramePendingValue = true;
+    }
+
+    void setPointAdmissionFramePending(bool pending)
+    {
+	this->pointAdmissionFramePendingValue = pending;
+    }
+
+    void retirePointAdmissionFrame(void)
+    {
+	this->pointAdmissionFramePendingValue = false;
+    }
+
+    bool pointAdmissionFramePending(void) const
+    {
+	return this->pointAdmissionFramePendingValue;
+    }
+
+    bool anyBarrierPending(void) const
+    {
+	return this->exactFramePending() ||
+	    this->interruptedReplayPendingValue ||
+	    this->pointAdmissionFramePendingValue;
+    }
+
     void reset(void)
     {
-	this->stateValue = State::CURRENT;
-	this->mutationNanoseconds = 0;
+	this->resetExactFrame();
+	this->retireInterruptedReplay();
+	this->retirePointAdmissionFrame();
     }
-    bool pending(void) const
-    {
-	return this->stateValue != State::CURRENT;
-    }
-    bool requestPending(void) const
-    {
-	return this->stateValue == State::REQUEST_REQUIRED;
-    }
-    bool framePending(void) const
-    {
-	return this->stateValue == State::AWAITING_FRAME;
-    }
-    static bool recoveryRequired(bool automatic, bool hasPresentation,
+
+    static bool exactRecoveryRequired(bool automatic, bool hasPresentation,
 	bool exactPresentationCurrent, bool foregroundWorkPending)
     {
 	return automatic && hasPresentation && !exactPresentationCurrent &&
 	    !foregroundWorkPending;
     }
+
     static bool payloadRepairRequired(bool automatic, bool hasPresentation,
 	bool exactPresentationCurrent, bool primitivePresentationCurrent,
 	size_t visibleTargetCount, size_t activePayloadCount,
 	bool foregroundWorkPending)
     {
-	/* An exact traversal says that the renderer visited the complete scene;
-	 * it does not say that a retained spatial payload supplied any drawable
-	 * pages.  A populated visible view with active payloads but no primitive
-	 * presentation needs a source submission pass, not another replay of the
-	 * same empty renderer state. */
 	return automatic && hasPresentation && exactPresentationCurrent &&
 	    !primitivePresentationCurrent && visibleTargetCount > 0 &&
 	    activePayloadCount > 0 && !foregroundWorkPending;
     }
-    State state(void) const { return this->stateValue; }
 
 private:
-    State stateValue = State::CURRENT;
-    uint64_t mutationNanoseconds = 0;
-};
-
-/* One classifier-changing point threshold must be presented before source
- * admission may consume it.  This is a frame obligation, not a free boolean
- * or a stable point-quality calibration phase. */
-class BObolLodPointAdmissionFrame {
-public:
-    enum class State : uint8_t {
-	IDLE = 0,
-	AWAITING_FRAME
-    };
-
-    void request(void) { this->stateValue = State::AWAITING_FRAME; }
-    void setPending(bool pending)
-    {
-	this->stateValue = pending ? State::AWAITING_FRAME : State::IDLE;
-    }
-    void retire(void) { this->stateValue = State::IDLE; }
-    void reset(void) { this->retire(); }
-    bool pending(void) const
-    {
-	return this->stateValue == State::AWAITING_FRAME;
-    }
-    State state(void) const { return this->stateValue; }
-
-private:
-    State stateValue = State::IDLE;
+    ExactFrameState exactStateValue = ExactFrameState::CURRENT;
+    uint64_t exactMutationNanoseconds = 0;
+    bool interruptedReplayPendingValue = false;
+    bool pointAdmissionFramePendingValue = false;
 };
 
 /* One exact non-terminal structural-box frontier and the per-occurrence cost
@@ -1081,34 +1102,6 @@ public:
 
 private:
     uint8_t workValue = 0;
-};
-
-/* Scene-wide permission to try one otherwise-unaffordable discrete
- * population.  Granting and consuming the permit are explicit so multiple
- * time-sliced source actions cannot each infer their own allowance. */
-class BObolLodDiscreteTrialPermit {
-public:
-    enum class State : uint8_t {
-	UNAVAILABLE = 0,
-	AVAILABLE
-    };
-
-    void grant(void) { this->stateValue = State::AVAILABLE; }
-    void revoke(void) { this->stateValue = State::UNAVAILABLE; }
-    void consume(void) { this->revoke(); }
-    void reset(void) { this->revoke(); }
-    void setAvailable(bool available)
-    {
-	this->stateValue = available ? State::AVAILABLE : State::UNAVAILABLE;
-    }
-    bool available(void) const
-    {
-	return this->stateValue == State::AVAILABLE;
-    }
-    State state(void) const { return this->stateValue; }
-
-private:
-    State stateValue = State::UNAVAILABLE;
 };
 
 /*

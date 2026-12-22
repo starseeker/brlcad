@@ -991,61 +991,62 @@ struct BObolLodCoordinator {
 
     void resetDeadlineSafePresentation(void)
     {
-	lodDeadlineSafePresentation.reset();
+	lodFrameBudget.resetDeadlineSafeCeiling();
     }
 
     void resetRetainedAdmissionQualityProof(void)
     {
-	lodRetainedAdmissionQualityEvidence.reset();
+	lodFrameBudget.resetRetainedQuality();
 	lodRetainedAllocationCertificate = BObolRetainedAllocationResult();
     }
 
     void requireExactPresentationFrameAfter(uint64_t mutationNanoseconds)
     {
 	std::lock_guard<std::mutex> lock(lodExactPresentationFrameMutex);
-	lodExactPresentationFrame.require(mutationNanoseconds);
+	lodPublicationScheduler.requireExactFrame(mutationNanoseconds);
     }
 
     void noteExactPresentationFrameRequested(void)
     {
 	std::lock_guard<std::mutex> lock(lodExactPresentationFrameMutex);
-	lodExactPresentationFrame.noteFrameRequested();
+	lodPublicationScheduler.noteExactFrameRequested();
     }
 
     void noteExactPresentationRequestRetired(void)
     {
 	std::lock_guard<std::mutex> lock(lodExactPresentationFrameMutex);
-	lodExactPresentationFrame.noteRequestRetired();
+	lodPublicationScheduler.noteExactFrameRequestRetired();
     }
 
     bool confirmExactPresentationFrame(uint64_t frameStartedNanoseconds)
     {
 	std::lock_guard<std::mutex> lock(lodExactPresentationFrameMutex);
-	return lodExactPresentationFrame.confirm(frameStartedNanoseconds);
+	return lodPublicationScheduler.confirmExactFrame(
+	    frameStartedNanoseconds);
     }
 
     void resetExactPresentationFrame(void)
     {
 	std::lock_guard<std::mutex> lock(lodExactPresentationFrameMutex);
-	lodExactPresentationFrame.reset();
+	lodPublicationScheduler.resetExactFrame();
     }
 
     bool exactPresentationFramePending(void) const
     {
 	std::lock_guard<std::mutex> lock(lodExactPresentationFrameMutex);
-	return lodExactPresentationFrame.pending();
+	return lodPublicationScheduler.exactFramePending();
     }
 
     bool exactPresentationFrameRequestPending(void) const
     {
 	std::lock_guard<std::mutex> lock(lodExactPresentationFrameMutex);
-	return lodExactPresentationFrame.requestPending();
+	return lodPublicationScheduler.exactFrameRequestPending();
     }
 
     bool exactPresentationFrameAwaiting(void) const
     {
 	std::lock_guard<std::mutex> lock(lodExactPresentationFrameMutex);
-	return lodExactPresentationFrame.framePending();
+	return lodPublicationScheduler.exactFrameAwaiting();
     }
 
     void resetLodViewQualityHistory(void)
@@ -1179,7 +1180,7 @@ struct BObolLodCoordinator {
 	    lodPointQualityPhase.requestCalibration();
 	lodStaticQualityTrial.restoreRendererCeiling(
 	    lodInteractiveProgressiveCeiling >= 0);
-	lodDiscretePopulationTrialPermit.revoke();
+	lodFrameBudget.revokeDiscreteTrial();
 	lodInteractionSession.resetCeilingFeedback();
 	lodPresentationTransaction.reset();
 	resetExactPresentationFrame();
@@ -1204,7 +1205,7 @@ struct BObolLodCoordinator {
 	    exactPresentationFramePending() ||
 	    lodAdmissionEvidence.capacity().presentationFramePending() ||
 	    lodPresentationPolicy.handoffPresentationPending() ||
-	    lodPointAdmissionFrame.pending() ||
+	    lodPublicationScheduler.pointAdmissionFramePending() ||
 	    lodPointQualityPhase.presentationPending() ||
 	    lodAdmissionEvidence.headroom().retryPending();
     }
@@ -1275,12 +1276,14 @@ struct BObolLodCoordinator {
 	    lodPointQualityPhase.triangleRecoveryPending();
 	inputs.structuralFrontier = lodStructuralRepair.active() ||
 	    lodStructuralRepair.pointRelaxationPending();
-	inputs.presentationReplay = lodInterruptedPresentationReplay.pending();
+	inputs.presentationReplay =
+	    lodPublicationScheduler.interruptedReplayPending();
 	inputs.exactPresentation = exactPresentationFramePending();
 	inputs.presentationBarrier = lodPresentationTransaction.barrierPending();
 	inputs.capacityCalibration =
 	    lodAdmissionEvidence.capacity().presentationFramePending();
-	inputs.pointAdmissionFrame = lodPointAdmissionFrame.pending();
+	inputs.pointAdmissionFrame =
+	    lodPublicationScheduler.pointAdmissionFramePending();
 	inputs.pointCalibration = lodPointQualityPhase.presentationPending();
 	inputs.headroomProbe = lodAdmissionEvidence.headroom().retryPending();
 	inputs.handoff = lodPresentationPolicy.handoffPending();
@@ -1298,11 +1301,11 @@ struct BObolLodCoordinator {
 	    (lodPresentationTransaction.publicationAwaitingFrameRequest() &&
 	     !renderPending) ||
 	    (!renderPending &&
-	     (lodInterruptedPresentationReplay.pending() ||
+	     (lodPublicationScheduler.interruptedReplayPending() ||
 	      lodPresentationTransaction.barrierPending() ||
 	      lodAdmissionEvidence.capacity().presentationFramePending() ||
 	      lodPresentationPolicy.handoffPresentationPending() ||
-	      lodPointAdmissionFrame.pending() ||
+	      lodPublicationScheduler.pointAdmissionFramePending() ||
 	      lodPointQualityPhase.presentationPending() ||
 	      lodAdmissionEvidence.headroom().retryPending()));
     }
@@ -1329,7 +1332,7 @@ struct BObolLodCoordinator {
 	    BObolLodControlRefinement::evaluate(pumpInputs);
 	const bool submissionPausedByPresentation =
 	    BObolLodAdmissionPlanner::presentationPausesSubmission(
-		lodPointAdmissionFrame.pending(),
+		lodPublicationScheduler.pointAdmissionFramePending(),
 		lodPointQualityPhase.presentationPending(),
 		lodAdmissionEvidence.capacity().capacityAllocationPending(),
 		lodAdmissionEvidence.capacity().presentationFramePending(),
@@ -1378,7 +1381,7 @@ struct BObolLodCoordinator {
 	     lodPresentationTransaction.publicationPending() ||
 	     lodAdmissionEvidence.capacity().capacityTransactionPending() ||
 	     lodPresentationPolicy.handoffPending() ||
-	     lodPointAdmissionFrame.pending() ||
+	     lodPublicationScheduler.pointAdmissionFramePending() ||
 	     lodPointQualityPhase.pending() ||
 	     lodAdmissionEvidence.headroom().retryPending());
 	const bool compactionPumpPending =
@@ -1430,10 +1433,10 @@ struct BObolLodCoordinator {
 	lodLastSubmittedPolicyRevision.reset();
 	lodSourceEvidence.reset();
 	lodViewDemandPolicy.reset();
-	lodDiscretePopulationTrialPermit.revoke();
+	lodFrameBudget.revokeDiscreteTrial();
 	lodPresentationPolicy.reset();
 	lodPresentationTransaction.reset();
-	lodInterruptedPresentationReplay.retire();
+	lodPublicationScheduler.retireInterruptedReplay();
 	lodPointQualityPhase.reset();
 	lodStructuralRepair.reset();
 	resetRetainedPassAnnotations();
@@ -1447,7 +1450,7 @@ struct BObolLodCoordinator {
 	    lodInteractionSession.reset();
 	    lodInteractionStartCertificate.reset();
 	    lodRetainedViewContinuity.reset();
-	    lodPointAdmissionFrame.retire();
+	    lodPublicationScheduler.retirePointAdmissionFrame();
 	    lodStaticQualityTrial.reset();
 	    lodCompactionPolicy.retire();
 	    lodCoveragePolicy.setRequired(false);
@@ -1522,7 +1525,7 @@ struct BObolLodCoordinator {
 	    !lodPlanningObligations.importanceCensusPending() &&
 	    !lodPlanningObligations.residentAdmissionRetryPending() &&
 	    !lodPlanningObligations.exactVisibilityReallocationPending() &&
-	    !lodDiscretePopulationTrialPermit.available();
+	    !lodFrameBudget.discreteTrialAvailable();
 	const bool viewDemandRetired =
 	    !lodViewDemandPolicy.demandRefreshActive() &&
 	    !lodViewDemandPolicy.viewScaleChanging() &&
@@ -1543,9 +1546,9 @@ struct BObolLodCoordinator {
 	    !lodPresentationPolicy.handoffPending() &&
 	    !lodPresentationTransaction.barrierPending() &&
 	    !lodPresentationTransaction.publicationPending() &&
-	    !lodInterruptedPresentationReplay.pending() &&
+	    !lodPublicationScheduler.interruptedReplayPending() &&
 	    !exactPresentationFramePending() &&
-	    !lodPointAdmissionFrame.pending();
+	    !lodPublicationScheduler.pointAdmissionFramePending();
 	const bool pointQualityRetired = !lodPointQualityPhase.pending();
 	const bool staticQualityRetired = !lodStaticQualityTrial.blocksNewTrial();
 	const bool structuralRepairRetired =
@@ -1643,18 +1646,12 @@ struct BObolLodCoordinator {
     uint64_t interruptedPresentationFrameCount = 0;
     uint64_t consecutiveInterruptedPresentationFrames = 0;
     uint64_t lastInterruptedPresentationTimeNanoseconds = 0;
-    /* An interrupted CAD traversal owns an exact successor presentation.
-     * Keep owner-thread scene publication frozen until that replay completes;
-     * otherwise provider/result pumps can invalidate resumable command-plan
-     * work between deadline slices.  Workers remain free to fill their
-     * bounded queues while the presentation transaction is closed. */
-    BObolLodInterruptedPresentationReplay lodInterruptedPresentationReplay;
-    /* RT completion may request a host frame from its worker while the owner
-     * thread confirms the preceding traversal. Keep this compact latch behind
-     * one coordinator boundary rather than extending worker ownership into
-     * the rest of the progressive-display state. */
+    /* Consolidated frame-barrier and replay scheduler (exact-frame proof,
+     * interrupted presentation replay, and point-admission frame gate).
+     * Exact-frame transitions are guarded by lodExactPresentationFrameMutex so
+     * worker-thread RT completion can request frames safely. */
     mutable std::mutex lodExactPresentationFrameMutex;
-    BObolLodExactPresentationFrame lodExactPresentationFrame;
+    BObolLodPublicationScheduler lodPublicationScheduler;
     uint64_t renderCompletionSerial = 0;
     mutable std::mutex presentationTimingMutex;
     uint64_t presentedFrameSerial = 0;
@@ -1685,7 +1682,7 @@ struct BObolLodCoordinator {
     std::shared_ptr<BObolRetainedAllocationTransaction>
 	lodRetainedAllocationTransaction;
     BObolLodSubmissionIntent lodSubmissionIntent;
-    BObolLodRetainedQualityEvidence lodRetainedAdmissionQualityEvidence;
+    BObolLodFrameBudgetController lodFrameBudget;
     BObolRetainedAllocationResult lodRetainedAllocationCertificate;
     BObolLodSubmissionVisibleCount lodSubmissionVisibleCount;
     /* Large compact scenes are consumed in bounded GUI-thread windows.  A
@@ -1878,7 +1875,8 @@ struct BObolLodCoordinator {
     {
 	return BObolLodAdmissionPlanner::deadlinePointAggregationApplicable(
 	    retainedPointProxyAggregationApplicable(),
-	    lodPointAdmissionFrame.pending(), lodSourceLogicalOccurrenceCount);
+	    lodPublicationScheduler.pointAdmissionFramePending(),
+	    lodSourceLogicalOccurrenceCount);
     }
     bool pointProxyAggregationApplicableForCameraTransition(void) const
     {
@@ -1955,11 +1953,6 @@ struct BObolLodCoordinator {
     BObolLodViewEpoch lodViewRevision {1};
     BObolLodPolicyEpoch lodPolicyRevision {1};
     BObolLodViewDemandPolicy lodViewDemandPolicy;
-    /* One scale-quality or exact stable-headroom probe may measure one
-     * otherwise-unaffordable populated PoP transition across the entire
-     * scene.  Individual submit actions are time-sliced and source-local, so
-     * uniqueness must live here. */
-    BObolLodDiscreteTrialPermit lodDiscretePopulationTrialPermit;
     BObolLodInteractionSession lodInteractionSession;
     /* Renderer-only presentation continuity and motion-to-stable handoff.
      * The policy owns its snapshot/latch proof; this coordinator only applies
@@ -2069,14 +2062,6 @@ struct BObolLodCoordinator {
      * retained data or endpoint capacity.  If a later quiet probe misses,
      * return directly to this proven cut instead of replaying every
      * intervening PoP ordinal. */
-    BObolLodDeadlineSafePresentation lodDeadlineSafePresentation;
-    /*
-     * Current renderer-side small-occurrence aggregation cut.  Interaction
-     * raises it immediately when measured frames miss their target.  A quiet
-     * performance-limited view may also raise it when every retained mesh is
-     * already at its minimum prefix and that irreducible population still
-     * exceeds the calibrated scene budget.
-     */
     float lodPresentationPointProxyPixelThreshold = 1.0f;
     /* Streaming discovery may temporarily aggregate tiny structural leaf
      * proxies more aggressively than the measured stable-view policy.  It is
@@ -2084,12 +2069,6 @@ struct BObolLodCoordinator {
      * keeping a separate value prevents discovery pacing from contaminating
      * the terminal point-calibration bracket. */
     float lodDiscoveryPointProxyPixelThreshold = 1.0f;
-    /* A discovery-release or structural-distribution threshold mutation must
-     * be presented exactly before mesh admission may consume its classifier.
-     * This is intentionally distinct from stable point calibration, which
-     * measures an already realized CAD population and never blocks source
-     * work. */
-    BObolLodPointAdmissionFrame lodPointAdmissionFrame;
     /*
      * A changed quiet aggregation threshold needs one measured presentation
      * before convergence is authoritative.  Keep this distinct from PoP

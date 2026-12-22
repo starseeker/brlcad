@@ -531,7 +531,7 @@ BObolViewController::getCurrentPresentationFrameDeadline(void) const
 	    this->d->lodPresentationPointProxyPixelThreshold);
     const bool pointAggregationTransitionPending =
 	pointAggregationCanReducePresentation &&
-	(this->d->lodPointAdmissionFrame.pending() ||
+	(this->d->lodPublicationScheduler.pointAdmissionFramePending() ||
 	 this->d->lodPointQualityPhase.pending() ||
 	 this->d->lodDiscoveryPointProxyPixelThreshold > 1.0f);
     const bool quietIrreduciblePresentation =
@@ -567,7 +567,7 @@ BObolViewController::getCurrentPresentationFrameDeadline(void) const
 	      this->d->lodPresentationPointProxyPixelThreshold)));
     const bool completingPointCensus =
 	!this->d->lodInteractionSession.active() &&
-	(this->d->lodPointAdmissionFrame.pending() ||
+	(this->d->lodPublicationScheduler.pointAdmissionFramePending() ||
 	 this->d->lodPointQualityPhase.adaptiveCalibrationPending());
     if (!this->d->lodInteractionSession.active()) {
 	const uint64_t staticQualityDeadline =
@@ -794,7 +794,7 @@ BObolViewController::notePresentationRenderInterrupted(
 	    interruptedCorrectedCeiling = predictedCeiling >= 0 ?
 		predictedCeiling : 0;
 	    const int safeProgressiveCeiling =
-		this->d->lodDeadlineSafePresentation.ceilingFor(
+		this->d->lodFrameBudget.deadlineSafeCeilingFor(
 		    this->d->lodViewRevision.value(),
 		    this->d->lodViewQualityDomainRevision);
 	    if (!interactive && safeProgressiveCeiling >= 0)
@@ -863,7 +863,7 @@ BObolViewController::notePresentationRenderInterrupted(
 	deadlineGenerationWork.hasResultWork();
     const bool deadlineSubmissionPaused =
 	BObolLodAdmissionPlanner::presentationPausesSubmission(
-	    this->d->lodPointAdmissionFrame.pending(),
+	    this->d->lodPublicationScheduler.pointAdmissionFramePending(),
 	    this->d->lodPointQualityPhase.presentationPending(),
 	    this->d->lodAdmissionEvidence.capacity().capacityAllocationPending(),
 	    this->d->lodAdmissionEvidence.capacity().presentationFramePending(),
@@ -890,7 +890,7 @@ BObolViewController::notePresentationRenderInterrupted(
      * active, stopping the progressive owner thread to replay an obsolete
      * draw serializes all realization behind the renderer. */
     if (cadDrawAttempted && !deadlinePopulationWorkPending)
-	this->d->lodInterruptedPresentationReplay.arm();
+	this->d->lodPublicationScheduler.armInterruptedReplay();
     /* An interrupted frame while discovery, source submission, or result
      * publication is still active does not measure a stable presentation.
      * In particular, a large hidden-line source can spend its deadline
@@ -995,7 +995,7 @@ BObolViewController::notePresentationRenderInterrupted(
 	 * search population, and can alternate the same two candidates forever.
 	 * The last complete framebuffer remains visible while the selected
 	 * occurrence allocation is planned. */
-	this->d->lodInterruptedPresentationReplay.retire();
+	this->d->lodPublicationScheduler.retireInterruptedReplay();
 	this->d->lodPresentationTransaction.reset();
 	this->d->lodPresentationPolicy.cancelHandoff();
 	this->d->publishCadProgressiveCeiling(-1);
@@ -1015,7 +1015,7 @@ BObolViewController::notePresentationRenderInterrupted(
 	 * problem.  Retain the previously completed image until a real view,
 	 * population, resource, or user-policy edge creates a new problem. */
 	this->d->lodPointQualityPhase.completeCalibration();
-	this->d->lodPointAdmissionFrame.retire();
+	this->d->lodPublicationScheduler.retirePointAdmissionFrame();
 	this->d->lastLodDiagnostics = "";
 	/* Releasing the search owner must not erase an exact-frame obligation
 	 * created by the ceiling change above.  Reconcile the complete work ledger
@@ -1134,7 +1134,7 @@ BObolViewController::notePresentationRenderInterrupted(
 	 * software view in deadline recovery forever.  Release only the replay
 	 * latch; the request below wakes the established quiet transition and all
 	 * queued source/result work remains intact. */
-	this->d->lodInterruptedPresentationReplay.retire();
+	this->d->lodPublicationScheduler.retireInterruptedReplay();
     }
 
     /* A static overscan miss is terminal evidence for this view/capacity
@@ -1225,7 +1225,7 @@ BObolViewController::notePresentationRenderInterrupted(
 		interruptedPresentedMaximum, interruptedCorrectedCeiling,
 		interruptedTargetCost) ? TRUE : FALSE;
     const bool structuralPointAdmissionPending =
-	this->d->lodPointAdmissionFrame.pending();
+	this->d->lodPublicationScheduler.pointAdmissionFramePending();
     const bool deadlinePointAggregationAllowed =
 	controller_lod_adaptive_point_aggregation_allowed(this,
 	    this->d->lodStaticQualityTrial.capacityRejected());
@@ -1282,14 +1282,14 @@ BObolViewController::notePresentationRenderInterrupted(
 	 * That calibration pauses the active cursor, so recompute ownership from
 	 * the post-correction state.  Otherwise both transitions wait with only a
 	 * pump level and no enabled producer or framebuffer edge. */
-	this->d->lodInterruptedPresentationReplay.retire();
+	this->d->lodPublicationScheduler.retireInterruptedReplay();
 	this->markProgressiveWorkPending();
 	BObolLodAdmissionPlanner::PointCalibrationProducerInputs
 	    continuationInputs;
 	continuationInputs.submissionPending =
 	    this->d->lodSubmissionPass.active() != FALSE;
 	continuationInputs.discoveryCalibrationPending =
-	    this->d->lodPointAdmissionFrame.pending();
+	    this->d->lodPublicationScheduler.pointAdmissionFramePending();
 	continuationInputs.stableCalibrationPending =
 	    this->d->lodPointQualityPhase.presentationPending();
 	continuationInputs.capacityAllocationPending =
@@ -1350,7 +1350,7 @@ BObolViewController::requestStructuralPointAdmissionFrame(const char *reason)
      * publishing the level-triggered render request, so there is always one
      * enabled successor and one frame consumer. */
     this->d->lodPointQualityPhase.completeCalibration();
-    this->d->lodPointAdmissionFrame.request();
+    this->d->lodPublicationScheduler.requestPointAdmissionFrame();
     this->requestLodCapacityRender(reason);
 }
 
@@ -1388,7 +1388,7 @@ BObolViewController::advanceStableLodReducerIfReady(void)
 
     const bool pointReducerMayAdvance =
 	BObolLodAdmissionPlanner::maySeedPointStructuralDistribution(
-	    this->d->lodPointAdmissionFrame.pending(),
+	    this->d->lodPublicationScheduler.pointAdmissionFramePending(),
 	    this->d->lodPointQualityPhase.presentationPending(),
 	    this->d->lodPointQualityPhase.triangleRecoveryPending()) ||
 	saturatedPointCalibration;
@@ -2600,7 +2600,7 @@ BObolViewController::advanceStableLodReducerIfReady(void)
 	remembered.quality.pointProxyPixelThreshold =
 	    this->d->lodPresentationPointProxyPixelThreshold;
 	remembered.quality.maximumProjectedErrorPixels =
-	    this->d->lodRetainedAdmissionQualityEvidence.
+	    this->d->lodFrameBudget.
 		maximumProjectedErrorPixelsFor(
 		    this->d->lodViewRevision.value(),
 		    this->d->lodPolicyRevision.value(),
@@ -2810,7 +2810,7 @@ BObolViewController::advanceStableLodReducerIfReady(void)
 	    this->d->publishCadCameraMotionFrameReuse(FALSE);
 	    this->d->applyAdmissionEvidenceAction(
 	        BObolLodAdmissionPlanner::EvidenceAction::CANCEL_HEADROOM_RETRY);
-	    this->d->lodDiscretePopulationTrialPermit.grant();
+	    this->d->lodFrameBudget.grantDiscreteTrial();
 	    this->markProgressiveWorkPending();
 	    this->requestLodCapacityRender("lod-static-overscan-staged");
 	    return;
@@ -2873,7 +2873,7 @@ BObolViewController::advanceStableLodReducerIfReady(void)
 	 * unnecessary full rescan after every allocation. */
 	this->d->rewindLodSubmissionCursor();
 	this->d->lodSubmissionPass.beginFresh();
-	this->d->lodDiscretePopulationTrialPermit.grant();
+	this->d->lodFrameBudget.grantDiscreteTrial();
 	if (controller_lod_trace_enabled("BOBOL_LOD_TRACE_HEADROOM",
 		this->d->lodViewRevision.value()))
 	    bu_log("BObol LoD static overscan armed prior_ceiling=%d "
@@ -3120,7 +3120,7 @@ BObolViewController::recordCompletedRenderTiming(uint64_t startedNanoseconds,
      * replay.  Release queued immutable provider/result publications before
      * capacity-specific early returns so presentation-only classifier frames
      * cannot strand the owner-thread mutation gate. */
-    this->d->lodInterruptedPresentationReplay.retire();
+    this->d->lodPublicationScheduler.retireInterruptedReplay();
 
     /* Presentation-only frames still contribute user-facing frame-time
      * telemetry and, when exact, are real presentations of the current CAD
@@ -3154,7 +3154,7 @@ BObolViewController::recordCompletedRenderTiming(uint64_t startedNanoseconds,
 	    this->d->viewAttachment ?
 	    this->d->viewAttachment->getViewLodState() : NULL;
 	const bool admissionFrameWasPending =
-	    this->d->lodPointAdmissionFrame.pending();
+	    this->d->lodPublicationScheduler.pointAdmissionFramePending();
 	const bool lodPresentationBarrierWasPending =
 	    this->d->lodPresentationTransaction.barrierPending();
 	size_t presentedSubpixelOccurrences = 0;
@@ -3182,7 +3182,7 @@ BObolViewController::recordCompletedRenderTiming(uint64_t startedNanoseconds,
 		       exactOccurrenceClassification ? 1 : 0,
 		       presentedSubpixelOccurrences, presentedStructuralBoxes);
 	    if (exactAdmissionClassification)
-		this->d->lodPointAdmissionFrame.retire();
+		this->d->lodPublicationScheduler.retirePointAdmissionFrame();
 	    else
 		this->requestLodCapacityRender("lod-admission-point-replay");
 	}
@@ -3348,7 +3348,7 @@ BObolViewController::recordCompletedRenderTiming(uint64_t startedNanoseconds,
 	exactOccurrenceClassification)
 	this->d->lodStructuralRepair.notePointRelaxationPresented();
     const SbBool admissionPointProxyFrameWasPending =
-	this->d->lodPointAdmissionFrame.pending() ? TRUE : FALSE;
+	this->d->lodPublicationScheduler.pointAdmissionFramePending() ? TRUE : FALSE;
     if (admissionPointProxyFrameWasPending) {
 	const SbBool exactAdmissionClassification =
 	    haveCadPresentationAssemblies &&
@@ -3373,7 +3373,7 @@ BObolViewController::recordCompletedRenderTiming(uint64_t startedNanoseconds,
 		       this->d->lodPresentationPointProxyPixelThreshold);
 	}
 	if (exactAdmissionClassification) {
-	    this->d->lodPointAdmissionFrame.retire();
+	    this->d->lodPublicationScheduler.retirePointAdmissionFrame();
 	} else {
 	    /* A publication or scene transaction may make the requested frame
 	     * inexact.  Preserve an explicit successor-frame witness; otherwise
@@ -3765,7 +3765,7 @@ BObolViewController::recordCompletedRenderTiming(uint64_t startedNanoseconds,
 	     * first-come pass can strand the unused remainder on a discrete PoP
 	     * population and makes cold and warm caches converge differently. */
 	    this->d->requestRetainedReallocation(false);
-	    this->d->lodDiscretePopulationTrialPermit.setAvailable(
+	    this->d->lodFrameBudget.setDiscreteTrialAvailable(
 		stableDiscreteTrial);
 	    this->markProgressiveWorkPending();
 	    this->requestLodCapacityRender(stableDiscreteTrial ?
@@ -3958,7 +3958,7 @@ BObolViewController::recordCompletedRenderTiming(uint64_t startedNanoseconds,
 	producerInputs.submissionPending =
 	    this->d->lodSubmissionPass.active() != FALSE;
 	producerInputs.discoveryCalibrationPending =
-	    this->d->lodPointAdmissionFrame.pending();
+	    this->d->lodPublicationScheduler.pointAdmissionFramePending();
     producerInputs.stableCalibrationPending =
 	    pointCalibrationOwnsCompletedFrame;
     producerInputs.capacityAllocationPending =
@@ -4050,7 +4050,7 @@ BObolViewController::recordCompletedRenderTiming(uint64_t startedNanoseconds,
 	     * renderer ceiling, resident suffix, or visible cut is reset. */
 	    this->d->lodStaticQualityTrial.begin(
 		this->d->lodPresentationPointProxyPixelThreshold);
-	    this->d->lodDiscretePopulationTrialPermit.grant();
+	    this->d->lodFrameBudget.grantDiscreteTrial();
 	    const size_t staticQualityBudget =
 		BObolLodQualityPolicy::staticPresentationRenderCostLimit(
 		    activeCalibrationCost, pointCalibrationElapsed,
@@ -4083,7 +4083,7 @@ BObolViewController::recordCompletedRenderTiming(uint64_t startedNanoseconds,
 	     * bracket without a coarse triangle-allocation round trip. */
 	    this->d->lodStaticQualityTrial.begin(
 		this->d->lodPresentationPointProxyPixelThreshold);
-	    this->d->lodDiscretePopulationTrialPermit.grant();
+	    this->d->lodFrameBudget.grantDiscreteTrial();
 	    this->d->publishCadPointProxyThreshold(
 		BObolViewController::Impl::
 		    POINT_PROXY_PIXEL_THRESHOLD_MINIMUM);
@@ -4269,7 +4269,7 @@ BObolViewController::recordCompletedRenderTiming(uint64_t startedNanoseconds,
 		ongoingGenerationWork.queuedResults != 0, ongoingServiceWork,
 		this->d->lodAvailabilityLedger.providerPendingCount()) ? TRUE : FALSE;
 	if (!admissionPointProxyFrameWasPending &&
-	    !this->d->lodPointAdmissionFrame.pending() &&
+	    !this->d->lodPublicationScheduler.pointAdmissionFramePending() &&
 	!this->d->lodPointQualityPhase.pending() &&
 	haveCadPresentationAssemblies &&
 	this->d->pointProxyAggregationApplicable() &&
@@ -4666,7 +4666,7 @@ BObolViewController::recordCompletedRenderTiming(uint64_t startedNanoseconds,
 	 * Retain the richest completed cut for this unchanged camera/population;
 	 * a later coarser recovery frame is not evidence that the richer frame
 	 * stopped fitting. */
-	this->d->lodDeadlineSafePresentation.remember(
+	this->d->lodFrameBudget.rememberDeadlineSafeCeiling(
 	    completedPresentedMaximum, this->d->lodViewRevision.value(),
 	    this->d->lodViewQualityDomainRevision);
     }

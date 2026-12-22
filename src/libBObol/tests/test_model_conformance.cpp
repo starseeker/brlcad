@@ -462,42 +462,42 @@ semantic_presentation_scenario(void)
     constexpr uint64_t ReplacementMutationBoundaryNanoseconds = 12;
     constexpr uint64_t CurrentFrameStartNanoseconds = 13;
 
-    BObolLodExactPresentationFrame frame;
+    BObolLodPublicationScheduler scheduler;
     uint64_t frameStartedNanoseconds = 0;
     const auto observe = [&]() {
 	ConformanceState state;
 	state.domains = BOBOL_MODEL_OBSERVES_SEMANTIC_PRESENTATION;
-	state.semanticPresentationPending = frame.pending();
-	state.semanticRequestRequired = frame.requestPending();
-	state.semanticFramePending = frame.framePending();
+	state.semanticPresentationPending = scheduler.exactFramePending();
+	state.semanticRequestRequired = scheduler.exactFrameRequestPending();
+	state.semanticFramePending = scheduler.exactFrameAwaiting();
 	return state;
     };
     Scenario scenario("ObolSemanticPresentation", "semantic-frame", observe);
     if (!scenario.checkInitial() || !scenario.step("MutateStyle", [&]() {
-	frame.require(InitialMutationBoundaryNanoseconds);
+	scheduler.requireExactFrame(InitialMutationBoundaryNanoseconds);
     }, [](const ConformanceState &, const ConformanceState &after) {
 	return after.semanticRequestRequired;
     }) || !scenario.step("QueueFrame", [&]() {
-	frame.noteFrameRequested();
+	scheduler.noteExactFrameRequested();
     }, [](const ConformanceState &, const ConformanceState &after) {
 	return after.semanticFramePending;
     }) || !scenario.step("BeginFrame", [&]() {
 	frameStartedNanoseconds = SupersededFrameStartNanoseconds;
     }) || !scenario.step("MutateStyle", [&]() {
-	frame.require(ReplacementMutationBoundaryNanoseconds);
+	scheduler.requireExactFrame(ReplacementMutationBoundaryNanoseconds);
     }, [](const ConformanceState &, const ConformanceState &after) {
 	return after.semanticRequestRequired;
     }) || !scenario.step("CompleteStaleFrame", [&]() {
-	if (!frame.confirm(frameStartedNanoseconds))
-	    frame.noteRequestRetired();
+	if (!scheduler.confirmExactFrame(frameStartedNanoseconds))
+	    scheduler.noteExactFrameRequestRetired();
     }, [](const ConformanceState &, const ConformanceState &after) {
 	return after.semanticRequestRequired;
     }) || !scenario.step("QueueFrame", [&]() {
-	frame.noteFrameRequested();
+	scheduler.noteExactFrameRequested();
     }) || !scenario.step("BeginFrame", [&]() {
 	frameStartedNanoseconds = CurrentFrameStartNanoseconds;
     }) || !scenario.step("CompleteCurrentFrame", [&]() {
-	(void)frame.confirm(frameStartedNanoseconds);
+	(void)scheduler.confirmExactFrame(frameStartedNanoseconds);
     }, [](const ConformanceState &, const ConformanceState &after) {
 	return !after.semanticPresentationPending;
     }))

@@ -298,7 +298,7 @@ BObolViewController::advanceProgressiveWork(
      * update here would invalidate work between replay slices.  Keep worker
      * queues bounded by their existing backpressure and let the already
      * requested successor frame commit before publishing more scene state. */
-    if (this->d->lodInterruptedPresentationReplay.pending()) {
+    if (this->d->lodPublicationScheduler.interruptedReplayPending()) {
 	localStatus.hasMore = 1;
 	/* The host consumes a render edge before traversal.  An abort can then
 	 * leave this closed replay transaction pending after that edge has gone,
@@ -379,7 +379,7 @@ BObolViewController::advanceProgressiveWork(
 		    probe.progressiveCeiling);
 		this->advanceLodPolicyRevision(
 		    LodPolicyTransition::PRESERVE_SCALE_DEMAND);
-		this->d->lodDiscretePopulationTrialPermit.grant();
+		this->d->lodFrameBudget.grantDiscreteTrial();
 		this->markProgressiveWorkPending();
 		this->requestLodCapacityRender("lod-scale-interaction-refine");
 	    }
@@ -512,7 +512,7 @@ BObolViewController::advanceProgressiveWork(
 			this->d->lodAdmissionCursor,
 			restore.provenRenderCostCapacity));
 	    this->d->lodInteractionStartCertificate.reset();
-	    this->d->lodDiscretePopulationTrialPermit.revoke();
+	    this->d->lodFrameBudget.revokeDiscreteTrial();
 	    /* A motion ceiling also applies to native progressive wire stored in
 	     * the standing CAD assembly.  It has no view-state mesh payload and
 	     * therefore no occurrence pass capable of completing the mesh
@@ -1007,7 +1007,7 @@ BObolViewController::advanceProgressiveWork(
 	 this->d->lodPresentationPolicy.handoffPending() ||
 	 this->d->lodPresentationTransaction.barrierPending() ||
 	 this->d->lodPresentationTransaction.publicationPending() ||
-	 this->d->lodPointAdmissionFrame.pending() ||
+	 this->d->lodPublicationScheduler.pointAdmissionFramePending() ||
 	 this->d->lodPointQualityPhase.pending() ||
 	 this->d->lodAvailabilityLedger.residentGrowthPending() ||
 	 this->d->lodAdmissionEvidence.headroom().retryPending());
@@ -1111,7 +1111,7 @@ BObolViewController::advanceProgressiveWork(
 	publicationGenerationWork.hasResultWork();
     const bool publicationSubmissionPaused =
 	BObolLodAdmissionPlanner::presentationPausesSubmission(
-	    this->d->lodPointAdmissionFrame.pending(),
+	    this->d->lodPublicationScheduler.pointAdmissionFramePending(),
 	    this->d->lodPointQualityPhase.presentationPending(),
 	    this->d->lodAdmissionEvidence.capacity().capacityAllocationPending(),
 	    this->d->lodAdmissionEvidence.capacity().presentationFramePending(),
@@ -1154,7 +1154,7 @@ BObolViewController::advanceProgressiveWork(
 	    this->d->lodPresentationTransaction.barrierPending() ||
 	    this->d->lodAdmissionEvidence.capacity().presentationFramePending() ||
 	    this->d->lodPresentationPolicy.handoffPresentationPending() ||
-	    this->d->lodPointAdmissionFrame.pending() ||
+	    this->d->lodPublicationScheduler.pointAdmissionFramePending() ||
 	    this->d->lodPointQualityPhase.presentationPending() ||
 	    this->d->lodAdmissionEvidence.headroom().retryPending();
 	/* A partial result installs its presentation barrier as soon as its
@@ -1179,7 +1179,7 @@ BObolViewController::advanceProgressiveWork(
 	producerInputs.submissionPending =
 	    this->d->lodSubmissionPass.active() != FALSE;
 	producerInputs.discoveryCalibrationPending =
-	    this->d->lodPointAdmissionFrame.pending();
+	    this->d->lodPublicationScheduler.pointAdmissionFramePending();
 	producerInputs.stableCalibrationPending =
 	    this->d->lodPointQualityPhase.presentationPending();
 	producerInputs.capacityAllocationPending =
@@ -1410,7 +1410,7 @@ BObolViewController::synchronizeProgressiveWorkPending(void)
 	this->d->lodStaticQualityTrial.rendererCeilingReplayRequired(
 	    presentationQualityPending, hostWork.renderPending(),
 	    hostWork.frameClaimed(),
-	    this->d->lodInterruptedPresentationReplay.pending()))
+	    this->d->lodPublicationScheduler.interruptedReplayPending()))
 	this->requestLodCapacityRender(
 	    "lod-static-overscan-resident-growth");
 
@@ -1438,7 +1438,7 @@ BObolViewController::synchronizeProgressiveWorkPending(void)
 	presentationState->cadMeshPresentationsReady() &&
 	presentationState->lastCadPresentedPrimitiveCount(
 	    presentedPrimitives) && presentedPrimitives > 0;
-    if (BObolLodExactPresentationFrame::payloadRepairRequired(
+    if (BObolLodPublicationScheduler::payloadRepairRequired(
 	    this->automaticLodControlEnabled() != FALSE,
 	    presentationState &&
 		presentationState->hasCadPresentationAssemblies(),
@@ -1481,7 +1481,7 @@ BObolViewController::synchronizeProgressiveWorkPending(void)
 	    return;
 	}
     }
-    if (BObolLodExactPresentationFrame::recoveryRequired(
+    if (BObolLodPublicationScheduler::exactRecoveryRequired(
 	    this->automaticLodControlEnabled() != FALSE,
 	    presentationState &&
 		presentationState->hasCadPresentationAssemblies(),

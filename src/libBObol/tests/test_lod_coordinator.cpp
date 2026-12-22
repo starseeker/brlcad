@@ -337,11 +337,8 @@ static_assert(std::is_trivially_copyable<
 static_assert(std::is_trivially_copyable<BObolLodSubmissionPass>::value,
     "submission-pass ownership must remain an allocation-free value");
 static_assert(std::is_trivially_copyable<
-    BObolLodDeadlineSafePresentation>::value,
-    "deadline-safe presentation evidence must remain allocation-free");
-static_assert(std::is_trivially_copyable<
-    BObolLodRetainedQualityEvidence>::value,
-    "retained quality evidence must remain allocation-free");
+    BObolLodFrameBudgetController>::value,
+    "frame-budget controller must remain allocation-free");
 static_assert(std::is_trivially_copyable<
     BObolLodRendererPerformanceEvidence>::value,
     "renderer performance evidence must remain allocation-free");
@@ -354,21 +351,13 @@ static_assert(std::is_trivially_copyable<
     BObolLodRetainedPassAnnotations>::value,
     "retained-pass annotations must remain an allocation-free value");
 static_assert(std::is_trivially_copyable<
-    BObolLodInterruptedPresentationReplay>::value,
-    "presentation replay ownership must remain allocation-free");
-static_assert(std::is_trivially_copyable<
-    BObolLodExactPresentationFrame>::value,
-    "exact-presentation ownership must remain allocation-free");
-static_assert(std::is_trivially_copyable<BObolLodPointAdmissionFrame>::value,
-    "point-admission frame ownership must remain allocation-free");
+    BObolLodPublicationScheduler>::value,
+    "publication scheduler must remain allocation-free");
 static_assert(std::is_trivially_copyable<BObolLodStructuralRepair>::value,
     "structural repair ownership must remain an allocation-free value");
 static_assert(std::is_trivially_copyable<
     BObolLodPlanningObligations>::value,
     "planning obligations must remain an allocation-free value");
-static_assert(std::is_trivially_copyable<
-    BObolLodDiscreteTrialPermit>::value,
-    "discrete trial permits must remain allocation-free values");
 static_assert(std::is_trivially_copyable<
     BObolLodTerminalQualityReducer::Inputs>::value,
     "terminal-quality inputs must remain allocation-free values");
@@ -467,36 +456,36 @@ test_submission_pass(void)
 static int
 test_deadline_safe_presentation(void)
 {
-    BObolLodDeadlineSafePresentation presentation;
-    if (presentation.ceilingFor(3, 7) != -1) {
+    BObolLodFrameBudgetController budget;
+    if (budget.deadlineSafeCeilingFor(3, 7) != -1) {
 	std::fprintf(stderr, "FAIL: empty deadline-safe presentation\n");
 	return 1;
     }
 
-    presentation.remember(5, 3, 7);
-    presentation.remember(2, 3, 7);
-    if (presentation.ceilingFor(3, 7) != 5 ||
-	presentation.ceilingFor(4, 7) != -1 ||
-	presentation.ceilingFor(3, 8) != -1) {
+    budget.rememberDeadlineSafeCeiling(5, 3, 7);
+    budget.rememberDeadlineSafeCeiling(2, 3, 7);
+    if (budget.deadlineSafeCeilingFor(3, 7) != 5 ||
+	budget.deadlineSafeCeilingFor(4, 7) != -1 ||
+	budget.deadlineSafeCeilingFor(3, 8) != -1) {
 	std::fprintf(stderr, "FAIL: deadline-safe presentation keying\n");
 	return 1;
     }
 
-    presentation.remember(4, 4, 8);
-    if (presentation.ceilingFor(3, 7) != -1 ||
-	presentation.ceilingFor(4, 8) != 4) {
+    budget.rememberDeadlineSafeCeiling(4, 4, 8);
+    if (budget.deadlineSafeCeilingFor(3, 7) != -1 ||
+	budget.deadlineSafeCeilingFor(4, 8) != 4) {
 	std::fprintf(stderr, "FAIL: deadline-safe presentation replacement\n");
 	return 1;
     }
 
-    presentation.remember(-1, 5, 9);
-    if (presentation.ceilingFor(4, 8) != 4) {
+    budget.rememberDeadlineSafeCeiling(-1, 5, 9);
+    if (budget.deadlineSafeCeilingFor(4, 8) != 4) {
 	std::fprintf(stderr, "FAIL: invalid presentation replaced evidence\n");
 	return 1;
     }
 
-    presentation.reset();
-    if (presentation.ceilingFor(4, 8) != -1) {
+    budget.resetDeadlineSafeCeiling();
+    if (budget.deadlineSafeCeilingFor(4, 8) != -1) {
 	std::fprintf(stderr, "FAIL: deadline-safe presentation reset\n");
 	return 1;
     }
@@ -507,29 +496,29 @@ static int
 test_retained_quality_evidence(void)
 {
     static constexpr double TEST_EPSILON = 1.0e-12;
-    BObolLodRetainedQualityEvidence evidence;
-    if (std::isfinite(evidence.maximumNormalizedError()) ||
-	std::isfinite(evidence.maximumProjectedErrorPixelsFor(2, 3, 1.0f))) {
+    BObolLodFrameBudgetController budget;
+    if (std::isfinite(budget.maximumNormalizedError()) ||
+	std::isfinite(budget.maximumProjectedErrorPixelsFor(2, 3, 1.0f))) {
 	std::fprintf(stderr, "FAIL: empty retained quality evidence\n");
 	return 1;
     }
 
-    evidence.remember(0.25, 0.75, 2, 3, 1.0f);
-    if (std::fabs(evidence.maximumNormalizedError() - 0.25) > TEST_EPSILON ||
-	std::fabs(evidence.maximumProjectedErrorPixelsFor(2, 3, 1.0f) - 0.75) >
+    budget.rememberRetainedQuality(0.25, 0.75, 2, 3, 1.0f);
+    if (std::fabs(budget.maximumNormalizedError() - 0.25) > TEST_EPSILON ||
+	std::fabs(budget.maximumProjectedErrorPixelsFor(2, 3, 1.0f) - 0.75) >
 	    TEST_EPSILON ||
-	std::isfinite(evidence.maximumProjectedErrorPixelsFor(4, 3, 1.0f)) ||
-	std::isfinite(evidence.maximumProjectedErrorPixelsFor(2, 4, 1.0f)) ||
-	std::isfinite(evidence.maximumProjectedErrorPixelsFor(2, 3, 1.1f)) ||
-	std::isfinite(evidence.maximumProjectedErrorPixelsFor(2, 3,
+	std::isfinite(budget.maximumProjectedErrorPixelsFor(4, 3, 1.0f)) ||
+	std::isfinite(budget.maximumProjectedErrorPixelsFor(2, 4, 1.0f)) ||
+	std::isfinite(budget.maximumProjectedErrorPixelsFor(2, 3, 1.1f)) ||
+	std::isfinite(budget.maximumProjectedErrorPixelsFor(2, 3,
 		std::numeric_limits<float>::quiet_NaN()))) {
 	std::fprintf(stderr, "FAIL: retained quality evidence keying\n");
 	return 1;
     }
 
-    evidence.reset();
-    if (std::isfinite(evidence.maximumNormalizedError()) ||
-	std::isfinite(evidence.maximumProjectedErrorPixelsFor(2, 3, 1.0f))) {
+    budget.resetRetainedQuality();
+    if (std::isfinite(budget.maximumNormalizedError()) ||
+	std::isfinite(budget.maximumProjectedErrorPixelsFor(2, 3, 1.0f))) {
 	std::fprintf(stderr, "FAIL: retained quality evidence reset\n");
 	return 1;
     }
@@ -763,103 +752,112 @@ test_retained_pass_annotations(void)
 static int
 test_interrupted_presentation_replay(void)
 {
-    using Replay = BObolLodInterruptedPresentationReplay;
-    Replay replay;
-    if (replay.pending() || replay.state() != Replay::State::IDLE)
+    BObolLodPublicationScheduler scheduler;
+    if (scheduler.interruptedReplayPending())
 	return 1;
-    replay.arm();
-    if (!replay.pending() ||
-	replay.state() != Replay::State::AWAITING_FRAME)
+    scheduler.armInterruptedReplay();
+    if (!scheduler.interruptedReplayPending() || !scheduler.anyBarrierPending())
 	return 1;
-    replay.retire();
-    if (replay.pending() || replay.state() != Replay::State::IDLE)
+    scheduler.retireInterruptedReplay();
+    if (scheduler.interruptedReplayPending())
 	return 1;
-    replay.arm();
-    replay.reset();
-    return replay.pending() ? 1 : 0;
+    scheduler.armInterruptedReplay();
+    scheduler.reset();
+    return scheduler.interruptedReplayPending() ? 1 : 0;
 }
 
 static int
 test_exact_presentation_frame(void)
 {
-    using Frame = BObolLodExactPresentationFrame;
-    if (!Frame::recoveryRequired(true, true, false, false) ||
-	Frame::recoveryRequired(false, true, false, false) ||
-	Frame::recoveryRequired(true, false, false, false) ||
-	Frame::recoveryRequired(true, true, true, false) ||
-	Frame::recoveryRequired(true, true, false, true)) {
+    using Scheduler = BObolLodPublicationScheduler;
+    if (!Scheduler::exactRecoveryRequired(true, true, false, false) ||
+	Scheduler::exactRecoveryRequired(false, true, false, false) ||
+	Scheduler::exactRecoveryRequired(true, false, false, false) ||
+	Scheduler::exactRecoveryRequired(true, true, true, false) ||
+	Scheduler::exactRecoveryRequired(true, true, false, true)) {
 	std::fprintf(stderr,
 	    "FAIL: exact-frame recovery did not isolate an ownerless stale presentation\n");
 	return 1;
     }
-    if (!Frame::payloadRepairRequired(
+    if (!Scheduler::payloadRepairRequired(
 	    true, true, true, false, 1, 1, false) ||
-	Frame::payloadRepairRequired(
+	Scheduler::payloadRepairRequired(
 	    false, true, true, false, 1, 1, false) ||
-	Frame::payloadRepairRequired(
+	Scheduler::payloadRepairRequired(
 	    true, false, true, false, 1, 1, false) ||
-	Frame::payloadRepairRequired(
+	Scheduler::payloadRepairRequired(
 	    true, true, false, false, 1, 1, false) ||
-	Frame::payloadRepairRequired(
+	Scheduler::payloadRepairRequired(
 	    true, true, true, true, 1, 1, false) ||
-	Frame::payloadRepairRequired(
+	Scheduler::payloadRepairRequired(
 	    true, true, true, false, 0, 1, false) ||
-	Frame::payloadRepairRequired(
+	Scheduler::payloadRepairRequired(
 	    true, true, true, false, 1, 0, false) ||
-	Frame::payloadRepairRequired(
+	Scheduler::payloadRepairRequired(
 	    true, true, true, false, 1, 1, true)) {
 	std::fprintf(stderr,
 	    "FAIL: payload presentation repair admitted an invalid state\n");
 	return 1;
     }
-    Frame frame;
-    if (frame.pending() || frame.requestPending() || frame.framePending() ||
-	frame.state() != Frame::State::CURRENT)
+    Scheduler scheduler;
+    if (scheduler.exactFramePending() || scheduler.exactFrameRequestPending() ||
+	scheduler.exactFrameAwaiting() ||
+	scheduler.exactFrameState() != Scheduler::ExactFrameState::CURRENT)
 	return 1;
-    frame.require(10);
-    if (!frame.pending() || !frame.requestPending() || frame.framePending() ||
-	frame.state() != Frame::State::REQUEST_REQUIRED)
+    scheduler.requireExactFrame(10);
+    if (!scheduler.exactFramePending() ||
+	!scheduler.exactFrameRequestPending() ||
+	scheduler.exactFrameAwaiting() ||
+	scheduler.exactFrameState() !=
+	    Scheduler::ExactFrameState::REQUEST_REQUIRED)
 	return 1;
-    frame.noteFrameRequested();
-    if (!frame.pending() || frame.requestPending() || !frame.framePending() ||
-	frame.state() != Frame::State::AWAITING_FRAME)
+    scheduler.noteExactFrameRequested();
+    if (!scheduler.exactFramePending() ||
+	scheduler.exactFrameRequestPending() ||
+	!scheduler.exactFrameAwaiting() ||
+	scheduler.exactFrameState() !=
+	    Scheduler::ExactFrameState::AWAITING_FRAME)
 	return 1;
-    frame.noteRequestRetired();
-    if (!frame.requestPending() || frame.framePending())
+    scheduler.noteExactFrameRequestRetired();
+    if (!scheduler.exactFrameRequestPending() ||
+	scheduler.exactFrameAwaiting())
 	return 1;
-    frame.noteFrameRequested();
+    scheduler.noteExactFrameRequested();
     /* A newer semantic mutation supersedes the queued frame. */
-    frame.require(20);
-    if (!frame.requestPending() || frame.framePending())
+    scheduler.requireExactFrame(20);
+    if (!scheduler.exactFrameRequestPending() ||
+	scheduler.exactFrameAwaiting())
 	return 1;
     /* A frame which began before the newer mutation cannot acknowledge it. */
-    if (frame.confirm(19) || !frame.requestPending())
+    if (scheduler.confirmExactFrame(19) ||
+	!scheduler.exactFrameRequestPending())
 	return 1;
-    if (!frame.confirm(21))
+    if (!scheduler.confirmExactFrame(21))
 	return 1;
-    if (frame.pending() || frame.state() != Frame::State::CURRENT)
+    if (scheduler.exactFramePending() ||
+	scheduler.exactFrameState() != Scheduler::ExactFrameState::CURRENT)
 	return 1;
-    frame.require(30);
-    frame.reset();
-    return frame.pending() ? 1 : 0;
+    scheduler.requireExactFrame(30);
+    scheduler.resetExactFrame();
+    return scheduler.exactFramePending() ? 1 : 0;
 }
 
 static int
 test_point_admission_frame(void)
 {
-    using Frame = BObolLodPointAdmissionFrame;
-    Frame frame;
-    if (frame.pending() || frame.state() != Frame::State::IDLE)
+    BObolLodPublicationScheduler scheduler;
+    if (scheduler.pointAdmissionFramePending())
 	return 1;
-    frame.request();
-    if (!frame.pending() || frame.state() != Frame::State::AWAITING_FRAME)
+    scheduler.requestPointAdmissionFrame();
+    if (!scheduler.pointAdmissionFramePending() ||
+	!scheduler.anyBarrierPending())
 	return 1;
-    frame.setPending(false);
-    if (frame.pending())
+    scheduler.setPointAdmissionFramePending(false);
+    if (scheduler.pointAdmissionFramePending())
 	return 1;
-    frame.setPending(true);
-    frame.retire();
-    return frame.pending() ? 1 : 0;
+    scheduler.setPointAdmissionFramePending(true);
+    scheduler.retirePointAdmissionFrame();
+    return scheduler.pointAdmissionFramePending() ? 1 : 0;
 }
 
 static int
@@ -1033,19 +1031,18 @@ test_planning_obligations(void)
 static int
 test_discrete_trial_permit(void)
 {
-    BObolLodDiscreteTrialPermit permit;
-    if (permit.available() ||
-	permit.state() != BObolLodDiscreteTrialPermit::State::UNAVAILABLE)
+    BObolLodFrameBudgetController budget;
+    if (budget.discreteTrialAvailable())
 	return 1;
-    permit.grant();
-    if (!permit.available())
+    budget.grantDiscreteTrial();
+    if (!budget.discreteTrialAvailable())
 	return 1;
-    permit.consume();
-    if (permit.available())
+    budget.consumeDiscreteTrial();
+    if (budget.discreteTrialAvailable())
 	return 1;
-    permit.setAvailable(true);
-    permit.reset();
-    return permit.available() ? 1 : 0;
+    budget.setDiscreteTrialAvailable(true);
+    budget.reset();
+    return budget.discreteTrialAvailable() ? 1 : 0;
 }
 
 static int
