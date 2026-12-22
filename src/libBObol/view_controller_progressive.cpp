@@ -1278,6 +1278,9 @@ BObolViewController::notifyProgressiveSourceInputsChanged(void)
 	this, BOBOL_LOD_CONTROL_TRANSITION_EXTERNAL_INPUT);
     if (!changed)
 	return;
+    this->d->lodPresentationTransaction.noteApplied(1, bu_gettime(),
+	this->d->lodViewRevision.value(),
+	this->d->lodPolicyRevision.value());
     this->publishProgressiveWorkPending();
 }
 
