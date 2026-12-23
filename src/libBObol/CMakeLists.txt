@@ -10,9 +10,15 @@ set(
   database_source_cache.cpp
   database_source_compact_access.cpp
   database_source_compact_registry.cpp
+  database_source_coverage.cpp
   database_source_material_color.cpp
   database_source_interaction.cpp
   database_source_mesh_geometry.cpp
+  database_source_mesh_prefill.cpp
+  database_source_primitive_mesh.cpp
+  database_source_publication.cpp
+  database_source_snapshot.cpp
+  database_source_walk_realize.cpp
   database_source.cpp
   database_texture.cpp
   database_source_presentation.cpp
@@ -126,9 +132,15 @@ set_source_files_properties(
   database_source_cache.cpp
   database_source_compact_access.cpp
   database_source_compact_registry.cpp
+  database_source_coverage.cpp
   database_source_material_color.cpp
   database_source_interaction.cpp
   database_source_mesh_geometry.cpp
+  database_source_mesh_prefill.cpp
+  database_source_primitive_mesh.cpp
+  database_source_publication.cpp
+  database_source_snapshot.cpp
+  database_source_walk_realize.cpp
   database_source.cpp
   database_source_presentation.cpp
   database_source_summary.cpp
@@ -245,16 +257,24 @@ cmakefiles(
   database_source_compact_access.cpp
   database_source_compact_registry.cpp
   database_source_compact_registry_private.h
+  database_source_coverage.cpp
   database_source_interaction.cpp
   database_source_material_color.cpp
   database_source_material_color_private.h
   database_source_mesh_geometry.cpp
   database_source_mesh_geometry_private.h
+  database_source_mesh_prefill.cpp
+  database_source_primitive_mesh.cpp
   database_source.cpp
   database_source_presentation.cpp
   database_source_presentation_private.h
   database_source_private.h
+  database_source_publication.cpp
   database_source_realization.h
+  database_source_realization_private.h
+  database_source_shape_sync_private.h
+  database_source_snapshot.cpp
+  database_source_walk_realize.cpp
   database_source_summary.cpp
   database_source_types.cpp
   display_endpoint.cpp
