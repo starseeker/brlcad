@@ -76,6 +76,7 @@ set(
   scalar_publication_private.h
   lod_realization.cpp
   lod_service.cpp
+  lod_service_providers.cpp
   lod_mesh_shape.cpp
   lod_presentation_policy.cpp
   lod_admission_policy.cpp
@@ -329,6 +330,8 @@ cmakefiles(
   lod_view_snapshot_private.h
   lod_realization.cpp
   lod_service.cpp
+  lod_service_providers.cpp
+  lod_service_providers_private.h
   lod_mesh_shape.cpp
   lod_update_action.cpp
   lod_view_quality_history.cpp
