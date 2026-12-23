@@ -1373,6 +1373,8 @@ private:
 
     struct BObolMeshLodContext *context = NULL;
     struct bu_cache_txn *readTxn = NULL;
+    bool batchWriteTxn = false;
+    struct bu_cache_txn *activeWriteTxn = NULL;
     struct bu_cache_txn *spatialWriteTxn = NULL;
     size_t spatialWriteBytes = 0;
     std::shared_lock<std::shared_mutex> readLock;
@@ -4569,10 +4571,19 @@ BObolPopState::cacheWriteData(const char *component, const void *data,
      * address-space budget even though every individual record fits.  Records
      * are immutable and CACHE_POP_MAX_CUT is committed last, so no reader can
      * discover this partial generation through the name map. */
-    struct bu_cache_txn *transaction = NULL;
     if (bobol_transaction_fault_requested(
 	    BObolTransactionFaultPoint::DURABLE_CACHE_WRITE))
 	return false;
+    if (this->batchWriteTxn) {
+	const size_t written = bu_cache_write(const_cast<void *>(data), size,
+	    keystr, context->i->lodCache, &this->activeWriteTxn);
+	if (written != size || !this->activeWriteTxn) {
+	    bu_cache_write_abort(&this->activeWriteTxn);
+	    return false;
+	}
+	return true;
+    }
+    struct bu_cache_txn *transaction = NULL;
     const size_t written = bu_cache_write(const_cast<void *>(data), size,
 	keystr, context->i->lodCache, &transaction);
     if (written != size || !transaction) {
@@ -5836,6 +5847,27 @@ BObolPopState::cache(void)
     bu_semaphore_acquire(writeSem);
     std::unique_lock<std::shared_mutex> cacheLock(
 	*context->i->accessMutex);
+    /* Ordinary non-chunked meshes fit easily in a single LMDB write
+     * transaction, avoiding a dozen separate commit cycles per B-Rep while
+     * keeping multi-gigabyte chunked BoTs on per-record commits. */
+    const bool useBatchTxn = chunkInfos.empty() && !spatialLeafRequested;
+    batchWriteTxn = useBatchTxn;
+    activeWriteTxn = NULL;
+    const auto finishBatch = [&](bool ok) {
+	if (useBatchTxn && activeWriteTxn) {
+	    if (ok && !bobol_transaction_fault_requested(
+		    BObolTransactionFaultPoint::DURABLE_CACHE_COMMIT))
+		ok = bu_cache_write_commit(context->i->lodCache,
+		    &activeWriteTxn) == BRLCAD_OK;
+	    else {
+		bu_cache_write_abort(&activeWriteTxn);
+		ok = false;
+	    }
+	}
+	batchWriteTxn = false;
+	activeWriteTxn = NULL;
+	return ok;
+    };
 
     {
 	const double diskBounds[12] = {
@@ -5856,6 +5888,7 @@ BObolPopState::cache(void)
 	stream.write(reinterpret_cast<const char *>(diskBounds),
 	    sizeof(diskBounds));
 	if (!cacheWrite(CACHE_OBJ_BOUNDS, stream)) {
+	    (void)finishBatch(false);
 	    cacheLock.unlock();
 	    bu_semaphore_release(writeSem);
 	    return false;
@@ -5876,6 +5909,7 @@ BObolPopState::cache(void)
 	stream.write(reinterpret_cast<const char *>(diskOrientedBounds),
 	    sizeof(diskOrientedBounds));
 	if (!cacheWrite(CACHE_OBJ_ORIENTED_BOUNDS, stream)) {
+	    (void)finishBatch(false);
 	    cacheLock.unlock();
 	    bu_semaphore_release(writeSem);
 	    return false;
@@ -5884,8 +5918,8 @@ BObolPopState::cache(void)
 
     const bool leavesComplete = !spatialLeafRequested || cacheSpatialLeaves();
     reportProgress(BOBOL_LOD_PRODUCER_STAGE_CACHE_PERSISTENCE, 0, 1);
-    const bool complete = leavesComplete &&
-	(spatialPublicationLimited || cacheTri());
+    const bool complete = finishBatch(leavesComplete &&
+	(spatialPublicationLimited || cacheTri()));
     reportProgress(BOBOL_LOD_PRODUCER_STAGE_CACHE_PERSISTENCE,
 	complete ? 1 : 0, 1);
 
