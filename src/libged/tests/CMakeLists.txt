@@ -144,7 +144,7 @@ if(TARGET ged_test_tree)
 endif(TARGET ged_test_tree)
 distclean(${CMAKE_CURRENT_BINARY_DIR}/ged_test_tree.g)
 
-brlcad_addexec(ged_test_overlay test_overlay.c "libged;libdm;libwdb;librt;libbu" TEST)
+brlcad_addexec(ged_test_overlay test_overlay.c "libged;libbg;libwdb;librt;libbu" TEST)
 if(TARGET ged_test_overlay)
   add_dependencies(ged_test_overlay ged_plugins)
 endif(TARGET ged_test_overlay)

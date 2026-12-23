@@ -27,6 +27,27 @@
 #include "bu/str.h"
 
 
+struct analyze_assembly_body {
+    std::string name;
+    std::array<fastf_t, 16> pose;
+    bool fixed;
+};
+
+struct analyze_assembly_joint {
+    std::string name;
+    int type;
+    size_t body_a;
+    size_t body_b;
+    std::array<fastf_t, 16> frame_a;
+    std::array<fastf_t, 16> frame_b;
+    std::array<fastf_t, 3> values{};
+    std::array<fastf_t, 3> lower{};
+    std::array<fastf_t, 3> upper{};
+    std::array<bool, 3> limited{};
+    fastf_t screw_pitch = 0.0;
+    fastf_t tangent_distance = 0.0;
+};
+
 namespace {
 
 
@@ -48,26 +69,8 @@ using Matrix = std::array<fastf_t, MATRIX_ELEMENTS>;
 using Vector3 = std::array<fastf_t, 3>;
 using Vector6 = std::array<fastf_t, 6>;
 
-struct Body {
-    std::string name;
-    Matrix pose;
-    bool fixed;
-};
-
-struct Joint {
-    std::string name;
-    int type;
-    size_t body_a;
-    size_t body_b;
-    Matrix frame_a;
-    Matrix frame_b;
-    std::array<fastf_t, MAX_JOINT_DOFS> values{};
-    std::array<fastf_t, MAX_JOINT_DOFS> lower{};
-    std::array<fastf_t, MAX_JOINT_DOFS> upper{};
-    std::array<bool, MAX_JOINT_DOFS> limited{};
-    fastf_t screw_pitch = 0.0;
-    fastf_t tangent_distance = 0.0;
-};
+using Body = analyze_assembly_body;
+using Joint = analyze_assembly_joint;
 
 static Matrix
 identity_matrix()
@@ -247,8 +250,8 @@ is_rigid(const Matrix &matrix)
 } /* namespace */
 
 struct analyze_assembly {
-    std::vector<Body> bodies;
-    std::vector<Joint> joints;
+    std::vector<analyze_assembly_body> bodies;
+    std::vector<analyze_assembly_joint> joints;
     analyze_assembly_collision_callback_t collision_callback = NULL;
     void *collision_callback_data = NULL;
 };

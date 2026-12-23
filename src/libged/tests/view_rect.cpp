@@ -84,11 +84,11 @@ main(int argc, char **argv)
 	result = 1;
     }
 
-    const fastf_t initial_size = view.gv_size;
+    const fastf_t initial_size = view->size;
     const char *zoom[] = {"view", "rect", "zoom"};
-    if (run(&session, 3, zoom) != BRLCAD_OK || view.gv_size >= initial_size ||
-	!EQUAL(view.gv_size, 2.0 * view.gv_scale) ||
-	!NEAR_EQUAL(view.gv_isize * view.gv_size, 1.0, VUNITIZE_TOL)) {
+    if (run(&session, 3, zoom) != BRLCAD_OK || view->size >= initial_size ||
+	!EQUAL(view->size, 2.0 * view->scale) ||
+	!NEAR_EQUAL(view->inverse_size * view->size, 1.0, VUNITIZE_TOL)) {
 	bu_log("rectangle zoom did not synchronize the view size: %s\n",
 	    bu_vls_cstr(session.ged_result_str));
 	result = 1;
