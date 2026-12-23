@@ -9687,6 +9687,15 @@ SoBRLDatabaseSource::createDetachedRealizationSnapshot(
 	*snapshotPathOut = "";
     if (!this->d->dbip)
 	return NULL;
+    /* File-backed databases already have an indexed, serialized read path;
+     * retain a db_clone_dbi() lease instead of copying gigabyte-scale closures
+     * into an in-memory database synchronously on the owner thread.  In-memory
+     * databases still take an immutable closure snapshot. */
+    if (this->d->dbip->dbi_filename && this->d->dbip->dbi_filename[0]) {
+	struct db_i *cloned = db_clone_dbi(this->d->dbip, NULL);
+	if (cloned)
+	    return cloned;
+    }
     return database_snapshot_create(this->d->dbip,
 	this->path.getValue(), snapshotPathOut);
 }
