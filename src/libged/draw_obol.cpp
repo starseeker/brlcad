@@ -6573,6 +6573,33 @@ ged_obol_progressive_autoview_transaction(
 	&progressive_ctx);
 }
 
+void
+ged_draw_obol_quiesce_deferred_realization(struct ged *gedp)
+{
+    if (!gedp)
+	return;
+    const auto quiesce_endpoint = [](struct ged_view_context *UNUSED(view_ctx),
+	BObolViewController *controller, void *UNUSED(userdata)) -> int {
+	if (!controller)
+	    return 1;
+	ged_obol_progressive_provider_data *data =
+	    static_cast<ged_obol_progressive_provider_data *>(
+		controller->findProgressiveProviderData(
+		    ged_obol_progressive_advance_provider));
+	if (!data)
+	    return 1;
+	ged_obol_retire_all_deferred_jobs(data);
+	for (const std::shared_ptr<ged_obol_deferred_realization_job> &job :
+	     data->retired_jobs) {
+	    if (job && job->realization)
+		job->realization->wait();
+	}
+	ged_obol_cleanup_retired_jobs(data);
+	return 1;
+    };
+    ged_bobol_view_controllers_foreach(gedp, quiesce_endpoint, NULL);
+}
+
 extern "C" int
 ged_draw_obol_backend_apply_transaction(
     struct ged *gedp,

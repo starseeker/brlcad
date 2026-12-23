@@ -20,6 +20,8 @@
 #include "BObol/BLodRealization.h"
 #include "BObol/BMeshLodCache.h"
 
+void ged_draw_obol_quiesce_deferred_realization(struct ged *gedp);
+
 static void
 ged_scene_cache_invalidate_name(struct ged *gedp, const std::string &name, bool mesh)
 {
@@ -41,6 +43,10 @@ ged_scene_cache_obol_invalidate_private(const char *name, int UNUSED(kind),
     struct ged *gedp = static_cast<struct ged *>(data);
     if (!gedp || !gedp->dbip || !name || !name[0])
 	return;
+
+    /* Ensure no in-flight deferred realization worker holds a cloned db_i
+     * lease while directory storage is mutated or recycled. */
+    ged_draw_obol_quiesce_deferred_realization(gedp);
 
     /* Manifests describe complete draw roots, so any hierarchy edit can
      * invalidate them.  Mesh payloads depend only on their own object. */

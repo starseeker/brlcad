@@ -125,6 +125,8 @@ struct BObolSourceRealizationJobPrivate {
     std::atomic<bool> cancelRequested;
     std::atomic<size_t> remaining;
     std::atomic<bool> failed;
+    mutable std::mutex completionMutex;
+    std::condition_variable completionCv;
     std::weak_ptr<BObolSourceRealizationCoordinatorPrivate> coordinator;
     std::vector<std::unique_ptr<BObolSourceRealizationItemPrivate>> items;
 };
@@ -471,6 +473,10 @@ source_job_retire_item(const std::shared_ptr<BObolSourceRealizationJobPrivate> &
 	 * publication certifies those effects and every item/source write. A
 	 * failed item cancels siblings but remains an aggregate failure. */
 	job->state.store(terminal, std::memory_order_release);
+	{
+	    std::lock_guard<std::mutex> lock(job->completionMutex);
+	}
+	job->completionCv.notify_all();
     }
 }
 
@@ -694,6 +700,17 @@ void
 BObolSourceRealizationJob::cancel(void)
 {
     source_job_request_cancel(this->p.get());
+}
+
+void
+BObolSourceRealizationJob::wait(void) const
+{
+    if (!this->p || this->isTerminal())
+	return;
+    std::unique_lock<std::mutex> lock(this->p->completionMutex);
+    this->p->completionCv.wait(lock, [this]() {
+	return this->isTerminal() ? true : false;
+    });
 }
 
 int

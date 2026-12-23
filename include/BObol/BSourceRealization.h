@@ -114,6 +114,9 @@ public:
     /** Cancel streams and retire unstarted items without waiting for worker
      * capacity. Active callbacks retain their resources until they return. */
     BOBOL_EXPORT void cancel(void);
+    /** Block until this job reaches a terminal state (complete, failed,
+     * cancelled, or constrained) and every worker has released its inputs. */
+    BOBOL_EXPORT void wait(void) const;
     /** Individual stream cancellation does not cancel siblings. A batch can
      * complete with both CANCELLED and COMPLETE item results. */
     BOBOL_EXPORT int state(void) const;
