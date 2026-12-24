@@ -254,16 +254,6 @@ int ged_bobol_database_source_ensure_for_path(
     int draw_mode,
     uint64_t source_revision);
 
-int ged_bobol_database_source_publish_indexed_face_set_for_path(
-    struct ged_bobol_publication_context *publication,
-    const char *path,
-    const point_t *points,
-    size_t point_count,
-    const vect_t *normals,
-    size_t normal_count,
-    const int *indices,
-    size_t index_count);
-
 /* Populate a complete source publication from a retained summary.  The state
  * borrows strings from summary and must be published before summary changes or
  * leaves scope. */

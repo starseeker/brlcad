@@ -439,25 +439,6 @@ ged_view_context_obol_attachment_unbind(struct ged_view_context *view_ctx,
     return 1;
 }
 
-extern "C" GED_EXPORT void
-ged_view_feature_info_get(struct bv_view_info *view_info,
-			       const struct ged_view_context *view_ctx)
-{
-    if (!view_info)
-	return;
-
-    bv_view_info_init(view_info);
-    const struct bv *view =
-	bv_context_view_const((const struct bv_context *)view_ctx);
-    if (!view)
-	return;
-
-    view_info->width = bv_width_get(view);
-    view_info->height = bv_height_get(view);
-    view_info->size = bv_size_get(view);
-    bv_view_info_sanitize(view_info);
-}
-
 extern "C" GED_EXPORT int
 ged_view_lod_policy_get(ged_view_lod_policy *policy,
 				     const struct ged_view_context *view_ctx)

@@ -384,14 +384,6 @@ ged_obol_database_representation_mode_from_ged(int mode)
 }
 
 static int
-ged_obol_material_policy_from_ged(int policy)
-{
-    if (policy == GED_DRAW_OBOL_DATABASE_SOURCE_MATERIAL_DATABASE)
-	return SoBRLDatabaseSource::MATERIAL_DATABASE;
-    return SoBRLDatabaseSource::MATERIAL_INHERIT;
-}
-
-static int
 ged_obol_material_policy_to_ged(int policy)
 {
     if (policy == SoBRLDatabaseSource::MATERIAL_DATABASE)
@@ -3285,40 +3277,6 @@ ged_obol_database_source_instance_keys_for_path(
     return instance_keys;
 }
 
-static std::vector<std::string>
-ged_obol_database_source_instance_keys_for_record_or_path(
-    struct ged *gedp,
-    const char *path,
-    const struct ged_draw_obol_database_source_record *record,
-    int draw_mode,
-    int allow_path_prefix)
-{
-    std::vector<std::string> instance_keys;
-    if (!gedp)
-	return instance_keys;
-
-    BObolSceneController *scene = ged_draw_obol_scene_controller(gedp);
-    if (!scene)
-	return instance_keys;
-
-    if (record && record->instance_key && record->instance_key[0]) {
-	(void)ged_obol_append_existing_database_source_instance_key(
-	    instance_keys, scene, record->instance_key, draw_mode);
-	if (!instance_keys.empty())
-	    return instance_keys;
-    }
-
-    const char *record_path =
-	record && record->database_path && record->database_path[0] ?
-	record->database_path : NULL;
-    const char *target_path = (path && path[0]) ? path : record_path;
-    if (!target_path)
-	return instance_keys;
-
-    return ged_obol_database_source_instance_keys_for_path(gedp,
-	    target_path, draw_mode, allow_path_prefix);
-}
-
 SoBRLDatabaseSource *
 ged_obol_database_source_for_instance_key(
     BObolSceneController *scene,
@@ -3744,12 +3702,6 @@ ged_draw_obol_scene_controller_owned_internal(struct ged *gedp)
 {
     ged_obol_state *state = ged_obol_state_get(ged_obol_gdp(gedp), 0);
     return (state && state->shared_controller) ? 1 : 0;
-}
-
-int
-ged_draw_obol_scene_controller_owned(struct ged *gedp)
-{
-    return ged_draw_obol_scene_controller_owned_internal(gedp);
 }
 
 extern "C" int
@@ -4258,265 +4210,6 @@ ged_draw_obol_database_source_runtime_for_path(
     return out->dbip ? 1 : 0;
 }
 
-extern "C" int
-ged_draw_obol_database_source_apply_record_for_path(
-    struct ged *gedp,
-    const char *path,
-    const struct ged_draw_obol_database_source_record *record)
-{
-    if (!record)
-	return 0;
-
-    BObolSceneController *scene = ged_draw_obol_scene_controller(gedp);
-    if (!scene)
-	return 0;
-
-    std::vector<std::string> instance_keys =
-	ged_obol_database_source_instance_keys_for_record_or_path(gedp,
-	    path, record, record->draw_mode, 0);
-    if (instance_keys.empty())
-	return 0;
-
-    const std::string source_instance_key = instance_keys.front();
-    SoBRLDatabaseSource *source =
-	ged_obol_database_source_for_instance_key(scene, source_instance_key);
-    if (!source)
-	return 0;
-
-    BObolDatabaseSourceSummary summary;
-    if (!source->getSummary(summary) || !summary.valid)
-	return 0;
-
-    const char *representation_key = summary.representationKey.getString();
-    if (!representation_key || !representation_key[0])
-	representation_key = source_instance_key.c_str();
-    int realization_status = SoBRLDatabaseSource::UNREALIZED;
-    if (record->realization_status ==
-	GED_DRAW_OBOL_DATABASE_SOURCE_REALIZATION_CURRENT) {
-	realization_status = SoBRLDatabaseSource::REALIZED;
-    } else if (record->stale_reason == GED_DRAW_STALE_UPDATE_FAILED) {
-	realization_status = SoBRLDatabaseSource::FAILED;
-    }
-
-    uint32_t stale_reason = SoBRLDatabaseSource::STALE_SOURCE;
-    if (realization_status == SoBRLDatabaseSource::REALIZED)
-	stale_reason = SoBRLDatabaseSource::STALE_NONE;
-    else if (record->stale_reason != GED_DRAW_STALE_NONE)
-	stale_reason = ged_obol_stale_reason_from_ged(record->stale_reason);
-
-    const uint32_t clamped_bot_threshold =
-	record->realization_bot_threshold > UINT32_MAX ? UINT32_MAX :
-	(uint32_t)record->realization_bot_threshold;
-    BObolDatabaseSourcePublishState state;
-    state.sourceInstanceKey = source_instance_key.c_str();
-    state.sourcePath = summary.path.getString();
-    state.sourceRepresentationKey = representation_key;
-    state.database = source->getDatabase();
-    state.drawMode = ged_obol_database_draw_mode_from_ged(record->draw_mode);
-    state.representationMode =
-	ged_obol_database_representation_mode_from_ged(record->draw_mode);
-    state.sourceRevisionValid = TRUE;
-    state.sourceRevision = ged_obol_fold_revision(record->source_revision);
-    state.inputsRevision = ged_obol_fold_revision(record->inputs_revision);
-    state.visible = summary.visible;
-    state.selected = summary.selected;
-    state.highlighted = summary.highlighted;
-    state.lineStyle = summary.lineStyle;
-    state.lineWidth = summary.lineWidth;
-    state.transparency = summary.transparency;
-    state.colorOverride = summary.colorOverride;
-    state.color = summary.color;
-    state.materialColorValid = summary.materialColorValid;
-    state.materialColor = summary.materialColor;
-    state.materialRevision = summary.materialRevision;
-    state.materialPolicyValid = TRUE;
-    state.materialPolicy =
-	ged_obol_material_policy_from_ged(record->material_policy);
-    state.roleFlagsValid = TRUE;
-    state.roleFlags = record->realization_role_flags;
-    state.realizationStateValid = TRUE;
-    state.realizationStatus = realization_status;
-    state.realizedSourceRevision =
-	ged_obol_fold_revision(record->realized_source_revision);
-    state.realizedInputsRevision =
-	ged_obol_fold_revision(record->realized_inputs_revision);
-    state.staleReason = stale_reason;
-    state.realizationDiagnostic =
-	realization_status == SoBRLDatabaseSource::FAILED ?
-	"GED source realization failed" : NULL;
-    state.viewPolicyValid = TRUE;
-    state.viewDependent =
-	record->realization_view_dependent ? TRUE : FALSE;
-    state.csgLodEnabled =
-	record->realization_csg_lod_enabled ? TRUE : FALSE;
-    state.meshLodEnabled =
-	record->realization_mesh_lod_enabled ? TRUE : FALSE;
-    state.viewScale = (float)record->realization_view_scale;
-    state.lodScale = (float)record->realization_lod_scale;
-    state.viewWidth = 0;
-    state.viewHeight = 0;
-    state.botThreshold = clamped_bot_threshold;
-    state.curveScale = (float)record->realization_curve_scale;
-    state.pointScale = (float)record->realization_point_scale;
-
-    return scene->publishDatabaseSourceInstance(
-	source_instance_key.c_str(), state, NULL) >= 0 ? 1 : 0;
-}
-
-extern "C" int
-ged_draw_obol_database_source_set_realization_for_path(
-    struct ged *gedp,
-    const char *path,
-    int current,
-    int failed,
-    uint64_t realized_source_revision,
-    uint64_t realized_inputs_revision,
-    ged_draw_stale_reason reason)
-{
-    BObolSceneController *scene = ged_draw_obol_scene_controller(gedp);
-    if (!scene)
-	return 0;
-
-    std::vector<std::string> instance_keys =
-	ged_obol_database_source_instance_keys_for_path(gedp, path, -1, 0);
-    if (instance_keys.empty())
-	return 0;
-
-    int status = SoBRLDatabaseSource::UNREALIZED;
-    if (failed)
-	status = SoBRLDatabaseSource::FAILED;
-    else if (current)
-	status = SoBRLDatabaseSource::REALIZED;
-
-    uint32_t stale_reason = SoBRLDatabaseSource::STALE_SOURCE;
-    if (current && !failed)
-	stale_reason = SoBRLDatabaseSource::STALE_NONE;
-    else if (reason != GED_DRAW_STALE_NONE)
-	stale_reason = ged_obol_stale_reason_from_ged(reason);
-
-    int applied = 0;
-    for (const std::string &source_instance_key : instance_keys) {
-	const int changed = scene->setDatabaseSourceInstanceRealizationState(
-				source_instance_key.c_str(),
-				status,
-				ged_obol_fold_revision(realized_source_revision),
-				ged_obol_fold_revision(realized_inputs_revision),
-				stale_reason,
-				failed ? "GED source realization failed" : NULL);
-	if (changed < 0)
-	    return 0;
-	applied = 1;
-    }
-    return applied;
-}
-
-extern "C" int
-ged_draw_obol_database_source_realization_policy_for_path(
-    struct ged *gedp,
-    const char *path,
-    struct ged_draw_obol_realization_policy_summary *out)
-{
-    if (!out)
-	return 0;
-
-    memset(out, 0, sizeof(*out));
-    SoBRLDatabaseSource *source =
-	ged_obol_owned_database_source_for_path(gedp, path);
-    if (!source)
-	return 0;
-
-    BObolDatabaseSourceSummary summary;
-    if (!source->getSummary(summary) || !summary.valid)
-	return 0;
-
-    out->valid = 1;
-    out->role_flags = summary.realizationRoleFlags;
-    out->view_dependent = summary.realizationViewDependent ? 1 : 0;
-    out->csg_lod_enabled = summary.realizationCsgLodEnabled ? 1 : 0;
-    out->mesh_lod_enabled = summary.realizationMeshLodEnabled ? 1 : 0;
-    out->view_scale = (fastf_t)summary.realizationViewScale;
-    out->lod_scale = (fastf_t)summary.realizationLodScale;
-    out->bot_threshold = (uint64_t)summary.realizationBotThreshold;
-    out->curve_scale = (fastf_t)summary.realizationCurveScale;
-    out->point_scale = (fastf_t)summary.realizationPointScale;
-    return 1;
-}
-
-extern "C" int
-ged_draw_obol_database_source_set_realization_roles_for_path(
-    struct ged *gedp,
-    const char *path,
-    int role_flags)
-{
-    BObolSceneController *scene = ged_draw_obol_scene_controller(gedp);
-    if (!scene)
-	return 0;
-
-    std::vector<std::string> instance_keys =
-	ged_obol_database_source_instance_keys_for_path(gedp, path, -1, 0);
-    if (instance_keys.empty())
-	return 0;
-
-    int applied = 0;
-    for (const std::string &source_instance_key : instance_keys) {
-	const int changed =
-	    scene->setDatabaseSourceInstanceRealizationRoleFlags(
-		source_instance_key.c_str(), role_flags);
-	if (changed < 0)
-	    return 0;
-	applied = 1;
-    }
-    return applied;
-}
-
-extern "C" int
-ged_draw_obol_database_source_set_realization_view_policy_for_path(
-    struct ged *gedp,
-    const char *path,
-    int view_dependent,
-    int csg_lod_enabled,
-    int mesh_lod_enabled,
-    fastf_t view_scale,
-    fastf_t lod_scale,
-    int view_width,
-    int view_height,
-    uint64_t bot_threshold,
-    fastf_t curve_scale,
-    fastf_t point_scale)
-{
-    BObolSceneController *scene = ged_draw_obol_scene_controller(gedp);
-    if (!scene)
-	return 0;
-
-    std::vector<std::string> instance_keys =
-	ged_obol_database_source_instance_keys_for_path(gedp, path, -1, 0);
-    if (instance_keys.empty())
-	return 0;
-
-    const uint32_t clamped_bot_threshold =
-	bot_threshold > UINT32_MAX ? UINT32_MAX : (uint32_t)bot_threshold;
-    int applied = 0;
-    for (const std::string &source_instance_key : instance_keys) {
-	const int changed =
-	    scene->setDatabaseSourceInstanceRealizationViewPolicy(
-		source_instance_key.c_str(),
-		view_dependent ? TRUE : FALSE,
-		csg_lod_enabled ? TRUE : FALSE,
-		mesh_lod_enabled ? TRUE : FALSE,
-		(float)view_scale,
-		(float)lod_scale,
-		view_width,
-		view_height,
-		clamped_bot_threshold,
-		(float)curve_scale,
-		(float)point_scale);
-	if (changed < 0)
-	    return 0;
-	applied = 1;
-    }
-    return applied;
-}
-
 struct ged_obol_realization_target {
     std::string instanceKey;
     SbModernUtils::SoNodeRef owner;
@@ -4593,13 +4286,6 @@ ged_obol_database_source_realize_for_path_mode(struct ged *gedp,
 	    return 1;
     }
     return 0;
-}
-
-extern "C" int
-ged_draw_obol_database_source_realize_for_path(struct ged *gedp,
-	const char *path)
-{
-    return ged_obol_database_source_realize_for_path_mode(gedp, path, -1);
 }
 
 extern "C" int
@@ -4699,18 +4385,6 @@ ged_bobol_database_source_ensure_for_path_impl(
     }
 
     return changed >= 0 ? 1 : 0;
-}
-
-extern "C" int
-ged_draw_obol_database_source_ensure_for_path(
-    struct ged *gedp,
-    const char *path,
-    struct db_i *dbip,
-    int draw_mode,
-    uint64_t source_revision)
-{
-    return ged_bobol_database_source_ensure_for_path_impl(NULL, gedp, path,
-	    dbip, draw_mode, source_revision);
 }
 
 static int
@@ -4869,45 +4543,6 @@ ged_draw_obol_database_source_rename_for_path(
     scene->realizePending();
     return 1;
 }
-
-extern "C" int
-ged_draw_obol_database_source_move_to_group_for_path(
-    struct ged *gedp,
-    const char *source_path,
-    const char *group_path)
-{
-    if (!gedp || !source_path || !source_path[0] ||
-	!group_path || !group_path[0])
-	return 0;
-
-    BObolSceneController *scene = ged_draw_obol_scene_controller(gedp);
-    if (!scene)
-	return 0;
-
-    const std::string target_group =
-	ged_obol_group_path_from_record_path(group_path);
-    if (target_group.empty())
-	return 0;
-
-    std::vector<std::string> instance_keys =
-	ged_obol_database_source_instance_keys_for_path(gedp,
-	    source_path, -1, 0);
-    if (instance_keys.empty())
-	return 0;
-
-    int applied = 0;
-    for (const std::string &source_instance_key : instance_keys) {
-	const int moved = scene->moveDatabaseSourceInstanceToGroup(
-			      source_instance_key.c_str(),
-			      target_group.c_str());
-	if (moved < 0)
-	    return 0;
-	applied = 1;
-    }
-    return applied;
-}
-
-
 
 static const char *
 ged_obol_realized_geometry_name(const BObolRealizedShapeSummary &summary)
@@ -5110,51 +4745,6 @@ ged_draw_obol_database_source_material_summary_for_path(
     ged_obol_rgb_from_color(ged_obol_summary_material_color(summary),
 			    out->material_color);
     return 1;
-}
-
-static std::vector<SoBRLDatabaseSource *>
-ged_obol_database_sources_for_path(struct ged *gedp, BObolSceneController *scene, const char *path)
-{
-    const auto keys = ged_obol_database_source_instance_keys_for_path(gedp, path, -1, 0);
-    std::vector<SoBRLDatabaseSource *> sources;
-    sources.reserve(keys.size());
-    for (const auto &key : keys) {
-	auto *source = ged_obol_database_source_for_instance_key(scene, key);
-	if (!source)
-	    return {};
-	sources.push_back(source);
-    }
-    return sources;
-}
-
-extern "C" int
-ged_draw_obol_database_source_refresh_material_color_for_path(
-    struct ged *gedp,
-    const char *path,
-    struct db_i *dbip,
-    uint64_t material_revision)
-{
-    auto *scene = ged_draw_obol_scene_controller(gedp);
-    if (!scene)
-	return 0;
-    const auto sources = ged_obol_database_sources_for_path(gedp, scene, path);
-    return scene->refreshDatabaseSourcesMaterialColorsFromDatabase(sources.data(), sources.size(),
-	ged_obol_fold_revision(material_revision), dbip) > 0 ? 1 : 0;
-}
-
-extern "C" int
-ged_draw_obol_database_source_set_evaluated_region_for_path(
-    struct ged *gedp,
-    const char *path,
-    int evaluated_region)
-{
-    BObolSceneController *scene = ged_draw_obol_scene_controller(gedp);
-    if (!scene)
-	return 0;
-
-    const auto sources = ged_obol_database_sources_for_path(gedp, scene, path);
-    return scene->setDatabaseSourcesEvaluatedRegionForPath(sources.data(), sources.size(),
-	path, evaluated_region ? TRUE : FALSE) > 0 ? 1 : 0;
 }
 
 extern "C" int
@@ -5985,7 +5575,7 @@ ged_obol_copy_matching_primary_sources_to_scene(
     return 1;
 }
 
-int
+static int
 ged_draw_obol_scene_sync_transaction(
     struct ged *gedp,
     const struct ged_scene_reducer_request *txn,

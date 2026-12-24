@@ -92,9 +92,6 @@
 struct ged_draw_database_source_record;
 struct ged_draw_scene_draw_state_summary;
 
-static int ged_draw_shape_ref_lod_ensure_obol(struct ged *gedp,
-					      ged_draw_shape_ref ref,
-					      struct ged_view_context *first_view_ctx);
 typedef int (*ged_draw_shape_ref_obol_path_cb)(struct ged *gedp,
 					       const char *path,
 					       void *userdata);
@@ -144,12 +141,6 @@ struct _ged_draw_obol_update_display_ctx {
 static int _ged_draw_obol_update_display_cb(struct ged *gedp,
 					    const char *path,
 					    void *userdata);
-struct _ged_draw_obol_set_evaluated_region_ctx {
-    int evaluated_region;
-};
-static int _ged_draw_obol_set_evaluated_region_cb(struct ged *gedp,
-						  const char *path,
-						  void *userdata);
 typedef int (*ged_draw_scene_handle_child_cb)(ged_draw_scene_handle child_ref,
 					      void *userdata);
 static int ged_draw_scene_handle_foreach_child(
@@ -164,12 +155,6 @@ static int ged_draw_source_scene_handle_foreach_shape(
 	ged_draw_scene_handle scene_ref,
 	ged_draw_scene_handle_child_cb cb,
 	void *userdata);
-static int ged_draw_scene_handle_display_summary(
-	ged_draw_scene_handle scene_ref,
-	struct ged_draw_scene_display_summary *out);
-static int ged_draw_scene_handle_source_summary(
-	ged_draw_scene_handle scene_ref,
-	struct ged_draw_database_source_summary *out);
 static int ged_draw_scene_handle_tree_summary(
 	ged_draw_scene_handle scene_ref,
 	struct ged_draw_scene_tree_summary *out);
@@ -179,7 +164,6 @@ static const char *ged_draw_scene_handle_semantic_path(
 	ged_draw_scene_handle scene_ref);
 static const struct db_full_path *ged_draw_scene_handle_fullpath(
 	ged_draw_scene_handle scene_ref);
-static const char *ged_draw_scene_handle_name(ged_draw_scene_handle scene_ref);
 static int ged_draw_scene_handle_subtree_bounds(
 	ged_draw_scene_handle scene_ref,
 	vect_t *min,
@@ -187,25 +171,6 @@ static int ged_draw_scene_handle_subtree_bounds(
 	int include_overlays);
 static ged_draw_scene_handle _ged_draw_source_root_scene_handle(struct ged *gedp);
 static int ged_draw_rt_internal_payload_valid(const struct rt_db_internal *ip);
-static int ged_draw_obol_database_source_bot_mesh_lod_realize(
-	struct ged *gedp,
-	const char *source_instance_key,
-	struct db_i *dbip,
-	struct directory *dp);
-static int ged_draw_obol_database_source_adaptive_wireframe_realize(
-    struct ged *gedp,
-    const char *path,
-    struct db_i *dbip,
-    const struct db_full_path *fullpath,
-    const struct bn_tol *tol,
-    struct ged_view_context *view_ctx,
-    fastf_t draw_size);
-static void ged_draw_primitive_realization_line_set_free(
-	struct rt_primitive_lod_realization *realization);
-static int ged_draw_obol_database_source_publish_realization_line_set(
-	struct ged *gedp,
-	const char *path,
-	struct rt_primitive_lod_realization *realization);
 enum {
     GED_DRAW_NMG_CNURB_INTERIOR_SAMPLES = 10,
     GED_DRAW_NMG_CNURB_SAMPLE_POINTS = GED_DRAW_NMG_CNURB_INTERIOR_SAMPLES + 2,
@@ -304,79 +269,6 @@ ged_draw_obol_context_from_scene_ctx(void *scene_ctx)
     if (!token || token->magic != GED_DRAW_OBOL_CONTEXT_TOKEN_MAGIC)
 	return NULL;
     return token;
-}
-
-
-static ged_scene_node_ref
-ged_draw_obol_scene_node_ref(
-    const struct ged_draw_obol_context_token *token)
-{
-    ged_scene_node_ref ref = GED_SCENE_NODE_REF_NULL;
-    if (!token || token->magic != GED_DRAW_OBOL_CONTEXT_TOKEN_MAGIC ||
-	!token->gedp || !token->gedp->i || !token->gedp->i->ged_gdp)
-	return ref;
-
-    ref.owner = token->gedp->i->ged_gdp->gd_obol_context_owner;
-    ref.id = token->token;
-    ref.generation = token->generation;
-    ref.scene_revision = ged_draw_scene_revision(token->gedp);
-    return ref;
-}
-
-
-static struct ged_draw_obol_context_token *
-ged_draw_obol_context_from_node_ref(struct ged *gedp,
-	ged_scene_node_ref ref)
-{
-    if (!gedp || !gedp->i || !gedp->i->ged_gdp || !ref.owner || !ref.id ||
-	!ref.generation)
-	return NULL;
-
-    struct ged_drawable *gdp = gedp->i->ged_gdp;
-    if (!gdp->gd_obol_context_tokens_init ||
-	ref.owner != gdp->gd_obol_context_owner ||
-	ref.scene_revision != ged_draw_scene_revision(gedp))
-	return NULL;
-
-    for (size_t i = 0; i < BU_PTBL_LEN(&gdp->gd_obol_context_tokens); i++) {
-	struct ged_draw_obol_context_token *token =
-	    (struct ged_draw_obol_context_token *)BU_PTBL_GET(
-		    &gdp->gd_obol_context_tokens, i);
-	if (token && token->magic == GED_DRAW_OBOL_CONTEXT_TOKEN_MAGIC &&
-		token->gedp == gedp && token->token == ref.id &&
-		token->generation == ref.generation)
-	    return token;
-    }
-    return NULL;
-}
-
-
-static ged_draw_scene_handle
-ged_draw_obol_scene_handle_from_node_ref(struct ged *gedp,
-	ged_scene_node_ref ref)
-{
-    struct ged_draw_obol_context_token *token =
-	ged_draw_obol_context_from_node_ref(gedp, ref);
-    return token ? ged_draw_scene_handle_make((void *)token,
-	GED_DRAW_SCENE_BACKEND_OBOL) : ged_draw_scene_handle_null();
-}
-
-
-int
-ged_scene_node_ref_is_null(ged_scene_node_ref ref)
-{
-    return (!ref.owner || !ref.id || !ref.generation) ? 1 : 0;
-}
-
-
-int
-ged_scene_node_ref_equal(ged_scene_node_ref a, ged_scene_node_ref b)
-{
-    if (ged_scene_node_ref_is_null(a) || ged_scene_node_ref_is_null(b))
-	return ged_scene_node_ref_is_null(a) && ged_scene_node_ref_is_null(b);
-    return a.owner == b.owner && a.id == b.id &&
-	a.generation == b.generation &&
-	a.scene_revision == b.scene_revision;
 }
 
 
@@ -913,16 +805,6 @@ ged_draw_obol_context_token_with_parent_for_path_mode(
 }
 
 
-static void *
-ged_draw_obol_context_token_with_parent_for_path(
-	struct ged *gedp,
-	const char *path)
-{
-    return ged_draw_obol_context_token_with_parent_for_path_mode(gedp, path,
-	    0, GED_DRAW_MODE_WIRE);
-}
-
-
 static char *
 ged_draw_obol_context_leaf_name_dup(const char *path)
 {
@@ -1344,46 +1226,6 @@ _ged_draw_shape_ref_try_obol_paths_lazy(struct ged *gedp,
 }
 
 
-struct ged_draw_shape_ref_obol_context_ctx {
-    void *context;
-};
-
-
-static int
-_ged_draw_shape_ref_obol_context_cb(struct ged *gedp,
-				    const char *path,
-				    void *userdata)
-{
-    struct ged_draw_shape_ref_obol_context_ctx *ctx =
-	(struct ged_draw_shape_ref_obol_context_ctx *)userdata;
-    if (!ctx)
-	return 0;
-
-    ctx->context = ged_draw_obol_context_token_with_parent_for_path(gedp,
-	    path);
-    return ctx->context ? 1 : 0;
-}
-
-
-static void *
-_ged_draw_shape_ref_obol_context(struct ged *gedp,
-				 ged_draw_shape_ref ref)
-{
-    struct ged_draw_obol_context_token *token =
-	ged_draw_shape_ref_obol_token(gedp, ref);
-    if (token)
-	return (void *)token;
-
-    struct ged_draw_shape_ref_obol_context_ctx ctx;
-    ctx.context = NULL;
-
-    (void)_ged_draw_shape_ref_try_obol_paths(gedp, ref,
-	    _ged_draw_shape_ref_obol_context_cb, &ctx,
-	    "GED Obol shape-ref context path");
-    return ctx.context;
-}
-
-
 static int
 _ged_draw_group_ref_try_obol_path(struct ged *gedp,
 				  const char *path,
@@ -1418,69 +1260,6 @@ _ged_draw_group_ref_try_obol_paths(struct ged *gedp,
 	return 1;
     (void)free_label;
     return 0;
-}
-
-
-static int
-_ged_draw_group_ref_try_obol_paths_ensure(
-	struct ged *gedp,
-	ged_draw_group_ref ref,
-	ged_draw_group_ref_obol_path_cb cb,
-	void *userdata,
-	const char *free_label,
-	const char *preferred_path,
-	int mode,
-	int overlay)
-{
-
-    if (_ged_draw_group_ref_try_obol_paths(gedp, ref, cb,
-	    userdata, free_label))
-	return 1;
-
-    if (!preferred_path || !preferred_path[0] ||
-	    !ged_draw_obol_group_ensure_for_path(gedp, preferred_path,
-		preferred_path, mode, overlay))
-	return 0;
-
-    return _ged_draw_group_ref_try_obol_path(gedp, preferred_path, cb,
-	    userdata);
-}
-
-
-struct ged_draw_group_ref_obol_context_ctx {
-    void *context;
-};
-
-
-static int
-ged_draw_group_ref_obol_context_cb(struct ged *gedp,
-				   const char *path,
-				   void *userdata)
-{
-    struct ged_draw_group_ref_obol_context_ctx *ctx =
-	(struct ged_draw_group_ref_obol_context_ctx *)userdata;
-    if (!ctx)
-	return 0;
-
-    ctx->context = ged_draw_obol_group_context_token_with_parent_for_path(
-	    gedp, path);
-    return ctx->context ? 1 : 0;
-}
-
-
-static void *
-ged_draw_group_ref_obol_context(struct ged *gedp, ged_draw_group_ref ref)
-{
-    if (!gedp || ged_draw_group_ref_is_null(ref))
-	return NULL;
-
-    struct ged_draw_group_ref_obol_context_ctx ctx;
-    ctx.context = NULL;
-
-    (void)_ged_draw_group_ref_try_obol_paths(gedp, ref,
-	    ged_draw_group_ref_obol_context_cb, &ctx,
-	    "GED Obol group-ref context path");
-    return ctx.context;
 }
 
 
@@ -1570,60 +1349,6 @@ _ged_draw_obol_group_tree_summary_cb(struct ged *gedp,
 }
 
 
-struct _ged_draw_obol_group_visible_ctx {
-    int visible_valid;
-    int visible;
-};
-
-static int
-_ged_draw_obol_group_visible_cb(struct ged *gedp,
-				const char *path,
-				void *userdata)
-{
-    struct _ged_draw_obol_group_visible_ctx *ctx =
-	(struct _ged_draw_obol_group_visible_ctx *)userdata;
-    return ctx ? ged_draw_obol_group_update_display_for_path(gedp, path,
-	    ctx->visible_valid, ctx->visible) : 0;
-}
-
-
-struct _ged_draw_obol_group_draw_intent_ctx {
-    const char *intent_path;
-    int mode_valid;
-    int mode;
-    int overlay_valid;
-    int overlay;
-};
-
-static int
-_ged_draw_obol_group_draw_intent_cb(struct ged *gedp,
-				    const char *path,
-				    void *userdata)
-{
-    struct _ged_draw_obol_group_draw_intent_ctx *ctx =
-	(struct _ged_draw_obol_group_draw_intent_ctx *)userdata;
-    return ctx ? ged_draw_obol_group_update_draw_intent_for_path(gedp,
-	    path, ctx->intent_path, ctx->mode_valid, ctx->mode,
-	    ctx->overlay_valid, ctx->overlay) : 0;
-}
-
-
-struct _ged_draw_obol_group_appearance_ctx {
-    const struct ged_draw_appearance_settings *settings;
-};
-
-static int
-_ged_draw_obol_group_update_appearance_cb(struct ged *gedp,
-					  const char *path,
-					  void *userdata)
-{
-    struct _ged_draw_obol_group_appearance_ctx *ctx =
-	(struct _ged_draw_obol_group_appearance_ctx *)userdata;
-    return ctx ? ged_draw_obol_group_update_appearance_for_path(gedp, path,
-	    ctx->settings) : 0;
-}
-
-
 struct _ged_draw_obol_group_appearance_read_ctx {
     struct ged_draw_appearance_settings *settings;
 };
@@ -1653,18 +1378,6 @@ _ged_draw_obol_material_summary_cb(struct ged *gedp,
 	(struct _ged_draw_obol_material_summary_ctx *)userdata;
     return ctx ? ged_draw_obol_database_source_material_summary_for_path(
 	    gedp, path, ctx->out) : 0;
-}
-
-
-static int
-_ged_draw_obol_set_evaluated_region_cb(struct ged *gedp,
-				       const char *path,
-				       void *userdata)
-{
-    struct _ged_draw_obol_set_evaluated_region_ctx *ctx =
-	(struct _ged_draw_obol_set_evaluated_region_ctx *)userdata;
-    return ctx ? ged_draw_obol_database_source_set_evaluated_region_for_path(
-	    gedp, path, ctx->evaluated_region) : 0;
 }
 
 
@@ -1764,60 +1477,6 @@ _ged_draw_obol_geometry_summary_cb(struct ged *gedp,
 	return 1;
     return ged_draw_obol_shape_geometry_summary_for_path(gedp, path,
 	    ctx->out);
-}
-
-
-static int
-_ged_draw_obol_clear_vlist_cb(struct ged *gedp,
-			      const char *path,
-			      void *UNUSED(userdata))
-{
-    return ged_draw_obol_database_source_clear_vlist_for_path(gedp, path);
-}
-
-
-static int
-_ged_draw_obol_clear_mesh_cb(struct ged *gedp,
-			     const char *path,
-			     void *UNUSED(userdata))
-{
-    return ged_draw_obol_database_source_clear_mesh_for_path(gedp, path);
-}
-
-
-static int
-_ged_draw_obol_clear_auxiliary_shapes_cb(struct ged *gedp,
-					 const char *path,
-					 void *UNUSED(userdata))
-{
-    return ged_draw_obol_database_source_clear_auxiliary_shapes_for_path(gedp,
-	    path);
-}
-
-
-struct _ged_draw_obol_center_ctx {
-    point_t center;
-};
-
-static int
-_ged_draw_obol_set_center_cb(struct ged *gedp,
-			     const char *path,
-			     void *userdata)
-{
-    struct _ged_draw_obol_center_ctx *ctx =
-	(struct _ged_draw_obol_center_ctx *)userdata;
-    return ctx ? ged_draw_obol_database_source_set_placement_for_path(gedp,
-	    path, 0, NULL, 1, ctx->center, 0, 0.0) : 0;
-}
-
-
-static int
-_ged_draw_obol_update_bounds_cb(struct ged *gedp,
-				const char *path,
-				void *UNUSED(userdata))
-{
-    return ged_draw_obol_database_source_update_vlist_bounds_for_path(gedp,
-	    path);
 }
 
 
@@ -2713,63 +2372,6 @@ ged_draw_obol_shape_ref_index_for_path_hash(
 }
 
 
-struct ged_draw_obol_group_component_index_ctx {
-    struct ged *gedp;
-    const char *path;
-    ged_draw_group_ref_index_cb cb;
-    void *userdata;
-    int count;
-};
-
-
-static int
-ged_draw_obol_group_component_index_path_cb(struct ged *gedp,
-					    const char *group_path,
-					    void *userdata)
-{
-    struct ged_draw_obol_group_component_index_ctx *ctx =
-	(struct ged_draw_obol_group_component_index_ctx *)userdata;
-    if (!ctx || !group_path || !group_path[0])
-	return 1;
-    if (!_ged_draw_scene_path_has_component_name(group_path, ctx->path, 0))
-	return 1;
-
-    ctx->count++;
-    if (!ctx->cb)
-	return 1;
-
-    ged_draw_group_ref ref = ged_draw_obol_group_ref_for_path(gedp,
-	    group_path);
-    if (ged_draw_group_ref_is_null(ref))
-	return 1;
-
-    return ctx->cb(ref, ctx->userdata);
-}
-
-
-int
-ged_draw_obol_group_ref_index_for_component(
-	struct ged *gedp,
-	const char *path,
-	ged_draw_group_ref_index_cb cb,
-	void *userdata)
-{
-    if (!gedp || !path || !path[0])
-	return -1;
-
-    struct ged_draw_obol_group_component_index_ctx ctx;
-    memset(&ctx, 0, sizeof(ctx));
-    ctx.gedp = gedp;
-    ctx.path = path;
-    ctx.cb = cb;
-    ctx.userdata = userdata;
-    int status = ged_draw_obol_scene_controller_full_synced(gedp) ?
-	ged_draw_obol_group_paths_foreach(gedp, 0,
-	    ged_draw_obol_group_component_index_path_cb, &ctx) : -1;
-    return status >= 0 ? ctx.count : -1;
-}
-
-
 int
 ged_draw_source_root_clear_all_scope_children(struct ged *gedp)
 {
@@ -2842,89 +2444,6 @@ ged_draw_source_clear_db_groups_in_scope(struct ged *gedp, struct ged_view_conte
 	return 1;
     }
     return 0;
-}
-
-
-int
-ged_scene_node_display_summary(struct ged *gedp,
-	ged_scene_node_ref node,
-	struct ged_draw_scene_display_summary *out)
-{
-    return ged_draw_scene_handle_display_summary(
-	    ged_draw_obol_scene_handle_from_node_ref(gedp, node), out);
-}
-
-
-static int
-ged_draw_scene_handle_display_summary(
-	ged_draw_scene_handle scene_ref,
-	struct ged_draw_scene_display_summary *out)
-{
-    struct ged *gedp = ged_draw_scene_handle_owner_gedp(scene_ref);
-    const char *path = ged_draw_scene_handle_semantic_path(scene_ref);
-    if (gedp && path) {
-	struct ged_draw_obol_context_token *token =
-	    ged_draw_obol_context_from_scene_handle(scene_ref);
-	int is_group = token && token->is_group &&
-	    !token->is_database_source;
-	if (is_group) {
-	    if (ged_draw_obol_group_display_summary_for_path(gedp, path, out))
-		return 1;
-	} else if (token && token->is_shape) {
-	    if (ged_draw_obol_shape_display_summary_for_path(gedp, path,
-		    out))
-		return 1;
-	    if (ged_draw_obol_database_source_display_summary_for_path(gedp,
-		    path, out))
-		return 1;
-	} else {
-	    if (ged_draw_obol_database_source_display_summary_for_path(gedp,
-		    path, out))
-		return 1;
-	}
-    }
-    if (out)
-	memset(out, 0, sizeof(*out));
-    return 0;
-}
-
-
-int
-ged_scene_node_has_state(struct ged *gedp, ged_scene_node_ref node)
-{
-    struct ged_draw_obol_context_token *token =
-	ged_draw_obol_context_from_node_ref(gedp, node);
-    return token && (token->is_database_source || token->is_shape);
-}
-
-
-ged_scene_node_ref
-ged_scene_node_source(struct ged *gedp, ged_scene_node_ref node)
-{
-    struct ged_draw_obol_context_token *token =
-	ged_draw_obol_context_from_node_ref(gedp, node);
-    if (token) {
-	if (token->is_database_source)
-	    return node;
-	if (token->parent_ctx) {
-	    struct ged_draw_obol_context_token *parent =
-		ged_draw_obol_context_from_scene_ctx(token->parent_ctx);
-	    if (parent && parent->is_database_source)
-		return ged_draw_obol_scene_node_ref(parent);
-	}
-	return GED_SCENE_NODE_REF_NULL;
-    }
-    return GED_SCENE_NODE_REF_NULL;
-}
-
-
-
-ged_scene_node_ref
-ged_scene_shape_node(struct ged *gedp, ged_draw_shape_ref ref)
-{
-    return ged_draw_obol_scene_node_ref(
-	ged_draw_obol_context_from_scene_ctx(
-	    _ged_draw_shape_ref_obol_context(gedp, ref)));
 }
 
 
@@ -3195,15 +2714,6 @@ ged_draw_group_ref_of_shape(struct ged *gedp, ged_draw_shape_ref ref)
 }
 
 
-ged_scene_node_ref
-ged_scene_group_node(struct ged *gedp, ged_draw_group_ref ref)
-{
-    return ged_draw_obol_scene_node_ref(
-	ged_draw_obol_context_from_scene_ctx(
-	    ged_draw_group_ref_obol_context(gedp, ref)));
-}
-
-
 int
 ged_draw_group_ref_record_summary(struct ged *gedp,
 				  ged_draw_group_ref ref,
@@ -3268,120 +2778,6 @@ ged_draw_group_ref_shape_count(struct ged *gedp,
 }
 
 
-ged_draw_group_ref
-ged_draw_group_ref_lookup_or_create(struct ged *gedp,
-				    const struct db_full_path *dfp)
-{
-    if (!gedp || !dfp)
-	return GED_DRAW_GROUP_REF_NULL;
-
-    char *s = db_path_to_string(dfp);
-    if (!s)
-	return GED_DRAW_GROUP_REF_NULL;
-
-    const char *path = ged_draw_dbpath_skip_lead_slash(s);
-    if (!ged_draw_obol_scene_controller_ensure_owned(gedp, 1)) {
-	bu_free(s, "draw group path string");
-	return GED_DRAW_GROUP_REF_NULL;
-    }
-
-    if (!ged_draw_obol_group_ensure_for_path(gedp, path, path,
-	    GED_DRAW_MODE_WIRE, 0)) {
-	bu_free(s, "draw group path string");
-	return GED_DRAW_GROUP_REF_NULL;
-    }
-
-    ged_draw_group_ref obol_ref = ged_draw_obol_group_ref_for_path(gedp,
-	    path);
-    if (!ged_draw_group_ref_is_null(obol_ref))
-	(void)ged_draw_registry_group_ref_set_indexed_fullpath(gedp,
-		obol_ref, dfp);
-    bu_free(s, "draw group path string");
-    return obol_ref;
-}
-
-
-int
-ged_draw_group_ref_set_dbpath(struct ged *gedp,
-			      ged_draw_group_ref ref,
-			      const struct db_full_path *new_dfp)
-{
-    if (!gedp || !new_dfp)
-	return 0;
-
-    char *s = db_path_to_string(new_dfp);
-    if (!s)
-	return 0;
-
-    const char *path = ged_draw_dbpath_skip_lead_slash(s);
-    struct ged_draw_group_record_summary group_summary;
-    const char *old_path = ged_draw_registry_group_ref_semantic_path(gedp,
-	    ref);
-    if (ged_draw_group_ref_record_summary(gedp, ref, &group_summary)) {
-	if (!old_path)
-	    old_path = group_summary.path;
-    }
-
-    if (!old_path) {
-	struct ged_draw_obol_context_token *token =
-	    ged_draw_group_ref_obol_token(gedp, ref);
-	if (token && token->path)
-	    old_path = token->path;
-    }
-
-    int obol_renamed = ged_draw_obol_group_rename_for_path(gedp,
-	    old_path ? old_path : path, path);
-    int obol_updated = obol_renamed;
-    if (!obol_renamed)
-	obol_updated = ged_draw_obol_group_update_draw_intent_for_path(gedp,
-	    old_path ? old_path : path, path, 0, 0, 0, 0);
-
-    if (obol_updated) {
-	(void)ged_draw_registry_group_ref_set_indexed_fullpath(gedp, ref,
-		new_dfp);
-	bu_free(s, "ged_draw_group_ref_set_dbpath: path string");
-	return 1;
-    }
-
-    bu_free(s, "ged_draw_group_ref_set_dbpath: path string");
-    /* Obol owns public group DB-path mutation. */
-    return 0;
-}
-
-
-int
-ged_draw_group_ref_set_mode(struct ged *gedp,
-			    ged_draw_group_ref ref,
-			    int mode)
-{
-    struct _ged_draw_obol_group_draw_intent_ctx ctx = {
-	NULL,
-	1,
-	mode,
-	0,
-	0
-    };
-    return _ged_draw_group_ref_try_obol_paths_ensure(gedp, ref,
-	    _ged_draw_obol_group_draw_intent_cb, &ctx,
-	    "GED Obol group mode path", NULL, mode, 0);
-}
-
-
-int
-ged_draw_group_ref_set_appearance_settings(struct ged *gedp,
-					   ged_draw_group_ref ref,
-					   const struct ged_draw_appearance_settings *settings)
-{
-    if (!settings)
-	return 0;
-
-    struct _ged_draw_obol_group_appearance_ctx ctx = {settings};
-    return _ged_draw_group_ref_try_obol_paths_ensure(gedp, ref,
-	    _ged_draw_obol_group_update_appearance_cb, &ctx,
-	    "GED Obol group appearance path", NULL, settings->draw_mode, 0);
-}
-
-
 int
 ged_draw_group_ref_appearance_settings(struct ged *gedp,
 				       ged_draw_group_ref ref,
@@ -3439,43 +2835,6 @@ ged_draw_scene_handle_semantic_path(ged_draw_scene_handle scene_ref)
 }
 
 
-static int
-ged_draw_shape_context_obol_path_apply(
-	struct ged *gedp,
-	ged_scene_node_ref node,
-	ged_draw_shape_ref_obol_path_cb cb,
-	void *userdata,
-	const char *free_label)
-{
-	if (!gedp || !cb)
-	return 0;
-
-	ged_draw_scene_handle scene_ref =
-	    ged_draw_obol_scene_handle_from_node_ref(gedp, node);
-	if (ged_draw_scene_handle_is_null(scene_ref))
-	return 0;
-
-    struct ged_draw_obol_context_token *token =
-	ged_draw_obol_context_from_scene_handle(scene_ref);
-    if (token && token->instance_key && token->instance_key[0] &&
-	    _ged_draw_shape_ref_try_obol_path(gedp, token->instance_key, cb,
-		userdata))
-	return 1;
-
-    (void)free_label;
-    return _ged_draw_shape_ref_try_obol_path(gedp,
-	    ged_draw_scene_handle_semantic_path(scene_ref), cb, userdata);
-}
-
-
-static const struct db_full_path *
-ged_scene_node_fullpath(struct ged *gedp, ged_scene_node_ref node)
-{
-    return ged_draw_scene_handle_fullpath(
-	    ged_draw_obol_scene_handle_from_node_ref(gedp, node));
-}
-
-
 static const struct db_full_path *
 ged_draw_scene_handle_fullpath(ged_draw_scene_handle scene_ref)
 {
@@ -3484,81 +2843,6 @@ ged_draw_scene_handle_fullpath(ged_draw_scene_handle scene_ref)
     if (token)
 	return token->fullpath_valid ? &token->fullpath : NULL;
     return NULL;
-}
-
-
-int
-ged_scene_group_dbpath(struct ged *gedp,
-			      ged_scene_node_ref group,
-			      struct db_full_path *out)
-{
-    if (!out)
-	return -1;
-
-    if (ged_scene_group_is_overlay(gedp, group))
-	return -1;
-
-    if (!ged_draw_obol_context_from_node_ref(gedp, group))
-	return -1;
-
-    const struct db_full_path *stored = ged_scene_node_fullpath(gedp, group);
-    if (!stored || stored->fp_len <= 0)
-	return -1;
-    db_dup_full_path(out, stored);
-    return 0;
-}
-
-
-int
-ged_scene_group_is_overlay(struct ged *gedp, ged_scene_node_ref group)
-{
-    ged_draw_scene_handle scene_ref =
-	ged_draw_obol_scene_handle_from_node_ref(gedp, group);
-    const char *path = ged_draw_scene_handle_semantic_path(scene_ref);
-    if (gedp && path) {
-	struct ged_draw_group_record_summary obol_summary;
-	memset(&obol_summary, 0, sizeof(obol_summary));
-	if (ged_draw_obol_group_record_summary_for_path(gedp, path,
-		&obol_summary))
-	    return obol_summary.is_overlay;
-    }
-    return 0;
-}
-
-
-int
-ged_draw_source_node_summary(struct ged *gedp,
-	ged_scene_node_ref node,
-	struct ged_draw_database_source_summary *out)
-{
-    return ged_draw_scene_handle_source_summary(
-	    ged_draw_obol_scene_handle_from_node_ref(gedp, node), out);
-}
-
-
-static int
-ged_draw_scene_handle_source_summary(
-	ged_draw_scene_handle scene_ref,
-	struct ged_draw_database_source_summary *out)
-{
-    struct ged *gedp = ged_draw_scene_handle_owner_gedp(scene_ref);
-    const char *path = ged_draw_scene_handle_semantic_path(scene_ref);
-    if (gedp && path &&
-	    ged_draw_obol_database_source_summary_for_path(gedp, path, out))
-	return 1;
-    if (out)
-	memset(out, 0, sizeof(*out));
-    return 0;
-}
-
-
-int
-ged_scene_node_tree_summary(struct ged *gedp,
-	ged_scene_node_ref node,
-	struct ged_draw_scene_tree_summary *out)
-{
-    return ged_draw_scene_handle_tree_summary(
-	    ged_draw_obol_scene_handle_from_node_ref(gedp, node), out);
 }
 
 
@@ -3649,64 +2933,6 @@ ged_draw_obol_scene_context_child_at(
 }
 
 
-ged_scene_node_ref
-ged_scene_node_child_at(struct ged *gedp, ged_scene_node_ref node, size_t index)
-{
-    ged_draw_scene_handle scene_ref =
-	ged_draw_obol_scene_handle_from_node_ref(gedp, node);
-    struct ged_draw_obol_context_token *parent =
-	ged_draw_obol_context_from_node_ref(gedp, node);
-    void *obol_child = ged_draw_obol_scene_context_child_at(scene_ref,
-	    (void *)parent, index);
-    return ged_draw_obol_scene_node_ref(
-	ged_draw_obol_context_from_scene_ctx(obol_child));
-}
-
-
-ged_scene_node_ref
-ged_scene_node_parent(struct ged *gedp, ged_scene_node_ref node)
-{
-    struct ged_draw_obol_context_token *token =
-	ged_draw_obol_context_from_node_ref(gedp, node);
-    if (token)
-	return ged_draw_obol_scene_node_ref(
-	    ged_draw_obol_context_from_scene_ctx(token->parent_ctx));
-    return GED_SCENE_NODE_REF_NULL;
-}
-
-
-const char *
-ged_scene_node_name(struct ged *gedp, ged_scene_node_ref node)
-{
-    return ged_draw_scene_handle_name(
-	ged_draw_obol_scene_handle_from_node_ref(gedp, node));
-}
-
-
-static const char *
-ged_draw_scene_handle_name(ged_draw_scene_handle scene_ref)
-{
-    struct ged_draw_obol_context_token *token =
-	ged_draw_obol_context_from_scene_handle(scene_ref);
-    if (token)
-	return token->name ? token->name : token->path;
-    return NULL;
-}
-
-
-int
-ged_scene_node_subtree_bounds(struct ged *gedp,
-	ged_scene_node_ref node,
-	vect_t *min,
-	vect_t *max,
-	int include_overlays)
-{
-    return ged_draw_scene_handle_subtree_bounds(
-	    ged_draw_obol_scene_handle_from_node_ref(gedp, node), min, max,
-	    include_overlays);
-}
-
-
 static int
 ged_draw_scene_handle_subtree_bounds(ged_draw_scene_handle scene_ref,
 				     vect_t *min,
@@ -3753,89 +2979,6 @@ ged_draw_shape_ref_material_summary(struct ged *gedp,
 
     memset(out, 0, sizeof(*out));
     return 0;
-}
-
-
-static int
-ged_draw_shape_ref_obol_clear_vlist(struct ged *gedp,
-				    ged_draw_shape_ref ref)
-{
-    return _ged_draw_shape_ref_try_obol_paths(gedp, ref,
-	    _ged_draw_obol_clear_vlist_cb, NULL,
-	    "GED Obol clear VLIST path");
-}
-
-
-static int
-ged_draw_shape_ref_obol_clear_mesh(struct ged *gedp,
-				   ged_draw_shape_ref ref)
-{
-    return _ged_draw_shape_ref_try_obol_paths(gedp, ref,
-	    _ged_draw_obol_clear_mesh_cb, NULL,
-	    "GED Obol clear mesh path");
-}
-
-
-static int
-ged_draw_shape_ref_obol_clear_auxiliary_shapes(struct ged *gedp,
-					       ged_draw_shape_ref ref)
-{
-    return _ged_draw_shape_ref_try_obol_paths(gedp, ref,
-	    _ged_draw_obol_clear_auxiliary_shapes_cb, NULL,
-	    "GED Obol clear auxiliary VLIST path");
-}
-
-
-static int
-ged_draw_shape_ref_obol_update_vlist_bounds(
-	struct ged *gedp,
-	ged_draw_shape_ref ref)
-{
-    return _ged_draw_shape_ref_try_obol_paths(gedp, ref,
-	    _ged_draw_obol_update_bounds_cb, NULL,
-	    "GED Obol update VLIST bounds path");
-}
-
-
-int
-ged_scene_internal_shape_set_center(struct ged *gedp, ged_draw_shape_ref ref,
-			      const point_t center)
-{
-    if (!center)
-	return 0;
-    struct _ged_draw_obol_center_ctx ctx;
-    VMOVE(ctx.center, center);
-    /* Obol owns public shape center mutation. */
-    return _ged_draw_shape_ref_try_obol_paths_lazy(gedp, ref,
-	    _ged_draw_obol_set_center_cb, &ctx,
-	    "GED Obol set VLIST center path");
-}
-
-
-int
-ged_scene_internal_shape_geometry_clear(struct ged *gedp,
-	ged_draw_shape_ref ref)
-{
-    int obol_cleared = 0;
-    obol_cleared = ged_draw_shape_ref_obol_clear_vlist(gedp, ref);
-    obol_cleared =
-	ged_draw_shape_ref_obol_clear_mesh(gedp, ref) ||
-	obol_cleared;
-    obol_cleared =
-	ged_draw_shape_ref_obol_clear_auxiliary_shapes(gedp, ref) ||
-	obol_cleared;
-    return obol_cleared ? 1 : 0;
-}
-
-
-int
-ged_scene_internal_shape_bounds_update(struct ged *gedp,
-					       ged_draw_shape_ref ref,
-					       int *bad_cmd)
-{
-    if (bad_cmd)
-	*bad_cmd = 0;
-    return ged_draw_shape_ref_obol_update_vlist_bounds(gedp, ref);
 }
 
 
@@ -4173,140 +3316,6 @@ ged_draw_rt_internal_payload_valid(const struct rt_db_internal *ip)
 
 
 static int
-ged_draw_shape_ref_redraw_wireframe_obol(struct ged *gedp,
-					 ged_draw_shape_ref ref,
-					 struct db_i *dbip,
-					 const struct bn_tol *tol,
-					 const struct bg_tess_tol *ttol,
-					 struct ged_view_context *UNUSED(view_ctx),
-					 int skip_subtractions)
-{
-    struct ged_draw_obol_context_token *token =
-	ged_draw_shape_ref_obol_token(gedp, ref);
-    if (!token || !token->is_database_source || !token->path ||
-	    !token->path[0])
-	return 0;
-
-    struct ged_draw_obol_draw_state_summary draw_state;
-    memset(&draw_state, 0, sizeof(draw_state));
-    if (!ged_draw_obol_database_source_draw_state_for_path(gedp,
-	    token->path, &draw_state) || !draw_state.valid ||
-	    draw_state.draw_mode != GED_DRAW_MODE_WIRE)
-	return 0;
-    if (skip_subtractions && draw_state.line_style)
-	return 0;
-    if (!draw_state.draw_mat_valid)
-	MAT_IDN(draw_state.draw_mat);
-
-    struct ged_draw_obol_database_source_runtime runtime;
-    memset(&runtime, 0, sizeof(runtime));
-    if (!ged_draw_obol_database_source_runtime_for_path(gedp, token->path,
-	    &runtime) || !runtime.valid)
-	return -1;
-    if (!runtime.dbip)
-	runtime.dbip = dbip;
-    if (!runtime.dbip)
-	return -1;
-
-    struct db_full_path local_fullpath;
-    db_full_path_init(&local_fullpath);
-    int free_local_fullpath = 0;
-    const struct db_full_path *fullpath =
-	token->fullpath_valid ? &token->fullpath : NULL;
-    if (!fullpath && runtime.database_path && runtime.database_path[0]) {
-	const char *path = ged_draw_dbpath_skip_lead_slash(
-		runtime.database_path);
-	if (path && path[0] &&
-		db_string_to_path(&local_fullpath, runtime.dbip, path) == 0) {
-	    fullpath = &local_fullpath;
-	    free_local_fullpath = 1;
-	}
-    }
-    if (!fullpath || fullpath->fp_len <= 0) {
-	if (free_local_fullpath)
-	    db_free_full_path(&local_fullpath);
-	return -1;
-    }
-
-    const struct bn_tol *use_tol = tol;
-    struct bn_tol local_tol;
-    if (!use_tol) {
-	BN_TOL_INIT_SET_TOL(&local_tol);
-	use_tol = &local_tol;
-    }
-
-    const struct bg_tess_tol *use_ttol = ttol;
-    struct bg_tess_tol local_ttol;
-    if (!use_ttol) {
-	BG_TESS_TOL_INIT_SET_TOL(&local_ttol);
-	if (runtime.tessellation_abs_tol >= 0.0)
-	    local_ttol.abs = runtime.tessellation_abs_tol;
-	if (runtime.tessellation_rel_tol >= 0.0)
-	    local_ttol.rel = runtime.tessellation_rel_tol;
-	if (runtime.tessellation_norm_tol >= 0.0)
-	    local_ttol.norm = runtime.tessellation_norm_tol;
-	use_ttol = &local_ttol;
-    }
-
-    struct directory *dp = NULL;
-    struct rt_db_internal local_ip;
-    int have_local_ip = 0;
-    int ret = -1;
-    RT_DB_INTERNAL_INIT(&local_ip);
-    if (!ged_draw_obol_database_source_set_placement_for_path(gedp,
-	    token->path, 1, draw_state.draw_mat, 0, NULL, 0, 0.0))
-	goto cleanup_fullpath;
-
-    dp = DB_FULL_PATH_CUR_DIR(fullpath);
-    if (!dp || !(dp->d_flags & RT_DIR_SOLID))
-	goto cleanup_fullpath;
-
-    if (rt_db_get_internal(&local_ip, dp, runtime.dbip, NULL) < 0)
-	goto cleanup_fullpath;
-    have_local_ip = 1;
-
-    ret = ged_draw_obol_database_source_publish_primitive_wireframe_for_path(
-	    gedp, token->path, &local_ip, use_ttol, use_tol) > 0 ? 0 : -1;
-
-cleanup_fullpath:
-    if (have_local_ip)
-	rt_db_free_internal(&local_ip);
-    if (free_local_fullpath)
-	db_free_full_path(&local_fullpath);
-
-    struct ged_draw_database_source_summary source_summary;
-    memset(&source_summary, 0, sizeof(source_summary));
-    if (ged_draw_obol_database_source_summary_for_path(gedp, token->path,
-	    &source_summary) && source_summary.valid) {
-	const int failed = ret < 0;
-	(void)ged_draw_obol_database_source_set_realization_for_path(gedp,
-		token->path, failed ? 0 : 1, failed ? 1 : 0,
-		failed ? source_summary.realized_source_revision :
-		    source_summary.source_revision,
-		failed ? source_summary.realized_inputs_revision :
-		    source_summary.inputs_revision,
-		failed ? GED_DRAW_STALE_UPDATE_FAILED : GED_DRAW_STALE_NONE);
-    }
-
-    return ret;
-}
-
-
-int
-ged_draw_shape_ref_redraw_wireframe(struct ged *gedp,
-				    ged_draw_shape_ref ref,
-				    struct db_i *dbip,
-				    const struct bn_tol *tol,
-				    const struct bg_tess_tol *ttol,
-				    struct ged_view_context *view_ctx,
-				    int skip_subtractions)
-{
-    return ged_draw_shape_ref_redraw_wireframe_obol(gedp, ref, dbip,
-	    tol, ttol, view_ctx, skip_subtractions);
-}
-
-
-static int
 ged_draw_shape_ref_obol_update_display_lazy(
 	struct ged *gedp,
 	ged_draw_shape_ref ref,
@@ -4360,29 +3369,6 @@ ged_draw_shape_ref_obol_update_display_lazy(
 
 
 int
-ged_draw_shape_ref_set_visible(struct ged *gedp, ged_draw_shape_ref ref,
-			       int visible)
-{
-    int obol_updated = ged_draw_shape_ref_obol_update_display_lazy(gedp,
-	    ref, 1, visible, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-	    0, 0.0, 0, NULL, 0, NULL, 0, 0);
-    /* Obol owns public shape visibility mutation. */
-    return obol_updated;
-}
-
-
-int
-ged_draw_group_ref_set_visible(struct ged *gedp, ged_draw_group_ref ref,
-			       int visible)
-{
-    struct _ged_draw_obol_group_visible_ctx ctx = {1, visible};
-    return _ged_draw_group_ref_try_obol_paths_ensure(gedp, ref,
-	    _ged_draw_obol_group_visible_cb, &ctx,
-	    "GED Obol group visible path", NULL, GED_DRAW_MODE_WIRE, 0);
-}
-
-
-int
 ged_draw_shape_ref_get_color(struct ged *gedp, ged_draw_shape_ref ref,
 			     unsigned char rgb[3])
 {
@@ -4402,18 +3388,6 @@ ged_draw_shape_ref_get_color(struct ged *gedp, ged_draw_shape_ref ref,
 
 
 int
-ged_draw_shape_ref_set_color(struct ged *gedp, ged_draw_shape_ref ref,
-			     const unsigned char rgb[3])
-{
-    int obol_updated = ged_draw_shape_ref_obol_update_display_lazy(gedp,
-	    ref, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-	    0, 0.0, 1, rgb, 0, NULL, 0, 0);
-    /* Obol owns public shape color mutation. */
-    return obol_updated;
-}
-
-
-int
 ged_draw_shape_ref_set_highlighted(struct ged *gedp, ged_draw_shape_ref ref,
 				   int highlighted)
 {
@@ -4423,8 +3397,6 @@ ged_draw_shape_ref_set_highlighted(struct ged *gedp, ged_draw_shape_ref ref,
     /* Obol owns public shape highlight mutation. */
     return obol_updated;
 }
-
-
 
 
 int
@@ -4438,209 +3410,6 @@ ged_draw_shape_ref_mark_database_source_changed(struct ged *gedp,
 	    "GED Obol stale source path");
     /* Obol owns public database-source stale mutation. */
     return obol_marked;
-}
-
-
-int
-ged_draw_shape_ref_set_material_color(struct ged *gedp,
-				      ged_draw_shape_ref ref,
-				      const unsigned char rgb[3])
-{
-    if (!rgb)
-	return 0;
-    int obol_updated = ged_draw_shape_ref_obol_update_display_lazy(gedp, ref,
-	    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-	    0, 0.0, 0, NULL, 1, rgb, 0, 0);
-    /* Obol owns public shape material-color mutation. */
-    return obol_updated;
-}
-
-
-int
-ged_draw_shape_ref_refresh_material_color(struct ged *gedp,
-					  ged_draw_shape_ref ref,
-					  struct db_i *dbip,
-					  uint64_t mater_rev)
-{
-    struct ged_draw_obol_context_token *token =
-	ged_draw_shape_ref_obol_token(gedp, ref);
-    if (token && token->is_database_source && token->path &&
-	    token->path[0])
-	return ged_draw_obol_database_source_refresh_material_color_for_path(
-		gedp, token->path, dbip, mater_rev);
-
-    return 0;
-}
-
-
-int
-ged_draw_shape_ref_set_evaluated_region(struct ged *gedp,
-					ged_draw_shape_ref ref,
-					int evaluated_region)
-{
-    struct _ged_draw_obol_set_evaluated_region_ctx ctx = {
-	evaluated_region
-    };
-    int obol_updated = _ged_draw_shape_ref_try_obol_paths_lazy(gedp, ref,
-	    _ged_draw_obol_set_evaluated_region_cb, &ctx,
-	    "GED Obol evaluated-region mutation path");
-    /* Obol owns public evaluated-region mutation. */
-    return obol_updated;
-}
-
-
-static int
-ged_draw_shape_ref_lod_ensure_obol(struct ged *gedp,
-				   ged_draw_shape_ref ref,
-				   struct ged_view_context *first_view_ctx)
-{
-    struct ged_draw_obol_context_token *token =
-	ged_draw_shape_ref_obol_token(gedp, ref);
-    if (!token || !token->is_database_source || !token->path ||
-	    !token->path[0] || !first_view_ctx)
-	return 0;
-    const char *source_instance_key =
-	(token->instance_key && token->instance_key[0]) ?
-	token->instance_key : token->path;
-
-    ged_view_lod_policy policy;
-    ged_view_lod_policy_get(&policy, first_view_ctx);
-
-    struct ged_draw_obol_draw_state_summary draw_state;
-    memset(&draw_state, 0, sizeof(draw_state));
-    if (!ged_draw_obol_database_source_draw_state_for_path(gedp,
-	    source_instance_key, &draw_state) || !draw_state.valid)
-	return 1;
-
-    struct ged_draw_obol_realization_policy_summary existing_policy;
-    memset(&existing_policy, 0, sizeof(existing_policy));
-    int candidate =
-	ged_draw_obol_database_source_realization_policy_for_path(gedp,
-	    source_instance_key, &existing_policy) &&
-	existing_policy.valid &&
-	(existing_policy.role_flags &
-	 (GED_DRAW_DATABASE_SOURCE_REALIZATION_ROLE_CSG |
-	  GED_DRAW_DATABASE_SOURCE_REALIZATION_ROLE_MESH));
-
-    struct db_full_path local_fullpath;
-    db_full_path_init(&local_fullpath);
-    int free_local_fullpath = 0;
-    const struct db_full_path *fullpath =
-	token->fullpath_valid ? &token->fullpath : NULL;
-    struct ged_draw_obol_database_source_runtime runtime;
-    memset(&runtime, 0, sizeof(runtime));
-    (void)ged_draw_obol_database_source_runtime_for_path(gedp,
-	    source_instance_key, &runtime);
-    if (!fullpath && runtime.valid && runtime.dbip && runtime.database_path &&
-	    runtime.database_path[0]) {
-	const char *path = ged_draw_dbpath_skip_lead_slash(
-		runtime.database_path);
-	if (path && path[0] &&
-		db_string_to_path(&local_fullpath, runtime.dbip, path) == 0) {
-	    fullpath = &local_fullpath;
-	    free_local_fullpath = 1;
-	}
-    }
-
-    struct directory *dp = (fullpath && fullpath->fp_len > 0) ?
-	DB_FULL_PATH_CUR_DIR(fullpath) : NULL;
-    const int mode = draw_state.draw_mode;
-    int roles = GED_DRAW_DATABASE_SOURCE_REALIZATION_ROLE_NONE;
-    if (policy.csg_enabled && mode == GED_DRAW_MODE_WIRE)
-	roles |= GED_DRAW_DATABASE_SOURCE_REALIZATION_ROLE_CSG;
-    if (dp && policy.mesh_enabled &&
-	    ((dp->d_minor_type == DB5_MINORTYPE_BRLCAD_BOT &&
-	      (mode == GED_DRAW_MODE_WIRE ||
-	       mode == GED_DRAW_MODE_SHADED_BOTS)) ||
-	     (dp->d_minor_type == DB5_MINORTYPE_BRLCAD_BREP &&
-	      (mode == GED_DRAW_MODE_SHADED_BOTS ||
-	       mode == GED_DRAW_MODE_SHADED))))
-	roles |= GED_DRAW_DATABASE_SOURCE_REALIZATION_ROLE_MESH;
-
-    if (!candidate && roles == GED_DRAW_DATABASE_SOURCE_REALIZATION_ROLE_NONE) {
-	if (free_local_fullpath)
-	    db_free_full_path(&local_fullpath);
-	return 1;
-    }
-
-    if (!ged_draw_obol_database_source_set_realization_roles_for_path(gedp,
-	    source_instance_key, roles)) {
-	if (free_local_fullpath)
-	    db_free_full_path(&local_fullpath);
-	return 0;
-    }
-
-    int policy_updated =
-	ged_draw_obol_database_source_set_realization_view_policy_for_path(
-	    gedp,
-	    source_instance_key,
-	    (policy.csg_enabled || policy.mesh_enabled) ? 1 : 0,
-	    policy.csg_enabled ? 1 : 0,
-	    policy.mesh_enabled ? 1 : 0,
-	    bv_scale_get(bv_context_view_const((const struct bv_context *)first_view_ctx)),
-	    policy.scale,
-	    bv_width_get(bv_context_view_const((const struct bv_context *)first_view_ctx)),
-	    bv_height_get(bv_context_view_const((const struct bv_context *)first_view_ctx)),
-	    (uint64_t)policy.bot_threshold,
-	    policy.curve_scale,
-	    policy.point_scale);
-    if (!policy_updated) {
-	if (free_local_fullpath)
-	    db_free_full_path(&local_fullpath);
-	return 0;
-    }
-
-    if ((roles & GED_DRAW_DATABASE_SOURCE_REALIZATION_ROLE_CSG) &&
-	    !(roles & GED_DRAW_DATABASE_SOURCE_REALIZATION_ROLE_MESH) &&
-	    dp && !(dp->d_flags & RT_DIR_COMB)) {
-	struct db_i *realize_dbip = runtime.valid && runtime.dbip ?
-	    runtime.dbip : gedp->dbip;
-	struct bn_tol local_tol = BN_TOL_INIT_TOL;
-	(void)ged_draw_obol_database_source_adaptive_wireframe_realize(gedp,
-		source_instance_key, realize_dbip, fullpath, &local_tol,
-		first_view_ctx, runtime.draw_size_valid ? runtime.draw_size :
-		    0.0);
-    }
-
-    if ((roles & GED_DRAW_DATABASE_SOURCE_REALIZATION_ROLE_MESH) && dp &&
-	    dp->d_minor_type == DB5_MINORTYPE_BRLCAD_BOT) {
-	struct db_i *realize_dbip = runtime.valid && runtime.dbip ?
-	    runtime.dbip : gedp->dbip;
-	(void)ged_draw_obol_database_source_bot_mesh_lod_realize(gedp,
-		source_instance_key, realize_dbip, dp);
-    }
-    if (free_local_fullpath)
-	db_free_full_path(&local_fullpath);
-    return 1;
-}
-
-
-int
-ged_draw_shape_ref_lod_ensure(struct ged *gedp, ged_draw_shape_ref ref,
-			      struct ged_view_context *first_view_ctx,
-			      struct ged_view_context **view_ctxs,
-			      size_t view_ctx_count)
-{
-    if (!gedp || ged_draw_shape_ref_is_null(ref))
-	return 0;
-
-    struct ged_draw_obol_context_token *token =
-	ged_draw_shape_ref_obol_token(gedp, ref);
-    if (!token || !token->is_database_source || !token->path ||
-	    !token->path[0])
-	return 0;
-
-    int ensured = 0;
-    for (size_t i = 0; i < view_ctx_count; i++) {
-	if (view_ctxs && view_ctxs[i] &&
-		ged_draw_shape_ref_lod_ensure_obol(gedp, ref, view_ctxs[i]))
-	    ensured = 1;
-    }
-    if (!ensured && first_view_ctx)
-	ensured = ged_draw_shape_ref_lod_ensure_obol(gedp, ref,
-		first_view_ctx);
-
-    return ensured;
 }
 
 
@@ -4662,322 +3431,6 @@ ged_draw_overlay_erase_name_context(struct ged *gedp, struct ged_view_context *v
 
     if (ged_draw_obol_view_context_feature_store_active(view_ctx))
 	(void)ged_draw_obol_overlay_erase_name_context(gedp, view_ctx, name);
-}
-
-
-int
-ged_draw_overlay_geometry_insert_context(
-	struct ged *gedp,
-	struct ged_view_context *view_ctx,
-	const char *name,
-	const struct ged_draw_overlay_geometry *geometry,
-	const unsigned char basecolor[3],
-	fastf_t transparency,
-	int draw_mode,
-	int csoltab,
-	ged_draw_shape_ref *out)
-{
-    if (out)
-	*out = GED_DRAW_SHAPE_REF_NULL;
-    if (!gedp || !view_ctx || !name || !geometry || !basecolor)
-	return -1;
-
-    if (!ged_draw_obol_view_context_feature_store_active(view_ctx))
-	return 0;
-
-    char *obol_shape_path = NULL;
-    int ret = ged_draw_obol_overlay_geometry_insert_context(gedp,
-	    view_ctx, name, geometry, basecolor, transparency, draw_mode,
-	    &obol_shape_path);
-    if (!ret)
-	return -1;
-    if (out && obol_shape_path)
-	*out = ged_draw_obol_shape_ref_for_path(gedp, obol_shape_path, 0);
-    if (obol_shape_path)
-	bu_free(obol_shape_path, "GED Obol overlay shape path");
-    ged_draw_obol_owner_structural_revision_bump(gedp);
-    (void)csoltab;
-    return (!out || !ged_draw_shape_ref_is_null(*out)) ? 0 : -1;
-}
-
-
-typedef int (*ged_draw_mesh_lod_publish_cb)(
-	void *data,
-	const point_t *points,
-	size_t point_count,
-	const vect_t *normals,
-	size_t normal_count,
-	const int *indices,
-	size_t index_count);
-
-
-static int
-ged_draw_mesh_lod_publish_current(
-	struct BObolMeshLod *lod,
-	ged_draw_mesh_lod_publish_cb cb,
-	void *cb_data)
-{
-    struct BObolMeshLodData lod_data;
-    if (!lod || !cb || !bobol_mesh_lod_data_get(lod, &lod_data))
-	return 0;
-
-    const uint32_t *faces = lod_data.faces;
-    const point_t *points = lod_data.points;
-    size_t face_count = lod_data.face_count;
-    size_t point_count = lod_data.point_count;
-    size_t valid_faces = 0;
-    for (size_t i = 0; i < face_count; i++) {
-	int valid = 1;
-	for (int j = 0; j < 3; j++) {
-	    const uint32_t idx = faces[3*i + j];
-	    if ((size_t)idx >= point_count || idx > (uint32_t)INT_MAX) {
-		valid = 0;
-		break;
-	    }
-	}
-	if (valid)
-	    valid_faces++;
-    }
-    if (!valid_faces)
-	return 0;
-
-    size_t index_count = valid_faces * 4;
-    size_t normal_count = valid_faces * 3;
-    int *indices = (int *)bu_calloc(index_count, sizeof(int), "mesh lod indexed-face indices");
-    vect_t *normals = (vect_t *)bu_calloc(normal_count, sizeof(vect_t), "mesh lod indexed-face normals");
-    const point_t *normal_points =
-	(lod_data.points_orig && lod_data.point_orig_count >= point_count) ?
-	lod_data.points_orig : points;
-    size_t out = 0;
-    size_t normal_out = 0;
-
-    for (size_t i = 0; i < face_count; i++) {
-	int bad_face = 0;
-	for (int j = 0; j < 3; j++) {
-	    const uint32_t idx = faces[3*i + j];
-	    if ((size_t)idx >= point_count || idx > (uint32_t)INT_MAX) {
-		bad_face = 1;
-		break;
-	    }
-	}
-	if (bad_face)
-	    continue;
-
-	vect_t face_normal, ab, ac;
-	VSUB2(ab, normal_points[faces[3*i + 0]], normal_points[faces[3*i + 1]]);
-	VSUB2(ac, normal_points[faces[3*i + 0]], normal_points[faces[3*i + 2]]);
-	VCROSS(face_normal, ab, ac);
-	VUNITIZE(face_normal);
-
-	for (int j = 0; j < 3; j++) {
-	    indices[out] = (int)faces[3*i + j];
-	    if (lod_data.normals && lod_data.normal_count >= (3*i + j + 1)) {
-		VMOVE(normals[normal_out], lod_data.normals[3*i + j]);
-		if (ZERO(MAGNITUDE(normals[normal_out])))
-		    VMOVE(normals[normal_out], face_normal);
-	    } else {
-		VMOVE(normals[normal_out], face_normal);
-	    }
-	    normal_out++;
-	    out++;
-	}
-	indices[out++] = -1;
-    }
-
-    int ret = (*cb)(cb_data, (const point_t *)points, point_count,
-	    (const vect_t *)normals, normal_count, (const int *)indices,
-	    index_count);
-    bu_free(normals, "mesh lod indexed-face normals");
-    bu_free(indices, "mesh lod indexed-face indices");
-    return ret;
-}
-
-
-struct ged_draw_mesh_lod_obol_publish {
-    struct ged *gedp;
-    const char *path;
-};
-
-
-static int
-ged_draw_mesh_lod_obol_publish_cb(
-	void *data,
-	const point_t *points,
-	size_t point_count,
-	const vect_t *normals,
-	size_t normal_count,
-	const int *indices,
-	size_t index_count)
-{
-    struct ged_draw_mesh_lod_obol_publish *ctx =
-	(struct ged_draw_mesh_lod_obol_publish *)data;
-    return ctx && ctx->gedp && ctx->path ?
-	ged_draw_obol_database_source_publish_lod_indexed_face_set_for_path(
-		ctx->gedp, ctx->path, points, point_count, normals,
-		normal_count, indices, index_count) : 0;
-}
-
-
-static int
-ged_draw_obol_database_source_publish_current_mesh_lod(
-	struct ged *gedp,
-	const char *path,
-	struct BObolMeshLod *lod)
-{
-    struct ged_draw_mesh_lod_obol_publish ctx;
-    ctx.gedp = gedp;
-    ctx.path = path;
-    return ged_draw_mesh_lod_publish_current(lod,
-	    ged_draw_mesh_lod_obol_publish_cb, &ctx);
-}
-
-
-static int
-ged_draw_obol_database_source_adaptive_wireframe_realize(
-	struct ged *gedp,
-	const char *path,
-	struct db_i *dbip,
-	const struct db_full_path *fullpath,
-	const struct bn_tol *tol,
-	struct ged_view_context *view_ctx,
-	fastf_t draw_size)
-{
-    if (!gedp || !path || !path[0] || !dbip || !fullpath ||
-	    fullpath->fp_len <= 0 || !view_ctx)
-	return 0;
-
-    struct rt_db_internal intern;
-    RT_DB_INTERNAL_INIT(&intern);
-    if (rt_db_get_internal(&intern, DB_FULL_PATH_CUR_DIR(fullpath), dbip,
-	    NULL) < 0)
-	return 0;
-
-    int published = 0;
-    if (intern.idb_meth && intern.idb_meth->ft_lod_realize) {
-	struct rt_primitive_lod_realization realization;
-	struct bv_view_info view_info = BV_VIEW_INFO_INIT;
-	memset(&realization, 0, sizeof(realization));
-	ged_view_feature_info_get(&view_info, view_ctx);
-	if (intern.idb_meth->ft_lod_realize(&realization, &intern, tol,
-		&view_info, draw_size) >= 0 && realization.has_line_set) {
-	    published =
-		ged_draw_obol_database_source_publish_realization_line_set(
-			gedp, path, &realization);
-	} else {
-	    ged_draw_primitive_realization_line_set_free(&realization);
-	}
-    }
-
-    rt_db_free_internal(&intern);
-
-    if (published) {
-	struct ged_draw_obol_database_source_record record;
-	memset(&record, 0, sizeof(record));
-	if (ged_draw_obol_database_source_record_for_path(gedp, path,
-		&record)) {
-	    (void)ged_draw_obol_database_source_set_realization_for_path(gedp,
-		    path, 1, 0, record.source_revision,
-		    record.inputs_revision, GED_DRAW_STALE_NONE);
-	}
-    }
-
-    return published;
-}
-
-
-static int
-ged_draw_obol_database_source_bot_mesh_lod_realize(
-	struct ged *gedp,
-	const char *source_instance_key,
-	struct db_i *dbip,
-	struct directory *dp)
-{
-    if (!gedp || !source_instance_key || !source_instance_key[0] ||
-	!dbip || !dp)
-	return 0;
-
-    BObolSceneController *scene = ged_bobol_scene(gedp);
-    SoBRLDatabaseSource *source = scene ?
-	scene->findDatabaseSourceInstance(source_instance_key) : NULL;
-    if (!source)
-	return 0;
-    SbModernUtils::SoNodeRef source_owner(source);
-    const BObolSourceRealizationStamp source_stamp =
-	source->captureRealizationStamp();
-
-    using MeshLodOwner = std::unique_ptr<BObolMeshLod,
-	decltype(&bobol_mesh_lod_destroy)>;
-    MeshLodOwner prepared_mesh_lod(NULL, bobol_mesh_lod_destroy);
-    struct BObolMeshLod *mesh_lod = source->getMeshLod();
-    const bool install_mesh_lod = mesh_lod == NULL;
-    if (!mesh_lod) {
-	struct BObolMeshLodCacheStatus status = BOBOL_MESH_LOD_CACHE_STATUS_INIT;
-	if (bobol_mesh_lod_cache_status(dbip, dp->d_namep, &status) != BRLCAD_OK)
-	    return 0;
-	if (!status.has_cache_key || !status.has_cached_payload ||
-		status.stale_cache_entry) {
-	    if (bobol_mesh_lod_cache_refresh(dbip, dp->d_namep, &status) != BRLCAD_OK)
-		return 0;
-	}
-	if (!status.has_cache_key || !status.has_cached_payload)
-	    return 0;
-
-	prepared_mesh_lod.reset(bobol_mesh_lod_get(dbip, dp->d_namep));
-	mesh_lod = prepared_mesh_lod.get();
-	if (!mesh_lod) {
-	    if (bobol_mesh_lod_cache_refresh(dbip, dp->d_namep, &status) != BRLCAD_OK ||
-		    !status.has_cache_key || !status.has_cached_payload)
-		return 0;
-	    prepared_mesh_lod.reset(
-		bobol_mesh_lod_get(dbip, dp->d_namep));
-	    mesh_lod = prepared_mesh_lod.get();
-	}
-	if (!mesh_lod)
-	    return 0;
-    }
-
-    struct BObolMeshLodHierarchyInfo hierarchy =
-	BOBOL_MESH_LOD_HIERARCHY_INFO_INIT;
-    const int cut = bobol_mesh_lod_hierarchy_info_get(
-	mesh_lod, &hierarchy) ?
-	bobol_mesh_lod_load_cut(mesh_lod, hierarchy.min_cut, 0) : -1;
-    if (cut < 0) {
-	bu_log("Error loading the initial Obol LoD cut\n");
-	return 0;
-    }
-
-    struct BObolMeshLodInfo info = BOBOL_MESH_LOD_INFO_INIT;
-    if (!bobol_mesh_lod_info_get(mesh_lod, &info))
-	return 0;
-
-    if (install_mesh_lod) {
-	if (!scene->adoptDatabaseSourceInstanceMeshLod(source_instance_key,
-		source_stamp, mesh_lod,
-		SbVec3f((float)info.bmin[X], (float)info.bmin[Y],
-		    (float)info.bmin[Z]),
-		SbVec3f((float)info.bmax[X], (float)info.bmax[Y],
-		    (float)info.bmax[Z])))
-	    return 0;
-	(void)prepared_mesh_lod.release();
-    } else if (scene->findDatabaseSourceInstance(source_instance_key) != source ||
-	 !source->matchesRealizationStamp(source_stamp) ||
-	 source->getMeshLod() != mesh_lod)
-	return 0;
-
-    int published = ged_draw_obol_database_source_publish_current_mesh_lod(
-	    gedp, source_instance_key, mesh_lod);
-    if (published) {
-	struct ged_draw_obol_database_source_record record;
-	memset(&record, 0, sizeof(record));
-	if (ged_draw_obol_database_source_record_for_path(gedp,
-		source_instance_key,
-		&record)) {
-	    (void)ged_draw_obol_database_source_set_realization_for_path(gedp,
-		    source_instance_key, 1, 0, record.source_revision,
-		    record.inputs_revision, GED_DRAW_STALE_NONE);
-	}
-    }
-    return published;
 }
 
 
@@ -5066,77 +3519,6 @@ ged_draw_shape_ref_geometry_summary(struct ged *gedp,
 
 
 int
-ged_scene_node_line_summary(struct ged *gedp,
-	ged_scene_node_ref node,
-	struct ged_draw_view_line_summary *out)
-{
-    struct _ged_draw_obol_line_summary_ctx ctx = {out};
-    if (ged_draw_shape_context_obol_path_apply(gedp, node,
-	    _ged_draw_obol_line_summary_cb, &ctx,
-	    "GED Obol context line summary path"))
-	return 1;
-
-    return 0;
-}
-
-
-int
-ged_scene_node_line_point_at(struct ged *gedp,
-	ged_scene_node_ref node,
-	size_t index,
-	point_t out)
-{
-    struct _ged_draw_obol_line_point_ctx ctx;
-    ctx.index = index;
-    ctx.out = out;
-    if (ged_draw_shape_context_obol_path_apply(gedp, node,
-	    _ged_draw_obol_line_point_cb, &ctx,
-	    "GED Obol context line point path"))
-	return 1;
-
-    return 0;
-}
-
-
-int
-ged_scene_node_line_command_at(struct ged *gedp,
-	ged_scene_node_ref node,
-	size_t index,
-	int *out)
-{
-    struct _ged_draw_obol_line_command_ctx ctx = {index, out};
-    if (ged_draw_shape_context_obol_path_apply(gedp, node,
-	    _ged_draw_obol_line_command_cb, &ctx,
-	    "GED Obol context line command path"))
-	return 1;
-
-    return 0;
-}
-
-
-int
-ged_scene_node_geometry_summary(struct ged *gedp,
-	ged_scene_node_ref node,
-	struct ged_draw_shape_geometry_summary *out)
-{
-    struct _ged_draw_obol_geometry_summary_ctx ctx = {out, 0,
-						      GED_DRAW_MODE_WIRE};
-    struct ged_draw_obol_context_token *token =
-	ged_draw_obol_context_from_node_ref(gedp, node);
-    if (token && token->draw_mode_valid) {
-	ctx.draw_mode_valid = 1;
-	ctx.draw_mode = token->draw_mode;
-    }
-    if (ged_draw_shape_context_obol_path_apply(gedp, node,
-	    _ged_draw_obol_geometry_summary_cb, &ctx,
-	    "GED Obol context geometry summary path"))
-	return 1;
-
-    return 0;
-}
-
-
-int
 ged_scene_internal_shape_translate_geometry(struct ged *gedp,
 	ged_draw_shape_ref ref,
 				      const vect_t xlate)
@@ -5207,46 +3589,6 @@ ged_draw_source_root_attach_view_contexts(struct ged *gedp,
 	return ged_draw_scene_handle_context(root_scene_handle);
 
     return NULL;
-}
-
-
-static void
-ged_draw_primitive_realization_line_set_free(struct rt_primitive_lod_realization *realization)
-{
-    if (!realization)
-	return;
-    if (realization->line_points)
-	bu_free(realization->line_points, "primitive realization line-set points");
-    if (realization->line_commands)
-	bu_free(realization->line_commands, "primitive realization line-set commands");
-    realization->line_points = NULL;
-    realization->line_commands = NULL;
-    realization->line_count = 0;
-    realization->line_capacity = 0;
-    realization->has_line_set = 0;
-}
-
-
-static int
-ged_draw_obol_database_source_publish_realization_line_set(
-	struct ged *gedp,
-	const char *path,
-	struct rt_primitive_lod_realization *realization)
-{
-    int ok = 0;
-
-    if (!gedp || !path || !path[0] || !realization ||
-	    !realization->has_line_set)
-	return 0;
-
-    ok = realization->line_count ?
-	ged_draw_obol_database_source_publish_line_set_for_path(gedp, path,
-		(const point_t *)realization->line_points,
-		realization->line_commands, realization->line_count) :
-	ged_draw_obol_database_source_clear_vlist_for_path(gedp, path);
-
-    ged_draw_primitive_realization_line_set_free(realization);
-    return ok;
 }
 
 

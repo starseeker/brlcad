@@ -604,64 +604,6 @@ ged_draw_obol_groups_remove_for_component_name(
     return changed;
 }
 
-extern "C" int
-ged_draw_obol_group_rename_for_path(
-    struct ged *gedp,
-    const char *path,
-    const char *new_path)
-{
-    if (!gedp || !path || !path[0] || !new_path || !new_path[0])
-	return 0;
-
-    BObolSceneController *scene = ged_draw_obol_scene_controller(gedp);
-    if (!scene)
-	return 0;
-
-    const std::string group_path = ged_obol_group_path_from_record_path(path);
-    const std::string target_group_path =
-	ged_obol_group_path_from_record_path(new_path);
-    if (group_path.empty() || target_group_path.empty())
-	return 0;
-
-    SoGroup *group = scene->findGroup(group_path.c_str());
-    if (!group || !group->isOfType(SoBRLSceneGroup::getClassTypeId()))
-	return 0;
-
-    if (group_path == target_group_path)
-	return 1;
-
-    std::string old_parent, old_leaf, new_parent, new_leaf;
-    if (!ged_obol_group_parent_leaf(group_path, old_parent, old_leaf) ||
-	!ged_obol_group_parent_leaf(target_group_path, new_parent,
-				    new_leaf) ||
-	old_parent != new_parent)
-	return 0;
-
-    SoBRLSceneGroup *scene_group = static_cast<SoBRLSceneGroup *>(group);
-    int group_draw_mode = scene_group->drawMode.getValue();
-    int fallback_draw_mode = scene_group->fallbackDrawMode.getValue();
-    if (fallback_draw_mode == BOBOL_LOD_DRAW_UNKNOWN)
-	fallback_draw_mode = BOBOL_LOD_DRAW_WIRE;
-    SbBool overlay = scene_group->overlayIntent.getValue();
-    uint32_t revalidation_revision =
-	scene_group->revalidationRevision.getValue();
-
-    if (scene->renameGroup(group_path.c_str(), new_leaf.c_str()) <= 0)
-	return 0;
-
-    group = scene->findGroup(target_group_path.c_str());
-    if (!group || !group->isOfType(SoBRLSceneGroup::getClassTypeId()))
-	return 0;
-
-    const std::string intent_path =
-	ged_obol_group_intent_path(target_group_path.c_str());
-    int changed = scene->setGroupDrawIntent(target_group_path.c_str(),
-					    intent_path.c_str(), group_draw_mode, fallback_draw_mode, overlay,
-					    revalidation_revision);
-    return changed >= 0 ? 1 : 0;
-}
-
-
 struct ged_obol_database_source_owner {
     SbModernUtils::SoNodeRef source;
     BObolSceneController *scene;
@@ -1425,42 +1367,6 @@ ged_draw_obol_shape_update_display_for_path(
 }
 
 extern "C" int
-ged_draw_obol_group_update_display_for_path(
-    struct ged *gedp,
-    const char *path,
-    int visible_valid,
-    int visible)
-{
-    if (!gedp || !path || !path[0])
-	return 0;
-
-    BObolSceneController *scene = ged_draw_obol_scene_controller(gedp);
-    if (!scene)
-	return 0;
-
-    const std::string group_path = ged_obol_group_path_from_record_path(path);
-    SoGroup *group = scene->findGroup(group_path.c_str());
-    if (!group || !group->isOfType(SoBRLSceneGroup::getClassTypeId()))
-	return 0;
-
-    SoBRLSceneGroup *scene_group = static_cast<SoBRLSceneGroup *>(group);
-    int changed = scene->setGroupDisplayState(group_path.c_str(),
-		  visible_valid ? (visible ? TRUE : FALSE) :
-		  scene_group->visible.getValue(),
-		  scene_group->selected.getValue(),
-		  scene_group->highlighted.getValue(),
-		  scene_group->lineStyle.getValue(),
-		  scene_group->lineWidth.getValue(),
-		  scene_group->transparency.getValue(),
-		  scene_group->colorOverride.getValue(),
-		  scene_group->color.getValue(),
-		  scene_group->materialColorValid.getValue(),
-		  scene_group->materialColor.getValue(),
-		  scene_group->materialRevision.getValue());
-    return changed >= 0 ? 1 : 0;
-}
-
-extern "C" int
 ged_draw_obol_group_ensure_for_path(
     struct ged *gedp,
     const char *path,
@@ -1603,69 +1509,6 @@ ged_draw_obol_group_paths_foreach(
 
 
 extern "C" int
-ged_draw_obol_group_display_summary_for_path(
-    struct ged *gedp,
-    const char *path,
-    struct ged_draw_scene_display_summary *out)
-{
-    if (!out)
-	return 0;
-
-    memset(out, 0, sizeof(*out));
-    if (!gedp || !path || !path[0])
-	return 0;
-
-    BObolSceneController *scene = ged_draw_obol_scene_controller(gedp);
-    if (!scene)
-	return 0;
-
-    const std::string group_path = ged_obol_group_path_from_record_path(path);
-    SoGroup *group = scene->findGroup(group_path.c_str());
-    if (!group || !group->isOfType(SoBRLSceneGroup::getClassTypeId()))
-	return 0;
-
-    SoBRLSceneGroup *scene_group = static_cast<SoBRLSceneGroup *>(group);
-    int source_like_local_group = 0;
-    for (int i = 0; i < scene_group->getNumChildren(); i++) {
-	SoNode *child = scene_group->getChild(i);
-	if (child &&
-	    (child->isOfType(SoBRLVListShape::getClassTypeId()) ||
-	     child->isOfType(SoBRLMeshShape::getClassTypeId())) &&
-	    ged_obol_shape_node_bool_field(child, "databaseIntent", FALSE) &&
-	    ged_obol_shape_node_bool_field(child, "localSource", FALSE)) {
-	    source_like_local_group = 1;
-	    break;
-	}
-    }
-
-    out->valid = 1;
-    out->is_database_source = source_like_local_group;
-    out->has_draw_intent =
-	scene_group->drawIntentValid.getValue() ? 1 : 0;
-    out->intent_path = scene_group->drawIntentPath.getValue().getString();
-    out->intent_draw_mode = ged_obol_lod_draw_mode_to_ged(
-				scene_group->drawMode.getValue());
-    out->visible = scene_group->visible.getValue() ? 1 : 0;
-    out->selected = scene_group->selected.getValue() ? 1 : 0;
-    out->highlighted = scene_group->highlighted.getValue() ? 1 : 0;
-    out->line_style = scene_group->lineStyle.getValue();
-    out->line_width = scene_group->lineWidth.getValue();
-    out->transparency = scene_group->transparency.getValue();
-    out->draw_mode = ged_obol_lod_draw_mode_to_ged(
-			 scene_group->drawMode.getValue());
-    out->material_valid =
-	(scene_group->materialColorValid.getValue() ||
-	 scene_group->colorOverride.getValue()) ? 1 : 0;
-    if (scene_group->materialColorValid.getValue())
-	ged_obol_rgb_from_color(scene_group->materialColor.getValue(),
-				out->material_color);
-    else if (scene_group->colorOverride.getValue())
-	ged_obol_rgb_from_color(scene_group->color.getValue(),
-				out->material_color);
-    return 1;
-}
-
-extern "C" int
 ged_draw_obol_group_shape_count_for_path(
     struct ged *gedp,
     const char *path,
@@ -1758,59 +1601,6 @@ ged_draw_obol_group_child_count_for_path(
 
 
 extern "C" int
-ged_draw_obol_group_update_appearance_for_path(
-    struct ged *gedp,
-    const char *path,
-    const struct ged_draw_appearance_settings *settings)
-{
-    if (!gedp || !path || !path[0] || !settings)
-	return 0;
-
-    BObolSceneController *scene = ged_draw_obol_scene_controller(gedp);
-    if (!scene)
-	return 0;
-
-    const std::string group_path = ged_obol_group_path_from_record_path(path);
-    SoGroup *group = scene->findGroup(group_path.c_str());
-    if (!group || !group->isOfType(SoBRLSceneGroup::getClassTypeId()))
-	return 0;
-
-    SoBRLSceneGroup *scene_group = static_cast<SoBRLSceneGroup *>(group);
-    const char *retained_intent =
-	scene_group->drawIntentPath.getValue().getString();
-    const std::string next_intent_path =
-	(retained_intent && retained_intent[0]) ?
-	std::string(retained_intent) :
-	ged_obol_group_intent_path(group_path.c_str());
-    int fallback_draw_mode = scene_group->fallbackDrawMode.getValue();
-    if (fallback_draw_mode == BOBOL_LOD_DRAW_UNKNOWN)
-	fallback_draw_mode = BOBOL_LOD_DRAW_WIRE;
-    int intent_changed = scene->setGroupDrawIntent(group_path.c_str(),
-			 next_intent_path.c_str(),
-			 ged_obol_lod_draw_mode_from_ged(settings->draw_mode),
-			 fallback_draw_mode,
-			 scene_group->overlayIntent.getValue(),
-			 scene_group->revalidationRevision.getValue());
-    if (intent_changed < 0)
-	return 0;
-
-    const SbColor next_color = ged_obol_color_from_rgb(settings->color);
-    int changed = scene->setGroupDisplayState(group_path.c_str(),
-		  scene_group->visible.getValue(),
-		  scene_group->selected.getValue(),
-		  scene_group->highlighted.getValue(),
-	  scene_group->lineStyle.getValue(),
-	  settings->s_line_width,
-	  ged_obol_transparency_from_appearance_opacity(settings->transparency),
-		  settings->color_override ? TRUE : FALSE,
-		  next_color,
-		  scene_group->materialColorValid.getValue(),
-		  scene_group->materialColor.getValue(),
-		  scene_group->materialRevision.getValue());
-    return changed >= 0 ? 1 : 0;
-}
-
-extern "C" int
 ged_draw_obol_group_appearance_for_path(
     struct ged *gedp,
     const char *path,
@@ -1840,91 +1630,6 @@ ged_draw_obol_group_appearance_for_path(
     next.s_line_width = scene_group->lineWidth.getValue();
     *settings = next;
     return 1;
-}
-
-extern "C" int
-ged_draw_obol_group_update_draw_intent_for_path(
-    struct ged *gedp,
-    const char *path,
-    const char *intent_path,
-    int mode_valid,
-    int mode,
-    int overlay_valid,
-    int overlay)
-{
-    if (!gedp)
-	return 0;
-
-    std::string group_path = ged_obol_group_path_from_record_path(path);
-    std::string target_group_path =
-	(intent_path && intent_path[0]) ?
-	ged_obol_group_path_from_record_path(intent_path) : group_path;
-    if (group_path.empty())
-	group_path = target_group_path;
-    if (target_group_path.empty())
-	target_group_path = group_path;
-    if (group_path.empty())
-	return 0;
-
-    BObolSceneController *scene = ged_draw_obol_scene_controller(gedp);
-    if (!scene)
-	return 0;
-
-    SoGroup *group = scene->findGroup(group_path.c_str());
-    if (!group && target_group_path != group_path) {
-	group = scene->findGroup(target_group_path.c_str());
-	if (group)
-	    group_path = target_group_path;
-    }
-    if (!group || !group->isOfType(SoBRLSceneGroup::getClassTypeId()))
-	return 0;
-
-    if (target_group_path != group_path) {
-	std::string old_parent, old_leaf, new_parent, new_leaf;
-	if (ged_obol_group_parent_leaf(group_path, old_parent, old_leaf) &&
-	    ged_obol_group_parent_leaf(target_group_path, new_parent,
-				       new_leaf) &&
-	    old_parent == new_parent &&
-	    scene->renameGroup(group_path.c_str(), new_leaf.c_str()) > 0) {
-	    group_path = target_group_path;
-	    group = scene->findGroup(group_path.c_str());
-	}
-	if (!group || !group->isOfType(SoBRLSceneGroup::getClassTypeId()))
-	    return 0;
-    }
-
-    SoBRLSceneGroup *scene_group = static_cast<SoBRLSceneGroup *>(group);
-    int next_draw_mode = mode_valid ?
-			 ged_obol_lod_draw_mode_from_ged(mode) :
-			 scene_group->drawMode.getValue();
-    int fallback_draw_mode = scene_group->fallbackDrawMode.getValue();
-    if (fallback_draw_mode == BOBOL_LOD_DRAW_UNKNOWN)
-	fallback_draw_mode = BOBOL_LOD_DRAW_WIRE;
-    SbBool next_overlay = overlay_valid ?
-			  (overlay ? TRUE : FALSE) : scene_group->overlayIntent.getValue();
-    uint32_t revalidation_revision =
-	scene_group->revalidationRevision.getValue();
-
-    std::string next_intent_path;
-    if (intent_path && intent_path[0]) {
-	next_intent_path =
-	    ged_obol_group_intent_path(target_group_path.c_str());
-    } else {
-	const char *retained_intent =
-	    scene_group->drawIntentPath.getValue().getString();
-	if (retained_intent && retained_intent[0])
-	    next_intent_path = retained_intent;
-	else
-	    next_intent_path = ged_obol_group_intent_path(group_path.c_str());
-    }
-
-    int changed = scene->setGroupDrawIntent(group_path.c_str(),
-					    next_intent_path.c_str(),
-					    next_draw_mode,
-					    fallback_draw_mode,
-					    next_overlay,
-					    revalidation_revision);
-    return changed >= 0 ? 1 : 0;
 }
 
 int

@@ -72,9 +72,6 @@ struct bobol_display_endpoint;
 struct BObolDrawMetadataRecord;
 struct ged_draw_obol_database_source_record;
 
-GED_EXPORT extern void ged_view_feature_info_get(struct bv_view_info *view_info,
-	const struct ged_view_context *view_ctx);
-
 extern uint64_t ged_draw_material_revision(const struct ged *gedp);
 extern void ged_draw_bump_material_revision(struct ged *gedp);
 extern uint64_t ged_draw_scene_revision(struct ged *gedp);
@@ -107,63 +104,6 @@ extern int ged_draw_has_groups(struct ged *gedp);
 extern void ged_draw_clear(struct ged *gedp);
 extern int ged_draw_clear_view(struct ged *gedp,
 	struct ged_view_context *view_ctx);
-
-/* Obol traversal identity used only inside the backend adapter and its
- * white-box tests.  Semantic clients must use draw paths and typed scene
- * deltas rather than renderer-node handles. */
-typedef struct ged_scene_node_ref {
-    uint64_t owner;
-    uint64_t id;
-    uint64_t generation;
-    uint64_t scene_revision;
-} ged_scene_node_ref;
-
-#define GED_SCENE_NODE_REF_NULL_INIT {0, 0, 0, 0}
-#ifdef __cplusplus
-#  define GED_SCENE_NODE_REF_NULL ged_scene_node_ref{0, 0, 0, 0}
-#else
-#  define GED_SCENE_NODE_REF_NULL ((ged_scene_node_ref){0, 0, 0, 0})
-#endif
-
-extern int ged_scene_node_ref_is_null(ged_scene_node_ref ref);
-extern int ged_scene_node_ref_equal(ged_scene_node_ref a,
-	ged_scene_node_ref b);
-extern ged_scene_node_ref ged_scene_shape_node(struct ged *gedp,
-	ged_draw_shape_ref ref);
-extern ged_scene_node_ref ged_scene_group_node(struct ged *gedp,
-	ged_draw_group_ref ref);
-extern int ged_scene_node_line_summary(struct ged *gedp,
-	ged_scene_node_ref node, struct ged_draw_view_line_summary *out);
-extern int ged_scene_node_line_point_at(struct ged *gedp,
-	ged_scene_node_ref node, size_t index, point_t out);
-extern int ged_scene_node_line_command_at(struct ged *gedp,
-	ged_scene_node_ref node, size_t index, int *out);
-extern int ged_scene_node_geometry_summary(struct ged *gedp,
-	ged_scene_node_ref node, struct ged_draw_shape_geometry_summary *out);
-extern int ged_scene_node_has_state(struct ged *gedp,
-	ged_scene_node_ref node);
-extern ged_scene_node_ref ged_scene_node_source(struct ged *gedp,
-	ged_scene_node_ref node);
-extern int ged_scene_group_dbpath(struct ged *gedp,
-	ged_scene_node_ref group, struct db_full_path *out);
-extern int ged_scene_group_is_overlay(struct ged *gedp,
-	ged_scene_node_ref group);
-extern int ged_scene_node_display_summary(struct ged *gedp,
-	ged_scene_node_ref node, struct ged_draw_scene_display_summary *out);
-extern int ged_scene_node_tree_summary(struct ged *gedp,
-	ged_scene_node_ref node, struct ged_draw_scene_tree_summary *out);
-extern ged_scene_node_ref ged_scene_node_child_at(struct ged *gedp,
-	ged_scene_node_ref node, size_t index);
-extern ged_scene_node_ref ged_scene_node_parent(struct ged *gedp,
-	ged_scene_node_ref node);
-extern const char *ged_scene_node_name(struct ged *gedp,
-	ged_scene_node_ref node);
-extern int ged_scene_node_subtree_bounds(struct ged *gedp,
-	ged_scene_node_ref node, vect_t *min, vect_t *max,
-	int include_overlays);
-extern int ged_draw_source_node_summary(struct ged *gedp,
-	ged_scene_node_ref node,
-	struct ged_draw_database_source_summary *out);
 
 typedef int (*ged_draw_group_ref_index_cb)(ged_draw_group_ref ref,
 					   void *userdata);
@@ -392,44 +332,6 @@ extern int ged_draw_obol_database_source_count(
 	struct ged *gedp,
 	int skip_overlay_groups,
 	size_t *out);
-extern int ged_draw_obol_database_source_publish_line_set_for_path(
-	struct ged *gedp,
-	const char *path,
-	const point_t *points,
-	const int *commands,
-	size_t point_count);
-extern int ged_draw_obol_database_source_publish_point_set_for_path(
-	struct ged *gedp,
-	const char *path,
-	const point_t *points,
-	size_t point_count);
-extern int
-ged_draw_obol_database_source_publish_indexed_face_set_for_path(
-	struct ged *gedp,
-	const char *path,
-	const point_t *points,
-	size_t point_count,
-	const vect_t *normals,
-	size_t normal_count,
-	const int *indices,
-	size_t index_count);
-extern int
-ged_draw_obol_database_source_publish_lod_indexed_face_set_for_path(
-	struct ged *gedp,
-	const char *path,
-	const point_t *points,
-	size_t point_count,
-	const vect_t *normals,
-	size_t normal_count,
-	const int *indices,
-	size_t index_count);
-extern int
-ged_draw_obol_database_source_publish_primitive_wireframe_for_path(
-	struct ged *gedp,
-	const char *path,
-	struct rt_db_internal *ip,
-	const struct bg_tess_tol *ttol,
-	const struct bn_tol *tol);
 
 extern void ged_draw_overlay_erase_name_context(struct ged *gedp,
 							   struct ged_view_context *view_ctx,
@@ -546,16 +448,6 @@ extern int ged_draw_obol_view_feature_edit_preview_replace(
 extern int ged_draw_obol_view_feature_clear_geometry(
     struct ged_view_context *view_ctx,
     ged_view_edit_ref ref);
-extern int ged_draw_overlay_geometry_insert_context(
-	struct ged *gedp,
-	struct ged_view_context *view_ctx,
-	const char *name,
-	const struct ged_draw_overlay_geometry *geometry,
-	const unsigned char basecolor[3],
-	fastf_t transparency,
-	int draw_mode,
-	int csoltab,
-	ged_draw_shape_ref *out);
 
 struct ged_draw_shape_record_summary {
     const struct db_full_path *fullpath;
@@ -939,15 +831,6 @@ extern int ged_draw_obol_overlay_erase_name_context(
 	struct ged *gedp,
 	struct ged_view_context *view_ctx,
 	const char *name);
-extern int ged_draw_obol_overlay_geometry_insert_context(
-	struct ged *gedp,
-	struct ged_view_context *view_ctx,
-	const char *name,
-	const struct ged_draw_overlay_geometry *geometry,
-	const unsigned char basecolor[3],
-	fastf_t transparency,
-	int ged_draw_mode,
-	char **shape_path_out);
 extern int ged_draw_source_root_foreach_shape_ref(
 	struct ged *gedp,
 	int skip_overlay_groups,
@@ -991,10 +874,6 @@ enum ged_draw_nmg_style {
     GED_DRAW_NMG_STYLE_NO_SURFACES = 8
 };
 
-extern int ged_draw_shape_ref_refresh_material_color(struct ged *gedp,
-								ged_draw_shape_ref ref,
-								struct db_i *dbip,
-								uint64_t mater_rev);
 extern int ged_draw_registry_shape_ref_set_indexed_fullpath(
 	struct ged *gedp,
 	ged_draw_shape_ref shape_ref,
@@ -1022,15 +901,6 @@ extern int ged_draw_ensure_root_attached(struct ged *gedp);
 
 extern void ged_draw_overlay_erase_name(struct ged *gedp,
 						   const char *name);
-extern int ged_draw_shape_ref_redraw_wireframe(struct ged *gedp,
-							  ged_draw_shape_ref ref,
-							  struct db_i *dbip,
-							  const struct bn_tol *tol,
-							  const struct bg_tess_tol *ttol,
-							  struct ged_view_context *view_ctx,
-							  int skip_subtractions);
-extern ged_draw_group_ref ged_draw_group_ref_lookup_or_create(struct ged *gedp,
-									 const struct db_full_path *dfp);
 
 extern void ged_draw_erase_name(struct ged *gedp, const char *name);
 
@@ -1142,10 +1012,6 @@ extern int ged_draw_obol_database_source_bounds_for_path(
 	vect_t *max,
 	int include_overlays,
 	int *empty_out);
-extern int ged_draw_obol_group_display_summary_for_path(
-	struct ged *gedp,
-	const char *path,
-	struct ged_draw_scene_display_summary *out);
 extern int ged_draw_obol_group_subtree_bounds_for_path(
 	struct ged *gedp,
 	const char *path,
@@ -1233,9 +1099,6 @@ extern int ged_draw_obol_database_source_translate_vlist_for_path(
 	struct ged *gedp,
 	const char *path,
 	const vect_t xlate);
-extern int ged_draw_obol_database_source_clear_vlist_for_path(
-	struct ged *gedp,
-	const char *path);
 extern int
 ged_draw_obol_database_source_annotation_summary_for_path(
 	struct ged *gedp,
@@ -1247,26 +1110,6 @@ ged_draw_obol_database_source_annotation_point_at_for_path(
 	const char *path,
 	size_t index,
 	point_t out);
-extern int
-ged_draw_obol_database_source_publish_auxiliary_line_set_for_path(
-	struct ged *gedp,
-	const char *path,
-	const char *name,
-	const point_t *points,
-	const int *commands,
-	size_t point_count,
-	const struct ged_draw_scene_display_summary *display_state);
-extern int
-ged_draw_obol_database_source_clear_auxiliary_shapes_for_path(
-	struct ged *gedp,
-	const char *path);
-extern int ged_draw_obol_database_source_clear_mesh_for_path(
-	struct ged *gedp,
-	const char *path);
-extern int
-ged_draw_obol_database_source_update_vlist_bounds_for_path(
-	struct ged *gedp,
-	const char *path);
 extern int ged_draw_obol_database_source_set_placement_for_path(
 	struct ged *gedp,
 	const char *path,
@@ -1290,15 +1133,6 @@ extern int ged_draw_obol_database_source_material_summary_for_path(
 	struct ged *gedp,
 	const char *path,
 	struct ged_draw_shape_material_summary *out);
-extern int ged_draw_obol_database_source_refresh_material_color_for_path(
-	struct ged *gedp,
-	const char *path,
-	struct db_i *dbip,
-	uint64_t material_revision);
-extern int ged_draw_obol_database_source_set_evaluated_region_for_path(
-	struct ged *gedp,
-	const char *path,
-	int evaluated_region);
 extern int ged_draw_obol_database_source_apply_draw_metadata_for_path(
 	struct ged *gedp,
 	const char *path,
@@ -1369,50 +1203,10 @@ extern int ged_draw_obol_database_source_runtime_for_path(
 	struct ged *gedp,
 	const char *path,
 	struct ged_draw_obol_database_source_runtime *out);
-extern int ged_draw_obol_database_source_apply_record_for_path(
-	struct ged *gedp,
-	const char *path,
-	const struct ged_draw_obol_database_source_record *record);
 extern int ged_draw_obol_database_source_draw_state_for_path(
 	struct ged *gedp,
 	const char *path,
 	struct ged_draw_obol_draw_state_summary *out);
-extern int
-ged_draw_obol_database_source_set_realization_for_path(
-	struct ged *gedp,
-	const char *path,
-	int current,
-	int failed,
-	uint64_t realized_source_revision,
-	uint64_t realized_inputs_revision,
-	ged_draw_stale_reason reason);
-extern int
-ged_draw_obol_database_source_realization_policy_for_path(
-	struct ged *gedp,
-	const char *path,
-	struct ged_draw_obol_realization_policy_summary *out);
-extern int
-ged_draw_obol_database_source_set_realization_roles_for_path(
-	struct ged *gedp,
-	const char *path,
-	int role_flags);
-extern int
-ged_draw_obol_database_source_set_realization_view_policy_for_path(
-	struct ged *gedp,
-	const char *path,
-	int view_dependent,
-	int csg_lod_enabled,
-	int mesh_lod_enabled,
-	fastf_t view_scale,
-	fastf_t lod_scale,
-	int view_width,
-	int view_height,
-	uint64_t bot_threshold,
-	fastf_t curve_scale,
-	fastf_t point_scale);
-extern int
-ged_draw_obol_database_source_realize_for_path(struct ged *gedp,
-	const char *path);
 extern int
 ged_draw_obol_database_source_realize_pending(struct ged *gedp);
 
@@ -1450,16 +1244,6 @@ extern void ged_scene_delta_dispatch_internal(
     uint64_t revision_before,
     uint64_t revision_after,
     const char *diagnostic);
-extern int ged_draw_obol_database_source_ensure_for_path(
-	struct ged *gedp,
-	const char *path,
-	struct db_i *dbip,
-	int ged_draw_mode,
-	uint64_t source_revision);
-extern int ged_draw_obol_database_source_move_to_group_for_path(
-	struct ged *gedp,
-	const char *source_path,
-	const char *group_path);
 extern int ged_draw_obol_database_sources_clear_in_scope(
 	struct ged *gedp,
 	struct ged_view_context *view_ctx);
@@ -1467,15 +1251,6 @@ extern int ged_draw_obol_active_scene_clear(struct ged *gedp);
 extern int ged_draw_obol_groups_remove_for_component_name(
 	struct ged *gedp,
 	const char *name);
-extern int ged_draw_obol_group_rename_for_path(
-	struct ged *gedp,
-	const char *path,
-	const char *new_path);
-extern int ged_draw_obol_group_update_display_for_path(
-	struct ged *gedp,
-	const char *path,
-	int visible_valid,
-	int visible);
 extern int ged_draw_obol_group_ensure_for_path(
 	struct ged *gedp,
 	const char *path,
@@ -1503,22 +1278,10 @@ extern int ged_draw_obol_group_child_count_for_path(
 	struct ged *gedp,
 	const char *path,
 	size_t *out);
-extern int ged_draw_obol_group_update_appearance_for_path(
-	struct ged *gedp,
-	const char *path,
-	const struct ged_draw_appearance_settings *settings);
 extern int ged_draw_obol_group_appearance_for_path(
 	struct ged *gedp,
 	const char *path,
 	struct ged_draw_appearance_settings *settings);
-extern int ged_draw_obol_group_update_draw_intent_for_path(
-	struct ged *gedp,
-	const char *path,
-	const char *intent_path,
-	int mode_valid,
-	int mode,
-	int overlay_valid,
-	int overlay);
 extern int ged_draw_group_ref_record_summary(struct ged *gedp,
 							 ged_draw_group_ref ref,
 							 struct ged_draw_group_record_summary *out);
@@ -1529,19 +1292,10 @@ extern int ged_draw_group_ref_shape_count(struct ged *gedp,
 						     ged_draw_group_ref ref,
 						     int *out);
 
-extern int ged_draw_group_ref_index_for_component(struct ged *gedp,
-							    const char *path,
-							    ged_draw_group_ref_index_cb cb,
-							    void *userdata);
 extern int ged_draw_obol_shape_ref_index_for_component(
 	struct ged *gedp,
 	const char *path,
 	ged_draw_shape_ref_index_cb cb,
-	void *userdata);
-extern int ged_draw_obol_group_ref_index_for_component(
-	struct ged *gedp,
-	const char *path,
-	ged_draw_group_ref_index_cb cb,
 	void *userdata);
 struct ged_draw_index_stats {
     uint64_t shape_component_queries;
@@ -1558,29 +1312,9 @@ extern void ged_draw_index_stats_get(struct ged *gedp,
 						struct ged_draw_index_stats *stats);
 extern void ged_draw_index_stats_reset(struct ged *gedp);
 
-extern int ged_draw_group_ref_set_dbpath(struct ged *gedp,
-						    ged_draw_group_ref ref,
-						    const struct db_full_path *new_dfp);
-extern int ged_draw_group_ref_set_mode(struct ged *gedp,
-						  ged_draw_group_ref ref,
-						  int mode);
-extern int ged_draw_group_ref_set_appearance_settings(struct ged *gedp,
-								ged_draw_group_ref ref,
-								const struct ged_draw_appearance_settings *settings);
 extern int ged_draw_group_ref_appearance_settings(struct ged *gedp,
 							     ged_draw_group_ref ref,
 							     struct ged_draw_appearance_settings *settings);
-extern int ged_draw_group_ref_set_visible(struct ged *gedp,
-						     ged_draw_group_ref ref,
-						     int visible);
-extern int ged_draw_shape_ref_set_visible(struct ged *gedp,
-	ged_draw_shape_ref ref, int visible);
-extern int ged_draw_shape_ref_set_color(struct ged *gedp,
-	ged_draw_shape_ref ref, const unsigned char rgb[3]);
-extern int ged_draw_shape_ref_set_material_color(struct ged *gedp,
-	ged_draw_shape_ref ref, const unsigned char rgb[3]);
-extern int ged_draw_shape_ref_set_evaluated_region(struct ged *gedp,
-	ged_draw_shape_ref ref, int evaluated_region);
 extern int ged_draw_shape_ref_set_highlighted(struct ged *gedp,
 							 ged_draw_shape_ref ref,
 							 int highlighted);
@@ -1588,11 +1322,6 @@ extern int ged_draw_shape_ref_mark_database_source_changed(
 	struct ged *gedp,
 	ged_draw_shape_ref ref,
 	ged_draw_stale_reason reason);
-extern int ged_draw_shape_ref_lod_ensure(struct ged *gedp,
-						    ged_draw_shape_ref ref,
-						    struct ged_view_context *first_view_ctx,
-						    struct ged_view_context **view_ctxs,
-						    size_t view_ctx_count);
 __END_DECLS
 
 #ifdef __cplusplus
@@ -1610,11 +1339,6 @@ BObolViewController *ged_bobol_view_controller(
 void ged_draw_obol_scene_controller_detach(struct ged *gedp);
 BObolSceneController *ged_draw_obol_scene_controller(
     struct ged *gedp);
-int ged_draw_obol_scene_controller_owned(struct ged *gedp);
-int ged_draw_obol_scene_sync_transaction(
-    struct ged *gedp, const struct ged_scene_reducer_request *txn,
-    const struct ged_scene_reducer_result *result,
-    BObolSceneController *controller = NULL);
 int ged_draw_obol_scene_sync_full_scene(
     struct ged *gedp, struct ged_view_context *view_ctx, uint32_t source_revision = 0,
     BObolSceneController *controller = NULL);

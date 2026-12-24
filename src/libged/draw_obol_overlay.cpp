@@ -13,11 +13,8 @@
 
 #include "ged/display_obol_private.h"
 
-#include "BObol/BMeshShape.h"
 #include "BObol/BSceneController.h"
-#include "BObol/BVListShape.h"
 #include "BObol/BViewController.h"
-#include "bu/malloc.h"
 #include "ged.h"
 #include "vmath.h"
 
@@ -28,11 +25,9 @@
 
 #include <Inventor/SbMatrix.h>
 #include <Inventor/SbVec3f.h>
-#include <Inventor/nodes/SoNode.h>
 #include <math.h>
 #include <stdint.h>
 #include <string>
-#include <vector>
 
 static unsigned char
 ged_obol_rgb_channel(float value)
@@ -192,212 +187,6 @@ ged_obol_overlay_group_path_for_name(const char *name)
     return path;
 }
 
-static std::string
-ged_obol_overlay_shape_path_for_name(const char *name)
-{
-    std::string path = ged_obol_overlay_group_path_for_name(name);
-    path += "/geometry";
-    return path;
-}
-
-static void
-ged_obol_overlay_group_state_set(BObolSceneController *scene,
-				 const char *path,
-				 const unsigned char *rgb,
-				 fastf_t transparency,
-				 int draw_mode)
-{
-    if (!scene || !path || !path[0])
-	return;
-
-    const SbColor color = rgb ? ged_obol_color_from_rgb(rgb) :
-			  SbColor(1.0f, 1.0f, 1.0f);
-    const int obol_draw_mode = draw_mode ?
-			       ged_obol_lod_draw_mode_from_ged(draw_mode) :
-			       BOBOL_LOD_DRAW_DIAGNOSTIC;
-    (void)scene->setGroupDrawIntent(path, path, obol_draw_mode,
-				    BOBOL_LOD_DRAW_WIRE, TRUE, 0);
-    (void)scene->setGroupDisplayState(path, TRUE, FALSE, FALSE, 0, 0,
-				      static_cast<float>(transparency), rgb ? TRUE : FALSE, color,
-				      rgb ? TRUE : FALSE, color, 0);
-}
-
-template <typename ShapeT>
-static void
-ged_obol_overlay_shape_common_set(ShapeT *shape,
-				  const char *name,
-				  const std::string &shape_path,
-				  const unsigned char basecolor[3],
-				  fastf_t transparency,
-				  int draw_mode,
-				  const char *source_type,
-				  const char *geometry_kind)
-{
-    if (!shape)
-	return;
-
-    const char *display_name = name && name[0] ? name : "overlay";
-    shape->sourcePath = shape_path.c_str();
-    shape->sourceName = display_name;
-    shape->sourceType = source_type;
-    shape->displayName = display_name;
-    shape->geometryName = display_name;
-    shape->sourceIdentity = shape_path.c_str();
-    shape->cacheIdentity = shape_path.c_str();
-    shape->ownerSourcePath = "_overlays";
-    shape->databaseIntent = FALSE;
-    shape->overlayIntent = TRUE;
-    shape->hudIntent = FALSE;
-    shape->localSource = TRUE;
-    shape->sharedSource = FALSE;
-    shape->nonDatabaseSource = TRUE;
-    shape->drawMode = draw_mode ?
-		      ged_obol_lod_draw_mode_from_ged(draw_mode) :
-		      BOBOL_LOD_DRAW_DIAGNOSTIC;
-    shape->recordRole = "overlay";
-    shape->geometryKind = geometry_kind;
-    shape->visible = TRUE;
-    shape->selectable = TRUE;
-    shape->transparency = static_cast<float>(transparency);
-    shape->colorOverride = TRUE;
-    shape->color = ged_obol_color_from_rgb(basecolor);
-    shape->materialColorValid = TRUE;
-    shape->materialColor = ged_obol_color_from_rgb(basecolor);
-}
-
-static std::vector<SbVec3f>
-ged_obol_overlay_points(const struct ged_draw_overlay_geometry *geometry)
-{
-    std::vector<SbVec3f> points;
-    if (!geometry || !geometry->points || !geometry->point_count)
-	return points;
-
-    points.reserve(geometry->point_count);
-    for (size_t i = 0; i < geometry->point_count; i++)
-	points.push_back(SbVec3f(
-			     static_cast<float>(geometry->points[i][X]),
-			     static_cast<float>(geometry->points[i][Y]),
-			     static_cast<float>(geometry->points[i][Z])));
-    return points;
-}
-
-static SoBRLVListShape *
-ged_obol_overlay_vlist_shape_create(const char *name,
-				    const std::string &shape_path,
-				    const struct ged_draw_overlay_geometry *geometry,
-				    const unsigned char basecolor[3],
-				    fastf_t transparency,
-				    int draw_mode)
-{
-    if (!geometry)
-	return NULL;
-
-    std::vector<SbVec3f> points = ged_obol_overlay_points(geometry);
-    if (points.empty())
-	return NULL;
-
-    std::vector<int32_t> commands;
-    const char *source_type = "line-set";
-    const char *geometry_kind = "line";
-    if (geometry->kind == GED_DRAW_OVERLAY_GEOMETRY_POINT_SET) {
-	commands.assign(points.size(),
-			static_cast<int32_t>(BObolLineCommand::Point));
-	source_type = "point-set";
-	geometry_kind = "point";
-    } else {
-	if (geometry->kind != GED_DRAW_OVERLAY_GEOMETRY_LINE_SET ||
-	    !geometry->commands ||
-	    geometry->command_count != geometry->point_count)
-	    return NULL;
-	commands.reserve(geometry->command_count);
-	for (size_t i = 0; i < geometry->command_count; i++)
-	    commands.push_back(ged_obol_line_command_from_ged(
-				   geometry->commands[i], i));
-    }
-
-    SoBRLVListShape *shape = new SoBRLVListShape;
-    ged_obol_overlay_shape_common_set(shape, name, shape_path, basecolor,
-				      transparency, draw_mode, source_type, geometry_kind);
-    shape->setLineSet(points.data(), commands.data(),
-		      static_cast<int>(points.size()));
-    return shape;
-}
-
-static void
-ged_obol_overlay_append_face_triangles(const std::vector<int32_t> &face,
-				       size_t point_count,
-				       std::vector<int32_t> &triangles)
-{
-    if (face.size() < 3)
-	return;
-
-    std::vector<int32_t> clean_face = face;
-    if (clean_face.size() > 3 && clean_face.front() == clean_face.back())
-	clean_face.pop_back();
-    if (clean_face.size() < 3)
-	return;
-
-    for (size_t i = 0; i < clean_face.size(); i++) {
-	if (clean_face[i] < 0 ||
-	    static_cast<size_t>(clean_face[i]) >= point_count)
-	    return;
-    }
-
-    for (size_t i = 1; i + 1 < clean_face.size(); i++) {
-	triangles.push_back(clean_face[0]);
-	triangles.push_back(clean_face[i]);
-	triangles.push_back(clean_face[i + 1]);
-    }
-}
-
-static std::vector<int32_t>
-ged_obol_overlay_triangles(const struct ged_draw_overlay_geometry *geometry)
-{
-    std::vector<int32_t> triangles;
-    if (!geometry || !geometry->indices || !geometry->index_count ||
-	!geometry->point_count)
-	return triangles;
-
-    std::vector<int32_t> face;
-    for (size_t i = 0; i < geometry->index_count; i++) {
-	const int32_t idx = static_cast<int32_t>(geometry->indices[i]);
-	if (idx < 0) {
-	    ged_obol_overlay_append_face_triangles(face,
-						   geometry->point_count, triangles);
-	    face.clear();
-	} else {
-	    face.push_back(idx);
-	}
-    }
-    ged_obol_overlay_append_face_triangles(face, geometry->point_count,
-					   triangles);
-    return triangles;
-}
-
-static SoBRLMeshShape *
-ged_obol_overlay_mesh_shape_create(const char *name,
-				   const std::string &shape_path,
-				   const struct ged_draw_overlay_geometry *geometry,
-				   const unsigned char basecolor[3],
-				   fastf_t transparency,
-				   int draw_mode)
-{
-    if (!geometry || geometry->kind != GED_DRAW_OVERLAY_GEOMETRY_INDEXED_FACE_SET)
-	return NULL;
-
-    std::vector<SbVec3f> points = ged_obol_overlay_points(geometry);
-    std::vector<int32_t> triangles = ged_obol_overlay_triangles(geometry);
-    if (points.empty() || triangles.empty())
-	return NULL;
-
-    SoBRLMeshShape *shape = new SoBRLMeshShape;
-    ged_obol_overlay_shape_common_set(shape, name, shape_path, basecolor,
-				      transparency, draw_mode, "indexed-face-set", "surface");
-    shape->setIndexedTriangles(points.data(), static_cast<int>(points.size()),
-			       triangles.data(), static_cast<int>(triangles.size()));
-    return shape;
-}
-
 extern "C" int
 ged_draw_obol_overlay_erase_name_context(
     struct ged *gedp,
@@ -423,67 +212,4 @@ ged_draw_obol_overlay_erase_name_context(
     }
     (void)gedp;
     return removed > 0 ? 1 : 0;
-}
-
-extern "C" int
-ged_draw_obol_overlay_geometry_insert_context(
-    struct ged *gedp,
-    struct ged_view_context *view_ctx,
-    const char *name,
-    const struct ged_draw_overlay_geometry *geometry,
-    const unsigned char basecolor[3],
-    fastf_t transparency,
-    int draw_mode,
-    char **shape_path_out)
-{
-    if (shape_path_out)
-	*shape_path_out = NULL;
-    BObolViewController *controller =
-	ged_obol_view_controller_for_context(view_ctx);
-    if (!controller || !name || !name[0] || !geometry || !basecolor)
-	return 0;
-
-    BObolSceneController *scene = controller->getSceneController();
-    if (!scene)
-	return 0;
-
-    const std::string overlay_path = ged_obol_overlay_group_path_for_name(name);
-    const std::string shape_path = ged_obol_overlay_shape_path_for_name(name);
-    (void)scene->removeGroup(overlay_path.c_str());
-    if (!scene->ensureGroup("_overlays") ||
-	!scene->ensureGroup(overlay_path.c_str()))
-	return 0;
-
-    ged_obol_overlay_group_state_set(scene, "_overlays", NULL, 0.0, 0);
-    ged_obol_overlay_group_state_set(scene, overlay_path.c_str(), basecolor,
-				     transparency, draw_mode);
-
-    SoNode *shape = NULL;
-    if (geometry->kind == GED_DRAW_OVERLAY_GEOMETRY_INDEXED_FACE_SET)
-	shape = ged_obol_overlay_mesh_shape_create(name, shape_path, geometry,
-		basecolor, transparency, draw_mode);
-    else
-	shape = ged_obol_overlay_vlist_shape_create(name, shape_path, geometry,
-		basecolor, transparency, draw_mode);
-    if (!shape) {
-	(void)scene->removeGroup(overlay_path.c_str());
-	if (scene->getGroupChildCount("_overlays") == 0)
-	    (void)scene->removeGroup("_overlays");
-	return 0;
-    }
-
-    if (scene->appendChildToGroup(overlay_path.c_str(), shape) < 0) {
-	shape->ref();
-	shape->unref();
-	(void)scene->removeGroup(overlay_path.c_str());
-	if (scene->getGroupChildCount("_overlays") == 0)
-	    (void)scene->removeGroup("_overlays");
-	return 0;
-    }
-
-    if (shape_path_out)
-	*shape_path_out = bu_strdup(shape_path.c_str());
-    controller->requestLodCapacityRender("overlay-insert");
-    (void)gedp;
-    return 1;
 }

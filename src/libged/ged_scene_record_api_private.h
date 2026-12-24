@@ -282,12 +282,6 @@ ged_draw_group_record_in_view(const struct ged_draw_group_record *rec,
  * Interactive clients publish retained edit previews instead. */
 extern int ged_scene_internal_shape_translate_geometry(
     struct ged *gedp, ged_draw_shape_ref ref, const vect_t translation);
-extern int ged_scene_internal_shape_set_center(
-    struct ged *gedp, ged_draw_shape_ref ref, const point_t center);
-extern int ged_scene_internal_shape_geometry_clear(
-    struct ged *gedp, ged_draw_shape_ref ref);
-extern int ged_scene_internal_shape_bounds_update(
-    struct ged *gedp, ged_draw_shape_ref ref, int *bad_command);
 
 __END_DECLS
 
