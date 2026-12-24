@@ -1354,6 +1354,8 @@ SoBRLDatabaseSource::compactViewLodAssembly(
 	entryIndices = structuralEntryIndices;
 	entryIndices.reserve(entryIndices.size() +
 	    changedOccurrenceKeys.size());
+	if (!changedOccurrenceKeys.empty())
+	    this->d->compactIndex->ensureKeyIndex();
 	for (const SbString &occurrenceKey : changedOccurrenceKeys) {
 	    const auto found =
 		this->d->compactIndex->entryIndexByKey.find(

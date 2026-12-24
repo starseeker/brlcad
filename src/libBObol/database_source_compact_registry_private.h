@@ -25,6 +25,7 @@ class SoBRLVListShape;
 
 struct compact_occurrence_build {
     BObolCompactOccurrence occurrence;
+    const BObolCompactOccurrence *occurrenceRef = nullptr;
     SoBRLCadAssembly::InstanceSemantic semantic;
     Obol::InstanceStyle normalStyle;
     Obol::InstanceStyle selectedStyle;
@@ -47,7 +48,8 @@ void compact_add_occurrence(SoBRLDatabaseSource *source,
     const compact_occurrence_build &input,
     int &ordinal,
     int &unsupported,
-    const BObolCompactOccurrenceRegistryState *presentation = nullptr);
+    const BObolCompactOccurrenceRegistryState *presentation = nullptr,
+    const Obol::InstanceId *cachedParentInstance = nullptr);
 bool compact_bounds_removal_requires_rebuild(const SbBox3f &aggregate,
     const SbBox3f &entry);
 SbBool compact_index_source_bounds(BObolCompactInstanceIndex &index,

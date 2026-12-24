@@ -234,18 +234,38 @@ struct BObolCompactInstanceIndex {
     std::deque<BObolCompactInstanceEntry> entries;
     std::unordered_map<Obol::InstanceId, size_t,
 	std::hash<Obol::InstanceId>> entryIndex;
-    std::unordered_map<std::string, size_t> entryIndexByKey;
     std::unordered_map<std::string, size_t> entryIndexByPath;
     /*
-     * Semantic subtree operations need ordered prefix lookup while compact
-     * occurrences are still arriving in arbitrary batches.  Keep the O(1)
-     * exact-path table above for merge/upsert and this ordered companion for
-     * selection, visibility, highlighting, and edit-frontier ranges.
+     * Secondary lookup maps are queried only on interactive path/key/edit
+     * operations, never during progressive streaming or frame rendering.
+     * Populate them lazily on first query so streaming 10k+ occurrences
+     * avoids tens of thousands of hash/tree/vector allocations on the main
+     * thread and frees them only if they were actually built.
      */
-    std::map<std::string, size_t> entryIndexByOrderedPath;
-    std::unordered_map<std::string, std::vector<size_t>> entryIndicesByLeaf;
-    std::unordered_map<std::string, std::vector<size_t>>
-	entryIndicesBySourceName;
+    mutable std::unordered_map<std::string, size_t> entryIndexByKey;
+    mutable bool keyIndexDirty = true;
+    mutable std::map<std::string, size_t> entryIndexByOrderedPath;
+    mutable bool orderedPathIndexDirty = true;
+    mutable std::unordered_map<std::string, std::vector<size_t>>
+	entryIndicesByLeaf;
+    mutable bool leafIndexDirty = true;
+    void ensureKeyIndex(void) const;
+    void ensureOrderedPathIndex(void) const
+    {
+	if (!orderedPathIndexDirty)
+	    return;
+	entryIndexByOrderedPath.clear();
+	for (const auto &entry : entryIndexByPath)
+	    entryIndexByOrderedPath.emplace(entry.first, entry.second);
+	orderedPathIndexDirty = false;
+    }
+    void ensureLeafIndex(void) const;
+    void markSecondaryIndicesDirty(void)
+    {
+	keyIndexDirty = true;
+	orderedPathIndexDirty = true;
+	leafIndexDirty = true;
+    }
     std::unordered_map<Obol::PartId, size_t, std::hash<Obol::PartId>>
 	partReferenceCounts;
     /*

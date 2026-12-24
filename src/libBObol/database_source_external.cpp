@@ -1677,19 +1677,31 @@ SoBRLDatabaseSource::refreshCompactObjectGeometry(
     if (dp->d_flags & RT_DIR_COMB)
 	return BObolPreparedSourcePublication::refreshWholeSource(*this, nextSourceRevision);
 
+    /* Scan entries directly without building O(N) secondary hash tables so
+     * editing a single leaf in a large assembly performs O(1) allocations. */
     std::vector<size_t> matching;
-    const std::unordered_map<std::string, std::vector<size_t>>::const_iterator
-	bySourceName = this->d->compactIndex->entryIndicesBySourceName.find(objectName);
-    if (bySourceName != this->d->compactIndex->entryIndicesBySourceName.end())
-	matching.insert(matching.end(), bySourceName->second.begin(),
-	    bySourceName->second.end());
-    const std::unordered_map<std::string, std::vector<size_t>>::const_iterator
-	byLeaf = this->d->compactIndex->entryIndicesByLeaf.find(objectName);
-    if (byLeaf != this->d->compactIndex->entryIndicesByLeaf.end())
-	matching.insert(matching.end(), byLeaf->second.begin(), byLeaf->second.end());
-    std::sort(matching.begin(), matching.end());
-    matching.erase(std::unique(matching.begin(), matching.end()),
-	matching.end());
+    const size_t objectNameLen = strlen(objectName);
+    const auto &entries = this->d->compactIndex->entries;
+    for (size_t i = 0; i < entries.size(); ++i) {
+	const BObolCompactInstanceEntry &entry = entries[i];
+	const char *srcName = entry.semantic.sourceName.getString();
+	if (srcName && BU_STR_EQUAL(srcName, objectName)) {
+	    matching.push_back(i);
+	    continue;
+	}
+	const char *p = database_source_skip_leading_slash(
+	    entry.semantic.path.getString());
+	if (!p || !p[0])
+	    continue;
+	const char *slash = strrchr(p, '/');
+	const char *leaf = (slash && slash[1]) ? slash + 1 : p;
+	const char *at = strchr(leaf, '@');
+	const size_t leafLen = at ? static_cast<size_t>(at - leaf) :
+	    strlen(leaf);
+	if (leafLen == objectNameLen &&
+	    bu_strncmp(leaf, objectName, objectNameLen) == 0)
+	    matching.push_back(i);
+    }
     if (matching.empty())
 	return 0;
 

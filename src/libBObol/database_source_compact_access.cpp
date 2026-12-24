@@ -581,6 +581,7 @@ SoBRLDatabaseSource::hasCompactInstanceKey(const char *occurrenceKey) const
     if (!this->d->compactIndex || !occurrenceKey || !occurrenceKey[0])
 	return FALSE;
 
+    this->d->compactIndex->ensureKeyIndex();
     const auto found =
 	this->d->compactIndex->entryIndexByKey.find(occurrenceKey);
     if (found == this->d->compactIndex->entryIndexByKey.end() ||
@@ -602,6 +603,7 @@ SoBRLDatabaseSource::getCompactInstanceIndex(
     entryIndex = 0;
     if (!this->d->compactIndex || !occurrenceKey || !occurrenceKey[0])
 	return FALSE;
+    this->d->compactIndex->ensureKeyIndex();
     const auto found =
 	this->d->compactIndex->entryIndexByKey.find(occurrenceKey);
     if (found == this->d->compactIndex->entryIndexByKey.end() ||
@@ -887,6 +889,7 @@ SoBRLDatabaseSource::getCompactLodPlanningSummaryForKey(
     summary = BObolCompactLodPlanningSummary();
     if (!this->d->compactIndex || !occurrenceKey || !occurrenceKey[0])
 	return FALSE;
+    this->d->compactIndex->ensureKeyIndex();
     const auto found =
 	this->d->compactIndex->entryIndexByKey.find(occurrenceKey);
     if (found == this->d->compactIndex->entryIndexByKey.end() ||
@@ -985,6 +988,7 @@ compact_visit_entries_for_path(const BObolCompactInstanceIndex *index,
 
     const bool leafQuery = !strchr(query, '/') && !strchr(query, '@');
     if (leafQuery) {
+	index->ensureLeafIndex();
 	auto leafEntries = index->entryIndicesByLeaf.find(query);
 	if (leafEntries != index->entryIndicesByLeaf.end()) {
 	    for (size_t entryIndex : leafEntries->second)
@@ -996,6 +1000,7 @@ compact_visit_entries_for_path(const BObolCompactInstanceIndex *index,
 
     const std::string pathKey(query);
     const size_t prefixLength = pathKey.size();
+    index->ensureOrderedPathIndex();
     auto entryIt = index->entryIndexByOrderedPath.lower_bound(pathKey);
     for (; entryIt != index->entryIndexByOrderedPath.end(); ++entryIt) {
 	const char *candidate = entryIt->first.c_str();
@@ -1039,6 +1044,7 @@ compact_visit_entries_for_path_match(const BObolCompactInstanceIndex *index,
     if (match == BOBOL_COMPACT_PATH_OBJECT) {
 	const std::string object = database_source_leaf_component(
 	    SbString(query));
+	index->ensureLeafIndex();
 	auto leafEntries = index->entryIndicesByLeaf.find(object);
 	if (leafEntries == index->entryIndicesByLeaf.end())
 	    return;
@@ -1049,14 +1055,15 @@ compact_visit_entries_for_path_match(const BObolCompactInstanceIndex *index,
 
     const std::string pathKey(query);
     if (match == BOBOL_COMPACT_PATH_EXACT) {
-	auto entry = index->entryIndexByOrderedPath.find(pathKey);
-	if (entry != index->entryIndexByOrderedPath.end() &&
+	auto entry = index->entryIndexByPath.find(pathKey);
+	if (entry != index->entryIndexByPath.end() &&
 	    entry->second < index->entries.size())
 	    visitor(entry->second);
 	return;
     }
 
     const size_t prefixLength = pathKey.size();
+    index->ensureOrderedPathIndex();
     auto entry = index->entryIndexByOrderedPath.lower_bound(pathKey);
     for (; entry != index->entryIndexByOrderedPath.end(); ++entry) {
 	const char *candidate = entry->first.c_str();

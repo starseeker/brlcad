@@ -1181,6 +1181,7 @@ struct ged_obol_warm_manifest_stream_context {
     BObolCompactOccurrenceStream *stream = NULL;
     std::string rootPath;
     std::string cacheName;
+    std::vector<BObolCompactOccurrence> batch;
     bool exactOverviewQueued = false;
     bool censusComplete = false;
     size_t pushed = 0;
@@ -1299,7 +1300,14 @@ ged_obol_warm_manifest_occurrence(
 	context->stream->recordWarmTerminalOccurrence(terminal);
 	context->terminalPending++;
     }
-    context->stream->push(std::move(occurrence));
+    static constexpr size_t warmManifestBatchSize = 256;
+    if (context->batch.capacity() < warmManifestBatchSize)
+	context->batch.reserve(warmManifestBatchSize);
+    context->batch.push_back(std::move(occurrence));
+    if (context->batch.size() >= warmManifestBatchSize) {
+	context->stream->pushBatch(std::move(context->batch));
+	context->batch.clear();
+    }
     context->pushed++;
     return 1;
 }
@@ -1354,6 +1362,10 @@ ged_obol_stream_cached_leaf_manifest(
     const int streamStatus = bobol_draw_manifest_cache_stream(database,
 	manifestIdentity.c_str(), ged_obol_warm_manifest_begin,
 	ged_obol_warm_manifest_occurrence, &streamContext);
+    if (!streamContext.batch.empty()) {
+	streamContext.stream->pushBatch(std::move(streamContext.batch));
+	streamContext.batch.clear();
+    }
     const bool completeCensus = streamStatus == BRLCAD_OK &&
 	streamContext.censusComplete && streamContext.exactOverviewQueued &&
 	streamContext.pushed;

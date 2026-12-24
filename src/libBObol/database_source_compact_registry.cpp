@@ -909,7 +909,7 @@ cad_add_vlist_instance(cad_build_data &data,
 
     Obol::InstanceUpdate update;
     update.instance = instanceId;
-    update.record = record;
+    update.record = std::move(record);
     data.instances.push_back(update);
     if (!shape->visible.getValue())
 	data.hiddenInstances.push_back(instanceId);
@@ -959,7 +959,7 @@ cad_add_mesh_instance(cad_build_data &data,
 
     Obol::InstanceUpdate update;
     update.instance = instanceId;
-    update.record = record;
+    update.record = std::move(record);
     data.instances.push_back(update);
     if (!shape->visible.getValue())
 	data.hiddenInstances.push_back(instanceId);
@@ -1084,20 +1084,23 @@ compact_add_occurrence(SoBRLDatabaseSource *source,
 	const compact_occurrence_build &input,
 	int &ordinal,
 	int &unsupported,
-	const BObolCompactOccurrenceRegistryState *presentation)
+	const BObolCompactOccurrenceRegistryState *presentation,
+	const Obol::InstanceId *cachedParentInstance)
 {
+    const BObolCompactOccurrence &occ =
+	input.occurrenceRef ? *input.occurrenceRef : input.occurrence;
     const std::shared_ptr<const Obol::PartGeometry> &geometry =
-	input.occurrence.geometry;
+	occ.geometry;
     if (!source || !geometry) {
 	unsupported = 1;
 	return;
     }
 
-    const char *path = input.occurrence.summary.path.getString();
+    const char *path = occ.summary.path.getString();
     if (!path || !path[0])
 	path = source->path.getValue().getString();
     const bool overview = BU_STR_EQUAL(
-	input.occurrence.summary.recordRole.getString(), "lod-overview");
+	occ.summary.recordRole.getString(), "lod-overview");
     CompactPartPublication part(index, geometry, overview ? path : nullptr);
     if (!part.valid()) {
 	unsupported = 1;
@@ -1105,8 +1108,8 @@ compact_add_occurrence(SoBRLDatabaseSource *source,
     }
     const Obol::PartId partId = part.part();
 
-    SbMatrix geometryToSource = input.occurrence.geometryTransform;
-    geometryToSource.multRight(input.occurrence.localTransform);
+    SbMatrix geometryToSource = occ.geometryTransform;
+    geometryToSource.multRight(occ.localTransform);
     const SbMatrix matrix = cad_instance_matrix(source, geometryToSource);
     const std::string instanceKey = cad_instance_key(source, path, ordinal);
     const Obol::InstanceId instanceId =
@@ -1123,30 +1126,30 @@ compact_add_occurrence(SoBRLDatabaseSource *source,
      * and must select a wire draw path until a shaded payload is available. */
     entry.meshGeometry = geometry->shaded ? TRUE : FALSE;
     entry.viewDependentCsgGeometry =
-	input.occurrence.viewDependentCsgGeometry;
-    entry.lodBacked = input.occurrence.lodBacked;
-    entry.sourceMeshRequestValid = input.occurrence.sourceMeshRequestValid;
+	occ.viewDependentCsgGeometry;
+    entry.lodBacked = occ.lodBacked;
+    entry.sourceMeshRequestValid = occ.sourceMeshRequestValid;
     if (entry.sourceMeshRequestValid) {
-	entry.sourceMeshRequest = input.occurrence.sourceMeshRequest;
+	entry.sourceMeshRequest = occ.sourceMeshRequest;
     }
     entry.localToSource = matrix;
-    entry.geometryTransform = input.occurrence.geometryTransform;
-    entry.placementTransform = input.occurrence.localTransform;
+    entry.geometryTransform = occ.geometryTransform;
+    entry.placementTransform = occ.localTransform;
     entry.localTransform = geometryToSource;
-    entry.semantic = input.semantic;
+    entry.semantic = std::move(input.semantic);
     if (entry.semantic.path.getLength() == 0)
 	entry.semantic.path = path;
     entry.instanceKey = instanceKey.c_str();
     entry.semantic.sourceInstanceKey = instanceKey.c_str();
-    entry.authoredVisible = input.occurrence.summary.visible;
+    entry.authoredVisible = occ.summary.visible;
     entry.visible = entry.authoredVisible;
-    entry.selectable = input.occurrence.summary.selectable;
-    entry.selected = input.occurrence.summary.selected;
-    entry.authoredHighlighted = input.occurrence.summary.highlighted;
+    entry.selectable = occ.summary.selectable;
+    entry.selected = occ.summary.selected;
+    entry.authoredHighlighted = occ.summary.highlighted;
     entry.highlighted = compact_effective_highlight(entry);
-    entry.shapeSummary = input.occurrence.summary;
-    entry.occurrenceIndex = input.occurrence.occurrenceIndex;
-    entry.booleanOperation = input.occurrence.booleanOperation;
+    entry.shapeSummary = occ.summary;
+    entry.occurrenceIndex = occ.occurrenceIndex;
+    entry.booleanOperation = occ.booleanOperation;
     compact_sync_entry_from_source(entry, source);
     if (input.stylesValid) {
 	entry.normalStyle = input.normalStyle;
@@ -1168,7 +1171,8 @@ compact_add_occurrence(SoBRLDatabaseSource *source,
     Obol::InstanceRecord record;
     record.part = partId;
     record.localToRoot = matrix;
-    record.parent = cad_source_parent_instance(source);
+    record.parent = cachedParentInstance ? *cachedParentInstance :
+	cad_source_parent_instance(source);
     record.childName = path;
     record.occurrenceIndex = entry.occurrenceIndex;
     record.boolOp = entry.booleanOperation ==
@@ -1183,7 +1187,7 @@ compact_add_occurrence(SoBRLDatabaseSource *source,
 
     Obol::InstanceUpdate update;
     update.instance = instanceId;
-    update.record = record;
+    update.record = std::move(record);
     compact_append_prepared(index, std::move(entry), std::move(update),
 	presentation != nullptr);
     part.commit();
@@ -1241,44 +1245,58 @@ compact_index_source_bounds(BObolCompactInstanceIndex &index,
     return TRUE;
 }
 
+void
+BObolCompactInstanceIndex::ensureKeyIndex(void) const
+{
+    if (!keyIndexDirty)
+	return;
+    entryIndexByKey.clear();
+    entryIndexByKey.reserve(entries.size());
+    for (size_t i = 0; i < entries.size(); i++) {
+	const SbString occurrenceKey = compact_instance_identity(entries[i]);
+	if (occurrenceKey.getLength() > 0)
+	    entryIndexByKey[occurrenceKey.getString()] = i;
+    }
+    keyIndexDirty = false;
+}
+
+void
+BObolCompactInstanceIndex::ensureLeafIndex(void) const
+{
+    if (!leafIndexDirty)
+	return;
+    entryIndicesByLeaf.clear();
+    entryIndicesByLeaf.reserve(entries.size());
+    for (size_t i = 0; i < entries.size(); i++) {
+	const std::string leaf =
+	    database_source_leaf_component(entries[i].semantic.path);
+	if (!leaf.empty())
+	    entryIndicesByLeaf[leaf].push_back(i);
+    }
+    leafIndexDirty = false;
+}
+
 static void
 compact_rebuild_entry_index(BObolCompactInstanceIndex &index)
 {
     index.entryIndex.clear();
     index.entryIndex.reserve(index.entries.size());
-    index.entryIndexByKey.clear();
-    index.entryIndexByKey.reserve(index.entries.size());
     index.entryIndexByPath.clear();
     index.entryIndexByPath.reserve(index.entries.size());
+    index.entryIndexByKey.clear();
     index.entryIndexByOrderedPath.clear();
-
     index.entryIndicesByLeaf.clear();
-    index.entryIndicesByLeaf.reserve(index.entries.size());
-    index.entryIndicesBySourceName.clear();
-    index.entryIndicesBySourceName.reserve(index.entries.size());
+    index.markSecondaryIndicesDirty();
     index.partReferenceCounts.clear();
     index.partReferenceCounts.reserve(index.parts.size());
     index.sourceBounds.makeEmpty();
     index.sourceBoundsDirty = false;
     for (size_t i = 0; i < index.entries.size(); i++) {
 	index.entryIndex[index.entries[i].instance] = i;
-	const SbString occurrenceKey =
-	    compact_instance_identity(index.entries[i]);
-	if (occurrenceKey.getLength() > 0)
-	    index.entryIndexByKey[occurrenceKey.getString()] = i;
 	const char *path = database_source_skip_leading_slash(
 	    index.entries[i].semantic.path.getString());
-	if (path && path[0]) {
+	if (path && path[0])
 	    index.entryIndexByPath[path] = i;
-	    index.entryIndexByOrderedPath[path] = i;
-	}
-	const std::string leaf = database_source_leaf_component(
-	    index.entries[i].semantic.path);
-	if (!leaf.empty())
-	    index.entryIndicesByLeaf[leaf].push_back(i);
-	const char *sourceName = index.entries[i].semantic.sourceName.getString();
-	if (sourceName && sourceName[0])
-	    index.entryIndicesBySourceName[sourceName].push_back(i);
 	index.partReferenceCounts[index.entries[i].part]++;
 	compact_index_bounds_add(index, index.entries[i]);
     }
@@ -1443,7 +1461,7 @@ SoBRLDatabaseSource::setCompactOccurrence(
 
     auto next = std::make_unique<BObolCompactInstanceIndex>();
     compact_occurrence_build input;
-    input.occurrence = occurrence;
+    input.occurrenceRef = &occurrence;
     input.semantic = compact_semantic_from_summary(occurrence.summary);
     int ordinal = 0;
     int unsupported = 0;
@@ -1474,6 +1492,8 @@ SoBRLDatabaseSource::setCompactOccurrenceRegistry(
 	bobol_performance_counter_add(BOBOL_PERF_CAD_COMPACT_ATTEMPTS, 1);
 
     auto next = std::make_unique<BObolCompactInstanceIndex>();
+    next->instances.reserve(occurrences.size());
+    const Obol::InstanceId parentInstance = cad_source_parent_instance(this);
     int ordinal = 0;
     int unsupported = 0;
     for (const BObolCompactOccurrence &occurrence : occurrences) {
@@ -1482,9 +1502,10 @@ SoBRLDatabaseSource::setCompactOccurrenceRegistry(
 	    break;
 	}
 	compact_occurrence_build input;
-	input.occurrence = occurrence;
+	input.occurrenceRef = &occurrence;
 	input.semantic = compact_semantic_from_summary(occurrence.summary);
-	compact_add_occurrence(this, *next, input, ordinal, unsupported);
+	compact_add_occurrence(this, *next, input, ordinal, unsupported,
+	    nullptr, &parentInstance);
 	if (unsupported)
 	    break;
     }
@@ -1525,30 +1546,14 @@ compact_append_prepared(BObolCompactInstanceIndex &index,
 	compact_prepare_push(index.unpickableInstances);
 
     const size_t entryIndex = index.entries.size();
-    const std::string key = publishLookups ?
-	compact_instance_identity(entry).getString() : "";
     const char *path = publishLookups ? database_source_skip_leading_slash(
 	entry.semantic.path.getString()) : "";
-    const std::string leaf = publishLookups ?
-	database_source_leaf_component(entry.semantic.path) : "";
-    const char *name = publishLookups ? entry.semantic.sourceName.getString() : "";
     CompactPublicationSlot idSlot(index.entryIndex, entry.instance, publishLookups);
-    CompactPublicationSlot keySlot(index.entryIndexByKey, key, !key.empty());
     CompactPublicationSlot pathSlot(index.entryIndexByPath, std::string(path), path[0]);
-    CompactPublicationSlot orderedSlot(index.entryIndexByOrderedPath,
-	std::string(path), path[0]);
-    CompactPublicationSlot leafSlot(index.entryIndicesByLeaf, leaf, !leaf.empty());
-    CompactPublicationSlot nameSlot(index.entryIndicesBySourceName,
-	std::string(name), name[0]);
     CompactPublicationSlot partSlot(index.partReferenceCounts, entry.part,
 	publishLookups);
-    if (!leaf.empty())
-	compact_prepare_push(leafSlot.value());
-    if (name[0])
-	compact_prepare_push(nameSlot.value());
 
     const bool hasPath = path[0];
-    const bool hasName = name[0];
     index.entries.push_back(std::move(entry));
     const BObolCompactInstanceEntry &published = index.entries.back();
     index.instances.push_back(std::move(update));
@@ -1565,24 +1570,11 @@ compact_append_prepared(BObolCompactInstanceIndex &index,
 	partSlot.commit();
 	compact_index_bounds_add(index, index.entries.back());
     }
-    if (!key.empty()) {
-	keySlot.value() = entryIndex;
-	keySlot.commit();
-    }
     if (hasPath) {
 	pathSlot.value() = entryIndex;
 	pathSlot.commit();
-	orderedSlot.value() = entryIndex;
-	orderedSlot.commit();
     }
-    if (!leaf.empty()) {
-	leafSlot.value().push_back(entryIndex);
-	leafSlot.commit();
-    }
-    if (hasName) {
-	nameSlot.value().push_back(entryIndex);
-	nameSlot.commit();
-    }
+    index.markSecondaryIndicesDirty();
     compact_index_count_entry(index, published, 1);
 }
 
@@ -1865,6 +1857,14 @@ SoBRLDatabaseSource::mergeCompactOccurrences(
 	this->d->compactOccurrenceRegistry = TRUE;
     }
     BObolCompactInstanceIndex &index = *this->d->compactIndex;
+    const size_t targetCapacity = index.entries.size() + occurrences.size();
+    if (index.instances.capacity() < targetCapacity)
+	index.instances.reserve(targetCapacity);
+    if (index.entryIndex.bucket_count() < targetCapacity) {
+	index.entryIndex.reserve(targetCapacity);
+	index.entryIndexByPath.reserve(targetCapacity);
+    }
+    const Obol::InstanceId parentInstance = cad_source_parent_instance(this);
 
     const size_t firstNew = index.entries.size();
     int ordinal = static_cast<int>(index.entries.size());
@@ -1985,12 +1985,12 @@ SoBRLDatabaseSource::mergeCompactOccurrences(
 		continue;
 	    }
 	    compact_occurrence_build input;
-	    input.occurrence = occurrence;
+	    input.occurrenceRef = &occurrence;
 	    input.semantic = compact_semantic_from_summary(occurrence.summary);
 	    int unsupported = 0;
 	    const size_t before = index.entries.size();
 	    compact_add_occurrence(this, index, input, ordinal, unsupported,
-		this->d.get());
+		this->d.get(), &parentInstance);
 	    if (unsupported || index.entries.size() == before)
 		continue;
 	    overviewArrived = overviewArrived || isOverview;
@@ -2094,6 +2094,10 @@ SoBRLDatabaseSource::reserveCompactStreamCapacity(size_t expectedCount)
      * later vector doubling and its temporary duplicate instance storage. */
     if (index.instances.capacity() < expectedCount)
 	index.instances.reserve(expectedCount);
+    if (index.entryIndex.bucket_count() < expectedCount) {
+	index.entryIndex.reserve(expectedCount);
+	index.entryIndexByPath.reserve(expectedCount);
+    }
     return 1;
 }
 
