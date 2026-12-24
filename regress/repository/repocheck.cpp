@@ -546,7 +546,7 @@ init_repo_config(RepoConfig &cfg)
 
 	/* These are BObol public member names, not C remove(3) calls. */
 	add_func_ex(".*/include/BObol/BViewStore[.]h$", "remove");
-	add_func_ex(".*/src/libBObol/view_store[.]cpp$", "remove");
+	add_func_ex(".*/src/libBObol/view_store.*[.]cpp$", "remove");
 	add_func_ex(".*/src/libged/ged_obol_presentation_private[.]cpp$", "remove");
 	add_func_ex(".*/src/qged/QgGuiTestDriver[.]cpp$", "remove");
     }

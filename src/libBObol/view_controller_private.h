@@ -572,4 +572,21 @@ void controller_lod_effective_population_cost(
 BObolLodSourceSnapshotSet controller_lod_source_signature(
     const BObolViewController *controller);
 
+
+enum class ControllerStructuralSelectionMode {
+    UNCOLLAPSED,
+    READY_UNCOLLAPSED,
+    ABOVE_PIXEL_THRESHOLD
+};
+
+struct ControllerStructuralSelection {
+    std::vector<std::pair<SoBRLDatabaseSource *, std::vector<size_t>>> plans;
+    size_t totalOccurrenceCount = 0;
+    size_t plannedOccurrenceCount = 0;
+    bool exact = true;
+};
+
+static const uint64_t controller_structural_repair_deadline_multiplier = 2;
+static const size_t controller_quiet_resident_headroom_divisor = 4;
+
 #endif /* LIBBOBOL_VIEW_CONTROLLER_PRIVATE_H */

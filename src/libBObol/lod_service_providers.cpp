@@ -26,7 +26,9 @@
 #include "BObol/BLodService.h"
 #include "BObol/BMeshLodCache.h"
 
+#include "database_source_realization.h"
 #include "draw_cache_private.h"
+#include "lod_coordinator_private.h"
 #include "lod_service_providers_private.h"
 
 #include "raytrace.h"

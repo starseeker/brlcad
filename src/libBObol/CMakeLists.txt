@@ -11,12 +11,14 @@ set(
   database_source_compact_access.cpp
   database_source_compact_registry.cpp
   database_source_coverage.cpp
+  database_source_external.cpp
   database_source_material_color.cpp
   database_source_interaction.cpp
   database_source_mesh_geometry.cpp
   database_source_mesh_prefill.cpp
   database_source_primitive_mesh.cpp
   database_source_publication.cpp
+  database_source_publication_private.h
   database_source_snapshot.cpp
   database_source_walk_realize.cpp
   database_source.cpp
@@ -76,7 +78,10 @@ set(
   scalar_publication_private.h
   lod_realization.cpp
   lod_service.cpp
+  lod_service_diagnostics.cpp
+  lod_service_private.h
   lod_service_providers.cpp
+  lod_service_resident.cpp
   lod_mesh_shape.cpp
   lod_presentation_policy.cpp
   lod_admission_policy.cpp
@@ -85,7 +90,12 @@ set(
   material_object.cpp
   measure_action.cpp
   mesh_lod_cache.cpp
+  mesh_lod_cache_private.h
+  mesh_lod_pop_build.cpp
+  mesh_lod_pop_io.cpp
   mesh_lod_submit_action.cpp
+  mesh_lod_submit_action_private.h
+  mesh_lod_submit_action_source.cpp
   mesh_residency_action.cpp
   mesh_shape.cpp
   navigation_gizmo.cpp
@@ -96,6 +106,9 @@ set(
   realize_action.cpp
   rt_render.cpp
   scene_controller.cpp
+  scene_controller_private.h
+  scene_controller_queries.cpp
+  scene_controller_sources.cpp
   scene_group.cpp
   serialized_bot_source.cpp
   snap_action.cpp
@@ -105,18 +118,26 @@ set(
   view_controller.cpp
   view_controller_host.cpp
   view_controller_lighting.cpp
+  view_controller_lod_apply.cpp
   view_controller_lod_status.cpp
   view_controller_lod_submit.cpp
   view_controller_picking.cpp
   view_controller_progressive.cpp
   view_controller_render.cpp
+  view_controller_render_recovery.cpp
   view_controller_residency.cpp
   view_controller_scene.cpp
   view_controller_private.h
   view_lod_coordinator_state_private.h
   view_lod.cpp
+  view_lod_private.h
+  view_lod_queries.cpp
+  view_lod_retarget.cpp
   view_query.cpp
   view_store.cpp
+  view_store_feature.cpp
+  view_store_polygon.cpp
+  view_store_private.h
   viewport_image.cpp
   vlist_shape.cpp
   window_host.cpp
@@ -134,12 +155,14 @@ set_source_files_properties(
   database_source_compact_access.cpp
   database_source_compact_registry.cpp
   database_source_coverage.cpp
+  database_source_external.cpp
   database_source_material_color.cpp
   database_source_interaction.cpp
   database_source_mesh_geometry.cpp
   database_source_mesh_prefill.cpp
   database_source_primitive_mesh.cpp
   database_source_publication.cpp
+  database_source_publication_private.h
   database_source_snapshot.cpp
   database_source_walk_realize.cpp
   database_source.cpp
@@ -151,19 +174,38 @@ set_source_files_properties(
   lod_view_quality_history.cpp
   serialized_bot_source.cpp
   source_realization.cpp
+  lod_service.cpp
+  lod_service_diagnostics.cpp
+  lod_service_resident.cpp
   lod_source_evidence.cpp
   lod_static_quality.cpp
   lod_telemetry.cpp
+  mesh_lod_cache.cpp
+  mesh_lod_pop_build.cpp
+  mesh_lod_pop_io.cpp
+  mesh_lod_submit_action.cpp
+  mesh_lod_submit_action_source.cpp
+  scene_controller.cpp
+  scene_controller_queries.cpp
+  scene_controller_sources.cpp
   view_controller.cpp
   view_controller_host.cpp
   view_controller_lighting.cpp
+  view_controller_lod_apply.cpp
   view_controller_lod_status.cpp
   view_controller_lod_submit.cpp
   view_controller_picking.cpp
   view_controller_progressive.cpp
   view_controller_render.cpp
+  view_controller_render_recovery.cpp
   view_controller_residency.cpp
   view_controller_scene.cpp
+  view_lod.cpp
+  view_lod_queries.cpp
+  view_lod_retarget.cpp
+  view_store.cpp
+  view_store_feature.cpp
+  view_store_polygon.cpp
   PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON
 )
 
@@ -330,7 +372,10 @@ cmakefiles(
   lod_view_snapshot_private.h
   lod_realization.cpp
   lod_service.cpp
+  lod_service_diagnostics.cpp
+  lod_service_private.h
   lod_service_providers.cpp
+  lod_service_resident.cpp
   lod_service_providers_private.h
   lod_mesh_shape.cpp
   lod_update_action.cpp
@@ -338,7 +383,12 @@ cmakefiles(
   material_object.cpp
   measure_action.cpp
   mesh_lod_cache.cpp
+  mesh_lod_cache_private.h
+  mesh_lod_pop_build.cpp
+  mesh_lod_pop_io.cpp
   mesh_lod_submit_action.cpp
+  mesh_lod_submit_action_private.h
+  mesh_lod_submit_action_source.cpp
   mesh_residency_action.cpp
   mesh_shape.cpp
   navigation_gizmo.cpp
@@ -352,6 +402,9 @@ cmakefiles(
   scalar_publication_private.h
   realize_action.cpp
   scene_controller.cpp
+  scene_controller_private.h
+  scene_controller_queries.cpp
+  scene_controller_sources.cpp
   scene_group.cpp
   snap_action.cpp
   source_realization.cpp
@@ -360,18 +413,26 @@ cmakefiles(
   view_controller.cpp
   view_controller_host.cpp
   view_controller_lighting.cpp
+  view_controller_lod_apply.cpp
   view_controller_lod_status.cpp
   view_controller_lod_submit.cpp
   view_controller_picking.cpp
   view_controller_private.h
   view_controller_progressive.cpp
   view_controller_render.cpp
+  view_controller_render_recovery.cpp
   view_controller_residency.cpp
   view_controller_scene.cpp
   view_lod_coordinator_state_private.h
   view_lod.cpp
+  view_lod_private.h
+  view_lod_queries.cpp
+  view_lod_retarget.cpp
   view_query.cpp
   view_store.cpp
+  view_store_feature.cpp
+  view_store_polygon.cpp
+  view_store_private.h
   viewport_image.cpp
   vlist_shape.cpp
   window_host.cpp

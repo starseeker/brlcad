@@ -21,3 +21,6 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 file:/src/libBObol/mesh_lod_cache.cpp
+file:/src/libBObol/mesh_lod_cache_private.h
+file:/src/libBObol/mesh_lod_pop_build.cpp
+file:/src/libBObol/mesh_lod_pop_io.cpp
