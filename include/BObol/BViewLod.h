@@ -781,6 +781,11 @@ public:
 	SbString *contentKey = NULL) const;
     void setCadPresentation(const SoBRLDatabaseSource *source,
 	SoCADAssembly *assembly, const SbString &contentKey = SbString("")) const;
+    /* Retire view-owned CAD presentation assemblies for sources that are no
+     * longer present in the render scene or whose source routing identity
+     * changed, so frame exactness never waits on an unvisited assembly. */
+    void pruneCadPresentations(
+	const std::vector<SoBRLDatabaseSource *> &activeSources) const;
 
 private:
     friend class BObolRetainedAllocationTransaction;

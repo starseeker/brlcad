@@ -395,6 +395,25 @@ distclean(${CMAKE_CURRENT_BINARY_DIR}/smb_t2.g)
 distclean(${CMAKE_CURRENT_BINARY_DIR}/smb_t3.g)
 distclean(${CMAKE_CURRENT_BINARY_DIR}/smb_t4.g)
 
+brlcad_addexec(ged_test_obol_stress "obol_stress.cpp;util.cpp"
+  "libged;libBObol;libwdb;librt;libbu;Threads::Threads" TEST)
+if(TARGET ged_test_obol_stress)
+  add_dependencies(ged_test_obol_stress ged_plugins)
+  foreach(tdp ${obol_test_deps})
+    if(TARGET ${tdp})
+      add_dependencies(ged_test_obol_stress ${tdp})
+    endif()
+  endforeach()
+endif()
+brlcad_add_test(NAME ged_test_obol_stress COMMAND ged_test_obol_stress)
+if(TARGET ged_test_obol_stress)
+  set_tests_properties(ged_test_obol_stress PROPERTIES
+    ENVIRONMENT "BRLCAD_ROOT=${CMAKE_BINARY_DIR};BU_DIR_CACHE=${CMAKE_CURRENT_BINARY_DIR}/ged_obol_stress_cache"
+    LABELS "drawing_baseline;bobol_headless"
+    TIMEOUT 180)
+endif()
+distclean(${CMAKE_CURRENT_BINARY_DIR}/ged_obol_stress_cache)
+
 foreach(_ged_drawing_stage0_test
     ged_test_drawing_basic
     ged_test_drawing_faceplate
@@ -428,6 +447,7 @@ cmakefiles(
   lod_crossrun.cpp
   mged_view_state.cpp
   mged_shaded_mode.cpp
+  obol_stress.cpp
   rtwizard_view.cpp
   util.cpp
   scripts/verify_main_parity.sh

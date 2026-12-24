@@ -5008,6 +5008,60 @@ ged_draw_obol_scene_sync_full_scene(struct ged *gedp,
 }
 
 static int
+ged_obol_refresh_compact_aggregates_containing_removed(
+    struct ged *gedp,
+    struct ged_view_context *view_ctx,
+    const std::vector<std::string> &targets,
+    uint32_t source_revision,
+    BObolSceneController *scene,
+    int draw_mode)
+{
+    if (!gedp || !scene || targets.empty())
+	return 0;
+
+    std::vector<std::string> aggregate_paths;
+    const int source_count = scene->getDatabaseSourceCount();
+    for (int i = 0; i < source_count; i++) {
+	BObolDatabaseSourceSummary summary;
+	if (!scene->getDatabaseSourceSummary(i, summary) ||
+	    !summary.valid ||
+	    !ged_obol_database_source_instance_in_scope(summary, view_ctx) ||
+	    !ged_obol_database_source_summary_matches_mode(summary, draw_mode))
+	    continue;
+	SoBRLDatabaseSource *source =
+	    scene->findDatabaseSourceInstance(summary.instanceKey.getString());
+	if (!source || !source->isCompactOccurrenceRegistry())
+	    continue;
+	const int occ_count = source->getCompactInstanceCount();
+	/* An aggregate source still showing its overview placeholder has an
+	 * in-flight deferred worker reading a pre-kill database clone; refresh
+	 * it so the stale pre-kill snapshot cannot be adopted after removal. */
+	bool matched = source->hasCompactOverviewPlaceholder() != FALSE;
+	for (int j = 0; j < occ_count && !matched; j++) {
+	    BObolCompactLodInstanceSummary occ;
+	    if (!source->getCompactLodInstanceSummary(j, occ) || !occ.valid)
+		continue;
+	    const char *occ_path = occ.path.getString();
+	    for (const std::string &target : targets) {
+		if (ged_obol_path_has_component_name(occ_path, target.c_str(), 0) ||
+		    ged_obol_path_has_semantic_component_name(occ_path, target.c_str(), 0)) {
+		    matched = true;
+		    break;
+		}
+	    }
+	}
+	if (matched) {
+	    source->markStale(SoBRLDatabaseSource::STALE_SOURCE);
+	    ged_obol_append_unique_path(aggregate_paths, summary.path.getString());
+	}
+    }
+    if (aggregate_paths.empty())
+	return 0;
+    return ged_obol_replace_matching_database_sources(gedp, view_ctx,
+	aggregate_paths, 0, 0, source_revision, scene, draw_mode);
+}
+
+static int
 ged_obol_apply_source_update_transaction(
     struct ged *gedp,
     struct ged_view_context *view_ctx,
@@ -5035,10 +5089,17 @@ ged_obol_apply_source_update_transaction(
 	std::vector<std::string> source_paths =
 	    ged_obol_matching_database_source_paths(scene, view_ctx, targets,
 		0, 1, txn->mode);
-	if (source_paths.empty())
+	int changed = 0;
+	if (!source_paths.empty()) {
+	    (void)ged_obol_remove_paths(source_paths, view_ctx, scene,
+					txn->mode);
+	    changed = 1;
+	}
+	if (ged_obol_refresh_compact_aggregates_containing_removed(gedp,
+		view_ctx, targets, source_revision, scene, txn->mode) > 0)
+	    changed = 1;
+	if (!changed)
 	    return (result && result->status > 0) ? 1 : 0;
-	(void)ged_obol_remove_paths(source_paths, view_ctx, scene,
-				    txn->mode);
 	return 1;
     }
 
@@ -5067,8 +5128,11 @@ ged_obol_apply_source_update_transaction(
 
 static int
 ged_obol_apply_source_references_removed_transaction(
+    struct ged *gedp,
+    struct ged_view_context *view_ctx,
     const struct ged_scene_reducer_request *txn,
     const struct ged_scene_reducer_result *result,
+    uint32_t source_revision,
     BObolSceneController *scene)
 {
     if (!txn || !scene)
@@ -5082,9 +5146,17 @@ ged_obol_apply_source_references_removed_transaction(
     std::vector<std::string> source_paths =
 	ged_obol_matching_database_source_paths(scene, txn->view, targets, 1,
 	    0, txn->mode);
-    if (source_paths.empty())
+    int changed = 0;
+    if (!source_paths.empty()) {
+	(void)ged_obol_remove_paths(source_paths, txn->view, scene, txn->mode);
+	changed = 1;
+    }
+    if (ged_obol_refresh_compact_aggregates_containing_removed(gedp,
+	    view_ctx ? view_ctx : txn->view, targets, source_revision, scene,
+	    txn->mode) > 0)
+	changed = 1;
+    if (!changed)
 	return (result && result->status > 0) ? 1 : 0;
-    (void)ged_obol_remove_paths(source_paths, txn->view, scene, txn->mode);
     return 1;
 }
 
@@ -5870,7 +5942,7 @@ ged_draw_obol_scene_sync_transaction(
 	    break;
 	case GED_SCENE_REDUCER_SOURCE_REFERENCES_REMOVED:
 	    changed = ged_obol_apply_source_references_removed_transaction(
-			  txn, result, scene);
+			  gedp, view_ctx, txn, result, source_revision, scene);
 	    if (changed > 0)
 		break;
 	    changed = ged_draw_obol_scene_sync_full_scene(gedp, view_ctx,
@@ -6109,7 +6181,36 @@ ged_obol_progressive_autoview_transaction(
 	if (!data)
 	    return 1;
 
-	if (!ctx->deferred) {
+	int launch_deferred = ctx->deferred;
+	std::vector<std::string> overview_paths;
+	if (!launch_deferred &&
+	    ctx->txn->kind == GED_SCENE_REDUCER_DRAW &&
+	    ged_obol_transaction_defer_leaf_expansion(ctx->txn)) {
+	    BObolSceneController *scenes[2] = {
+		controller->getSceneController(),
+		ged_draw_obol_scene_controller(ctx->gedp)
+	    };
+	    for (int si = 0; si < 2; si++) {
+		BObolSceneController *scene = scenes[si];
+		if (!scene || (si == 1 && scene == scenes[0]))
+		    continue;
+		const int sc = scene->getDatabaseSourceCount();
+		for (int i = 0; i < sc; i++) {
+		    BObolDatabaseSourceSummary sum;
+		    if (!scene->getDatabaseSourceSummary(i, sum) || !sum.valid)
+			continue;
+		    SoBRLDatabaseSource *src =
+			scene->findDatabaseSourceInstance(
+			    sum.instanceKey.getString());
+		    if (src && src->hasCompactOverviewPlaceholder()) {
+			ged_obol_append_unique_path(overview_paths,
+			    sum.path.getString());
+			launch_deferred = 1;
+		    }
+		}
+	    }
+	}
+	if (!launch_deferred) {
 	    /* Scene synchronization already invalidates view-local LoD. Source
 	     * preparation has a narrower lifetime: its stream admission rejects
 	     * erased or superseded owners while continuing unaffected siblings.
@@ -6129,6 +6230,8 @@ ged_obol_progressive_autoview_transaction(
 	}
 
 	data->deferred_paths = ged_obol_transaction_paths(ctx->txn, ctx->result);
+	if (data->deferred_paths.empty() && !overview_paths.empty())
+	    data->deferred_paths = overview_paths;
 	if (ctx->txn->appearance) {
 	    data->deferred_appearance =
 		*static_cast<const struct ged_draw_appearance_settings *>(

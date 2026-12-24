@@ -302,6 +302,7 @@ controller_synchronize_compact_cad_presentations(
 
     const std::vector<SoBRLDatabaseSource *> sources =
 	controller_render_database_source_roots(controller);
+    viewState->pruneCadPresentations(sources);
     for (SoBRLDatabaseSource *source : sources) {
 	if (!source || !source->isCompactOccurrenceRegistry())
 	    continue;

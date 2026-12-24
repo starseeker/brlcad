@@ -782,6 +782,7 @@ BObolViewController::submitLodRequestsIfNeeded(SbBool refreshMissing,
 	this->d->lodSubmissionPass.retire();
 	this->d->lodSubmissionDelta.reset();
 	this->d->lodStructuralRepair.reset();
+	this->d->lodRetainedPass.reset();
 	/* The empty-contract edge retires the source identity domain, not merely
 	 * the current submission cursor.  A Z/redraw may pass through this state
 	 * before publishing a replacement source; preserving the old dense census

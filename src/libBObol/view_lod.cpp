@@ -1894,6 +1894,54 @@ BObolViewLodState::setCadPresentation(
 }
 
 void
+BObolViewLodState::pruneCadPresentations(
+    const std::vector<SoBRLDatabaseSource *> &activeSources) const
+{
+    if (this->cadPresentations.empty())
+	return;
+
+    std::unordered_map<std::string, uint64_t> activeRoutingIds;
+    activeRoutingIds.reserve(activeSources.size());
+    for (const SoBRLDatabaseSource *source : activeSources) {
+	if (!source)
+	    continue;
+	activeRoutingIds[view_lod_source_primary_key(source)] =
+	    source->getCompactSourceRoutingId();
+    }
+
+    bool pruned = false;
+    for (auto it = this->cadPresentations.begin();
+	 it != this->cadPresentations.end();) {
+	const auto live = activeRoutingIds.find(it->first);
+	if (live != activeRoutingIds.end() &&
+	    live->second == it->second.sourceRoutingId) {
+	    ++it;
+	    continue;
+	}
+	if (!pruned) {
+	    this->cadPresentationFrameStartExecutionSerials.clear();
+	    this->cadPresentationFrameStartPreparationSnapshots.clear();
+	    this->cadPresentationFrameObservationArmed = FALSE;
+	    pruned = true;
+	}
+	if (it->second.assembly) {
+	    const auto use = this->cadPresentationAssemblyUseCounts.find(
+		it->second.assembly);
+	    if (use != this->cadPresentationAssemblyUseCounts.end()) {
+		if (use->second > 1)
+		    use->second--;
+		else
+		    this->cadPresentationAssemblyUseCounts.erase(use);
+	    }
+	    it->second.assembly->unref();
+	}
+	it = this->cadPresentations.erase(it);
+    }
+    if (pruned)
+	this->cadPresentationFrameStatusValid = FALSE;
+}
+
+void
 BObolViewLodState::clearCadPresentations(void) const
 {
     /* Invalidate the non-owning frame-start snapshot before unref'ing any
