@@ -495,7 +495,7 @@ cad_vlist_part_geometry_supported(const SoBRLVListShape *shape,
     return 1;
 }
 
-int
+static int
 cad_vlist_part_geometry(const SoBRLVListShape *shape,
 			Obol::PartGeometryBuilder &geometry)
 {
@@ -588,7 +588,7 @@ cad_vlist_part_geometry(const SoBRLVListShape *shape,
     return 1;
 }
 
-int
+static int
 cad_mesh_part_geometry(const SoBRLMeshShape *shape,
 		       Obol::PartGeometryBuilder &geometry)
 {

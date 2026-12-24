@@ -1797,12 +1797,10 @@ private:
     friend class SoBRLExportAction;
     friend class SoBRLMeasureAction;
     friend class SoBRLSnapAction;
-    friend SbBool bobol_database_source_construct_wireframe_with_cache(
-	    SoBRLDatabaseSource *source,
-	    BObolDatabaseSourceRealizationCache *cache);
-    friend SbBool bobol_database_source_construct_mesh_with_cache(
-	    SoBRLDatabaseSource *source,
-	    BObolDatabaseSourceRealizationCache *cache);
+    friend SbBool bobol_database_source_construct_evaluated_wire(
+	    SoBRLDatabaseSource *source);
+    friend SbBool bobol_database_source_construct_evaluated_points(
+	    SoBRLDatabaseSource *source);
     friend int bobol_database_source_construct_wireframe_compact_with_cache(
 	    SoBRLDatabaseSource *source,
 	    BObolDatabaseSourceRealizationCache *cache,

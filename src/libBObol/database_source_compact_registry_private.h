@@ -38,10 +38,6 @@ int cad_part_key_for_geometry(const char *kind,
     const Obol::PartGeometry &geometry, std::string &key);
 int cad_part_key_for_geometry(const char *kind,
     const Obol::PartGeometryBuilder &geometry, std::string &key);
-int cad_vlist_part_geometry(const SoBRLVListShape *shape,
-    Obol::PartGeometryBuilder &geometry);
-int cad_mesh_part_geometry(const SoBRLMeshShape *shape,
-    Obol::PartGeometryBuilder &geometry);
 const char *compact_geometry_kind(const Obol::PartGeometry &geometry);
 const char *compact_geometry_kind(const Obol::PartGeometryBuilder &geometry);
 SoBRLCadAssembly::InstanceSemantic compact_semantic_from_summary(

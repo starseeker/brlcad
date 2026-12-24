@@ -128,16 +128,10 @@ int plot_internal_to_vlist_geometry(
     std::optional<Obol::CadDisplayPlane> *displayPlane = NULL,
     std::vector<float> *widths = NULL, Obol::TriMesh *fills = NULL,
     std::vector<BObolAnnotationPlotRange> *annotationRanges = NULL);
-SoBRLVListShape *vlist_from_bot_wireframe(const struct rt_bot_internal *bot);
 bool primitive_is_annotation(int internalType, const char *typeLabel);
 SoBRLVListShape *vlist_from_plot_internal(struct rt_db_internal *intern,
     const SoBRLDatabaseSource *source,
     const struct bg_tess_tol *plotTtol = NULL,
-    const struct bn_tol *plotTol = NULL);
-SoBRLVListShape *vlist_from_lod_realization_internal(
-    struct rt_db_internal *intern,
-    const SoBRLDatabaseSource *source,
-    const SbBox3f &localBounds,
     const struct bn_tol *plotTol = NULL);
 SbBool source_bounds_for_realized_node(const SoNode *node,
     const SbMatrix &matrix, SbBox3f &bounds);
@@ -207,7 +201,6 @@ void compact_stream_lod_asset_record_store(struct db_i *dbip,
     const SbMatrix &assetToObject);
 
 /* Primitive mesh / points realization (database_source_primitive_mesh.cpp). */
-SoBRLVListShape *vlist_from_pnts(const struct rt_pnts_internal *pnts);
 int cad_points_part_geometry_from_pnts(const struct rt_pnts_internal *pnts,
     Obol::PartGeometryBuilder &geometry);
 int cad_mesh_part_geometry_from_staged_source(
@@ -226,12 +219,6 @@ int cad_mesh_part_geometry_from_primitive_face_set(
     const struct bn_tol *tol, Obol::PartGeometryBuilder &geometry);
 SoBRLMeshShape *mesh_from_indexed_face_set(
     const struct rt_primitive_indexed_face_set *faceSet,
-    const SoBRLDatabaseSource *source);
-void publish_lod_mesh_if_available(SoBRLMeshShape *shape,
-    const SoBRLDatabaseSource *source,
-    struct db_i *dbip,
-    const char *sourceName);
-SoBRLMeshShape *mesh_from_internal(struct rt_db_internal *intern,
     const SoBRLDatabaseSource *source);
 int cad_mesh_part_geometry_from_tessellated_internal(
     struct rt_db_internal *intern, const struct bg_tess_tol *ttol,

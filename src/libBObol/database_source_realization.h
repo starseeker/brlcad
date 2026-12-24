@@ -28,8 +28,6 @@ class SbString;
 class SoNode;
 class SoGroup;
 class SoBRLDatabaseSource;
-class SoBRLVListShape;
-class SoBRLMeshShape;
 struct BObolCompactOccurrenceStream;
 struct BObolCompactOccurrence;
 struct rt_bot_internal;
@@ -78,22 +76,6 @@ struct BObolCachedPartGeometry {
 template <typename Value>
 using BObolRealizationCacheMap = std::map<std::string, Value, std::less<>>;
 
-/* Cache retention must not rewrite an already published geometry's identity.
- * Producers initialize identity before storing; seeding only shares ownership. */
-template <typename Shape>
-void bobol_cache_geometry_reference(BObolRealizationCacheMap<Shape *> &cache,
-    const std::string &key, Shape *shape)
-{
-    if (!shape) return;
-    const auto found = cache.find(key);
-    Shape *previous = found == cache.end() ? nullptr : found->second;
-    if (previous == shape) return;
-    shape->ref();
-    try { cache.insert_or_assign(key, shape); }
-    catch (...) { shape->unref(); throw; }
-    if (previous) previous->unref();
-}
-
 struct BObolDatabaseSourceRealizationCache {
     BObolDatabaseSourceRealizationCache(void);
     ~BObolDatabaseSourceRealizationCache(void);
@@ -120,10 +102,6 @@ struct BObolDatabaseSourceRealizationCache {
 	const std::string &oldName, const std::string &newName);
     void eraseViewVariants(void) noexcept;
     void swap(BObolDatabaseSourceRealizationCache &other) noexcept;
-    void storeWireGeometry(const std::string &key, SoBRLVListShape *shape);
-    void storeWireBounds(const std::string &key, const SbBox3f &bounds);
-    void storeMeshVListGeometry(const std::string &key, SoBRLVListShape *shape);
-    void storeMeshGeometry(const std::string &key, SoBRLMeshShape *shape);
     std::shared_ptr<const Obol::PartGeometry> storeWireCadGeometry(
 	const std::string &key, Obol::PartGeometryBuilder &&geometry,
 	const char *sourceType = NULL, const char *geometryKind = NULL,
@@ -157,10 +135,6 @@ struct BObolDatabaseSourceRealizationCache {
     const BObolCachedPartGeometry *findMeshCadGeometry(
 	const std::string &key) const;
 
-    BObolRealizationCacheMap<SoBRLVListShape *> sharedWireGeometry;
-    BObolRealizationCacheMap<SbBox3f> sharedWireBounds;
-    BObolRealizationCacheMap<SoBRLVListShape *> sharedMeshVListGeometry;
-    BObolRealizationCacheMap<SoBRLMeshShape *> sharedMeshGeometry;
     BObolRealizationCacheMap<BObolCachedPartGeometry>
 	sharedWireCadGeometry;
     BObolRealizationCacheMap<BObolCachedPartGeometry>
@@ -227,13 +201,11 @@ struct BObolSourceAdoptionEffects {
 SbBool bobol_database_source_realize_prototype(
 	SoBRLDatabaseSource *source,
 	BObolSourceRealizationEffects *effects = nullptr);
-SbBool bobol_database_source_realize_wireframe_with_cache(
+SbBool bobol_database_source_realize_evaluated_wire(
 	SoBRLDatabaseSource *source,
-	BObolDatabaseSourceRealizationCache *cache,
 	BObolSourceRealizationEffects *effects = nullptr);
-SbBool bobol_database_source_realize_mesh_with_cache(
+SbBool bobol_database_source_realize_evaluated_points(
 	SoBRLDatabaseSource *source,
-	BObolDatabaseSourceRealizationCache *cache,
 	BObolSourceRealizationEffects *effects = nullptr);
 int bobol_database_source_realize_wireframe_compact_with_cache(
 	SoBRLDatabaseSource *source,

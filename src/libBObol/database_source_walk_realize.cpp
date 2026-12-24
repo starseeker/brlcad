@@ -316,62 +316,6 @@ plot_internal_to_vlist_geometry(
     return ret;
 }
 
-SoBRLVListShape *
-vlist_from_bot_wireframe(const struct rt_bot_internal *bot)
-{
-    if (!bot || !bot->vertices || !bot->faces ||
-	bot->num_vertices == 0 || bot->num_faces == 0 ||
-	bot->num_faces > static_cast<size_t>(INT_MAX / 4))
-	return NULL;
-    RT_BOT_CK_MAGIC(bot);
-
-    std::vector<SbVec3f> points;
-    std::vector<int32_t> commands;
-    points.reserve(bot->num_faces * 4);
-    commands.reserve(bot->num_faces * 4);
-
-    for (size_t i = 0; i < bot->num_faces; i++) {
-	const int *face = &bot->faces[i * 3];
-	if (face[0] < 0 || face[1] < 0 || face[2] < 0 ||
-	    static_cast<size_t>(face[0]) >= bot->num_vertices ||
-	    static_cast<size_t>(face[1]) >= bot->num_vertices ||
-	    static_cast<size_t>(face[2]) >= bot->num_vertices)
-	    continue;
-
-	const fastf_t *p0 = &bot->vertices[face[0] * 3];
-	const fastf_t *p1 = &bot->vertices[face[1] * 3];
-	const fastf_t *p2 = &bot->vertices[face[2] * 3];
-
-	points.push_back(SbVec3f(static_cast<float>(p0[X]),
-				 static_cast<float>(p0[Y]),
-				 static_cast<float>(p0[Z])));
-	commands.push_back(SoBRLVListShape::MOVE);
-	points.push_back(SbVec3f(static_cast<float>(p1[X]),
-				 static_cast<float>(p1[Y]),
-				 static_cast<float>(p1[Z])));
-	commands.push_back(SoBRLVListShape::DRAW);
-	points.push_back(SbVec3f(static_cast<float>(p2[X]),
-				 static_cast<float>(p2[Y]),
-				 static_cast<float>(p2[Z])));
-	commands.push_back(SoBRLVListShape::DRAW);
-	points.push_back(SbVec3f(static_cast<float>(p0[X]),
-				 static_cast<float>(p0[Y]),
-				 static_cast<float>(p0[Z])));
-	commands.push_back(SoBRLVListShape::DRAW);
-    }
-
-    if (points.empty() || points.size() != commands.size())
-	return NULL;
-
-    bobol_performance_counter_add(BOBOL_PERF_VLIST_POINTS,
-	static_cast<uint64_t>(points.size()));
-
-    SoBRLVListShape *shape = new SoBRLVListShape;
-    shape->setLineSet(points.data(), commands.data(),
-		      static_cast<int>(points.size()));
-    return shape;
-}
-
 int
 cad_wire_part_geometry_from_line_set(const std::vector<SbVec3f> &points,
 	const std::vector<int32_t> &commands, Obol::PartGeometryBuilder &geometry,
@@ -843,13 +787,6 @@ realize_matrix_leaf_separator(const SbMatrix &matrix)
     transform->matrix = matrix;
     leaf->addChild(transform);
     return leaf;
-}
-
-static SoSeparator *
-realize_instance_leaf_separator(const struct db_tree_state *tsp)
-{
-    return realize_matrix_leaf_separator(tsp ? mat_to_sbmatrix(tsp->ts_mat) :
-	SbMatrix::identity());
 }
 
 /* The direct-leaf fast path imports the terminal primitive without walking
@@ -1491,41 +1428,6 @@ cad_progressive_wire_part_geometry_from_provider(
 }
 
 
-SoBRLVListShape *
-vlist_from_lod_realization_internal(struct rt_db_internal *intern,
-				    const SoBRLDatabaseSource *source,
-				    const SbBox3f &localBounds,
-				    const struct bn_tol *plotTol)
-{
-    if (!source_csg_lod_active(source) || !internal_payload_magic_valid(intern))
-	return NULL;
-    if (!intern->idb_meth || !intern->idb_meth->ft_lod_realize)
-	return NULL;
-    if (intern->idb_type == ID_BOT || intern->idb_type == ID_MATERIAL)
-	return NULL;
-
-    struct rt_primitive_lod_realization realization;
-    memset(&realization, 0, sizeof(realization));
-
-    struct bv_view_info viewInfo;
-    source_view_info(&viewInfo, source);
-
-    struct bn_tol tol = BN_TOL_INIT_TOL;
-    if (plotTol)
-	tol = *plotTol;
-
-    const fastf_t solidSize = source_lod_solid_size(source, localBounds);
-    const int ret = intern->idb_meth->ft_lod_realize(&realization, intern,
-	&tol, &viewInfo, solidSize);
-    if (ret < 0 || !realization.has_line_set ||
-	(realization.line_count && !realization.line_points)) {
-	primitive_realization_line_set_free(&realization);
-	return NULL;
-    }
-
-    return vlist_from_primitive_realization_line_set(&realization, "line");
-}
-
 int
 cad_wire_part_geometry_from_lod_realization_internal(
 	struct rt_db_internal *intern, const SoBRLDatabaseSource *source,
@@ -1647,8 +1549,8 @@ static union tree *
 		 void *client_data)
 {
     struct realize_walk_data *data = static_cast<struct realize_walk_data *>(client_data);
-    if (!data || !data->source || !pathp || !tsp || !tsp->ts_dbip ||
-	!dp)
+    if (!data || !data->source || !data->compact_index || !pathp || !tsp ||
+	!tsp->ts_dbip || !dp)
 	return TREE_NULL;
     data->visited_leaves++;
 
@@ -1662,176 +1564,40 @@ static union tree *
     tsp = &drawing.state;
     pathp = &drawing.path;
 
-    std::string walkOccurrenceIdentity;
-    if (data->compact_index) {
-	const std::string identity = realize_walk_instance_identity(tsp, pathp);
-	if (identity.empty()) {
-	    data->compact_unsupported = 1;
-	    return TREE_NULL;
-	}
-	if (!data->compact_seen_instances.insert(identity).second)
-	    return make_nop_tree();
-	walkOccurrenceIdentity = realize_walk_occurrence_identity(pathp);
+    const std::string identity = realize_walk_instance_identity(tsp, pathp);
+    if (identity.empty()) {
+	data->compact_unsupported = 1;
+	return TREE_NULL;
     }
-
-    /*
-     * The compact path is the normal aggregate publication path.  Build its
-     * immutable Obol geometry directly rather than allocating a Coin vlist
-     * carrier and immediately converting it again below.
-     */
-    if (data->compact_index) {
-	SbBox3f cacheBounds;
-	std::string cacheKey = realize_geometry_cache_key(dp);
-	source_lod_cache_key_append(cacheKey, data->source, cacheBounds,
-	    dp->d_minor_type == DB5_MINORTYPE_BRLCAD_BREP);
-	const BObolCachedPartGeometry *cachedCad =
-	    find_wire_cad_geometry_any(data->cache, cacheKey);
-	std::shared_ptr<const Obol::PartGeometry> cadGeometry = cachedCad ?
-	    cachedCad->geometry : std::shared_ptr<const Obol::PartGeometry>();
-	bool viewDependentCsgGeometry = cachedCad ?
-	    cachedCad->viewDependentCsgGeometry : false;
-	bobol_performance_counter_add(cadGeometry ?
-	    BOBOL_PERF_WIRE_CACHE_HITS : BOBOL_PERF_WIRE_CACHE_MISSES, 1);
-	const char *typeLabel = cachedCad && !cachedCad->sourceType.empty() ?
-	    cachedCad->sourceType.c_str() : (cadGeometry ? "wire" : NULL);
-	const char *geometryKind = cachedCad && !cachedCad->geometryKind.empty() ?
-	    cachedCad->geometryKind.c_str() : "line";
-	if (!cadGeometry) {
-	    owned_leaf_internal validInternal;
-	    struct rt_db_internal *localIntern =
-		import_walk_leaf_internal(tsp, dp, &validInternal);
-	    if (!localIntern) {
-		data->failed_shapes++;
-		set_leaf_import_diagnostic(data, pathp,
-			validInternal.ownsLocal ? &validInternal.local : NULL);
-		return TREE_NULL;
-	    }
-
-	    typeLabel = primitive_type_label(localIntern);
-	    SbBox3f localBounds;
-	    if (source_view_lod_active(data->source))
-		(void)local_bounds_from_internal(localIntern, localBounds);
-	    if (localIntern->idb_type == ID_MATERIAL) {
-		SoBRLMaterialObject *materialObject = material_object_from_internal(
-		    static_cast<struct rt_material_internal *>(localIntern->idb_ptr));
-		if (!materialObject) {
-		    data->failed_shapes++;
-		    set_walk_diagnostic(data, pathp,
-			"material object realization failed");
-		    return TREE_NULL;
-		}
-		char *path = db_path_to_string(pathp);
-		SoSeparator *leaf = new SoSeparator;
-		assign_material_identity(materialObject, path, dp->d_namep,
-		    typeLabel, data->revision);
-		leaf->addChild(materialObject);
-		database_source_add_realized_child(data->source, leaf);
-		data->realized_shapes++;
-		if (path)
-		    bu_free(path, "db_path_to_string");
-		return make_nop_tree();
-	    }
-
-	    Obol::PartGeometryBuilder generated;
-	    viewDependentCsgGeometry = false;
-	    int generatedGeometry = localIntern->idb_type == ID_BOT ?
-		cad_wire_part_geometry_from_bot(
-		    static_cast<const struct rt_bot_internal *>(localIntern->idb_ptr),
-		    generated) : cad_wire_part_geometry_from_lod_realization_internal(
-			localIntern, data->source, localBounds, generated,
-			&viewDependentCsgGeometry);
-	    if (!generatedGeometry)
-		generatedGeometry = cad_wire_part_geometry_from_plot_internal(
-		    localIntern, data->source, generated);
-	    if (!generatedGeometry) {
-		char reason[256] = {0};
-		data->failed_shapes++;
-		snprintf(reason, sizeof(reason),
-		    "wireframe plot produced no usable geometry for primitive type '%s'",
-		    typeLabel ? typeLabel : "");
-		set_walk_diagnostic(data, pathp, reason);
-		return TREE_NULL;
-	    }
-	    if (primitive_is_annotation(localIntern->idb_type, typeLabel)) {
-		typeLabel = "annotation";
-		geometryKind = "annotation";
-	    }
-	    cadGeometry = data->cache->storeWireCadGeometry(cacheKey,
-		std::move(generated), typeLabel, geometryKind,
-		localBounds.isEmpty() ? NULL : &localBounds, false, NULL,
-		viewDependentCsgGeometry);
-	}
-
-	char *path = db_path_to_string(pathp);
-	compact_occurrence_build input;
-	input.occurrence.geometry = cadGeometry;
-	input.occurrence.viewDependentCsgGeometry =
-	    viewDependentCsgGeometry ? TRUE : FALSE;
-	input.occurrence.localTransform = mat_to_sbmatrix(tsp->ts_mat);
-	input.occurrence.summary = compact_occurrence_database_summary(
-	    data->source, tsp, pathp, path, dp->d_namep,
-	    geometryKind && BU_STR_EQUAL(geometryKind, "annotation") ?
-	    "annotation" : typeLabel,
-	    geometryKind, data->revision,
-	    BObolRealizedShapeSummary::SHAPE_VLIST,
-	    static_cast<BObolMaterialColorSweep *>(data->material_sweep));
-	input.occurrence.occurrenceIndex =
-	    data->source->occurrenceIndex.getValue();
-	input.occurrence.booleanOperation =
-	    data->source->booleanOperation.getValue();
-	input.semantic = compact_semantic_from_summary(input.occurrence.summary);
-	input.dashed = (tsp->ts_sofar & TS_SOFAR_MINUS) ? TRUE : FALSE;
-	const size_t entryCount = data->compact_index->entries.size();
-	compact_add_occurrence(data->source, *data->compact_index, input,
-	    data->compact_ordinal, data->compact_unsupported);
-	compact_apply_walk_identity(data->source, *data->compact_index,
-	    entryCount, tsp, pathp, walkOccurrenceIdentity);
-	if (data->compact_index->entries.size() > entryCount)
-	    realize_walk_stream_push_current(data, input.occurrence,
-		*data->compact_index, entryCount);
-	SbBox3f bounds = database_source_transform_bounds(
-	    compact_part_geometry_bounds(cadGeometry),
-	    input.occurrence.localTransform);
-	realize_walk_extend_bounds(data, bounds);
-	data->realized_shapes++;
-	if (path)
-	    bu_free(path, "db_path_to_string");
+    if (!data->compact_seen_instances.insert(identity).second)
 	return make_nop_tree();
-    }
+    const std::string walkOccurrenceIdentity =
+	realize_walk_occurrence_identity(pathp);
 
-    SoBRLVListShape *sharedShape = NULL;
     SbBox3f cacheBounds;
     std::string cacheKey = realize_geometry_cache_key(dp);
     source_lod_cache_key_append(cacheKey, data->source, cacheBounds,
 	dp->d_minor_type == DB5_MINORTYPE_BRLCAD_BREP);
-    BObolRealizationCacheMap<SoBRLVListShape *>::iterator found =
-	data->cache->sharedWireGeometry.find(cacheKey);
-    if (found != data->cache->sharedWireGeometry.end())
-	sharedShape = found->second;
-    std::shared_ptr<const Obol::PartGeometry> cachedCadGeometry;
-    const BObolCachedPartGeometry *cachedCad = NULL;
-    if (data->compact_index) {
-	cachedCad = find_wire_cad_geometry_any(data->cache, cacheKey);
-	if (cachedCad)
-	    cachedCadGeometry = cachedCad->geometry;
-    }
-    bobol_performance_counter_add(
-	(sharedShape || cachedCadGeometry) ? BOBOL_PERF_WIRE_CACHE_HITS :
-	BOBOL_PERF_WIRE_CACHE_MISSES, 1);
-
-    const char *typeLabel = sharedShape ?
-			    sharedShape->sourceType.getValue().getString() :
-			    (cachedCad && !cachedCad->sourceType.empty() ?
-			     cachedCad->sourceType.c_str() :
-			     (cachedCadGeometry ? "wire" : NULL));
-    if (!sharedShape && !cachedCadGeometry) {
+    const BObolCachedPartGeometry *cachedCad =
+	find_wire_cad_geometry_any(data->cache, cacheKey);
+    std::shared_ptr<const Obol::PartGeometry> cadGeometry = cachedCad ?
+	cachedCad->geometry : std::shared_ptr<const Obol::PartGeometry>();
+    bool viewDependentCsgGeometry = cachedCad ?
+	cachedCad->viewDependentCsgGeometry : false;
+    bobol_performance_counter_add(cadGeometry ?
+	BOBOL_PERF_WIRE_CACHE_HITS : BOBOL_PERF_WIRE_CACHE_MISSES, 1);
+    const char *typeLabel = cachedCad && !cachedCad->sourceType.empty() ?
+	cachedCad->sourceType.c_str() : (cadGeometry ? "wire" : NULL);
+    const char *geometryKind = cachedCad && !cachedCad->geometryKind.empty() ?
+	cachedCad->geometryKind.c_str() : "line";
+    if (!cadGeometry) {
 	owned_leaf_internal validInternal;
 	struct rt_db_internal *localIntern =
 	    import_walk_leaf_internal(tsp, dp, &validInternal);
 	if (!localIntern) {
 	    data->failed_shapes++;
 	    set_leaf_import_diagnostic(data, pathp,
-		validInternal.ownsLocal ? &validInternal.local : NULL);
+		    validInternal.ownsLocal ? &validInternal.local : NULL);
 	    return TREE_NULL;
 	}
 
@@ -1840,18 +1606,18 @@ static union tree *
 	if (source_view_lod_active(data->source))
 	    (void)local_bounds_from_internal(localIntern, localBounds);
 	if (localIntern->idb_type == ID_MATERIAL) {
-	    SoBRLMaterialObject *materialObject =
-		material_object_from_internal(static_cast<struct rt_material_internal *>(localIntern->idb_ptr));
+	    SoBRLMaterialObject *materialObject = material_object_from_internal(
+		static_cast<struct rt_material_internal *>(localIntern->idb_ptr));
 	    if (!materialObject) {
 		data->failed_shapes++;
 		set_walk_diagnostic(data, pathp,
-				    "material object realization failed");
+		    "material object realization failed");
 		return TREE_NULL;
 	    }
 	    char *path = db_path_to_string(pathp);
 	    SoSeparator *leaf = new SoSeparator;
 	    assign_material_identity(materialObject, path, dp->d_namep,
-				     typeLabel, data->revision);
+		typeLabel, data->revision);
 	    leaf->addChild(materialObject);
 	    database_source_add_realized_child(data->source, leaf);
 	    data->realized_shapes++;
@@ -1860,105 +1626,70 @@ static union tree *
 	    return make_nop_tree();
 	}
 
-	if (localIntern->idb_type == ID_BOT) {
-	    sharedShape = vlist_from_bot_wireframe(
-		static_cast<const struct rt_bot_internal *>(
-		    localIntern->idb_ptr));
-	} else {
-	    sharedShape = vlist_from_lod_realization_internal(localIntern,
-		data->source, localBounds);
-	    if (!sharedShape)
-		sharedShape = vlist_from_plot_internal(localIntern, data->source);
-	}
-	if (!sharedShape) {
+	Obol::PartGeometryBuilder generated;
+	viewDependentCsgGeometry = false;
+	int generatedGeometry = localIntern->idb_type == ID_BOT ?
+	    cad_wire_part_geometry_from_bot(
+		static_cast<const struct rt_bot_internal *>(localIntern->idb_ptr),
+		generated) : cad_wire_part_geometry_from_lod_realization_internal(
+		    localIntern, data->source, localBounds, generated,
+		    &viewDependentCsgGeometry);
+	if (!generatedGeometry)
+	    generatedGeometry = cad_wire_part_geometry_from_plot_internal(
+		localIntern, data->source, generated);
+	if (!generatedGeometry) {
 	    char reason[256] = {0};
 	    data->failed_shapes++;
 	    snprintf(reason, sizeof(reason),
-		     "wireframe plot produced no usable geometry for primitive type '%s'",
-		     typeLabel);
+		"wireframe plot produced no usable geometry for primitive type '%s'",
+		typeLabel ? typeLabel : "");
 	    set_walk_diagnostic(data, pathp, reason);
 	    return TREE_NULL;
 	}
-	assign_shared_geometry_identity(sharedShape, dp->d_namep, typeLabel,
-					data->revision, "line");
 	if (primitive_is_annotation(localIntern->idb_type, typeLabel)) {
-	    sharedShape->sourceType = "annotation";
-	    sharedShape->geometryKind = "annotation";
+	    typeLabel = "annotation";
+	    geometryKind = "annotation";
 	}
-	if (!data->compact_index)
-	    data->cache->storeWireGeometry(cacheKey, sharedShape);
-	typeLabel = sharedShape->sourceType.getValue().getString();
+	cadGeometry = data->cache->storeWireCadGeometry(cacheKey,
+	    std::move(generated), typeLabel, geometryKind,
+	    localBounds.isEmpty() ? NULL : &localBounds, false, NULL,
+	    viewDependentCsgGeometry);
     }
 
     char *path = db_path_to_string(pathp);
-    if (data->compact_index) {
-	const char *geometryKind = sharedShape ?
-	    sharedShape->geometryKind.getValue().getString() :
-	    (cachedCad && !cachedCad->geometryKind.empty() ?
-	     cachedCad->geometryKind.c_str() : "line");
-	std::shared_ptr<const Obol::PartGeometry> cadGeometry =
-	    cachedCadGeometry;
-	if (!cadGeometry && sharedShape) {
-	    Obol::PartGeometryBuilder generated;
-	    if (cad_vlist_part_geometry(sharedShape, generated))
-		cadGeometry = data->cache->storeWireCadGeometry(cacheKey,
-		    std::move(generated), typeLabel, geometryKind);
-	}
-	if (!cadGeometry) {
-	    data->compact_unsupported = 1;
-	} else {
-	    compact_occurrence_build input;
-	    input.occurrence.geometry = cadGeometry;
-	    input.occurrence.localTransform = mat_to_sbmatrix(tsp->ts_mat);
-	    input.occurrence.summary = compact_occurrence_database_summary(
-		data->source, tsp, pathp, path, dp->d_namep,
-		geometryKind && BU_STR_EQUAL(geometryKind, "annotation") ?
-		"annotation" : typeLabel,
-		geometryKind, data->revision,
-		BObolRealizedShapeSummary::SHAPE_VLIST,
-		static_cast<BObolMaterialColorSweep *>(data->material_sweep));
-	    input.occurrence.occurrenceIndex =
-		data->source->occurrenceIndex.getValue();
-	    input.occurrence.booleanOperation =
-		data->source->booleanOperation.getValue();
-	    input.semantic = compact_semantic_from_summary(
-		input.occurrence.summary);
-	    input.dashed = (tsp->ts_sofar & TS_SOFAR_MINUS) ? TRUE : FALSE;
-	    const size_t entryCount = data->compact_index->entries.size();
-	    compact_add_occurrence(data->source, *data->compact_index, input,
-		data->compact_ordinal, data->compact_unsupported);
-	    compact_apply_walk_identity(data->source, *data->compact_index,
-		entryCount, tsp, pathp, walkOccurrenceIdentity);
-	    if (data->compact_index->entries.size() > entryCount)
-		realize_walk_stream_push_current(data, input.occurrence,
-		    *data->compact_index, entryCount);
-	    SbBox3f bounds = database_source_transform_bounds(
-		compact_part_geometry_bounds(cadGeometry),
-		input.occurrence.localTransform);
-	    realize_walk_extend_bounds(data, bounds);
-	}
-    } else {
-	BObolPerformanceTimer timer(BOBOL_PERF_REALIZED_INSTANCE_NODE_US);
-	SoSeparator *leaf = realize_instance_leaf_separator(tsp);
-	SoBRLVListShape *shape = new SoBRLVListShape;
-	assign_realized_identity(shape, tsp, path, dp->d_namep, typeLabel,
-	    data->revision, data->source,
-	    static_cast<BObolMaterialColorSweep *>(data->material_sweep));
-	shape->setSharedGeometry(sharedShape);
-	const char *geometryKind = sharedShape->geometryKind.getValue().getString();
-	shape->geometryKind = geometryKind && geometryKind[0] ? geometryKind : "line";
-	if (geometryKind && BU_STR_EQUAL(geometryKind, "annotation"))
-	    shape->sourceType = "annotation";
-	leaf->addChild(shape);
-	database_source_add_realized_child(data->source, leaf);
-	if (timer.active())
-	    bobol_performance_counter_add(
-		BOBOL_PERF_REALIZED_INSTANCE_NODES, 1);
-    }
+    compact_occurrence_build input;
+    input.occurrence.geometry = cadGeometry;
+    input.occurrence.viewDependentCsgGeometry =
+	viewDependentCsgGeometry ? TRUE : FALSE;
+    input.occurrence.localTransform = mat_to_sbmatrix(tsp->ts_mat);
+    input.occurrence.summary = compact_occurrence_database_summary(
+	data->source, tsp, pathp, path, dp->d_namep,
+	geometryKind && BU_STR_EQUAL(geometryKind, "annotation") ?
+	"annotation" : typeLabel,
+	geometryKind, data->revision,
+	BObolRealizedShapeSummary::SHAPE_VLIST,
+	static_cast<BObolMaterialColorSweep *>(data->material_sweep));
+    input.occurrence.occurrenceIndex =
+	data->source->occurrenceIndex.getValue();
+    input.occurrence.booleanOperation =
+	data->source->booleanOperation.getValue();
+    input.semantic = compact_semantic_from_summary(input.occurrence.summary);
+    input.dashed = (tsp->ts_sofar & TS_SOFAR_MINUS) ? TRUE : FALSE;
+    const size_t entryCount = data->compact_index->entries.size();
+    compact_add_occurrence(data->source, *data->compact_index, input,
+	data->compact_ordinal, data->compact_unsupported);
+    compact_apply_walk_identity(data->source, *data->compact_index,
+	entryCount, tsp, pathp, walkOccurrenceIdentity);
+    if (data->compact_index->entries.size() > entryCount)
+	realize_walk_stream_push_current(data, input.occurrence,
+	    *data->compact_index, entryCount);
+    SbBox3f bounds = database_source_transform_bounds(
+	compact_part_geometry_bounds(cadGeometry),
+	input.occurrence.localTransform);
+    realize_walk_extend_bounds(data, bounds);
     data->realized_shapes++;
     if (path)
 	bu_free(path, "db_path_to_string");
-
     return make_nop_tree();
 }
 
@@ -2031,45 +1762,6 @@ bot_lod_proxy_bounds(const struct rt_db_internal *intern,
     }
 
     return bounds.isEmpty() ? 0 : 1;
-}
-
-static SoBRLVListShape *
-vlist_from_aabb_proxy_bounds(const SbBox3f &bounds)
-{
-    if (bounds.isEmpty())
-	return NULL;
-
-    const SbVec3f bmin = bounds.getMin();
-    const SbVec3f bmax = bounds.getMax();
-    const SbVec3f corners[8] = {
-	SbVec3f(bmin[0], bmin[1], bmin[2]),
-	SbVec3f(bmax[0], bmin[1], bmin[2]),
-	SbVec3f(bmax[0], bmax[1], bmin[2]),
-	SbVec3f(bmin[0], bmax[1], bmin[2]),
-	SbVec3f(bmin[0], bmin[1], bmax[2]),
-	SbVec3f(bmax[0], bmin[1], bmax[2]),
-	SbVec3f(bmax[0], bmax[1], bmax[2]),
-	SbVec3f(bmin[0], bmax[1], bmax[2])
-    };
-    static const int edges[12][2] = {
-	{0, 1}, {1, 2}, {2, 3}, {3, 0},
-	{4, 5}, {5, 6}, {6, 7}, {7, 4},
-	{0, 4}, {1, 5}, {2, 6}, {3, 7}
-    };
-
-    SbVec3f points[24];
-    int32_t commands[24];
-    for (size_t i = 0; i < 12; i++) {
-	points[i * 2] = corners[edges[i][0]];
-	points[i * 2 + 1] = corners[edges[i][1]];
-	commands[i * 2] = SoBRLVListShape::MOVE;
-	commands[i * 2 + 1] = SoBRLVListShape::DRAW;
-    }
-
-    SoBRLVListShape *shape = new SoBRLVListShape;
-    shape->setLineSet(points, commands, 24);
-    shape->geometryKind = "proxy";
-    return shape;
 }
 
 static SbBool
@@ -2262,177 +1954,6 @@ publish_direct_compact_occurrence(SoBRLDatabaseSource *source,
 
     (void)close_compact_stream_contract(source, stream);
     stream->push(std::move(published));
-}
-
-static int
-realize_direct_leaf_wireframe(SoBRLDatabaseSource *source,
-			      BObolDatabaseSourceRealizationCache *cache,
-			      uint32_t revision)
-{
-    struct db_i *dbip = source ? source->getDatabase() : NULL;
-    if (!source || !cache || !dbip)
-	return 0;
-
-    const std::string leafName =
-	database_source_leaf_component(source->path.getValue());
-    if (leafName.empty())
-	return 0;
-
-    struct directory *dp =
-	db_lookup(dbip, leafName.c_str(), LOOKUP_QUIET);
-    if (!dp || (dp->d_flags & RT_DIR_COMB))
-	return 0;
-
-    const std::string fullPath =
-	database_source_full_path_string(source->path.getValue());
-    SbMatrix pathMatrix;
-    if (!database_source_path_matrix(dbip, source->path.getValue(),
-	pathMatrix))
-	return 0;
-    SoBRLVListShape *sharedShape = NULL;
-    SbBox3f localBounds;
-    SbBool localBoundsValid = FALSE;
-    std::string cacheKey = realize_geometry_cache_key(dp);
-    const uint32_t wireLodThreshold = source_mesh_lod_active(source) ?
-				      source->lodBotThreshold.getValue() : 0;
-    if (wireLodThreshold > 0 &&
-	dp->d_minor_type == DB5_MINORTYPE_BRLCAD_BOT) {
-	char suffix[64] = {0};
-	snprintf(suffix, sizeof(suffix), ":wire-lod-proxy:%u",
-		 wireLodThreshold);
-	cacheKey += suffix;
-    }
-    source_lod_cache_key_append(cacheKey, source, localBounds,
-	dp->d_minor_type == DB5_MINORTYPE_BRLCAD_BREP);
-    BObolRealizationCacheMap<SoBRLVListShape *>::iterator found =
-	cache->sharedWireGeometry.find(cacheKey);
-    if (found != cache->sharedWireGeometry.end())
-	sharedShape = found->second;
-    bobol_performance_counter_add(sharedShape ? BOBOL_PERF_WIRE_CACHE_HITS :
-	BOBOL_PERF_WIRE_CACHE_MISSES, 1);
-
-    BObolRealizationCacheMap<SbBox3f>::const_iterator boundsFound =
-	cache->sharedWireBounds.find(cacheKey);
-    if (boundsFound != cache->sharedWireBounds.end() &&
-	!boundsFound->second.isEmpty()) {
-	localBounds = boundsFound->second;
-	localBoundsValid = TRUE;
-    }
-
-    const char *typeLabel = sharedShape ?
-			    sharedShape->sourceType.getValue().getString() : NULL;
-    int usedLodProxy = 0;
-    if (!sharedShape) {
-	owned_leaf_internal validInternal;
-	if (rt_db_get_internal(&validInternal.local, dp, dbip,
-		NULL) < 0 ||
-	    !internal_payload_magic_valid(&validInternal.local)) {
-	    SbString msg;
-	    msg.sprintf("%s: direct leaf wireframe internal fetch failed",
-			fullPath.c_str());
-	    source->realizationDiagnostic = msg;
-	    if (validInternal.local.idb_ptr)
-		rt_db_free_internal(&validInternal.local);
-	    return -1;
-	}
-	validInternal.ownsLocal = true;
-
-	typeLabel = primitive_type_label(&validInternal.local);
-	if (validInternal.local.idb_type == ID_BOT ||
-	    source_view_lod_active(source))
-	    localBoundsValid = local_bounds_from_internal(&validInternal.local,
-		localBounds);
-	SbBox3f lodProxyBounds;
-	usedLodProxy = bot_lod_proxy_bounds(&validInternal.local,
-	    wireLodThreshold, lodProxyBounds);
-	if (usedLodProxy) {
-	    sharedShape = vlist_from_aabb_proxy_bounds(lodProxyBounds);
-	    if (sharedShape) {
-		assign_shared_geometry_identity(sharedShape, dp->d_namep,
-						typeLabel, revision, "proxy");
-		localBounds = lodProxyBounds;
-		localBoundsValid = TRUE;
-	    }
-	} else if (validInternal.local.idb_type == ID_MATERIAL) {
-	    SoBRLMaterialObject *materialObject =
-		material_object_from_internal(
-		    static_cast<struct rt_material_internal *>(
-			validInternal.local.idb_ptr));
-	    if (!materialObject) {
-		SbString msg;
-		msg.sprintf("%s: material object realization failed",
-			    fullPath.c_str());
-		source->realizationDiagnostic = msg;
-		return -1;
-	    }
-	    SoSeparator *leaf = realize_matrix_leaf_separator(pathMatrix);
-	    assign_material_identity(materialObject,
-				     fullPath.c_str(),
-				     dp->d_namep, typeLabel, revision);
-	    leaf->addChild(materialObject);
-	    database_source_add_realized_child(source, leaf);
-	    return 1;
-	}
-
-	if (!sharedShape) {
-	    if (validInternal.local.idb_type == ID_BOT) {
-		sharedShape = vlist_from_bot_wireframe(
-		    static_cast<const struct rt_bot_internal *>(
-			validInternal.local.idb_ptr));
-	    } else {
-		sharedShape = vlist_from_lod_realization_internal(
-		    &validInternal.local, source, localBounds);
-		if (!sharedShape)
-		    sharedShape = vlist_from_plot_internal(&validInternal.local,
-			source);
-	    }
-	}
-	if (!sharedShape) {
-	    SbString msg;
-	    msg.sprintf(
-		"%s: direct leaf wireframe plot produced no usable geometry for primitive type '%s'",
-		fullPath.c_str(), typeLabel ? typeLabel : "");
-	    source->realizationDiagnostic = msg;
-	    return -1;
-	}
-	if (!usedLodProxy) {
-	    assign_shared_geometry_identity(sharedShape, dp->d_namep,
-					    typeLabel, revision, "line");
-	    if (primitive_is_annotation(validInternal.local.idb_type,
-		    typeLabel)) {
-		sharedShape->sourceType = "annotation";
-		sharedShape->geometryKind = "annotation";
-	    }
-	}
-	if (localBoundsValid)
-	    cache->storeWireBounds(cacheKey, localBounds);
-	typeLabel = sharedShape->sourceType.getValue().getString();
-    }
-
-    {
-	BObolPerformanceTimer timer(BOBOL_PERF_REALIZED_INSTANCE_NODE_US);
-	SoSeparator *leaf = realize_matrix_leaf_separator(pathMatrix);
-	SoBRLVListShape *shape = new SoBRLVListShape;
-	assign_realized_identity(shape, NULL, fullPath.c_str(),
-				 dp->d_namep, typeLabel, revision, source);
-	shape->setSharedGeometry(sharedShape);
-	const char *geometryKind =
-	    sharedShape->geometryKind.getValue().getString();
-	shape->geometryKind = (geometryKind && geometryKind[0]) ?
-			      geometryKind : "line";
-	if (geometryKind && BU_STR_EQUAL(geometryKind, "annotation"))
-	    shape->sourceType = "annotation";
-	leaf->addChild(shape);
-	database_source_add_realized_child(source, leaf);
-	if (timer.active())
-	    bobol_performance_counter_add(
-		BOBOL_PERF_REALIZED_INSTANCE_NODES, 1);
-    }
-    if (localBoundsValid)
-	set_source_bounds_from_local_box(source, localBounds);
-    else
-	source->clearSourceBounds();
-    return 1;
 }
 
 static int
@@ -2803,197 +2324,6 @@ realize_evaluated_points_source(SoBRLDatabaseSource *source, uint32_t revision)
     return 1;
 }
 
-static SoBRLMeshShape *
-mesh_instance_for_shared_geometry(const SoBRLMeshShape *sharedShape)
-{
-    if (sharedShape &&
-	sharedShape->isOfType(SoBRLLodMeshShape::getClassTypeId()))
-	return new SoBRLLodMeshShape;
-    return new SoBRLMeshShape;
-}
-
-static int
-realize_direct_leaf_mesh(SoBRLDatabaseSource *source,
-			 BObolDatabaseSourceRealizationCache *cache,
-			 uint32_t revision)
-{
-    struct db_i *dbip = source ? source->getDatabase() : NULL;
-    if (!source || !cache || !dbip)
-	return 0;
-
-    const std::string leafName =
-	database_source_leaf_component(source->path.getValue());
-    if (leafName.empty())
-	return 0;
-
-    struct directory *dp =
-	db_lookup(dbip, leafName.c_str(), LOOKUP_QUIET);
-    if (!dp || (dp->d_flags & RT_DIR_COMB))
-	return 0;
-
-    const std::string fullPath =
-	database_source_full_path_string(source->path.getValue());
-    SbMatrix pathMatrix;
-    if (!database_source_path_matrix(dbip, source->path.getValue(),
-	pathMatrix))
-	return 0;
-    SoBRLVListShape *sharedVListShape = NULL;
-    SoBRLMeshShape *sharedMeshShape = NULL;
-    SbBox3f cacheBounds;
-    std::string cacheKey = realize_geometry_cache_key(dp);
-    source_lod_cache_key_append(cacheKey, source, cacheBounds,
-	dp->d_minor_type == DB5_MINORTYPE_BRLCAD_BREP);
-    BObolRealizationCacheMap<SoBRLVListShape *>::iterator foundVList =
-	cache->sharedMeshVListGeometry.find(cacheKey);
-    if (foundVList != cache->sharedMeshVListGeometry.end()) {
-	sharedVListShape = foundVList->second;
-    } else {
-	BObolRealizationCacheMap<SoBRLMeshShape *>::iterator foundMesh =
-	    cache->sharedMeshGeometry.find(cacheKey);
-	if (foundMesh != cache->sharedMeshGeometry.end())
-	    sharedMeshShape = foundMesh->second;
-    }
-    bobol_performance_counter_add(
-	(sharedVListShape || sharedMeshShape) ? BOBOL_PERF_MESH_CACHE_HITS :
-	BOBOL_PERF_MESH_CACHE_MISSES, 1);
-
-    const char *typeLabel = sharedVListShape ?
-			    sharedVListShape->sourceType.getValue().getString() :
-			    (sharedMeshShape ?
-			     sharedMeshShape->sourceType.getValue().getString() :
-			     NULL);
-    if (!sharedVListShape && !sharedMeshShape) {
-	owned_leaf_internal validInternal;
-	if (rt_db_get_internal(&validInternal.local, dp, dbip, NULL) < 0 ||
-	    !internal_payload_magic_valid(&validInternal.local)) {
-	    SbString msg;
-	    msg.sprintf("%s: direct leaf mesh internal fetch failed",
-			fullPath.c_str());
-	    source->realizationDiagnostic = msg;
-	    if (validInternal.local.idb_ptr)
-		rt_db_free_internal(&validInternal.local);
-	    return -1;
-	}
-	validInternal.ownsLocal = true;
-
-	typeLabel = primitive_type_label(&validInternal.local);
-	const int internalType = validInternal.local.idb_type;
-	SbBox3f localBounds;
-	if (source_view_lod_active(source))
-	    (void)local_bounds_from_internal(&validInternal.local, localBounds);
-	if (internalType == ID_MATERIAL) {
-	    SoBRLMaterialObject *materialObject =
-		material_object_from_internal(
-		    static_cast<struct rt_material_internal *>(
-			validInternal.local.idb_ptr));
-	    if (!materialObject) {
-		SbString msg;
-		msg.sprintf("%s: material object realization failed",
-			    fullPath.c_str());
-		source->realizationDiagnostic = msg;
-		return -1;
-	    }
-	    SoSeparator *leaf = realize_matrix_leaf_separator(pathMatrix);
-	    assign_material_identity(materialObject,
-				     fullPath.c_str(),
-				     dp->d_namep, typeLabel, revision);
-	    leaf->addChild(materialObject);
-	    database_source_add_realized_child(source, leaf);
-	    return 1;
-	}
-
-	if (internalType == ID_PNTS) {
-	    sharedVListShape = vlist_from_pnts(
-		static_cast<const struct rt_pnts_internal *>(
-		    validInternal.local.idb_ptr));
-	    if (sharedVListShape)
-		assign_shared_geometry_identity(sharedVListShape,
-		    dp->d_namep, typeLabel, revision, "point");
-	} else if (primitive_uses_wire_in_mesh_mode(internalType)) {
-	    sharedVListShape = vlist_from_lod_realization_internal(
-		&validInternal.local, source, localBounds);
-	    if (!sharedVListShape)
-		sharedVListShape = vlist_from_plot_internal(&validInternal.local,
-		    source);
-	    if (sharedVListShape) {
-		assign_shared_geometry_identity(sharedVListShape,
-		    dp->d_namep, typeLabel, revision, "line");
-		if (primitive_is_annotation(internalType, typeLabel)) {
-		    sharedVListShape->sourceType = "annotation";
-		    sharedVListShape->geometryKind = "annotation";
-		}
-	    }
-	} else if ((source_record_draw_mode(source) == BOBOL_LOD_DRAW_WIRE ||
-		    (source_record_draw_mode(source) ==
-			BOBOL_LOD_DRAW_SHADED_BOTS &&
-		     (!validInternal.local.idb_meth ||
-		      !validInternal.local.idb_meth->ft_indexed_face_set))) &&
-			   internalType != ID_BOT) {
-	    sharedVListShape = vlist_from_lod_realization_internal(
-		&validInternal.local, source, localBounds);
-	    if (!sharedVListShape)
-		sharedVListShape = vlist_from_plot_internal(&validInternal.local,
-		    source);
-	    if (sharedVListShape)
-		assign_shared_geometry_identity(sharedVListShape,
-		    dp->d_namep, typeLabel, revision, "line");
-	} else {
-	    sharedMeshShape = mesh_from_internal(&validInternal.local, source);
-	    if (sharedMeshShape)
-		assign_shared_geometry_identity(sharedMeshShape,
-		    dp->d_namep, typeLabel, revision, "surface");
-	}
-
-	if (!sharedVListShape && !sharedMeshShape) {
-	    SbString msg;
-	    msg.sprintf(
-		"%s: direct leaf mesh conversion/tessellation failed for primitive type '%s'",
-		fullPath.c_str(), typeLabel ? typeLabel : "");
-	    source->realizationDiagnostic = msg;
-	    return -1;
-	}
-
-	if (sharedVListShape) {
-	    cache->storeMeshVListGeometry(cacheKey, sharedVListShape);
-	    typeLabel = sharedVListShape->sourceType.getValue().getString();
-	} else {
-	    cache->storeMeshGeometry(cacheKey, sharedMeshShape);
-	    typeLabel = sharedMeshShape->sourceType.getValue().getString();
-	}
-    }
-
-    SoSeparator *leaf = realize_matrix_leaf_separator(pathMatrix);
-    if (sharedVListShape) {
-	SoBRLVListShape *vlistShape = new SoBRLVListShape;
-	assign_realized_identity(vlistShape, NULL, fullPath.c_str(),
-				 dp->d_namep, typeLabel, revision, source);
-	vlistShape->setSharedGeometry(sharedVListShape);
-	const char *geometryKind =
-	    sharedVListShape->geometryKind.getValue().getString();
-	vlistShape->geometryKind = (geometryKind && geometryKind[0]) ?
-				   geometryKind : "line";
-	if (geometryKind && BU_STR_EQUAL(geometryKind, "annotation"))
-	    vlistShape->sourceType = "annotation";
-	leaf->addChild(vlistShape);
-    } else {
-	SoBRLMeshShape *shape = mesh_instance_for_shared_geometry(
-				    sharedMeshShape);
-	assign_realized_identity(shape, NULL, fullPath.c_str(),
-				 dp->d_namep, typeLabel, revision, source);
-	shape->setSharedGeometry(sharedMeshShape);
-	const char *geometryKind =
-	    sharedMeshShape->geometryKind.getValue().getString();
-	shape->geometryKind = (geometryKind && geometryKind[0]) ?
-			      geometryKind : "surface";
-	if (typeLabel && BU_STR_EQUAL(typeLabel, "bot") &&
-	    source->lodBotThreshold.getValue() > 0)
-	    publish_lod_mesh_if_available(shape, source, dbip, dp->d_namep);
-	leaf->addChild(shape);
-    }
-    database_source_add_realized_child(source, leaf);
-    return 1;
-}
-
 static int
 realize_direct_leaf_mesh_compact(
     SoBRLDatabaseSource *source,
@@ -3027,47 +2357,24 @@ realize_direct_leaf_mesh_compact(
     if (!database_source_path_matrix(dbip, source->path.getValue(),
 	pathMatrix))
 	return 0;
-    SoBRLVListShape *sharedVListShape = NULL;
-    SoBRLMeshShape *sharedMeshShape = NULL;
     SbBox3f cacheBounds;
     std::string cacheKey = realize_geometry_cache_key(dp);
     source_lod_cache_key_append(cacheKey, source, cacheBounds,
 	dp->d_minor_type == DB5_MINORTYPE_BRLCAD_BREP);
-    BObolRealizationCacheMap<SoBRLVListShape *>::iterator foundVList =
-	cache->sharedMeshVListGeometry.find(cacheKey);
-    if (foundVList != cache->sharedMeshVListGeometry.end()) {
-	sharedVListShape = foundVList->second;
-    } else {
-	BObolRealizationCacheMap<SoBRLMeshShape *>::iterator foundMesh =
-	    cache->sharedMeshGeometry.find(cacheKey);
-	if (foundMesh != cache->sharedMeshGeometry.end())
-	    sharedMeshShape = foundMesh->second;
-    }
     const BObolCachedPartGeometry *cachedWire =
 	cache->findMeshVListCadGeometry(cacheKey);
     const BObolCachedPartGeometry *cachedMesh =
 	cache->findMeshCadGeometry(cacheKey);
-    if (sharedVListShape &&
-	!source_cached_wire_matches_mesh_presentation(source,
-	    sharedVListShape->sourceType.getValue().getString(),
-	    sharedVListShape->geometryKind.getValue().getString()))
-	sharedVListShape = NULL;
     if (cachedWire && !source_cached_wire_matches_mesh_presentation(source,
 	    cachedWire->sourceType.c_str(), cachedWire->geometryKind.c_str()))
 	cachedWire = NULL;
-    if (!source_cached_mesh_matches_presentation(source, dp)) {
-	sharedMeshShape = NULL;
+    if (!source_cached_mesh_matches_presentation(source, dp))
 	cachedMesh = NULL;
-    }
 
-    /*
-     * Normal compact leaves do not need a Coin mesh or vlist carrier.  Mesh
-     * LoD metadata and its optional cached display payload are value-backed
-     * below, so the threshold does not require a temporary shape.
-     */
     const bool hadCachedCad = cachedWire || cachedMesh;
     bool generatedViewDependentCsgGeometry = false;
-    if (!sharedVListShape && !sharedMeshShape && !hadCachedCad) {
+    const char *directTypeLabel = NULL;
+    if (!hadCachedCad) {
 	owned_leaf_internal validInternal;
 	if (rt_db_get_internal(&validInternal.local, dp, dbip, NULL) < 0 ||
 	    !internal_payload_magic_valid(&validInternal.local)) {
@@ -3082,7 +2389,7 @@ realize_direct_leaf_mesh_compact(
 	validInternal.ownsLocal = true;
 
 	const int internalType = validInternal.local.idb_type;
-	const char *directTypeLabel = primitive_type_label(&validInternal.local);
+	directTypeLabel = primitive_type_label(&validInternal.local);
 	if (internalType == ID_MATERIAL) {
 	    SoBRLMaterialObject *materialObject = material_object_from_internal(
 		static_cast<struct rt_material_internal *>(
@@ -3216,201 +2523,54 @@ realize_direct_leaf_mesh_compact(
 	}
     }
     bobol_performance_counter_add(
-	(sharedVListShape || sharedMeshShape || hadCachedCad) ?
-	BOBOL_PERF_MESH_CACHE_HITS :
+	hadCachedCad ? BOBOL_PERF_MESH_CACHE_HITS :
 	BOBOL_PERF_MESH_CACHE_MISSES, 1);
 
-    const char *typeLabel = sharedVListShape ?
-			    sharedVListShape->sourceType.getValue().getString() :
-			    (sharedMeshShape ?
-			     sharedMeshShape->sourceType.getValue().getString() :
-			     (cachedWire && !cachedWire->sourceType.empty() ?
-			      cachedWire->sourceType.c_str() :
-			      (cachedMesh && !cachedMesh->sourceType.empty() ?
-			       cachedMesh->sourceType.c_str() : NULL)));
-    if (!sharedVListShape && !sharedMeshShape && !cachedWire && !cachedMesh) {
-	owned_leaf_internal validInternal;
-	if (rt_db_get_internal(&validInternal.local, dp, dbip, NULL) < 0 ||
-	    !internal_payload_magic_valid(&validInternal.local)) {
-	    SbString msg;
-	    msg.sprintf("%s: direct compact leaf mesh internal fetch failed",
-			fullPath.c_str());
-	    source->realizationDiagnostic = msg;
-	    if (validInternal.local.idb_ptr)
-		rt_db_free_internal(&validInternal.local);
-	    return -1;
-	}
-	validInternal.ownsLocal = true;
-
-	typeLabel = primitive_type_label(&validInternal.local);
-	const int internalType = validInternal.local.idb_type;
-	SbBox3f localBounds;
-	if (source_view_lod_active(source))
-	    (void)local_bounds_from_internal(&validInternal.local, localBounds);
-	if (internalType == ID_MATERIAL) {
-	    SoBRLMaterialObject *materialObject = material_object_from_internal(
-		static_cast<struct rt_material_internal *>(
-		    validInternal.local.idb_ptr));
-	    if (!materialObject) {
-		SbString msg;
-		msg.sprintf("%s: material object realization failed",
-		    fullPath.c_str());
-		source->realizationDiagnostic = msg;
-		return -1;
-	    }
-	    SoSeparator *leaf = new SoSeparator;
-	    assign_material_identity(materialObject, fullPath.c_str(),
-		dp->d_namep, typeLabel, revision);
-	    leaf->addChild(materialObject);
-	    database_source_add_realized_child(source, leaf);
-	    source->clearSourceBounds();
-	    return 1;
-	}
-
-	if (internalType == ID_PNTS) {
-	    sharedVListShape = vlist_from_pnts(
-		static_cast<const struct rt_pnts_internal *>(
-		    validInternal.local.idb_ptr));
-	    if (sharedVListShape)
-		assign_shared_geometry_identity(sharedVListShape,
-		    dp->d_namep, typeLabel, revision, "point");
-	} else if (primitive_uses_wire_in_mesh_mode(internalType)) {
-	    sharedVListShape = vlist_from_lod_realization_internal(
-		&validInternal.local, source, localBounds);
-	    if (!sharedVListShape)
-		sharedVListShape = vlist_from_plot_internal(&validInternal.local,
-		    source);
-	    if (sharedVListShape) {
-		assign_shared_geometry_identity(sharedVListShape,
-		    dp->d_namep, typeLabel, revision, "line");
-		if (primitive_is_annotation(internalType, typeLabel)) {
-		    sharedVListShape->sourceType = "annotation";
-		    sharedVListShape->geometryKind = "annotation";
-		}
-	    }
-	} else if ((source_record_draw_mode(source) == BOBOL_LOD_DRAW_WIRE ||
-		    (source_record_draw_mode(source) ==
-			BOBOL_LOD_DRAW_SHADED_BOTS &&
-		     (!validInternal.local.idb_meth ||
-		      !validInternal.local.idb_meth->ft_indexed_face_set))) &&
-			   internalType != ID_BOT) {
-	    sharedVListShape = vlist_from_lod_realization_internal(
-		&validInternal.local, source, localBounds);
-	    if (!sharedVListShape)
-		sharedVListShape = vlist_from_plot_internal(&validInternal.local,
-		    source);
-	    if (sharedVListShape)
-		assign_shared_geometry_identity(sharedVListShape,
-		    dp->d_namep, typeLabel, revision, "line");
-	} else {
-	    sharedMeshShape = mesh_from_internal(&validInternal.local, source);
-	    if (sharedMeshShape)
-		assign_shared_geometry_identity(sharedMeshShape,
-		    dp->d_namep, typeLabel, revision, "surface");
-	}
-
-	if (!sharedVListShape && !sharedMeshShape) {
-	    SbString msg;
-	    msg.sprintf(
-		"%s: direct compact leaf mesh conversion/tessellation failed for primitive type '%s'",
-		fullPath.c_str(), typeLabel ? typeLabel : "");
-	    source->realizationDiagnostic = msg;
-	    return -1;
-	}
-
-	if (sharedVListShape) {
-	    typeLabel = sharedVListShape->sourceType.getValue().getString();
-	} else {
-	    typeLabel = sharedMeshShape->sourceType.getValue().getString();
-	}
+    if (!cachedWire && !cachedMesh) {
+	SbString msg;
+	msg.sprintf(
+	    "%s: direct compact leaf mesh conversion/tessellation failed for primitive type '%s'",
+	    fullPath.c_str(), directTypeLabel ? directTypeLabel : "");
+	source->realizationDiagnostic = msg;
+	return -1;
     }
 
     BObolMaterialColorSweep materialSweep(dbip);
     BObolCompactOccurrence occurrence;
-    if (sharedVListShape || cachedWire) {
-	const char *geometryKind = sharedVListShape ?
-	    sharedVListShape->geometryKind.getValue().getString() :
-	    (cachedWire && !cachedWire->geometryKind.empty() ?
-	     cachedWire->geometryKind.c_str() : "line");
-	occurrence.geometry = cachedWire ? cachedWire->geometry :
-	    std::shared_ptr<const Obol::PartGeometry>();
-	occurrence.viewDependentCsgGeometry = cachedWire ?
-	    (cachedWire->viewDependentCsgGeometry ? TRUE : FALSE) :
-	    (generatedViewDependentCsgGeometry ? TRUE : FALSE);
-	if (!occurrence.geometry && sharedVListShape) {
-	    Obol::PartGeometryBuilder generated;
-	    if (cad_vlist_part_geometry(sharedVListShape, generated))
-		occurrence.geometry = cache->storeMeshVListCadGeometry(cacheKey,
-		    std::move(generated), typeLabel, geometryKind);
-	}
+    if (cachedWire) {
+	const char *typeLabel = cachedWire->sourceType.empty() ? "wire" :
+	    cachedWire->sourceType.c_str();
+	const char *geometryKind = cachedWire->geometryKind.empty() ? "line" :
+	    cachedWire->geometryKind.c_str();
+	occurrence.geometry = cachedWire->geometry;
+	occurrence.viewDependentCsgGeometry =
+	    cachedWire->viewDependentCsgGeometry ? TRUE : FALSE;
 	occurrence.summary = compact_occurrence_database_summary(source, NULL, NULL,
 	    fullPath.c_str(), dp->d_namep,
-	    geometryKind && BU_STR_EQUAL(geometryKind, "annotation") ?
-	    "annotation" : typeLabel,
+	    BU_STR_EQUAL(geometryKind, "annotation") ? "annotation" : typeLabel,
 	    geometryKind, revision, BObolRealizedShapeSummary::SHAPE_VLIST, &materialSweep);
     } else {
-	const char *geometryKind = sharedMeshShape ?
-	    sharedMeshShape->geometryKind.getValue().getString() :
-	    (cachedMesh && !cachedMesh->geometryKind.empty() ?
-	     cachedMesh->geometryKind.c_str() : "surface");
-	if (sharedMeshShape) {
-	    sharedMeshShape->drawMode = source_record_draw_mode(source);
-	    sharedMeshShape->hiddenLine =
-		source_record_draw_mode(source) ==
-		BOBOL_LOD_DRAW_HIDDEN_LINE ? TRUE : FALSE;
-	    if (typeLabel && BU_STR_EQUAL(typeLabel, "bot") &&
-		source->lodBotThreshold.getValue() > 0)
-		publish_lod_mesh_if_available(sharedMeshShape, source, dbip,
-		    dp->d_namep);
-	}
-	occurrence.geometry = cachedMesh ? cachedMesh->geometry :
-	    std::shared_ptr<const Obol::PartGeometry>();
-	if (!occurrence.geometry && sharedMeshShape) {
-	    Obol::PartGeometryBuilder generated;
-	    if (cad_mesh_part_geometry(sharedMeshShape, generated))
-		occurrence.geometry = cache->storeMeshCadGeometry(cacheKey,
-		    std::move(generated), typeLabel, geometryKind, NULL,
-		    sharedMeshShape->isLodBackedMesh());
-	}
-	occurrence.lodBacked = sharedMeshShape ?
-	    sharedMeshShape->isLodBackedMesh() :
-	    (cachedMesh && cachedMesh->lodBacked ? TRUE : FALSE);
-	if (sharedMeshShape)
-	    occurrence.sourceMeshRequestValid =
-		sharedMeshShape->makeSourceMeshRequest(
-		    occurrence.sourceMeshRequest);
-	else if (cachedMesh && cachedMesh->sourceMeshRequestValid) {
+	const char *typeLabel = cachedMesh->sourceType.empty() ? "mesh" :
+	    cachedMesh->sourceType.c_str();
+	const char *geometryKind = cachedMesh->geometryKind.empty() ? "surface" :
+	    cachedMesh->geometryKind.c_str();
+	occurrence.geometry = cachedMesh->geometry;
+	occurrence.lodBacked = cachedMesh->lodBacked ? TRUE : FALSE;
+	if (cachedMesh->sourceMeshRequestValid) {
 	    occurrence.sourceMeshRequestValid = TRUE;
 	    occurrence.sourceMeshRequest = cachedMesh->sourceMeshRequest;
 	}
 	occurrence.summary = compact_occurrence_database_summary(source, NULL, NULL,
 	    fullPath.c_str(), dp->d_namep, typeLabel, geometryKind, revision,
 	    BObolRealizedShapeSummary::SHAPE_MESH, &materialSweep);
-	if (sharedMeshShape) {
-	    BObolRealizedShapeSummary meshSummary;
-	    realized_mesh_shape_summary(sharedMeshShape, meshSummary);
-	    occurrence.summary.lodAvailable = meshSummary.lodAvailable;
-	    occurrence.summary.lodActiveCut = meshSummary.lodActiveCut;
-	    occurrence.summary.lodFaceCount = meshSummary.lodFaceCount;
-	    occurrence.summary.lodPointCount = meshSummary.lodPointCount;
-	    occurrence.summary.lodOriginalPointCount =
-		meshSummary.lodOriginalPointCount;
-	    occurrence.summary.lodNormalCount = meshSummary.lodNormalCount;
-	    occurrence.summary.lodHasSnappedPoints =
-		meshSummary.lodHasSnappedPoints;
-	    occurrence.summary.lodHasNormals = meshSummary.lodHasNormals;
-	    occurrence.summary.lodBoundsMin = meshSummary.lodBoundsMin;
-	    occurrence.summary.lodBoundsMax = meshSummary.lodBoundsMax;
-	}
-	if (occurrence.sourceMeshRequestValid)
+	if (occurrence.sourceMeshRequestValid) {
 	    compact_source_mesh_request_sync(occurrence.sourceMeshRequest,
 		occurrence.summary);
-	if (occurrence.sourceMeshRequestValid)
 	    compact_summary_lod_from_source_mesh_request(occurrence.summary,
 		occurrence.sourceMeshRequest);
-	if (occurrence.sourceMeshRequestValid)
 	    cache_mesh_cad_source_request(cache, cacheKey,
 		occurrence.sourceMeshRequest);
+	}
     }
 
     occurrence.occurrenceIndex = source->occurrenceIndex.getValue();
@@ -3831,8 +2991,8 @@ static union tree *
 		      void *client_data)
 {
     struct realize_walk_data *data = static_cast<struct realize_walk_data *>(client_data);
-    if (!data || !data->source || !pathp || !tsp || !tsp->ts_dbip ||
-	!dp)
+    if (!data || !data->source || !data->compact_index || !pathp || !tsp ||
+	!tsp->ts_dbip || !dp)
 	return TREE_NULL;
 
     /* A streaming realization that has been cancelled stops tessellating the
@@ -3845,314 +3005,67 @@ static union tree *
     tsp = &drawing.state;
     pathp = &drawing.path;
 
-    std::string walkOccurrenceIdentity;
-    if (data->compact_index) {
-	const std::string identity = realize_walk_instance_identity(tsp, pathp);
-	if (identity.empty()) {
-	    data->compact_unsupported = 1;
-	    return TREE_NULL;
-	}
-	if (!data->compact_seen_instances.insert(identity).second)
-	    return make_nop_tree();
-	walkOccurrenceIdentity = realize_walk_occurrence_identity(pathp);
+    const std::string identity = realize_walk_instance_identity(tsp, pathp);
+    if (identity.empty()) {
+	data->compact_unsupported = 1;
+	return TREE_NULL;
     }
+    if (!data->compact_seen_instances.insert(identity).second)
+	return make_nop_tree();
+    const std::string walkOccurrenceIdentity =
+	realize_walk_occurrence_identity(pathp);
 
-    /*
-     * Mesh prefill covers unthresholded ordinary shaded leaves.  Publish
-     * point, wire, and thresholded mesh cases directly instead of making a
-     * transient Coin carrier only to convert it into cached PartGeometry.
-     */
-    if (data->compact_index) {
-	SbBox3f cacheBounds;
-	std::string cacheKey = realize_geometry_cache_key(dp);
-	source_lod_cache_key_append(cacheKey, data->source, cacheBounds,
-	    dp->d_minor_type == DB5_MINORTYPE_BRLCAD_BREP);
-	const BObolCachedPartGeometry *cachedWire =
-	    data->cache->findMeshVListCadGeometry(cacheKey);
-	const BObolCachedPartGeometry *cachedMesh =
-	    data->cache->findMeshCadGeometry(cacheKey);
-	bool generatedViewDependentCsgGeometry = cachedWire ?
-	    cachedWire->viewDependentCsgGeometry : false;
-	if (cachedWire && !source_cached_wire_matches_mesh_presentation(
-		data->source, cachedWire->sourceType.c_str(),
-		cachedWire->geometryKind.c_str()))
-	    cachedWire = NULL;
-	if (!source_cached_mesh_matches_presentation(data->source, dp))
-	    cachedMesh = NULL;
-	const bool hadCachedWire = cachedWire != NULL;
-	if (!cachedWire && !cachedMesh) {
-	    if (dp->d_minor_type == DB5_MINORTYPE_BRLCAD_BOT)
-		cachedMesh = compact_stream_lod_cached_asset(data,
-		    tsp->ts_dbip, dp, cacheKey);
-	}
-	if (!cachedWire && !cachedMesh) {
-	    owned_leaf_internal validInternal;
-	    struct rt_db_internal *localIntern =
-		import_walk_leaf_internal(tsp, dp, &validInternal);
-	    if (!localIntern) {
-		data->failed_shapes++;
-		set_leaf_import_diagnostic(data, pathp,
-			validInternal.ownsLocal ? &validInternal.local : NULL);
-		return TREE_NULL;
-	    }
-	    if (database_source_terminal_empty_bot(localIntern))
-		return make_nop_tree();
-
-	    const int internalType = localIntern->idb_type;
-	    const int drawMode = source_record_draw_mode(data->source);
-	    const bool wireGeometry =
-		primitive_uses_wire_in_mesh_mode(internalType) ||
-		((drawMode == BOBOL_LOD_DRAW_WIRE ||
-		  (drawMode == BOBOL_LOD_DRAW_SHADED_BOTS &&
-		   (!localIntern->idb_meth ||
-		    !localIntern->idb_meth->ft_indexed_face_set))) &&
-		 internalType != ID_BOT);
-	    if (internalType == ID_PNTS || wireGeometry) {
-		SbBox3f localBounds;
-		if (source_view_lod_active(data->source))
-		    (void)local_bounds_from_internal(localIntern, localBounds);
-		Obol::PartGeometryBuilder generated;
-		int generatedGeometry = 0;
-		if (internalType == ID_PNTS) {
-		    generatedGeometry = cad_points_part_geometry_from_pnts(
-			static_cast<const struct rt_pnts_internal *>(
-			    localIntern->idb_ptr), generated);
-		} else {
-		    generatedGeometry =
-			cad_wire_part_geometry_from_lod_realization_internal(
-			    localIntern, data->source, localBounds, generated,
-			    &generatedViewDependentCsgGeometry);
-		    if (!generatedGeometry)
-			generatedGeometry =
-			    cad_wire_part_geometry_from_plot_internal(localIntern,
-				data->source, generated);
-		}
-		if (generatedGeometry) {
-		    const char *typeLabel = primitive_type_label(localIntern);
-		    const char *geometryKind = internalType == ID_PNTS ? "point" :
-			"line";
-		    if (primitive_is_annotation(internalType, typeLabel)) {
-			typeLabel = "annotation";
-			geometryKind = "annotation";
-		    }
-		    data->cache->storeMeshVListCadGeometry(cacheKey,
-			std::move(generated), typeLabel, geometryKind,
-			localBounds.isEmpty() ? NULL : &localBounds, false, NULL,
-			generatedViewDependentCsgGeometry);
-		    cachedWire = data->cache->findMeshVListCadGeometry(cacheKey);
-		}
-	    } else if (data->source->lodBotThreshold.getValue() > 0) {
-		Obol::PartGeometryBuilder generated;
-		BObolSourceMeshRequest sourceMeshRequest;
-		bool lodBacked = false;
-		bool transformedReuse = false;
-		const struct rt_bot_internal *bot = internalType == ID_BOT ?
-		    static_cast<const struct rt_bot_internal *>(
-			localIntern->idb_ptr) : NULL;
-		int generatedGeometry = 0;
-		if (bot && bot->num_faces >=
-		    data->source->lodBotThreshold.getValue() &&
-		    cad_source_mesh_request_from_bot(sourceMeshRequest, bot) &&
-		    cad_wire_part_geometry_from_aabb(sourceMeshRequest.bounds,
-			generated)) {
-		    generatedGeometry = 1;
-		    lodBacked = true;
-		    char *assetPath = db_path_to_string(pathp);
-		    sourceMeshRequest.meshAssetPath =
-			assetPath ? assetPath : dp->d_namep;
-		    sourceMeshRequest.meshAssetName = dp->d_namep;
-		    /*
-		     * The AABB is already useful drawing data.  Publish it before
-		     * PCA matching/cache registration, which can be expensive for
-		     * a first-seen very large BoT.  A later occurrence with the
-		     * same path and AABB geometry upgrades this live entry in
-		     * place by adding its source-mesh request; the LoD provider can
-		     * then replace the box with progressively richer PoP data.
-		     */
-		    if (data->stream_sink &&
-			!data->stream_sink->isCancelled()) {
-			BObolCompactOccurrence provisional;
-			provisional.geometry = bobol_cad_build_geometry(
-			    generated, "provisional large-mesh bounds");
-			if (provisional.geometry) {
-			    provisional.localTransform =
-				mat_to_sbmatrix(tsp->ts_mat);
-			    const char *provisionalPath = assetPath ? assetPath :
-				(dp->d_namep ? dp->d_namep : "");
-			    provisional.summary =
-				compact_occurrence_database_summary(
-				    data->source, tsp, pathp,
-				    provisionalPath,
-				    dp->d_namep,
-				    primitive_type_label(localIntern),
-				    "aabb", data->revision,
-				    BObolRealizedShapeSummary::SHAPE_MESH,
-				    static_cast<BObolMaterialColorSweep *>(
-					data->material_sweep));
-			    provisional.occurrenceIndex =
-				pathp->fp_cinst && pathp->fp_len ?
-				static_cast<uint32_t>(
-				    DB_FULL_PATH_GET_COMB_INST(pathp,
-					pathp->fp_len - 1)) : 0;
-			    provisional.booleanOperation =
-				(tsp->ts_sofar & TS_SOFAR_MINUS) ?
-				SoBRLDatabaseSource::BOOLEAN_SUBTRACT :
-				((tsp->ts_sofar & TS_SOFAR_INTER) ?
-				 SoBRLDatabaseSource::BOOLEAN_INTERSECT :
-				 SoBRLDatabaseSource::BOOLEAN_UNION);
-			    realize_walk_stream_push(data, provisional);
-			}
-		    }
-		    transformedReuse =
-			compact_stream_lod_transformed_reuse(data,
-			    tsp->ts_dbip, dp,
-			    sourceMeshRequest.meshAssetPath.getString(),
-			    cacheKey, bot, sourceMeshRequest);
-		    if (assetPath)
-			bu_free(assetPath, "stream LoD asset path");
-		} else {
-		    generatedGeometry = cad_mesh_part_geometry_from_internal(
-			localIntern, data->source, generated);
-		}
-		if (generatedGeometry &&
-		    drawMode == BOBOL_LOD_DRAW_HIDDEN_LINE)
-		    (void)cad_mesh_append_hidden_line_edges(generated);
-		if (generatedGeometry) {
-		    const char *typeLabel = primitive_type_label(localIntern);
-		    if (!transformedReuse)
-			data->cache->storeMeshCadGeometry(cacheKey,
-			    std::move(generated), typeLabel,
-			    lodBacked ? "aabb" : "surface", NULL,
-			    lodBacked,
-			    lodBacked ? &sourceMeshRequest : NULL);
-		    cachedMesh = data->cache->findMeshCadGeometry(cacheKey);
-		}
-	    }
-	}
-	if (cachedWire) {
-	    bobol_performance_counter_add(hadCachedWire ?
-		BOBOL_PERF_MESH_CACHE_HITS : BOBOL_PERF_MESH_CACHE_MISSES,
-		1);
-	    char *path = db_path_to_string(pathp);
-	    const char *typeLabel = cachedWire->sourceType.empty() ? "wire" :
-		cachedWire->sourceType.c_str();
-	    const char *geometryKind = cachedWire->geometryKind.empty() ? "line" :
-		cachedWire->geometryKind.c_str();
-	    compact_occurrence_build input;
-	    input.occurrence.geometry = cachedWire->geometry;
-	    input.occurrence.viewDependentCsgGeometry =
-		cachedWire->viewDependentCsgGeometry ? TRUE : FALSE;
-	    input.occurrence.localTransform = mat_to_sbmatrix(tsp->ts_mat);
-	    input.occurrence.summary = compact_occurrence_database_summary(
-		data->source, tsp, pathp, path, dp->d_namep,
-		geometryKind && BU_STR_EQUAL(geometryKind, "annotation") ?
-		"annotation" : typeLabel,
-		geometryKind, data->revision,
-		BObolRealizedShapeSummary::SHAPE_VLIST,
-		static_cast<BObolMaterialColorSweep *>(data->material_sweep));
-	    input.occurrence.occurrenceIndex =
-		data->source->occurrenceIndex.getValue();
-	    input.occurrence.booleanOperation =
-		data->source->booleanOperation.getValue();
-	    input.semantic = compact_semantic_from_summary(
-		input.occurrence.summary);
-	    input.dashed = (tsp->ts_sofar & TS_SOFAR_MINUS) ? TRUE : FALSE;
-	    const size_t entryCount = data->compact_index->entries.size();
-	    compact_add_occurrence(data->source, *data->compact_index, input,
-		data->compact_ordinal, data->compact_unsupported);
-	    compact_apply_walk_identity(data->source, *data->compact_index,
-		entryCount, tsp, pathp, walkOccurrenceIdentity);
-	    if (data->compact_index->entries.size() > entryCount)
-		realize_walk_stream_push_current(data, input.occurrence,
-		    *data->compact_index, entryCount);
-	    SbBox3f bounds = database_source_transform_bounds(
-		compact_part_geometry_bounds(cachedWire->geometry),
-		input.occurrence.localTransform);
-	    realize_walk_extend_bounds(data, bounds);
-	    data->realized_shapes++;
-	    if (path)
-		bu_free(path, "db_path_to_string");
-	    return make_nop_tree();
-	}
-    }
-
-    SoBRLVListShape *sharedVListShape = NULL;
-    SoBRLMeshShape *sharedMeshShape = NULL;
     SbBox3f cacheBounds;
     std::string cacheKey = realize_geometry_cache_key(dp);
     source_lod_cache_key_append(cacheKey, data->source, cacheBounds,
 	dp->d_minor_type == DB5_MINORTYPE_BRLCAD_BREP);
-    BObolRealizationCacheMap<SoBRLVListShape *>::iterator foundVList =
-	data->cache->sharedMeshVListGeometry.find(cacheKey);
-    if (foundVList != data->cache->sharedMeshVListGeometry.end()) {
-	sharedVListShape = foundVList->second;
-    } else {
-	BObolRealizationCacheMap<SoBRLMeshShape *>::iterator foundMesh =
-	    data->cache->sharedMeshGeometry.find(cacheKey);
-	if (foundMesh != data->cache->sharedMeshGeometry.end())
-	    sharedMeshShape = foundMesh->second;
-    }
-    const BObolCachedPartGeometry *cachedWire = data->compact_index ?
-	data->cache->findMeshVListCadGeometry(cacheKey) : NULL;
-    const BObolCachedPartGeometry *cachedMesh = data->compact_index ?
-	data->cache->findMeshCadGeometry(cacheKey) : NULL;
-    if (sharedVListShape &&
-	!source_cached_wire_matches_mesh_presentation(data->source,
-	    sharedVListShape->sourceType.getValue().getString(),
-	    sharedVListShape->geometryKind.getValue().getString()))
-	sharedVListShape = NULL;
+    const BObolCachedPartGeometry *cachedWire =
+	data->cache->findMeshVListCadGeometry(cacheKey);
+    const BObolCachedPartGeometry *cachedMesh =
+	data->cache->findMeshCadGeometry(cacheKey);
+    bool generatedViewDependentCsgGeometry = cachedWire ?
+	cachedWire->viewDependentCsgGeometry : false;
     if (cachedWire && !source_cached_wire_matches_mesh_presentation(
 	    data->source, cachedWire->sourceType.c_str(),
 	    cachedWire->geometryKind.c_str()))
 	cachedWire = NULL;
-    if (!source_cached_mesh_matches_presentation(data->source, dp)) {
-	sharedMeshShape = NULL;
+    if (!source_cached_mesh_matches_presentation(data->source, dp))
 	cachedMesh = NULL;
+    const bool hadCached = cachedWire != NULL || cachedMesh != NULL;
+    if (!cachedWire && !cachedMesh) {
+	if (dp->d_minor_type == DB5_MINORTYPE_BRLCAD_BOT)
+	    cachedMesh = compact_stream_lod_cached_asset(data,
+		tsp->ts_dbip, dp, cacheKey);
     }
-    bobol_performance_counter_add(
-	(sharedVListShape || sharedMeshShape || cachedWire || cachedMesh) ?
-	BOBOL_PERF_MESH_CACHE_HITS :
-	BOBOL_PERF_MESH_CACHE_MISSES, 1);
-
-    const char *typeLabel = sharedVListShape ?
-			    sharedVListShape->sourceType.getValue().getString() :
-			    (sharedMeshShape ?
-			     sharedMeshShape->sourceType.getValue().getString() :
-			     (cachedWire && !cachedWire->sourceType.empty() ?
-			      cachedWire->sourceType.c_str() :
-			      (cachedMesh && !cachedMesh->sourceType.empty() ?
-			       cachedMesh->sourceType.c_str() : NULL)));
-    if (!sharedVListShape && !sharedMeshShape && !cachedWire && !cachedMesh) {
+    const char *missTypeLabel = NULL;
+    if (!cachedWire && !cachedMesh) {
 	owned_leaf_internal validInternal;
 	struct rt_db_internal *localIntern =
 	    import_walk_leaf_internal(tsp, dp, &validInternal);
 	if (!localIntern) {
 	    data->failed_shapes++;
 	    set_leaf_import_diagnostic(data, pathp,
-		validInternal.ownsLocal ? &validInternal.local : NULL);
+		    validInternal.ownsLocal ? &validInternal.local : NULL);
 	    return TREE_NULL;
 	}
 	if (database_source_terminal_empty_bot(localIntern))
 	    return make_nop_tree();
 
-	typeLabel = primitive_type_label(localIntern);
 	const int internalType = localIntern->idb_type;
-	SbBox3f localBounds;
-	if (source_view_lod_active(data->source))
-	    (void)local_bounds_from_internal(localIntern, localBounds);
+	missTypeLabel = primitive_type_label(localIntern);
 	if (internalType == ID_MATERIAL) {
-	    SoBRLMaterialObject *materialObject =
-		material_object_from_internal(static_cast<struct rt_material_internal *>(localIntern->idb_ptr));
+	    SoBRLMaterialObject *materialObject = material_object_from_internal(
+		static_cast<struct rt_material_internal *>(localIntern->idb_ptr));
 	    if (!materialObject) {
 		data->failed_shapes++;
 		set_walk_diagnostic(data, pathp,
-				    "material object realization failed");
+		    "material object realization failed");
 		return TREE_NULL;
 	    }
 	    char *path = db_path_to_string(pathp);
 	    SoSeparator *leaf = new SoSeparator;
 	    assign_material_identity(materialObject, path, dp->d_namep,
-				     typeLabel, data->revision);
+		missTypeLabel, data->revision);
 	    leaf->addChild(materialObject);
 	    database_source_add_realized_child(data->source, leaf);
 	    data->realized_shapes++;
@@ -4161,235 +3074,222 @@ static union tree *
 	    return make_nop_tree();
 	}
 
-	if (internalType == ID_PNTS) {
-	    sharedVListShape = vlist_from_pnts(
-				   static_cast<const struct rt_pnts_internal *>(localIntern->idb_ptr));
-	    if (sharedVListShape)
-		assign_shared_geometry_identity(sharedVListShape,
-						dp->d_namep, typeLabel, data->revision, "point");
-	} else if (primitive_uses_wire_in_mesh_mode(internalType)) {
-	    sharedVListShape = vlist_from_lod_realization_internal(localIntern,
-		data->source, localBounds);
-	    if (!sharedVListShape)
-		sharedVListShape = vlist_from_plot_internal(localIntern,
-		    data->source);
-	    if (sharedVListShape) {
-		assign_shared_geometry_identity(sharedVListShape,
-						dp->d_namep, typeLabel, data->revision, "line");
-		if (primitive_is_annotation(internalType, typeLabel)) {
-		    sharedVListShape->sourceType = "annotation";
-		    sharedVListShape->geometryKind = "annotation";
-		}
+	const int drawMode = source_record_draw_mode(data->source);
+	const bool wireGeometry =
+	    primitive_uses_wire_in_mesh_mode(internalType) ||
+	    ((drawMode == BOBOL_LOD_DRAW_WIRE ||
+	      (drawMode == BOBOL_LOD_DRAW_SHADED_BOTS &&
+	       (!localIntern->idb_meth ||
+		!localIntern->idb_meth->ft_indexed_face_set))) &&
+	     internalType != ID_BOT);
+	if (internalType == ID_PNTS || wireGeometry) {
+	    SbBox3f localBounds;
+	    if (source_view_lod_active(data->source))
+		(void)local_bounds_from_internal(localIntern, localBounds);
+	    Obol::PartGeometryBuilder generated;
+	    int generatedGeometry = 0;
+	    if (internalType == ID_PNTS) {
+		generatedGeometry = cad_points_part_geometry_from_pnts(
+		    static_cast<const struct rt_pnts_internal *>(
+			localIntern->idb_ptr), generated);
+	    } else {
+		generatedGeometry =
+		    cad_wire_part_geometry_from_lod_realization_internal(
+			localIntern, data->source, localBounds, generated,
+			&generatedViewDependentCsgGeometry);
+		if (!generatedGeometry)
+		    generatedGeometry =
+			cad_wire_part_geometry_from_plot_internal(localIntern,
+			    data->source, generated);
 	    }
-	} else if ((source_record_draw_mode(data->source) ==
-		    BOBOL_LOD_DRAW_WIRE ||
-		    (source_record_draw_mode(data->source) ==
-			BOBOL_LOD_DRAW_SHADED_BOTS &&
-		     (!localIntern->idb_meth ||
-		      !localIntern->idb_meth->ft_indexed_face_set))) &&
-			   internalType != ID_BOT) {
-	    sharedVListShape = vlist_from_lod_realization_internal(localIntern,
-		data->source, localBounds);
-	    if (!sharedVListShape)
-		sharedVListShape = vlist_from_plot_internal(localIntern,
-		    data->source);
-	    if (sharedVListShape)
-		assign_shared_geometry_identity(sharedVListShape,
-						dp->d_namep, typeLabel, data->revision, "line");
+	    if (generatedGeometry) {
+		const char *typeLabel = missTypeLabel;
+		const char *geometryKind = internalType == ID_PNTS ? "point" :
+		    "line";
+		if (primitive_is_annotation(internalType, typeLabel)) {
+		    typeLabel = "annotation";
+		    geometryKind = "annotation";
+		}
+		data->cache->storeMeshVListCadGeometry(cacheKey,
+		    std::move(generated), typeLabel, geometryKind,
+		    localBounds.isEmpty() ? NULL : &localBounds, false, NULL,
+		    generatedViewDependentCsgGeometry);
+		cachedWire = data->cache->findMeshVListCadGeometry(cacheKey);
+	    }
 	} else {
-	    /* Non-BOT mesh primitives realized on a cache miss.  BOTs are
-	     * converted directly to compact geometry by the (parallel) prefill
-	     * and hit the cache above, so they do not reach this build path. */
-	    sharedMeshShape = mesh_from_internal(localIntern, data->source);
-	    if (sharedMeshShape)
-		assign_shared_geometry_identity(sharedMeshShape,
-				dp->d_namep, typeLabel, data->revision, "surface");
+	    Obol::PartGeometryBuilder generated;
+	    BObolSourceMeshRequest sourceMeshRequest;
+	    bool lodBacked = false;
+	    bool transformedReuse = false;
+	    const struct rt_bot_internal *bot = internalType == ID_BOT ?
+		static_cast<const struct rt_bot_internal *>(
+		    localIntern->idb_ptr) : NULL;
+	    int generatedGeometry = 0;
+	    if (bot && data->source->lodBotThreshold.getValue() > 0 &&
+		bot->num_faces >= data->source->lodBotThreshold.getValue() &&
+		cad_source_mesh_request_from_bot(sourceMeshRequest, bot) &&
+		cad_wire_part_geometry_from_aabb(sourceMeshRequest.bounds,
+		    generated)) {
+		generatedGeometry = 1;
+		lodBacked = true;
+		char *assetPath = db_path_to_string(pathp);
+		sourceMeshRequest.meshAssetPath =
+		    assetPath ? assetPath : dp->d_namep;
+		sourceMeshRequest.meshAssetName = dp->d_namep;
+		/*
+		 * The AABB is already useful drawing data.  Publish it before
+		 * PCA matching/cache registration, which can be expensive for
+		 * a first-seen very large BoT.  A later occurrence with the
+		 * same path and AABB geometry upgrades this live entry in
+		 * place by adding its source-mesh request; the LoD provider can
+		 * then replace the box with progressively richer PoP data.
+		 */
+		if (data->stream_sink &&
+		    !data->stream_sink->isCancelled()) {
+		    BObolCompactOccurrence provisional;
+		    provisional.geometry = bobol_cad_build_geometry(
+			generated, "provisional large-mesh bounds");
+		    if (provisional.geometry) {
+			provisional.localTransform =
+			    mat_to_sbmatrix(tsp->ts_mat);
+			const char *provisionalPath = assetPath ? assetPath :
+			    (dp->d_namep ? dp->d_namep : "");
+			provisional.summary =
+			    compact_occurrence_database_summary(
+				data->source, tsp, pathp,
+				provisionalPath,
+				dp->d_namep,
+				missTypeLabel,
+				"aabb", data->revision,
+				BObolRealizedShapeSummary::SHAPE_MESH,
+				static_cast<BObolMaterialColorSweep *>(
+				    data->material_sweep));
+			provisional.occurrenceIndex =
+			    pathp->fp_cinst && pathp->fp_len ?
+			    static_cast<uint32_t>(
+				DB_FULL_PATH_GET_COMB_INST(pathp,
+				    pathp->fp_len - 1)) : 0;
+			provisional.booleanOperation =
+			    (tsp->ts_sofar & TS_SOFAR_MINUS) ?
+			    SoBRLDatabaseSource::BOOLEAN_SUBTRACT :
+			    ((tsp->ts_sofar & TS_SOFAR_INTER) ?
+			     SoBRLDatabaseSource::BOOLEAN_INTERSECT :
+			     SoBRLDatabaseSource::BOOLEAN_UNION);
+			realize_walk_stream_push(data, provisional);
+		    }
+		}
+		transformedReuse =
+		    compact_stream_lod_transformed_reuse(data,
+			tsp->ts_dbip, dp,
+			sourceMeshRequest.meshAssetPath.getString(),
+			cacheKey, bot, sourceMeshRequest);
+		if (assetPath)
+		    bu_free(assetPath, "stream LoD asset path");
+	    } else {
+		generatedGeometry = cad_mesh_part_geometry_from_internal(
+		    localIntern, data->source, generated);
+	    }
+	    if (generatedGeometry &&
+		drawMode == BOBOL_LOD_DRAW_HIDDEN_LINE)
+		(void)cad_mesh_append_hidden_line_edges(generated);
+	    if (generatedGeometry) {
+		if (!transformedReuse)
+		    data->cache->storeMeshCadGeometry(cacheKey,
+			std::move(generated), missTypeLabel,
+			lodBacked ? "aabb" : "surface", NULL,
+			lodBacked,
+			lodBacked ? &sourceMeshRequest : NULL);
+		cachedMesh = data->cache->findMeshCadGeometry(cacheKey);
+	    }
 	}
+    }
+    bobol_performance_counter_add(
+	hadCached ? BOBOL_PERF_MESH_CACHE_HITS :
+	BOBOL_PERF_MESH_CACHE_MISSES, 1);
 
-	if (!sharedVListShape && !sharedMeshShape) {
-	    char reason[256] = {0};
-	    data->failed_shapes++;
-	    snprintf(reason, sizeof(reason),
-		     "unsupported or failed mesh conversion/tessellation for primitive type '%s'",
-		     typeLabel);
-	    set_walk_diagnostic(data, pathp, reason);
-	    return TREE_NULL;
-	}
-
-	if (sharedVListShape) {
-	    if (!data->compact_index)
-		data->cache->storeMeshVListGeometry(cacheKey, sharedVListShape);
-	    typeLabel = sharedVListShape->sourceType.getValue().getString();
-	} else {
-	    if (!data->compact_index)
-		data->cache->storeMeshGeometry(cacheKey, sharedMeshShape);
-	    typeLabel = sharedMeshShape->sourceType.getValue().getString();
-	}
+    if (!cachedWire && !cachedMesh) {
+	char reason[256] = {0};
+	data->failed_shapes++;
+	snprintf(reason, sizeof(reason),
+	    "unsupported or failed mesh conversion/tessellation for primitive type '%s'",
+	    missTypeLabel ? missTypeLabel : "");
+	set_walk_diagnostic(data, pathp, reason);
+	return TREE_NULL;
     }
 
     char *path = db_path_to_string(pathp);
-    if (data->compact_index) {
-	const SbMatrix localMatrix = mat_to_sbmatrix(tsp->ts_mat);
-	const size_t entryCount = data->compact_index->entries.size();
-	compact_occurrence_build input;
-	input.occurrence.localTransform = localMatrix;
-	input.occurrence.occurrenceIndex =
-	    data->source->occurrenceIndex.getValue();
-	input.occurrence.booleanOperation =
-	    data->source->booleanOperation.getValue();
-	if (sharedVListShape || cachedWire) {
-	    const char *geometryKind = sharedVListShape ?
-		sharedVListShape->geometryKind.getValue().getString() :
-		(cachedWire && !cachedWire->geometryKind.empty() ?
-		 cachedWire->geometryKind.c_str() : "line");
-	    input.occurrence.geometry =
-		cachedWire ? cachedWire->geometry :
-		std::shared_ptr<const Obol::PartGeometry>();
-	    input.occurrence.viewDependentCsgGeometry = cachedWire &&
-		cachedWire->viewDependentCsgGeometry ? TRUE : FALSE;
-	    if (!input.occurrence.geometry && sharedVListShape) {
-		Obol::PartGeometryBuilder generated;
-		if (cad_vlist_part_geometry(sharedVListShape, generated))
-		    input.occurrence.geometry =
-			data->cache->storeMeshVListCadGeometry(cacheKey,
-			    std::move(generated), typeLabel, geometryKind);
-	    }
-	    input.occurrence.summary = compact_occurrence_database_summary(
-		data->source, tsp, pathp, path, dp->d_namep,
-		geometryKind && BU_STR_EQUAL(geometryKind, "annotation") ?
-		"annotation" : typeLabel,
-		geometryKind, data->revision,
-		BObolRealizedShapeSummary::SHAPE_VLIST,
-		static_cast<BObolMaterialColorSweep *>(data->material_sweep));
-	} else {
-	    const char *geometryKind = sharedMeshShape ?
-		sharedMeshShape->geometryKind.getValue().getString() :
-		(cachedMesh && !cachedMesh->geometryKind.empty() ?
-		 cachedMesh->geometryKind.c_str() : "surface");
-	    if (sharedMeshShape) {
-		sharedMeshShape->drawMode = source_record_draw_mode(data->source);
-		sharedMeshShape->hiddenLine =
-		    source_record_draw_mode(data->source) ==
-		    BOBOL_LOD_DRAW_HIDDEN_LINE ? TRUE : FALSE;
-		if (typeLabel && BU_STR_EQUAL(typeLabel, "bot") &&
-		    data->source->lodBotThreshold.getValue() > 0)
-		    publish_lod_mesh_if_available(sharedMeshShape, data->source,
-			tsp->ts_dbip, dp->d_namep);
-	    }
-	    input.occurrence.geometry =
-		cachedMesh ? cachedMesh->geometry :
-		std::shared_ptr<const Obol::PartGeometry>();
-	    if (cachedMesh)
-		input.occurrence.geometryTransform = cachedMesh->geometryTransform;
-	    if (!input.occurrence.geometry && sharedMeshShape) {
-		Obol::PartGeometryBuilder generated;
-		if (cad_mesh_part_geometry(sharedMeshShape, generated))
-		    input.occurrence.geometry =
-			data->cache->storeMeshCadGeometry(cacheKey,
-			    std::move(generated), typeLabel, geometryKind, NULL,
-			    sharedMeshShape->isLodBackedMesh());
-	    }
-	    input.occurrence.lodBacked = sharedMeshShape ?
-		sharedMeshShape->isLodBackedMesh() :
-		(cachedMesh && cachedMesh->lodBacked ? TRUE : FALSE);
-	    if (sharedMeshShape)
-		input.occurrence.sourceMeshRequestValid =
-		    sharedMeshShape->makeSourceMeshRequest(
-			input.occurrence.sourceMeshRequest);
-	    else if (cachedMesh && cachedMesh->sourceMeshRequestValid) {
-		input.occurrence.sourceMeshRequestValid = TRUE;
-		input.occurrence.sourceMeshRequest =
-		    cachedMesh->sourceMeshRequest;
-	    }
-	    input.occurrence.summary = compact_occurrence_database_summary(
-		data->source, tsp, pathp, path, dp->d_namep, typeLabel,
-		geometryKind,
-		data->revision, BObolRealizedShapeSummary::SHAPE_MESH,
-		static_cast<BObolMaterialColorSweep *>(data->material_sweep));
-	    if (sharedMeshShape) {
-		BObolRealizedShapeSummary meshSummary;
-		realized_mesh_shape_summary(sharedMeshShape, meshSummary);
-		input.occurrence.summary.lodAvailable = meshSummary.lodAvailable;
-		input.occurrence.summary.lodActiveCut =
-		    meshSummary.lodActiveCut;
-		input.occurrence.summary.lodFaceCount = meshSummary.lodFaceCount;
-		input.occurrence.summary.lodPointCount = meshSummary.lodPointCount;
-		input.occurrence.summary.lodOriginalPointCount =
-		    meshSummary.lodOriginalPointCount;
-		input.occurrence.summary.lodNormalCount =
-		    meshSummary.lodNormalCount;
-		input.occurrence.summary.lodHasSnappedPoints =
-		    meshSummary.lodHasSnappedPoints;
-		input.occurrence.summary.lodHasNormals = meshSummary.lodHasNormals;
-		input.occurrence.summary.lodBoundsMin = meshSummary.lodBoundsMin;
-		input.occurrence.summary.lodBoundsMax = meshSummary.lodBoundsMax;
-	    }
-	    if (input.occurrence.sourceMeshRequestValid)
-		compact_source_mesh_request_sync(
-		    input.occurrence.sourceMeshRequest,
-		    input.occurrence.summary);
-	    if (input.occurrence.sourceMeshRequestValid)
-		compact_summary_lod_from_source_mesh_request(
-		    input.occurrence.summary, input.occurrence.sourceMeshRequest);
-	    if (input.occurrence.sourceMeshRequestValid)
-		cache_mesh_cad_source_request(data->cache, cacheKey,
-		    input.occurrence.sourceMeshRequest);
-	}
-	if (!input.occurrence.geometry) {
-	    data->compact_unsupported = 1;
-	} else {
-	    input.semantic = compact_semantic_from_summary(
-		input.occurrence.summary);
-	    compact_add_occurrence(data->source, *data->compact_index, input,
-		data->compact_ordinal, data->compact_unsupported);
-	    compact_apply_walk_identity(data->source, *data->compact_index,
-		entryCount, tsp, pathp, walkOccurrenceIdentity);
-	    if (data->compact_index->entries.size() > entryCount)
-		realize_walk_stream_push_current(data, input.occurrence,
-		    *data->compact_index, entryCount);
-	}
-	BObolCompactInstanceEntry *entry =
-	    data->compact_index->entries.size() > entryCount ?
-	    &data->compact_index->entries.back() : NULL;
-	SbBox3f bounds = entry ?
-	    database_source_transform_bounds(
-		compact_part_geometry_bounds(entry->geometry),
-		entry->localTransform) :
-	    SbBox3f();
-	realize_walk_extend_bounds(data, bounds);
+    const SbMatrix localMatrix = mat_to_sbmatrix(tsp->ts_mat);
+    const size_t entryCount = data->compact_index->entries.size();
+    compact_occurrence_build input;
+    input.occurrence.localTransform = localMatrix;
+    input.occurrence.occurrenceIndex =
+	data->source->occurrenceIndex.getValue();
+    input.occurrence.booleanOperation =
+	data->source->booleanOperation.getValue();
+    if (cachedWire) {
+	const char *typeLabel = cachedWire->sourceType.empty() ? "wire" :
+	    cachedWire->sourceType.c_str();
+	const char *geometryKind = cachedWire->geometryKind.empty() ? "line" :
+	    cachedWire->geometryKind.c_str();
+	input.occurrence.geometry = cachedWire->geometry;
+	input.occurrence.viewDependentCsgGeometry =
+	    cachedWire->viewDependentCsgGeometry ? TRUE : FALSE;
+	input.occurrence.summary = compact_occurrence_database_summary(
+	    data->source, tsp, pathp, path, dp->d_namep,
+	    BU_STR_EQUAL(geometryKind, "annotation") ? "annotation" : typeLabel,
+	    geometryKind, data->revision,
+	    BObolRealizedShapeSummary::SHAPE_VLIST,
+	    static_cast<BObolMaterialColorSweep *>(data->material_sweep));
+	input.dashed = (tsp->ts_sofar & TS_SOFAR_MINUS) ? TRUE : FALSE;
     } else {
-	SoSeparator *leaf = realize_instance_leaf_separator(tsp);
-	if (sharedVListShape) {
-	    SoBRLVListShape *vlistShape = new SoBRLVListShape;
-	    assign_realized_identity(vlistShape, tsp, path, dp->d_namep,
-		typeLabel, data->revision, data->source,
-	    static_cast<BObolMaterialColorSweep *>(data->material_sweep));
-	    vlistShape->setSharedGeometry(sharedVListShape);
-	    const char *geometryKind =
-		sharedVListShape->geometryKind.getValue().getString();
-	    vlistShape->geometryKind = geometryKind && geometryKind[0] ?
-		geometryKind : "line";
-	    if (geometryKind && BU_STR_EQUAL(geometryKind, "annotation"))
-		vlistShape->sourceType = "annotation";
-	    leaf->addChild(vlistShape);
-	} else {
-	    SoBRLMeshShape *shape = mesh_instance_for_shared_geometry(sharedMeshShape);
-	    assign_realized_identity(shape, tsp, path, dp->d_namep, typeLabel,
-		data->revision, data->source,
-	    static_cast<BObolMaterialColorSweep *>(data->material_sweep));
-	    shape->setSharedGeometry(sharedMeshShape);
-	    const char *geometryKind =
-		sharedMeshShape->geometryKind.getValue().getString();
-	    shape->geometryKind = geometryKind && geometryKind[0] ?
-		geometryKind : "surface";
-	    if (typeLabel && BU_STR_EQUAL(typeLabel, "bot") &&
-		data->source->lodBotThreshold.getValue() > 0)
-		publish_lod_mesh_if_available(shape, data->source, tsp->ts_dbip,
-		    dp->d_namep);
-	    leaf->addChild(shape);
+	const char *typeLabel = cachedMesh->sourceType.empty() ? "mesh" :
+	    cachedMesh->sourceType.c_str();
+	const char *geometryKind = cachedMesh->geometryKind.empty() ? "surface" :
+	    cachedMesh->geometryKind.c_str();
+	input.occurrence.geometry = cachedMesh->geometry;
+	input.occurrence.geometryTransform = cachedMesh->geometryTransform;
+	input.occurrence.lodBacked = cachedMesh->lodBacked ? TRUE : FALSE;
+	if (cachedMesh->sourceMeshRequestValid) {
+	    input.occurrence.sourceMeshRequestValid = TRUE;
+	    input.occurrence.sourceMeshRequest = cachedMesh->sourceMeshRequest;
 	}
-	database_source_add_realized_child(data->source, leaf);
+	input.occurrence.summary = compact_occurrence_database_summary(
+	    data->source, tsp, pathp, path, dp->d_namep, typeLabel,
+	    geometryKind, data->revision,
+	    BObolRealizedShapeSummary::SHAPE_MESH,
+	    static_cast<BObolMaterialColorSweep *>(data->material_sweep));
+	if (input.occurrence.sourceMeshRequestValid) {
+	    compact_source_mesh_request_sync(
+		input.occurrence.sourceMeshRequest,
+		input.occurrence.summary);
+	    compact_summary_lod_from_source_mesh_request(
+		input.occurrence.summary, input.occurrence.sourceMeshRequest);
+	    cache_mesh_cad_source_request(data->cache, cacheKey,
+		input.occurrence.sourceMeshRequest);
+	}
     }
+    if (!input.occurrence.geometry) {
+	data->compact_unsupported = 1;
+    } else {
+	input.semantic = compact_semantic_from_summary(
+	    input.occurrence.summary);
+	compact_add_occurrence(data->source, *data->compact_index, input,
+	    data->compact_ordinal, data->compact_unsupported);
+	compact_apply_walk_identity(data->source, *data->compact_index,
+	    entryCount, tsp, pathp, walkOccurrenceIdentity);
+	if (data->compact_index->entries.size() > entryCount)
+	    realize_walk_stream_push_current(data, input.occurrence,
+		*data->compact_index, entryCount);
+    }
+    BObolCompactInstanceEntry *entry =
+	data->compact_index->entries.size() > entryCount ?
+	&data->compact_index->entries.back() : NULL;
+    SbBox3f bounds = entry ?
+	database_source_transform_bounds(
+	    compact_part_geometry_bounds(entry->geometry),
+	    entry->localTransform) :
+	SbBox3f();
+    realize_walk_extend_bounds(data, bounds);
     data->realized_shapes++;
     if (path)
 	bu_free(path, "db_path_to_string");
@@ -4829,17 +3729,11 @@ bobol_database_source_construct_wireframe_compact_with_cache(
 }
 
 SbBool
-bobol_database_source_construct_wireframe_with_cache(
-    SoBRLDatabaseSource *source,
-    BObolDatabaseSourceRealizationCache *cache)
+bobol_database_source_construct_evaluated_wire(SoBRLDatabaseSource *source)
 {
     BObolPerformanceTimer timer(BOBOL_PERF_WIRE_REALIZE_US);
     if (timer.active())
 	bobol_performance_counter_add(BOBOL_PERF_WIRE_REALIZE_CALLS, 1);
-
-    BObolDatabaseSourceRealizationCache localCache;
-    if (!cache)
-	cache = &localCache;
 
     if (!source)
 	return FALSE;
@@ -4863,107 +3757,28 @@ bobol_database_source_construct_wireframe_with_cache(
     (void)remove_source_placement_transform(source);
 
     const uint32_t revision = source->sourceRevision.getValue();
-    if (source_uses_evaluated_wire_realization(source)) {
-	if (realize_evaluated_wire_source(source, revision) > 0) {
-	    mark_source_realized_current(source);
-	    /* Evaluated wire is a terminal representation, not a construction
-	     * geometry union.  Prefer librt's representation-independent path
-	     * bound so progressive and explicit autoview share one camera.  Some
-	     * valid evaluated paths (for example air-only assemblies) are omitted
-	     * by rt_obj_bounds' ordinary solid policy; in that case the evaluated
-	     * result itself is the authoritative representation and its bound can
-	     * safely close the readiness contract. */
-	    SbBox3f semanticBounds;
-	    if (source_bounds_from_database_path(source, treeName,
-		    semanticBounds))
-		(void)source->setSourceBoundsState(TRUE,
-		    semanticBounds.getMin(), semanticBounds.getMax(), TRUE);
-	    else
-		update_source_bounds_from_realized_geometry(source, TRUE);
-	    source->syncRealizedShapeOwnerState();
-	    return TRUE;
-	}
-	remove_non_auxiliary_children(source);
-	source->realizationIdentity = "";
-	return FALSE;
-    }
-
-    int directRealized = 0;
-    {
-	BObolPerformanceTimer directTimer(BOBOL_PERF_DIRECT_LEAF_US);
-	if (directTimer.active())
-	    bobol_performance_counter_add(BOBOL_PERF_DIRECT_LEAF_CALLS, 1);
-	directRealized = realize_direct_leaf_wireframe(source, cache, revision);
-	if (directTimer.active()) {
-	    if (directRealized > 0) {
-		bobol_performance_counter_add(
-		    BOBOL_PERF_DIRECT_LEAF_REALIZED, 1);
-	    } else if (directRealized < 0) {
-		bobol_performance_counter_add(
-		    BOBOL_PERF_DIRECT_LEAF_FAILED, 1);
-	    } else {
-		bobol_performance_counter_add(
-		    BOBOL_PERF_DIRECT_LEAF_FALLBACK, 1);
-	    }
-	}
-    }
-    if (directRealized > 0) {
-	SbBox3f semanticBounds;
-	if (source_bounds_from_database_path(source, treeName, semanticBounds))
-	    (void)source->setSourceBoundsState(TRUE, semanticBounds.getMin(),
-		semanticBounds.getMax(), TRUE);
+    if (realize_evaluated_wire_source(source, revision) > 0) {
 	mark_source_realized_current(source);
-	SbBox3f sourceBounds;
-	if (!source->getSourceBounds(sourceBounds))
-	    update_source_bounds_from_realized_geometry(source);
+	/* Evaluated wire is a terminal representation, not a construction
+	 * geometry union.  Prefer librt's representation-independent path
+	 * bound so progressive and explicit autoview share one camera.  Some
+	 * valid evaluated paths (for example air-only assemblies) are omitted
+	 * by rt_obj_bounds' ordinary solid policy; in that case the evaluated
+	 * result itself is the authoritative representation and its bound can
+	 * safely close the readiness contract. */
+	SbBox3f semanticBounds;
+	if (source_bounds_from_database_path(source, treeName,
+		semanticBounds))
+	    (void)source->setSourceBoundsState(TRUE,
+		semanticBounds.getMin(), semanticBounds.getMax(), TRUE);
+	else
+	    update_source_bounds_from_realized_geometry(source, TRUE);
 	source->syncRealizedShapeOwnerState();
 	return TRUE;
     }
-    if (directRealized < 0) {
-	remove_non_auxiliary_children(source);
-	source->realizationIdentity = "";
-	return FALSE;
-    }
-
-    struct db_tree_state init_state;
-    db_init_db_tree_state(&init_state, source->d->dbip);
-    init_state.ts_stop_at_regions = 0;
-
-    BObolMaterialColorSweep materialSweep(source->d->dbip, treeName);
-    struct realize_walk_data data;
-    data.source = source;
-    data.cache = cache;
-    data.revision = source->sourceRevision.getValue();
-    data.material_sweep = &materialSweep;
-    data.realized_shapes = 0;
-    data.failed_shapes = 0;
-
-    const char *av[1] = { treeName };
-    int ret = db_walk_tree_leaf_instances(source->d->dbip, 1, av, 1, &init_state,
-					  NULL, NULL, realize_leaf, &data);
-    db_free_db_tree_state(&init_state);
-
-    if (ret < 0 || data.realized_shapes <= 0 || data.failed_shapes > 0) {
-	remove_non_auxiliary_children(source);
-	source->realizationIdentity = "";
-	if (data.diagnostic.getLength() > 0) {
-	    source->realizationDiagnostic = data.diagnostic;
-	} else if (data.realized_shapes <= 0) {
-	    SbString msg;
-	    msg.sprintf("%s: no drawable wireframe geometry realized", treeName);
-	    source->realizationDiagnostic = msg;
-	} else {
-	    SbString msg;
-	    msg.sprintf("%s: wireframe realization failed", treeName);
-	    source->realizationDiagnostic = msg;
-	}
-	return FALSE;
-    }
-
-    mark_source_realized_current(source);
-    update_source_bounds_from_realized_geometry(source);
-    source->syncRealizedShapeOwnerState();
-    return TRUE;
+    remove_non_auxiliary_children(source);
+    source->realizationIdentity = "";
+    return FALSE;
 }
 
 SbBool
@@ -4975,9 +3790,9 @@ SoBRLDatabaseSource::realizeDatabaseMesh(void)
 SbBool
 SoBRLDatabaseSource::realizeDatabaseMesh(BObolCompactOccurrenceStream *stream)
 {
-    BObolDatabaseSourceRealizationCache cache;
     if (source_uses_evaluated_points_realization(this))
-	return bobol_database_source_realize_mesh_with_cache(this, &cache);
+	return bobol_database_source_realize_evaluated_points(this);
+    BObolDatabaseSourceRealizationCache cache;
     return bobol_database_source_realize_mesh_compact_with_cache(
 	this, &cache, stream) > 0 ? TRUE : FALSE;
 }
@@ -5212,17 +4027,11 @@ bobol_database_source_construct_mesh_compact_with_cache(
 }
 
 SbBool
-bobol_database_source_construct_mesh_with_cache(
-    SoBRLDatabaseSource *source,
-    BObolDatabaseSourceRealizationCache *cache)
+bobol_database_source_construct_evaluated_points(SoBRLDatabaseSource *source)
 {
     BObolPerformanceTimer timer(BOBOL_PERF_MESH_REALIZE_US);
     if (timer.active())
 	bobol_performance_counter_add(BOBOL_PERF_MESH_REALIZE_CALLS, 1);
-
-    BObolDatabaseSourceRealizationCache localCache;
-    if (!cache)
-	cache = &localCache;
 
     if (!source)
 	return FALSE;
@@ -5246,94 +4055,17 @@ bobol_database_source_construct_mesh_with_cache(
     (void)remove_source_placement_transform(source);
 
     const uint32_t revision = source->sourceRevision.getValue();
-    if (source_uses_evaluated_points_realization(source)) {
-	if (realize_evaluated_points_source(source, revision) > 0) {
-	    mark_source_realized_current(source);
-	    SbBox3f sourceBounds;
-	    if (!source->getSourceBounds(sourceBounds))
-		update_source_bounds_from_realized_geometry(source, FALSE);
-	    source->syncRealizedShapeOwnerState();
-	    return TRUE;
-	}
-	remove_non_auxiliary_children(source);
-	source->realizationIdentity = "";
-	return FALSE;
-    }
-
-    int directRealized = 0;
-    {
-	BObolPerformanceTimer directTimer(BOBOL_PERF_DIRECT_LEAF_US);
-	if (directTimer.active())
-	    bobol_performance_counter_add(BOBOL_PERF_DIRECT_LEAF_CALLS, 1);
-	directRealized = realize_direct_leaf_mesh(source, cache, revision);
-	if (directTimer.active()) {
-	    if (directRealized > 0) {
-		bobol_performance_counter_add(
-		    BOBOL_PERF_DIRECT_LEAF_REALIZED, 1);
-	    } else if (directRealized < 0) {
-		bobol_performance_counter_add(
-		    BOBOL_PERF_DIRECT_LEAF_FAILED, 1);
-	    } else {
-		bobol_performance_counter_add(
-		    BOBOL_PERF_DIRECT_LEAF_FALLBACK, 1);
-	    }
-	}
-    }
-    if (directRealized > 0) {
-	SbBox3f semanticBounds;
-	if (source_bounds_from_database_path(source, treeName, semanticBounds))
-	    (void)source->setSourceBoundsState(TRUE, semanticBounds.getMin(),
-		semanticBounds.getMax(), TRUE);
+    if (realize_evaluated_points_source(source, revision) > 0) {
 	mark_source_realized_current(source);
-	update_source_bounds_from_realized_geometry(source);
+	SbBox3f sourceBounds;
+	if (!source->getSourceBounds(sourceBounds))
+	    update_source_bounds_from_realized_geometry(source, FALSE);
 	source->syncRealizedShapeOwnerState();
 	return TRUE;
     }
-    if (directRealized < 0) {
-	remove_non_auxiliary_children(source);
-	source->realizationIdentity = "";
-	return FALSE;
-    }
-
-    struct db_tree_state init_state;
-    db_init_db_tree_state(&init_state, source->d->dbip);
-    init_state.ts_stop_at_regions = 0;
-
-    BObolMaterialColorSweep materialSweep(source->d->dbip, treeName);
-    struct realize_walk_data data;
-    data.source = source;
-    data.cache = cache;
-    data.revision = source->sourceRevision.getValue();
-    data.material_sweep = &materialSweep;
-    data.realized_shapes = 0;
-    data.failed_shapes = 0;
-
-    const char *av[1] = { treeName };
-    int ret = db_walk_tree_leaf_instances(source->d->dbip, 1, av, 1, &init_state,
-					  NULL, NULL, realize_mesh_leaf, &data);
-    db_free_db_tree_state(&init_state);
-
-    if (ret < 0 || data.realized_shapes <= 0 || data.failed_shapes > 0) {
-	remove_non_auxiliary_children(source);
-	source->realizationIdentity = "";
-	if (data.diagnostic.getLength() > 0) {
-	    source->realizationDiagnostic = data.diagnostic;
-	} else if (data.realized_shapes <= 0) {
-	    SbString msg;
-	    msg.sprintf("%s: no drawable mesh geometry realized", treeName);
-	    source->realizationDiagnostic = msg;
-	} else {
-	    SbString msg;
-	    msg.sprintf("%s: mesh realization failed", treeName);
-	    source->realizationDiagnostic = msg;
-	}
-	return FALSE;
-    }
-
-    mark_source_realized_current(source);
-    update_source_bounds_from_realized_geometry(source);
-    source->syncRealizedShapeOwnerState();
-    return TRUE;
+    remove_non_auxiliary_children(source);
+    source->realizationIdentity = "";
+    return FALSE;
 }
 int
 construct_prototype_wireframe(SoBRLDatabaseSource *source)

@@ -162,38 +162,6 @@ assign_realized_identity(ShapeT *shape,
 
 template <typename ShapeT>
 static void
-assign_shared_geometry_identity(ShapeT *shape,
-				const char *sourceName,
-				const char *sourceType,
-				uint32_t sourceId,
-				const char *geometryKind)
-{
-    if (!shape)
-	return;
-
-    const char *name = sourceName ? sourceName : "";
-    shape->sourcePath = name;
-    shape->sourceName = name;
-    shape->sourceType = sourceType ? sourceType : "";
-    shape->sourceId = sourceId;
-    shape->displayName = name;
-    shape->geometryName = name;
-    shape->sourceIdentity = name;
-    shape->cacheIdentity = record_identity_with_revision(name, sourceId);
-    shape->databaseIntent = TRUE;
-    shape->overlayIntent = FALSE;
-    shape->hudIntent = FALSE;
-    shape->localSource = FALSE;
-    shape->sharedSource = TRUE;
-    shape->nonDatabaseSource = FALSE;
-    shape->recordRole = "shared-geometry";
-    if (geometryKind && geometryKind[0])
-	shape->geometryKind = geometryKind;
-}
-
-
-template <typename ShapeT>
-static void
 sync_shape_owner_state(ShapeT *shape, const SoBRLDatabaseSource *source)
 {
     if (!shape || !source)

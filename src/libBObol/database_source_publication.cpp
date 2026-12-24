@@ -2421,24 +2421,24 @@ bobol_database_source_realize_prototype(SoBRLDatabaseSource *source,
 }
 
 SbBool
-bobol_database_source_realize_wireframe_with_cache(
-    SoBRLDatabaseSource *source, BObolDatabaseSourceRealizationCache *cache,
+bobol_database_source_realize_evaluated_wire(
+    SoBRLDatabaseSource *source,
     BObolSourceRealizationEffects *effects)
 {
     return BObolPreparedSourcePublication::realize(source,
 	[&](SoBRLDatabaseSource *detached) {
-	    return bobol_database_source_construct_wireframe_with_cache(detached, cache);
+	    return bobol_database_source_construct_evaluated_wire(detached);
 	}, effects) > 0 ? TRUE : FALSE;
 }
 
 SbBool
-bobol_database_source_realize_mesh_with_cache(
-    SoBRLDatabaseSource *source, BObolDatabaseSourceRealizationCache *cache,
+bobol_database_source_realize_evaluated_points(
+    SoBRLDatabaseSource *source,
     BObolSourceRealizationEffects *effects)
 {
     return BObolPreparedSourcePublication::realize(source,
 	[&](SoBRLDatabaseSource *detached) {
-	    return bobol_database_source_construct_mesh_with_cache(detached, cache);
+	    return bobol_database_source_construct_evaluated_points(detached);
 	}, effects) > 0 ? TRUE : FALSE;
 }
 
@@ -2472,14 +2472,15 @@ SbBool
 bobol_database_source_construct_realization(SoBRLDatabaseSource *source,
     SbBool mesh, BObolCompactOccurrenceStream *stream)
 {
-    BObolDatabaseSourceRealizationCache cache;
     if (mesh) {
 	if (source_uses_evaluated_points_realization(source))
-	    return bobol_database_source_construct_mesh_with_cache(source, &cache);
+	    return bobol_database_source_construct_evaluated_points(source);
+	BObolDatabaseSourceRealizationCache cache;
 	return bobol_database_source_construct_mesh_compact_with_cache(source, &cache, stream) > 0;
     }
     if (source_uses_evaluated_wire_realization(source))
-	return bobol_database_source_construct_wireframe_with_cache(source, &cache);
+	return bobol_database_source_construct_evaluated_wire(source);
+    BObolDatabaseSourceRealizationCache cache;
     return bobol_database_source_construct_wireframe_compact_with_cache(source, &cache, stream) > 0;
 }
 
@@ -4107,11 +4108,8 @@ SoBRLDatabaseSource::refreshCompactObjectGeometry(
     }
     validInternal.ownsLocal = true;
 
-    const char *typeLabel = primitive_type_label(&validInternal.local);
     const int sourceDrawMode = source_record_draw_mode(this);
     const bool wantWire = sourceDrawMode == BOBOL_LOD_DRAW_WIRE;
-    SoBRLVListShape *sharedWire = NULL;
-    SoBRLMeshShape *sharedMesh = NULL;
     Obol::PartGeometryBuilder generated;
     bool geometryValid = false;
     bool directWire = false;
@@ -4135,15 +4133,11 @@ SoBRLDatabaseSource::refreshCompactObjectGeometry(
 	    geometryValid = cad_wire_part_geometry_from_plot_internal(
 		&validInternal.local, this, generated) != 0;
 	directWire = geometryValid;
-	if (!geometryValid && validInternal.local.idb_type == ID_BOT)
-	    sharedWire = vlist_from_bot_wireframe(
-		static_cast<const struct rt_bot_internal *>(
-		    validInternal.local.idb_ptr));
-	else if (!geometryValid)
-	    sharedWire = vlist_from_lod_realization_internal(
-		&validInternal.local, this, localBounds);
-	if (!geometryValid && !sharedWire)
-	    sharedWire = vlist_from_plot_internal(&validInternal.local, this);
+    } else if (validInternal.local.idb_type == ID_PNTS) {
+	geometryValid = cad_points_part_geometry_from_pnts(
+	    static_cast<const struct rt_pnts_internal *>(
+		validInternal.local.idb_ptr), generated) != 0;
+	directWire = geometryValid;
     } else {
 	const struct rt_bot_internal *bot =
 	    validInternal.local.idb_type == ID_BOT ?
@@ -4166,55 +4160,31 @@ SoBRLDatabaseSource::refreshCompactObjectGeometry(
 	    sourceDrawMode == BOBOL_LOD_DRAW_HIDDEN_LINE)
 	    (void)cad_mesh_append_hidden_line_edges(generated);
 	directMesh = geometryValid;
-	if (!geometryValid)
-	    sharedMesh = mesh_from_internal(&validInternal.local, this);
-	if (!geometryValid && !sharedMesh) {
-	    sharedWire = vlist_from_lod_realization_internal(
-		&validInternal.local, this, localBounds);
-	    if (!sharedWire)
-		sharedWire = vlist_from_plot_internal(&validInternal.local, this);
+	if (!geometryValid) {
+	    geometryValid = cad_wire_part_geometry_from_lod_realization_internal(
+		&validInternal.local, this, localBounds, generated,
+		&replacementViewDependentCsgGeometry) != 0;
+	    if (!geometryValid)
+		geometryValid = cad_wire_part_geometry_from_plot_internal(
+		    &validInternal.local, this, generated) != 0;
+	    directWire = geometryValid;
 	}
     }
-    if (!geometryValid && !sharedWire && !sharedMesh)
+    if (!geometryValid)
 	return -1;
 
-    SbModernUtils::SoNodeRef wireOwner(sharedWire), meshOwner(sharedMesh);
     const uint32_t revision = nextSourceRevision ? nextSourceRevision :
 	bobol_identity_successor_or_terminate(
 	    this->sourceRevision.getValue());
-    if (sharedWire)
-	assign_shared_geometry_identity(sharedWire, objectName, typeLabel,
-	    revision, "line");
-    if (sharedMesh)
-	assign_shared_geometry_identity(sharedMesh, objectName, typeLabel,
-	    revision, "surface");
 
     for (size_t index : matching) {
 	const BObolCompactInstanceEntry &entry =
 	    this->d->compactIndex->entries[index];
-	if (((sharedWire || directWire) && !entry.wireGeometry &&
-	     !entry.pointGeometry) ||
-	    ((sharedMesh || directMesh) && !entry.meshGeometry &&
+	if ((directWire && !entry.wireGeometry && !entry.pointGeometry) ||
+	    (directMesh && !entry.meshGeometry &&
 	     !entry.sourceMeshRequestValid)) {
 	    return -1;
 	}
-    }
-    if (!geometryValid && sharedWire) {
-	SbModernUtils::SoNodeRef shapeOwner(new SoBRLVListShape);
-	auto *geometryShape = static_cast<SoBRLVListShape *>(shapeOwner.get());
-	geometryShape->setSharedGeometry(sharedWire);
-	geometryValid = cad_vlist_part_geometry(geometryShape, generated) != 0;
-    } else if (!geometryValid && sharedMesh) {
-	SbModernUtils::SoNodeRef shapeOwner(new SoBRLMeshShape);
-	auto *geometryShape = static_cast<SoBRLMeshShape *>(shapeOwner.get());
-	geometryShape->setSharedGeometry(sharedMesh);
-	geometryShape->hiddenLine =
-	    sourceDrawMode == BOBOL_LOD_DRAW_HIDDEN_LINE ? TRUE : FALSE;
-	geometryShape->drawMode = sourceDrawMode;
-	geometryValid = cad_mesh_part_geometry(geometryShape, generated) != 0;
-    }
-    if (!geometryValid) {
-	return -1;
     }
 
     std::string partKey;
@@ -4272,7 +4242,7 @@ SoBRLDatabaseSource::refreshCompactObjectGeometry(
 	entry.lodBacked = replacementLodBacked ? TRUE : FALSE;
 	entry.shapeSummary.geometryKind =
 	    replacementLodBacked ? "aabb" :
-	    ((sharedWire || directWire) ? "line" : "surface");
+	    (directWire ? "line" : "surface");
 	entry.sourceMeshRequestValid = replacementSourceMeshRequestValid ?
 	    TRUE : FALSE;
 	if (entry.sourceMeshRequestValid)

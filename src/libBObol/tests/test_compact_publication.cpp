@@ -204,6 +204,66 @@ wire_geometry(float extent, bool proxy)
     return admitted.geometry.shared();
 }
 
+static std::shared_ptr<const Obol::PartGeometry>
+mesh_fixture_geometry(float extent = 1.0f)
+{
+    Obol::PartGeometryBuilder builder;
+    Obol::TriMesh mesh;
+    mesh.positions = {SbVec3f(0, 0, 0), SbVec3f(extent, 0, 0), SbVec3f(0, extent, 0)};
+    mesh.normals = {SbVec3f(0, 0, 1), SbVec3f(0, 0, 1), SbVec3f(0, 0, 1)};
+    mesh.indices = {0, 1, 2};
+    mesh.bounds = SbBox3f(SbVec3f(0, 0, 0), SbVec3f(extent, extent, 0));
+    builder.shaded = std::move(mesh);
+    auto admitted = Obol::cadAdmitPartGeometry(std::move(builder));
+    require(bool(admitted), "mesh fixture admission");
+    return admitted.geometry.shared();
+}
+
+struct CompactGeometryDestructionHook {
+    std::shared_ptr<const Obol::PartGeometry> owned;
+    void (*destroyed)(void *) = nullptr;
+    void *context = nullptr;
+    ~CompactGeometryDestructionHook()
+    {
+	if (this->destroyed)
+	    this->destroyed(this->context);
+    }
+};
+
+static std::shared_ptr<const Obol::PartGeometry>
+tracked_compact_geometry(bool mesh, CompactGeometryDestructionHook **hookOut = nullptr)
+{
+    auto hook = std::make_shared<CompactGeometryDestructionHook>();
+    hook->owned = mesh ? mesh_fixture_geometry(1.0f) : wire_geometry(1.0f, false);
+    if (hookOut)
+	*hookOut = hook.get();
+    return std::shared_ptr<const Obol::PartGeometry>(hook, hook->owned.get());
+}
+
+static BObolCompactOccurrence
+compact_cache_occurrence(const char *sourceName,
+    const std::shared_ptr<const Obol::PartGeometry> &geometry, bool mesh = false)
+{
+    BObolCompactOccurrence occurrence;
+    occurrence.geometry = geometry;
+    occurrence.summary.valid = TRUE;
+    occurrence.summary.shapeKind = mesh ? BObolRealizedShapeSummary::SHAPE_MESH :
+	BObolRealizedShapeSummary::SHAPE_VLIST;
+    occurrence.summary.path = sourceName;
+    occurrence.summary.sourceName = sourceName;
+    occurrence.summary.sourceType = mesh ? "bot" : "line";
+    occurrence.summary.geometryKind = mesh ? "surface" : "line";
+    occurrence.summary.displayName = sourceName;
+    occurrence.summary.geometryName = sourceName;
+    occurrence.summary.sourceIdentity = sourceName;
+    occurrence.summary.cacheIdentity = sourceName;
+    occurrence.summary.sourceId = 1;
+    occurrence.summary.databaseIntent = TRUE;
+    occurrence.summary.drawMode = mesh ? BOBOL_LOD_DRAW_SHADED : BOBOL_LOD_DRAW_WIRE;
+    occurrence.summary.recordRole = "leaf";
+    return occurrence;
+}
+
 enum class Publication { Merge, Registry, Single, Detached, Streamed };
 
 struct Scenario {
@@ -3422,20 +3482,15 @@ enum class DescendantRepositoryLayout { Shared, SplitSurvivor, Independent };
 struct DescendantRealizationFixture {
     explicit DescendantRealizationFixture(DescendantRepositoryLayout layout) :
 	root(retain_node(new SoSeparator)), survivorRoot(retain_node(new SoSeparator)),
-	geometry(retain_node(new SoBRLVListShape))
+	geometry(wire_geometry(1.0f, false))
     {
 	parent = addCurrent(*static_cast<SoGroup *>(root.get()), "descendant-parent");
 	child = addCurrent(*parent, "descendant-child");
 	static_cast<SoGroup *>(survivorRoot.get())->addChild(child);
-	auto *shared = static_cast<SoBRLVListShape *>(geometry.get());
-	shared->sharedSource = TRUE; shared->sourceName = "descendant-child";
-	shared->geometryName = "descendant-child";
-	const SbVec3f points[] = {SbVec3f(0, 0, 0), SbVec3f(1, 0, 0)};
-	const int32_t commands[] = {SoBRLVListShape::MOVE, SoBRLVListShape::DRAW};
-	shared->setLineSet(points, commands, 2);
-	auto *wire = new SoBRLVListShape;
-	wire->sourceName = "descendant-child"; wire->setSharedGeometry(shared);
-	child->removeAllChildren(); child->addChild(wire);
+	child->removeAllChildren();
+	require(child->setCompactOccurrenceRegistry({
+	    compact_cache_occurrence("descendant-child", geometry)}) == 1,
+	    "descendant fixture compact occurrence");
 	parent->sourceRevision = 2;
 	scene = std::make_unique<BObolSceneController>(root.get());
 	peer = std::make_unique<BObolSceneController>(parent);
@@ -3447,7 +3502,7 @@ struct DescendantRealizationFixture {
 	frame = scene->getFrameRevision(); structural = scene->getStructuralRevision();
 	peerFrame = peer->getFrameRevision(); peerStructural = peer->getStructuralRevision();
 	survivorFrame = survivor->getFrameRevision(); survivorStructural = survivor->getStructuralRevision();
-	geometryRefs = geometry.get()->getRefCount();
+	geometryRefs = geometry.use_count();
 	retiredCacheEntries = layout == DescendantRepositoryLayout::Shared ? 0 :
 	    (layout == DescendantRepositoryLayout::SplitSurvivor ? 1 : 2);
     }
@@ -3473,15 +3528,16 @@ struct DescendantRealizationFixture {
 	    scene->getFrameRevision() == frame + published && scene->getStructuralRevision() == structural + published &&
 	    peer->getFrameRevision() == peerFrame + published && peer->getStructuralRevision() == peerStructural + published &&
 	    survivor->getFrameRevision() == survivorFrame && survivor->getStructuralRevision() == survivorStructural &&
-	    (retiredReferencesReleased ? geometry.get()->getRefCount() == geometryRefs - retiredCacheEntries :
-		geometry.get()->getRefCount() >= geometryRefs - retiredCacheEntries);
+	    (retiredReferencesReleased ? geometry.use_count() == geometryRefs - retiredCacheEntries :
+		geometry.use_count() >= geometryRefs - retiredCacheEntries);
     }
-    TestNodeRef root, survivorRoot, geometry;
+    TestNodeRef root, survivorRoot;
+    std::shared_ptr<const Obol::PartGeometry> geometry;
     SoBRLDatabaseSource *parent = nullptr, *child = nullptr;
     std::unique_ptr<BObolSceneController> scene, peer, survivor;
     uint64_t frame = 0, structural = 0, peerFrame = 0, peerStructural = 0;
     uint64_t survivorFrame = 0, survivorStructural = 0;
-    int geometryRefs = 0, retiredCacheEntries = 0;
+    long geometryRefs = 0, retiredCacheEntries = 0;
 };
 
 static void
@@ -3507,9 +3563,9 @@ check_realization_descendants()
 	if (batched) { fixture.scene->beginSceneMutationBatch(); fixture.peer->beginSceneMutationBatch(); }
 	const bool realized = fixture.scene->realizePending();
 	if (!realized || !fixture.complete(batched) || !observer.coherent || bool(observer.calls) != !quiet)
-	    std::fprintf(stderr, "descendant case layout=%d quiet=%d batch=%d result=%d complete=%d coherent=%d calls=%zu refs=%d expected=%d\n",
+	    std::fprintf(stderr, "descendant case layout=%d quiet=%d batch=%d result=%d complete=%d coherent=%d calls=%zu refs=%ld expected=%ld\n",
 		int(layout), quiet, batched, realized, fixture.complete(batched), observer.coherent,
-		observer.calls, fixture.geometry.get()->getRefCount(), fixture.geometryRefs - fixture.retiredCacheEntries);
+		observer.calls, fixture.geometry.use_count(), fixture.geometryRefs - fixture.retiredCacheEntries);
 	require(realized && fixture.complete(batched) && observer.coherent && bool(observer.calls) == !quiet,
 	    "realization descendant ownership/index publication");
 	if (batched) {
@@ -3517,7 +3573,7 @@ check_realization_descendants()
 	    require(fixture.complete(), "realization descendant batch did not publish once");
 	}
 	fixture.survivor->setSceneRoot(nullptr);
-	require(fixture.geometry.get()->getRefCount() == fixture.geometryRefs - fixture.retiredCacheEntries - 1,
+	require(fixture.geometry.use_count() == fixture.geometryRefs - fixture.retiredCacheEntries - 1,
 	    "realization descendant final cache owner did not retire");
 	++histories;
     }
@@ -3537,7 +3593,7 @@ check_realization_descendants()
 	    ++preserved;
 	    require(failed && fixture.scene->getFrameRevision() == fixture.frame &&
 		fixture.peer->getFrameRevision() == fixture.peerFrame &&
-		fixture.geometry.get()->getRefCount() == fixture.geometryRefs,
+		fixture.geometry.use_count() == fixture.geometryRefs,
 		"rejected descendant publication changed revisions or cache ownership");
 	    require(fixture.scene->realizePending(), "descendant publication retry");
 	} else if (iteration) ++committed;
@@ -8832,7 +8888,6 @@ enum class SceneConfiguration { Draw, Representation, Rename, Conflict, NestedCo
 
 struct SceneConfigurationFixture {
     // The source field and repository each own one geometry reference.
-    static constexpr int cachedGeometryReferences = 2;
     static constexpr const char *originalKey = "original-scene-instance-with-owned-storage";
     static constexpr const char *replacementKey = "replacement-scene-instance-with-owned-storage";
     static constexpr const char *originalPath = "original-source-with-owned-storage.s";
@@ -8846,19 +8901,17 @@ struct SceneConfigurationFixture {
 	    source = &external->source; group.addChild(source);
 	} else source = addSource(group, originalKey, originalPath);
 	twin = addSource(group, "other-instance-of-original-source", originalPath);
+	long cacheRefsBeforeScene = 0;
 	if (operation == SceneConfiguration::Conflict || operation == SceneConfiguration::NestedConflict) {
 	    auto *parent = new SoSeparator;
 	    group.addChild(parent);
 	    conflict = addSource(*parent, replacementKey, replacementPath);
-	    auto *wire = static_cast<SoBRLVListShape *>(conflict->getChild(conflict->getNumChildren() - 1));
-	    cacheGeometry = new SoBRLVListShape;
-	    const SbVec3f points[] = {SbVec3f(0, 0, 0), SbVec3f(1, 0, 0)};
-	    const int32_t commands[] = {SoBRLVListShape::MOVE, SoBRLVListShape::DRAW};
-	    cacheGeometry->setLineSet(points, commands, 2);
-	    cacheGeometry->sharedSource = TRUE;
-	    cacheGeometry->geometryName = (std::string(replacementPath) + ":view-variant").c_str();
-	    wire->sourceName = replacementPath;
-	    wire->sharedGeometry = cacheGeometry;
+	    conflict->removeAllChildren();
+	    cacheGeometry = wire_geometry(1.0f, false);
+	    require(conflict->setCompactOccurrenceRegistry({
+		compact_cache_occurrence(replacementPath, cacheGeometry)}) == 1,
+		"scene conflict compact occurrence");
+	    cacheRefsBeforeScene = cacheGeometry.use_count();
 	    if (operation == SceneConfiguration::NestedConflict) {
 		nested = addSource(*conflict, "retired-nested-instance", "retired-nested-source.s");
 		shared = addSource(*conflict, "retained-shared-instance", "retained-shared-source.s");
@@ -8874,7 +8927,7 @@ struct SceneConfigurationFixture {
 	}
 	if (shared) require(scene->getDatabaseSourceInstanceCountForPath("retained-shared-source.s") == 1,
 	    "shared source has duplicate path-index membership");
-	if (cacheGeometry) require(cacheGeometry->getRefCount() == cachedGeometryReferences, "scene fixture did not seed its cache lease");
+	if (cacheGeometry) require(cacheGeometry.use_count() == cacheRefsBeforeScene + 1, "scene fixture did not seed its cache lease");
 	frame = scene->getFrameRevision(); structural = scene->getStructuralRevision();
 	if (batch) scene->beginSceneMutationBatch();
     }
@@ -8907,7 +8960,7 @@ struct SceneConfigurationFixture {
     SoBRLDatabaseSource *source = nullptr, *twin = nullptr, *conflict = nullptr, *nested = nullptr, *shared = nullptr;
     std::unique_ptr<BObolSceneController> scene;
     std::vector<std::pair<uint64_t, SoBRLDatabaseSource *>> routes;
-    SoBRLVListShape *cacheGeometry = nullptr;
+    std::shared_ptr<const Obol::PartGeometry> cacheGeometry;
     std::unique_ptr<SoPath, void (*)(SoPath *)> childPath{nullptr, [](SoPath *p) { p->unref(); }};
     uint64_t frame, structural;
 };
@@ -9021,7 +9074,7 @@ check_scene_configuration()
 	for (size_t iteration = 0; iteration == 0 || iteration <= attempts + 1; ++iteration) {
 	    SceneConfigurationFixture fixture(kind, quiet, batched);
 	    const SceneConfigurationSnapshot before(fixture);
-	    const int cacheReferences = fixture.cacheGeometry ? fixture.cacheGeometry->getRefCount() : 0;
+	    const long cacheReferences = fixture.cacheGeometry ? fixture.cacheGeometry.use_count() : 0;
 	    const auto stamp = fixture.source->captureRealizationStamp();
 	    SceneConfigurationObserver observer(fixture, complete);
 	    bool threw = false;
@@ -9034,8 +9087,7 @@ check_scene_configuration()
 		std::fprintf(stderr, "SCENE CONFIG kind=%d quiet=%d batch=%d iteration=%zu old=%d next=%d observer=%d\n",
 		    int(kind), quiet, batched, iteration, old, next, observer.incoherent);
 	    require(!observer.incoherent && (old || next), "scene configuration exposed partial source/index/revision state");
-	    if (fixture.cacheGeometry) require(fixture.cacheGeometry->getRefCount() == cacheReferences -
-		(old ? 0 : SceneConfigurationFixture::cachedGeometryReferences),
+	    if (fixture.cacheGeometry) require(fixture.cacheGeometry.use_count() == (old ? cacheReferences : 1L),
 		"scene configuration changed the wrong cache or source geometry lease");
 	    if (old) {
 		if (iteration) ++preserved;
@@ -28562,16 +28614,26 @@ struct SourcePublishFixture {
 	    frame = scene->getFrameRevision(); structural = scene->getStructuralRevision();
 	}
     }
-    void seedSharedWire(SoBRLVListShape &geometry)
+    void seedSharedWire(const std::shared_ptr<const Obol::PartGeometry> &geometry)
     {
-	geometry.sharedSource = TRUE; geometry.sourceName = "box.s"; geometry.geometryName = "box.s";
-	wire->sourceName = "box.s"; wire->setSharedGeometry(&geometry);
 	auto *source = static_cast<SoBRLDatabaseSource *>(original.get());
+	std::vector<TestNodeRef> preservedSources;
+	for (int i = 0; i < source->getNumChildren(); ++i) {
+	    SoNode *child = source->getChild(i);
+	    if (child && child->isOfType(SoBRLDatabaseSource::getClassTypeId()))
+		preservedSources.push_back(retain_node(child));
+	}
+	require(source->setCompactOccurrenceRegistry({
+	    compact_cache_occurrence("box.s", geometry)}) == 1,
+	    "source fixture compact occurrence");
+	for (const auto &child : preservedSources)
+	    if (source->findChild(child.get()) < 0)
+		source->addChild(child.get());
 	source->setRealizationState(SoBRLDatabaseSource::REALIZED, source->sourceRevision.getValue(), source->inputsRevision.getValue(), 0, "");
 	scene->setSceneRoot(nullptr);
-	const int references = geometry.getRefCount();
+	const long references = geometry.use_count();
 	scene->setSceneRoot(root.get());
-	require(geometry.getRefCount() == references + 1, "source fixture did not seed shared geometry");
+	require(geometry.use_count() == references + 1, "source fixture did not seed shared geometry");
 	count = scene->getDatabaseSourceCount(); frame = scene->getFrameRevision(); structural = scene->getStructuralRevision();
     }
     static SoGroup *addGroup(SoGroup &parentGroup, const char *name)
@@ -29067,14 +29129,14 @@ enum class GroupRemovalKind { Erase, Remove, Clear };
 struct GroupRemovalFixture : GroupChildFixture {
     GroupRemovalFixture(GroupRemovalKind requestedOperation, bool shared, bool batch = false, bool quiet = false) :
 	GroupChildFixture(shared ? GroupChildKind::SharedGroup : GroupChildKind::Group, true), operation(requestedOperation),
-	plain(retain_node(new SoCube)), geometry(retain_node(new SoBRLVListShape)),
+	plain(retain_node(new SoCube)), geometry(wire_geometry(1.0f, false)),
 	path(new SoPath(parent), [](SoPath *value) { value->unref(); })
     {
 	path->ref(); path->append(parent->findChild(child.get()));
 	if (operation == GroupRemovalKind::Clear) {
 	    parent->addChild(plain.get()); parent->addChild(plain.get()); parent->addChild(original.get());
 	}
-	seedSharedWire(*static_cast<SoBRLVListShape *>(geometry.get()));
+	seedSharedWire(geometry);
 	auto *source = static_cast<SoBRLDatabaseSource *>(original.get());
 	sourceBefore = std::make_unique<ExternalSceneSnapshot>(*original); stamp = source->captureRealizationStamp();
 	requested = operation == GroupRemovalKind::Remove ? "//original//subtree/" : operation == GroupRemovalKind::Erase ? "/subtree//" : "/original";
@@ -29094,7 +29156,8 @@ struct GroupRemovalFixture : GroupChildFixture {
 	    parent->getNumChildren() == (changed ? 0 : removedCount);
     }
     GroupRemovalKind operation;
-    TestNodeRef plain, geometry;
+    TestNodeRef plain;
+    std::shared_ptr<const Obol::PartGeometry> geometry;
     std::unique_ptr<SoPath, void (*)(SoPath *)> path;
     int removedCount = 0;
 };
@@ -29128,7 +29191,7 @@ check_group_removal_transaction()
 	    GroupRemovalFixture fixture(operation, shared, batch, quiet);
 	    const ExternalSceneSnapshot before(*fixture.root);
 	    const int rootReferences = fixture.root->getRefCount(), childReferences = fixture.child->getRefCount(), plainReferences = fixture.plain->getRefCount();
-	    const int geometryReferences = fixture.geometry->getRefCount();
+	    const long geometryReferences = fixture.geometry.use_count();
 	    Observer observer{fixture, complete};
 	    SoNodeSensor node(Observer::changed, &observer); SoPathSensor path(Observer::changed, &observer);
 	    node.setPriority(0); node.attach(fixture.root.get()); path.setPriority(0); if (!quiet) path.attach(fixture.path.get());
@@ -29142,11 +29205,11 @@ check_group_removal_transaction()
 	    // field snapshots retain geometry independently of cache ownership.
 	    const bool ownership = fixture.root->getRefCount() == rootReferences && fixture.child->getRefCount() == childReferences - (old ? 0 : 2) &&
 		fixture.plain->getRefCount() == plainReferences - (!old && operation == GroupRemovalKind::Clear ? 2 : 0) &&
-		fixture.geometry->getRefCount() == geometryReferences - int(!old && !shared);
-	    if (!ownership) std::fprintf(stderr, "group-removal operation%d shared%d allocation%zu old%d: root %d/%d, child %d/%d, plain %d/%d, cache %d/%d\n",
+		fixture.geometry.use_count() == geometryReferences - long(!old && !shared);
+	    if (!ownership) std::fprintf(stderr, "group-removal operation%d shared%d allocation%zu old%d: root %d/%d, child %d/%d, plain %d/%d, cache %ld/%ld\n",
 		int(operation), int(shared), iteration, int(old), fixture.root->getRefCount(), rootReferences,
 		fixture.child->getRefCount(), childReferences, fixture.plain->getRefCount(), plainReferences,
-		fixture.geometry->getRefCount(), geometryReferences);
+		fixture.geometry.use_count(), geometryReferences);
 	    require(ownership, "group removal lost graph or shared cache ownership");
 	    if (quiet) require(!observer.calls, "group removal enabled a quiet observer");
 	    if (iteration) { if (old) ++preserved; else ++committed; }
@@ -29251,8 +29314,9 @@ struct SourceRemovalFixture : SourcePublishFixture {
     struct IndexedSource { SoBRLDatabaseSource *source; SbString key, path; uint64_t route; };
     SourceRemovalFixture(SourceRemovalKind requestedKind, SourceRemovalLayout requestedLayout, bool batch = false, bool quiet = false) :
 	SourcePublishFixture(SourcePublishChange::Update), removalKind(requestedKind), layout(requestedLayout),
-	plain(retain_node(new SoCube)), geometry(retain_node(new SoBRLVListShape)),
-	protectedOwner(retain_node(new SoBRLDatabaseSource)), replacement(retain_node(nullptr))
+	plain(retain_node(new SoCube)),
+	protectedOwner(retain_node(new SoBRLDatabaseSource)), replacement(retain_node(nullptr)),
+	geometry(wire_geometry(1.0f, false))
     {
 	parent->addChild(plain.get());
 	if (layout == SourceRemovalLayout::SharedSource) destination->addChild(original.get());
@@ -29266,7 +29330,7 @@ struct SourceRemovalFixture : SourcePublishFixture {
 	protectedSource->instanceKey = "protected-root"; protectedSource->path = "overlay"; protectedSource->auxiliarySource = TRUE;
 	protectedChild = SceneConfigurationFixture::addSource(*protectedSource, "protected-child", "protected.c");
 	static_cast<SoGroup *>(root.get())->addChild(protectedSource);
-	seedSharedWire(*static_cast<SoBRLVListShape *>(geometry.get()));
+	seedSharedWire(geometry);
 	for (int i = 0; i < count; ++i) {
 	    auto *source = scene->getDatabaseSource(i);
 	    indexed.push_back({source, source->instanceKey.getValue(), source->path.getValue(), source->getCompactSourceRoutingId()});
@@ -29338,7 +29402,8 @@ struct SourceRemovalFixture : SourcePublishFixture {
     }
     SourceRemovalKind removalKind;
     SourceRemovalLayout layout;
-    TestNodeRef plain, geometry, protectedOwner, replacement;
+    TestNodeRef plain, protectedOwner, replacement;
+    std::shared_ptr<const Obol::PartGeometry> geometry;
     TestPathRef firstPath, lastPath;
     SoGroup *removalParent = nullptr;
     SoBRLDatabaseSource *protectedChild = nullptr;
@@ -29373,7 +29438,8 @@ check_source_removal_transaction()
 	for (size_t iteration = 0; iteration <= attempts; ++iteration) {
 	    SourceRemovalFixture fixture(operation, layout, batch, quiet);
 	    const ExternalSceneSnapshot before(*fixture.root);
-	    const int rootReferences = fixture.root->getRefCount(), geometryReferences = fixture.geometry->getRefCount();
+	    const int rootReferences = fixture.root->getRefCount();
+	    const long geometryReferences = fixture.geometry.use_count();
 	    Observer observer{fixture, complete};
 	    SoNodeSensor node(Observer::changed, &observer); SoPathSensor first(Observer::changed, &observer), last(Observer::changed, &observer);
 	    node.setPriority(0); node.attach(fixture.root.get()); first.setPriority(0); last.setPriority(0);
@@ -29384,7 +29450,7 @@ check_source_removal_transaction()
 	    const bool old = before.matches(*fixture.root) && fixture.revisions(false);
 	    require(!observer.partial && fixture.complete(!old) && (old || complete.matches(*fixture.root)), "source removal exposed partial scene, paths or revisions");
 	    require((threw || (!old && removed == fixture.removedCount())) && (!old || !observer.calls), "source removal lost its result or notified before failed preparation");
-	    require(fixture.root->getRefCount() == rootReferences && fixture.geometry->getRefCount() == geometryReferences - int(!old && !fixture.retainsSource()), "source removal lost shared cache ownership");
+	    require(fixture.root->getRefCount() == rootReferences && fixture.geometry.use_count() == geometryReferences - long(!old && !fixture.retainsSource()), "source removal lost shared cache ownership");
 	    if (quiet) require(!observer.calls, "source removal enabled a quiet observer");
 	    if (iteration) { if (old) ++preserved; else ++committed; }
 	    node.detach(); first.detach(); last.detach();
@@ -29398,7 +29464,7 @@ check_source_removal_transaction()
 	    }
 	    const auto frame = fixture.scene->getFrameRevision(), structural = fixture.scene->getStructuralRevision();
 	    require(fixture.change() == 0 && fixture.scene->getFrameRevision() == frame && fixture.scene->getStructuralRevision() == structural &&
-		fixture.geometry->getRefCount() == geometryReferences - 1 && fixture.stable(), "source removal no-op changed ownership or revisions");
+		fixture.geometry.use_count() == geometryReferences - 1 && fixture.stable(), "source removal no-op changed ownership or revisions");
 	    if (batch) {
 		fixture.scene->endSceneMutationBatch();
 		require(fixture.scene->getFrameRevision() == fixture.frame + 1 && fixture.scene->getStructuralRevision() == fixture.structural + 1, "source removal lost batched effects");
@@ -31045,7 +31111,7 @@ struct ShapeMembershipFixture : SourcePublishFixture {
 	SourcePublishFixture(SourcePublishChange::Update), isMesh(mesh), removing(remove), layout(sharing),
 	shape(retain_node(nullptr)), peer(retain_node(nullptr)), replacement(retain_node(nullptr)), plain(retain_node(new SoCube)),
 	geometry(retain_node(mesh ? static_cast<SoNode *>(new SoBRLMeshShape) : new SoBRLVListShape)),
-	cacheGeometry(retain_node(new SoBRLVListShape))
+	cacheGeometry(wire_geometry(1.0f, false))
     {
 	const SbVec3f points[] = {SbVec3f(0, 0, 0), SbVec3f(1, 0, 0), SbVec3f(0, 1, 0)};
 	const int32_t commands[] = {SoBRLVListShape::MOVE, SoBRLVListShape::DRAW, SoBRLVListShape::DRAW};
@@ -31053,7 +31119,6 @@ struct ShapeMembershipFixture : SourcePublishFixture {
 	    const int32_t indices[] = {0, 1, 2};
 	    static_cast<SoBRLMeshShape *>(geometry.get())->setIndexedTriangles(points, 3, indices, 3);
 	} else static_cast<SoBRLVListShape *>(geometry.get())->setLineSet(points, commands, 3);
-	static_cast<SoBRLVListShape *>(cacheGeometry.get())->setLineSet(points, commands, 3);
 	wire->sourcePath = "shape.s";
 	shape = makeShape("shape.s"); peer = makeShape("peer.s");
 	parent->addChild(shape.get()); parent->addChild(plain.get()); destination->addChild(peer.get());
@@ -31063,10 +31128,9 @@ struct ShapeMembershipFixture : SourcePublishFixture {
 	if (layout == ShapeMembershipLayout::DuplicateEdge) parent->addChild(shape.get());
 	firstPath = make_test_path(parent, parent->findChild(shape.get()));
 	if (layout == ShapeMembershipLayout::DuplicateEdge) lastPath = make_test_path(parent, parent->getNumChildren() - 1);
-	seedSharedWire(*static_cast<SoBRLVListShape *>(cacheGeometry.get()));
+	seedSharedWire(cacheGeometry);
 	shapeBefore = std::make_unique<ExternalSceneSnapshot>(*shape);
 	geometryBefore = std::make_unique<ExternalSceneSnapshot>(*geometry);
-	cacheBefore = std::make_unique<ExternalSceneSnapshot>(*cacheGeometry);
 	sourceBefore = std::make_unique<ExternalSceneSnapshot>(*original);
 	request = "/shape.s"; targetRequest = "/destination";
 	if (quiet) { root->enableNotify(FALSE); parent->enableNotify(FALSE); destination->enableNotify(FALSE); spare->enableNotify(FALSE); }
@@ -31094,7 +31158,7 @@ struct ShapeMembershipFixture : SourcePublishFixture {
     bool stable(bool shapeState = true) const
     {
 	return (!shapeState || shapeBefore->matches(*shape)) && sourceBefore->matches(*original) &&
-	    geometryBefore->matches(*geometry) && cacheBefore->matches(*cacheGeometry);
+	    geometryBefore->matches(*geometry);
     }
     bool indexes(bool changed) const
     {
@@ -31119,11 +31183,12 @@ struct ShapeMembershipFixture : SourcePublishFixture {
     }
     bool isMesh, removing;
     ShapeMembershipLayout layout;
-    TestNodeRef shape, peer, replacement, plain, geometry, cacheGeometry;
+    TestNodeRef shape, peer, replacement, plain, geometry;
+    std::shared_ptr<const Obol::PartGeometry> cacheGeometry;
     TestPathRef firstPath, lastPath;
     SoGroup *spare = nullptr;
     SbString request, targetRequest;
-    std::unique_ptr<ExternalSceneSnapshot> shapeBefore, geometryBefore, cacheBefore, sourceBefore;
+    std::unique_ptr<ExternalSceneSnapshot> shapeBefore, geometryBefore, sourceBefore;
 };
 
 static void
@@ -31151,7 +31216,8 @@ check_shape_membership_transaction()
 	    ShapeMembershipFixture fixture(mesh, remove, layout, batch, quiet);
 	    const ExternalSceneSnapshot before(*fixture.root);
 	    const int rootReferences = fixture.root->getRefCount(), shapeReferences = fixture.shape->getRefCount();
-	    const int geometryReferences = fixture.geometry->getRefCount(), cacheReferences = fixture.cacheGeometry->getRefCount();
+	    const int geometryReferences = fixture.geometry->getRefCount();
+	    const long cacheReferences = fixture.cacheGeometry.use_count();
 	    Observer observer{fixture, complete};
 	    SoNodeSensor node(Observer::changed, &observer); SoPathSensor first(Observer::changed, &observer), last(Observer::changed, &observer);
 	    node.setPriority(0); node.attach(fixture.root.get()); first.setPriority(0); last.setPriority(0);
@@ -31163,7 +31229,7 @@ check_shape_membership_transaction()
 	    require(!observer.partial && fixture.complete(!old) && (old || complete.matches(*fixture.root)), "shape membership exposed partial scene, paths or revisions");
 	    require((threw || (!old && changed == 1)) && (!old || !observer.calls), "shape membership lost result or notified before failed preparation");
 	    require(fixture.root->getRefCount() == rootReferences && fixture.shape->getRefCount() == shapeReferences - int(!old) * (remove ? 2 : 1) &&
-		fixture.geometry->getRefCount() == geometryReferences && fixture.cacheGeometry->getRefCount() == cacheReferences, "shape membership lost node or shared geometry ownership");
+		fixture.geometry->getRefCount() == geometryReferences && fixture.cacheGeometry.use_count() == cacheReferences, "shape membership lost node or shared geometry ownership");
 	    if (quiet) require(!observer.calls, "shape membership enabled a quiet observer");
 	    if (iteration) { if (old) ++preserved; else ++committed; }
 	    node.detach(); first.detach(); last.detach();
@@ -31370,7 +31436,8 @@ check_shape_state_transaction()
 	    ShapeStateFixture fixture(mesh, operation, batch, notifications);
 	    const ExternalSceneSnapshot before(*fixture.root);
 	    const int rootReferences = fixture.root->getRefCount(), shapeReferences = fixture.shape->getRefCount();
-	    const int geometryReferences = fixture.geometry->getRefCount(), cacheReferences = fixture.cacheGeometry->getRefCount();
+	    const int geometryReferences = fixture.geometry->getRefCount();
+	    const long cacheReferences = fixture.cacheGeometry.use_count();
 	    Observer observer{fixture, complete};
 	    SoNodeSensor node(Observer::changed, &observer); SoFieldSensor field(Observer::changed, &observer); SoPathSensor path(Observer::changed, &observer);
 	    node.setPriority(0); node.attach(fixture.root.get()); field.setPriority(0); field.attach(fixture.lastField());
@@ -31382,7 +31449,7 @@ check_shape_state_transaction()
 	    require(!observer.partial && fixture.complete(!old) && (old || complete.matches(*fixture.root)), "shape state exposed partial fields, scene or revisions");
 	    require((threw || (!old && changed == 1)) && (!old || !observer.calls), "shape state lost result or notified before failed preparation");
 	    require(fixture.root->getRefCount() == rootReferences && fixture.shape->getRefCount() == shapeReferences &&
-		fixture.geometry->getRefCount() == geometryReferences && fixture.cacheGeometry->getRefCount() == cacheReferences, "shape state changed shared geometry or node ownership");
+		fixture.geometry->getRefCount() == geometryReferences && fixture.cacheGeometry.use_count() == cacheReferences, "shape state changed shared geometry or node ownership");
 	    if (notifications == ShapeStateNotify::AllQuiet) require(!observer.calls, "shape state enabled quiet notification");
 	    if (!iteration && notifications != ShapeStateNotify::AllQuiet) require(observer.calls, "shape state lost enabled notification");
 	    if (iteration) { if (old) ++preserved; else ++committed; }
@@ -31549,40 +31616,25 @@ check_shape_state_edges()
     std::printf("PASS shape-state-edges: %zu callback cases, aliased inputs, nullable strings, tolerances, no-ops and retained-target lifetime\n", callbacks);
 }
 
-struct RepositoryOperationGeometry : SoBRLVListShape {
-    ~RepositoryOperationGeometry() override
-    {
-	if (this->destroyed)
-	    this->destroyed(this->context);
-    }
-    void (*destroyed)(void *) = nullptr;
-    void *context = nullptr;
-};
-
-static TestNodeRef
-repository_operation_geometry(const char *cacheKey, const char *sourceName)
-{
-    auto geometry = retain_node(new RepositoryOperationGeometry);
-    auto &shape = *static_cast<SoBRLVListShape *>(geometry.get());
-    shape.sharedSource = TRUE;
-    shape.geometryName = cacheKey;
-    shape.sourceName = sourceName;
-    shape.cacheIdentity = "repository-operation-geometry";
-    return geometry;
-}
-
 static TestNodeRef
 repository_operation_source(ExternalPrimitiveInputs &inputs, const char *key,
-    const char *sourceName, SoBRLVListShape *geometry)
+    const char *sourceName,
+    const std::shared_ptr<const Obol::PartGeometry> &geometry,
+    bool viewVariant = false)
 {
     auto owner = retain_node(new SoBRLDatabaseSource);
     auto &source = *static_cast<SoBRLDatabaseSource *>(owner.get());
     source.configureDatabaseSourceInstance(key, "repository.c",
 	inputs.database.get(), SoBRLDatabaseSource::WIREFRAME, 1);
-    auto *shape = new SoBRLVListShape;
-    shape->sourceName = sourceName;
-    shape->setSharedGeometry(geometry);
-    source.addChild(shape);
+    if (viewVariant) {
+	source.realizationViewDependent = TRUE;
+	source.realizationCsgLodEnabled = TRUE;
+	source.realizationViewScale = 100.0f;
+	source.realizationLodScale = 1.0f;
+    }
+    require(source.setCompactOccurrenceRegistry({
+	compact_cache_occurrence(sourceName, geometry, false)}) == 1,
+	"repository operation source compact occurrence");
     source.setRealizationState(SoBRLDatabaseSource::REALIZED,
 	source.sourceRevision.getValue(), source.inputsRevision.getValue(),
 	source.viewRevision.getValue(), "");
@@ -31591,43 +31643,32 @@ repository_operation_source(ExternalPrimitiveInputs &inputs, const char *key,
 
 struct RepositoryRetirementFixture {
     RepositoryRetirementFixture() :
-	oldGeometry(retain_node(new SoBRLVListShape)),
-	newGeometry(retain_node(new SoBRLVListShape)),
+	oldGeometry(wire_geometry(1.0f, false)),
+	newGeometry(wire_geometry(2.0f, false)),
 	first(retain_node(new SoBRLDatabaseSource)),
 	second(retain_node(new SoBRLDatabaseSource))
     {
-	prepareGeometry(*static_cast<SoBRLVListShape *>(oldGeometry.get()), oldName);
-	prepareGeometry(*static_cast<SoBRLVListShape *>(newGeometry.get()), newName);
 	prepareSource(*static_cast<SoBRLDatabaseSource *>(first.get()), "first",
-	    {{oldName, static_cast<SoBRLVListShape *>(oldGeometry.get())},
-	     {newName, static_cast<SoBRLVListShape *>(newGeometry.get())}});
+	    {{oldName, oldGeometry}, {newName, newGeometry}});
 	prepareSource(*static_cast<SoBRLDatabaseSource *>(second.get()), "second",
-	    {{newName, static_cast<SoBRLVListShape *>(newGeometry.get())}});
+	    {{newName, newGeometry}});
 	repository.seedSource(static_cast<SoBRLDatabaseSource *>(first.get()));
 	repository.seedSource(static_cast<SoBRLDatabaseSource *>(second.get()));
-	oldBeforeRename = oldGeometry->getRefCount();
-	newBeforeRename = newGeometry->getRefCount();
-    }
-
-    static void prepareGeometry(SoBRLVListShape &geometry, const char *name)
-    {
-	geometry.sharedSource = TRUE;
-	geometry.geometryName = name;
-	geometry.sourceName = name;
-	geometry.cacheIdentity = "repository-operation-geometry";
+	oldBeforeRename = oldGeometry.use_count();
+	newBeforeRename = newGeometry.use_count();
     }
 
     void prepareSource(SoBRLDatabaseSource &source, const char *key,
-	std::initializer_list<std::pair<const char *, SoBRLVListShape *>> shapes)
+	std::initializer_list<std::pair<const char *, std::shared_ptr<const Obol::PartGeometry>>> items)
     {
 	source.configureDatabaseSourceInstance(key, "pair.c", inputs.database.get(),
 	    SoBRLDatabaseSource::WIREFRAME, 1);
-	for (const auto &entry : shapes) {
-	    auto *shape = new SoBRLVListShape;
-	    shape->sourceName = entry.first;
-	    shape->setSharedGeometry(entry.second);
-	    source.addChild(shape);
-	}
+	std::vector<BObolCompactOccurrence> occurrences;
+	occurrences.reserve(items.size());
+	for (const auto &entry : items)
+	    occurrences.push_back(compact_cache_occurrence(entry.first, entry.second, false));
+	require(source.setCompactOccurrenceRegistry(occurrences) == int(occurrences.size()),
+	    "repository retirement source compact occurrences");
 	source.setRealizationState(SoBRLDatabaseSource::REALIZED,
 	    source.sourceRevision.getValue(), source.inputsRevision.getValue(),
 	    source.viewRevision.getValue(), "");
@@ -31635,32 +31676,33 @@ struct RepositoryRetirementFixture {
 
     bool renameComplete()
     {
-	if (newGeometry->getRefCount() != newBeforeRename - 1)
+	if (newGeometry.use_count() != newBeforeRename - 1)
 	    return false;
 	repository.releaseSource(static_cast<SoBRLDatabaseSource *>(first.get()));
-	const int beforeLast = oldGeometry->getRefCount();
+	const long beforeLast = oldGeometry.use_count();
 	repository.releaseSource(static_cast<SoBRLDatabaseSource *>(second.get()));
-	return oldGeometry->getRefCount() == beforeLast - 1;
+	return oldGeometry.use_count() == beforeLast - 1;
     }
 
     bool precedingStateComplete()
     {
 	repository.releaseSource(static_cast<SoBRLDatabaseSource *>(first.get()));
-	if (oldGeometry->getRefCount() != oldBeforeRename - 1 ||
-	    newGeometry->getRefCount() != newBeforeRename)
+	if (oldGeometry.use_count() != oldBeforeRename - 1 ||
+	    newGeometry.use_count() != newBeforeRename)
 	    return false;
 	repository.releaseSource(static_cast<SoBRLDatabaseSource *>(second.get()));
-	return oldGeometry->getRefCount() == oldBeforeRename - 1 &&
-	    newGeometry->getRefCount() == newBeforeRename - 1;
+	return oldGeometry.use_count() == oldBeforeRename - 1 &&
+	    newGeometry.use_count() == newBeforeRename - 1;
     }
 
     static constexpr const char *oldName = "old.s";
     static constexpr const char *newName = "new.s";
     ExternalPrimitiveInputs inputs;
-    TestNodeRef oldGeometry, newGeometry, first, second;
+    std::shared_ptr<const Obol::PartGeometry> oldGeometry, newGeometry;
+    TestNodeRef first, second;
     BObolRealizationRepository repository;
-    int oldBeforeRename = 0;
-    int newBeforeRename = 0;
+    long oldBeforeRename = 0;
+    long newBeforeRename = 0;
 };
 
 enum class RepositoryOperation { Clear, InvalidateObject, InvalidateView, Rename };
@@ -31674,38 +31716,32 @@ check_scene_repository_operations()
 	ExternalPrimitiveInputs inputs;
 	auto root = retain_node(new SoSeparator);
 	auto replacementRoot = retain_node(new SoSeparator);
-	TestNodeRef oldGeometry = retain_node(nullptr);
+	std::shared_ptr<const Obol::PartGeometry> oldGeometry;
 	TestNodeRef oldSource = retain_node(nullptr);
-	const char *cacheKey = operation == RepositoryOperation::InvalidateView ?
-	    "a.s:view-lod:7" : operation == RepositoryOperation::Rename ?
-	    RepositoryRetirementFixture::newName : "clear.s";
-	const char *sourceName = operation == RepositoryOperation::InvalidateView ?
-	    "a.s" : operation == RepositoryOperation::Rename ?
+	const bool viewVariant = operation == RepositoryOperation::InvalidateView;
+	const char *sourceName = viewVariant ? "a.s" :
+	    operation == RepositoryOperation::Rename ?
 	    RepositoryRetirementFixture::newName : "clear.s";
 	if (operation == RepositoryOperation::Rename) {
-	    oldGeometry = repository_operation_geometry(
-		RepositoryRetirementFixture::oldName,
-		RepositoryRetirementFixture::oldName);
+	    oldGeometry = wire_geometry(1.0f, false);
 	    oldSource = repository_operation_source(inputs, "scene-rename-old",
-		RepositoryRetirementFixture::oldName,
-		static_cast<SoBRLVListShape *>(oldGeometry.get()));
+		RepositoryRetirementFixture::oldName, oldGeometry, false);
 	    static_cast<SoGroup *>(root.get())->addChild(oldSource.get());
 	}
-	auto retiredGeometry = repository_operation_geometry(cacheKey, sourceName);
+	CompactGeometryDestructionHook *retiredHook = nullptr;
+	auto retiredGeometry = tracked_compact_geometry(false, &retiredHook);
 	auto retiredSource = repository_operation_source(inputs, "scene-retired",
-	    sourceName, static_cast<SoBRLVListShape *>(retiredGeometry.get()));
+	    sourceName, retiredGeometry, viewVariant);
 	static_cast<SoGroup *>(root.get())->addChild(retiredSource.get());
 
-	auto replacementGeometry = repository_operation_geometry(
-	    "replacement.s", "replacement.s");
+	auto replacementGeometry = wire_geometry(2.0f, false);
 	auto replacementSource = repository_operation_source(inputs,
-	    "replacement", "replacement.s",
-	    static_cast<SoBRLVListShape *>(replacementGeometry.get()));
+	    "replacement", "replacement.s", replacementGeometry, false);
 	static_cast<SoGroup *>(replacementRoot.get())->addChild(
 	    replacementSource.get());
 	BObolSceneController scene(root.get());
 	BObolSceneController replacement(replacementRoot.get());
-	const int replacementReferences = replacementGeometry->getRefCount();
+	const long replacementReferences = replacementGeometry.use_count();
 
 	struct Observer {
 	    BObolSceneController &scene;
@@ -31718,11 +31754,10 @@ check_scene_repository_operations()
 		self.scene.shareRealizationRepository(&self.replacement);
 	    }
 	} observer{scene, replacement};
-	auto &tracked = *static_cast<RepositoryOperationGeometry *>(
-	    retiredGeometry.get());
-	tracked.destroyed = Observer::destroyed;
-	tracked.context = &observer;
-	static_cast<SoBRLDatabaseSource *>(retiredSource.get())->removeAllChildren();
+	retiredHook->destroyed = Observer::destroyed;
+	retiredHook->context = &observer;
+	require(static_cast<SoBRLDatabaseSource *>(retiredSource.get())->realizePrototypeWireframe(),
+	    "scene repository clear retired source");
 	retiredGeometry.reset();
 
 	if (operation == RepositoryOperation::Clear)
@@ -31732,11 +31767,11 @@ check_scene_repository_operations()
 	else
 	    scene.renameRealizationObject(RepositoryRetirementFixture::oldName,
 		RepositoryRetirementFixture::newName);
-	require(observer.called && replacementGeometry->getRefCount() ==
+	require(observer.called && replacementGeometry.use_count() ==
 	    replacementReferences,
 	    "repository callback replacement lost the current repository");
 	scene.clearRealizationRepository();
-	require(replacementGeometry->getRefCount() == replacementReferences - 1,
+	require(replacementGeometry.use_count() == replacementReferences - 1,
 	    "repository callback replacement was overwritten by its caller");
 	++sceneCallbackHistories;
     }
@@ -31748,12 +31783,12 @@ check_scene_repository_operations()
 struct RootPublicationFixture {
     RootPublicationFixture() :
 	nextRoot(retain_node(new SoSeparator)),
-	oldGeometry(repository_operation_geometry("root-old.s", "root-old.s")),
-	nextGeometry(repository_operation_geometry("root-next.s", "root-next.s")),
+	oldGeometry(wire_geometry(1.0f, false)),
+	nextGeometry(wire_geometry(2.0f, false)),
 	oldSource(repository_operation_source(inputs, "root-old", "root-old.s",
-	    static_cast<SoBRLVListShape *>(oldGeometry.get()))),
+	    oldGeometry, false)),
 	nextSource(repository_operation_source(inputs, "root-next", "root-next.s",
-	    static_cast<SoBRLVListShape *>(nextGeometry.get())))
+	    nextGeometry, false))
     {
 	oldRoot = new SoSeparator;
 	oldRoot->addChild(oldSource.get());
@@ -31761,8 +31796,8 @@ struct RootPublicationFixture {
 	scene = std::make_unique<BObolSceneController>(oldRoot);
 	frame = scene->getFrameRevision();
 	structural = scene->getStructuralRevision();
-	oldReferences = oldGeometry->getRefCount();
-	nextReferences = nextGeometry->getRefCount();
+	oldReferences = oldGeometry.use_count();
+	nextReferences = nextGeometry.use_count();
     }
 
     bool preceding() const
@@ -31770,8 +31805,8 @@ struct RootPublicationFixture {
 	return scene->getSceneRoot() == oldRoot &&
 	    scene->getFrameRevision() == frame &&
 	    scene->getStructuralRevision() == structural &&
-	    oldGeometry->getRefCount() == oldReferences &&
-	    nextGeometry->getRefCount() == nextReferences &&
+	    oldGeometry.use_count() == oldReferences &&
+	    nextGeometry.use_count() == nextReferences &&
 	    scene->findDatabaseSourceInstance("root-old") == oldSource.get() &&
 	    !scene->findDatabaseSourceInstance("root-next");
     }
@@ -31781,18 +31816,20 @@ struct RootPublicationFixture {
 	return scene->getSceneRoot() == nextRoot.get() &&
 	    scene->getFrameRevision() == frame + 1 &&
 	    scene->getStructuralRevision() == structural + 1 &&
-	    oldGeometry->getRefCount() == oldReferences - 1 &&
-	    nextGeometry->getRefCount() == nextReferences + 1 &&
+	    oldGeometry.use_count() == oldReferences - 1 &&
+	    nextGeometry.use_count() == nextReferences + 1 &&
 	    !scene->findDatabaseSourceInstance("root-old") &&
 	    scene->findDatabaseSourceInstance("root-next") == nextSource.get();
     }
 
     ExternalPrimitiveInputs inputs;
     SoSeparator *oldRoot = nullptr;
-    TestNodeRef nextRoot, oldGeometry, nextGeometry, oldSource, nextSource;
+    TestNodeRef nextRoot;
+    std::shared_ptr<const Obol::PartGeometry> oldGeometry, nextGeometry;
+    TestNodeRef oldSource, nextSource;
     std::unique_ptr<BObolSceneController> scene;
     uint64_t frame = 0, structural = 0;
-    int oldReferences = 0, nextReferences = 0;
+    long oldReferences = 0, nextReferences = 0;
 };
 
 static void
@@ -31866,7 +31903,7 @@ check_root_publication_edges()
 	    require(fixture.scene->getSceneRoot() == expected &&
 		fixture.scene->getFrameRevision() == fixture.frame + 2 &&
 		fixture.scene->getStructuralRevision() == fixture.structural + 2 &&
-		fixture.nextGeometry->getRefCount() == fixture.nextReferences,
+		fixture.nextGeometry.use_count() == fixture.nextReferences,
 		"root publication overwrote its callback successor");
 	}
 	++callbackHistories;
@@ -31901,15 +31938,15 @@ check_root_publication_edges()
 	ExternalPrimitiveInputs inputs;
 	auto oldRoot = retain_node(new SoSeparator);
 	auto nextRoot = retain_node(new SoSeparator);
-	auto geometry = repository_operation_geometry("shared-root.s", "shared-root.s");
+	auto geometry = wire_geometry(1.0f, false);
 	auto source = repository_operation_source(inputs, "shared-root", "shared-root.s",
-	    static_cast<SoBRLVListShape *>(geometry.get()));
+	    geometry, false);
 	static_cast<SoGroup *>(oldRoot.get())->addChild(source.get());
 	static_cast<SoGroup *>(nextRoot.get())->addChild(source.get());
 	BObolSceneController scene(oldRoot.get());
-	const int references = geometry->getRefCount();
+	const long references = geometry.use_count();
 	scene.setSceneRoot(nextRoot.get());
-	require(geometry->getRefCount() == references &&
+	require(geometry.use_count() == references &&
 	    scene.findDatabaseSourceInstance("shared-root") == source.get(),
 	    "root replacement duplicated or retired a surviving source lease");
     }
@@ -31917,17 +31954,16 @@ check_root_publication_edges()
     {
 	ExternalPrimitiveInputs inputs;
 	auto root = retain_node(new SoSeparator);
-	auto geometry = repository_operation_geometry(
-	    "root-destruction.s", "root-destruction.s");
+	auto geometry = wire_geometry(1.0f, false);
 	auto source = repository_operation_source(inputs, "root-destruction",
-	    "root-destruction.s", static_cast<SoBRLVListShape *>(geometry.get()));
+	    "root-destruction.s", geometry, false);
 	static_cast<SoGroup *>(root.get())->addChild(source.get());
 	auto scene = std::make_unique<BObolSceneController>(root.get());
-	const int references = geometry->getRefCount();
+	const long references = geometry.use_count();
 	bool failed = false;
 	const size_t allocations = invoke_with_failure([&] { scene.reset(); }, 0, failed);
 	require(!allocations && !failed &&
-	    geometry->getRefCount() == references - 1,
+	    geometry.use_count() == references - 1,
 	    "root destruction allocated or retained repository ownership");
     }
 
@@ -31939,12 +31975,12 @@ struct RepositoryShareFixture {
     RepositoryShareFixture() :
 	firstRoot(retain_node(new SoSeparator)),
 	secondRoot(retain_node(new SoSeparator)),
-	firstGeometry(repository_operation_geometry("share-first.s", "share-first.s")),
-	secondGeometry(repository_operation_geometry("share-second.s", "share-second.s")),
+	firstGeometry(wire_geometry(1.0f, false)),
+	secondGeometry(wire_geometry(2.0f, false)),
 	firstSource(repository_operation_source(inputs, "share-first", "share-first.s",
-	    static_cast<SoBRLVListShape *>(firstGeometry.get()))),
+	    firstGeometry, false)),
 	secondSource(repository_operation_source(inputs, "share-second", "share-second.s",
-	    static_cast<SoBRLVListShape *>(secondGeometry.get())))
+	    secondGeometry, false))
     {
 	static_cast<SoGroup *>(firstRoot.get())->addChild(firstSource.get());
 	static_cast<SoGroup *>(secondRoot.get())->addChild(secondSource.get());
@@ -31954,8 +31990,8 @@ struct RepositoryShareFixture {
 	firstStructural = first->getStructuralRevision();
 	secondFrame = second->getFrameRevision();
 	secondStructural = second->getStructuralRevision();
-	firstReferences = firstGeometry->getRefCount();
-	secondReferences = secondGeometry->getRefCount();
+	firstReferences = firstGeometry.use_count();
+	secondReferences = secondGeometry.use_count();
     }
 
     bool preceding() const
@@ -31966,8 +32002,8 @@ struct RepositoryShareFixture {
 	    first->getStructuralRevision() == firstStructural &&
 	    second->getFrameRevision() == secondFrame &&
 	    second->getStructuralRevision() == secondStructural &&
-	    firstGeometry->getRefCount() == firstReferences &&
-	    secondGeometry->getRefCount() == secondReferences &&
+	    firstGeometry.use_count() == firstReferences &&
+	    secondGeometry.use_count() == secondReferences &&
 	    first->findDatabaseSourceInstance("share-first") == firstSource.get() &&
 	    second->findDatabaseSourceInstance("share-second") == secondSource.get();
     }
@@ -31977,17 +32013,18 @@ struct RepositoryShareFixture {
 	if (!preceding())
 	    return false;
 	second->clearRealizationRepository();
-	return firstGeometry->getRefCount() == firstReferences - 1 &&
-	    secondGeometry->getRefCount() == secondReferences - 1;
+	return firstGeometry.use_count() == firstReferences - 1 &&
+	    secondGeometry.use_count() == secondReferences - 1;
     }
 
     ExternalPrimitiveInputs inputs;
-    TestNodeRef firstRoot, secondRoot, firstGeometry, secondGeometry;
+    TestNodeRef firstRoot, secondRoot;
+    std::shared_ptr<const Obol::PartGeometry> firstGeometry, secondGeometry;
     TestNodeRef firstSource, secondSource;
     std::unique_ptr<BObolSceneController> first, second;
     uint64_t firstFrame = 0, firstStructural = 0;
     uint64_t secondFrame = 0, secondStructural = 0;
-    int firstReferences = 0, secondReferences = 0;
+    long firstReferences = 0, secondReferences = 0;
 };
 
 static void
@@ -32039,79 +32076,67 @@ check_repository_cache_operations()
 	    RepositoryOperation::Rename}) {
 	ExternalPrimitiveInputs inputs;
 	BObolRealizationRepository repository;
-	TestNodeRef retiredGeometry = retain_node(nullptr);
+	std::shared_ptr<const Obol::PartGeometry> retiredGeometry;
 	TestNodeRef retiredSource = retain_node(nullptr);
-	TestNodeRef oldGeometry = retain_node(nullptr);
+	std::shared_ptr<const Obol::PartGeometry> oldGeometry;
 	TestNodeRef oldSource = retain_node(nullptr);
-	const char *cacheKey = "clear.s";
+	const bool viewVariant = operation == RepositoryOperation::InvalidateView;
 	const char *sourceName = "clear.s";
 	if (operation == RepositoryOperation::InvalidateObject) {
-	    cacheKey = "target.s:variant";
 	    sourceName = "target.s";
-	} else if (operation == RepositoryOperation::InvalidateView) {
-	    cacheKey = "a.s:view-lod:7";
+	} else if (viewVariant) {
 	    sourceName = "a.s";
 	} else if (operation == RepositoryOperation::Rename) {
-	    cacheKey = RepositoryRetirementFixture::newName;
 	    sourceName = RepositoryRetirementFixture::newName;
-	    oldGeometry = repository_operation_geometry(
-		RepositoryRetirementFixture::oldName,
-		RepositoryRetirementFixture::oldName);
+	    oldGeometry = wire_geometry(1.0f, false);
 	    oldSource = repository_operation_source(inputs, "rename-old",
-		RepositoryRetirementFixture::oldName,
-		static_cast<SoBRLVListShape *>(oldGeometry.get()));
+		RepositoryRetirementFixture::oldName, oldGeometry, false);
 	    repository.seedSource(
 		static_cast<SoBRLDatabaseSource *>(oldSource.get()));
 	}
-	retiredGeometry = repository_operation_geometry(cacheKey, sourceName);
+	CompactGeometryDestructionHook *retiredHook = nullptr;
+	retiredGeometry = tracked_compact_geometry(false, &retiredHook);
 	retiredSource = repository_operation_source(inputs, "retired", sourceName,
-	    static_cast<SoBRLVListShape *>(retiredGeometry.get()));
+	    retiredGeometry, viewVariant);
 	repository.seedSource(
 	    static_cast<SoBRLDatabaseSource *>(retiredSource.get()));
 
-	const char *laterCacheKey = "later.s";
 	const char *laterSourceName = "later.s";
 	if (operation == RepositoryOperation::InvalidateObject) {
-	    laterCacheKey = "target.s:zz-later";
 	    laterSourceName = "target.s";
-	} else if (operation == RepositoryOperation::InvalidateView) {
-	    laterCacheKey = "z.s:view-lod:8";
+	} else if (viewVariant) {
 	    laterSourceName = "z.s";
 	} else if (operation == RepositoryOperation::Rename) {
-	    laterCacheKey = RepositoryRetirementFixture::newName;
 	    laterSourceName = RepositoryRetirementFixture::newName;
 	}
-	auto laterGeometry = repository_operation_geometry(laterCacheKey,
-	    laterSourceName);
+	auto laterGeometry = wire_geometry(2.0f, false);
 	auto laterSource = repository_operation_source(inputs, "later",
-	    laterSourceName,
-	    static_cast<SoBRLVListShape *>(laterGeometry.get()));
-	const int laterReferences = laterGeometry->getRefCount();
+	    laterSourceName, laterGeometry, viewVariant);
+	const long laterReferences = laterGeometry.use_count();
 
 	struct Observer {
 	    BObolRealizationRepository &repository;
 	    SoBRLDatabaseSource *laterSource;
-	    SoNode *laterGeometry;
-	    int references;
+	    const std::shared_ptr<const Obol::PartGeometry> *laterGeometry;
+	    long references;
 	    bool called = false;
 	    bool complete = false;
 	    static void destroyed(void *data) {
 		auto &self = *static_cast<Observer *>(data);
 		self.called = true;
 		self.repository.seedSource(self.laterSource);
-		self.complete = self.laterGeometry->getRefCount() ==
+		self.complete = self.laterGeometry->use_count() ==
 		    self.references + 1;
 	    }
 	} observer{repository,
 	    static_cast<SoBRLDatabaseSource *>(laterSource.get()),
-	    laterGeometry.get(), laterReferences};
-	auto &tracked = *static_cast<RepositoryOperationGeometry *>(
-	    retiredGeometry.get());
-	tracked.destroyed = Observer::destroyed;
-	tracked.context = &observer;
-	require(retiredGeometry->getRefCount() >= 3,
+	    &laterGeometry, laterReferences};
+	retiredHook->destroyed = Observer::destroyed;
+	retiredHook->context = &observer;
+	require(retiredGeometry.use_count() >= 3,
 	    "repository callback fixture did not seed its cache lease");
-	static_cast<SoBRLDatabaseSource *>(retiredSource.get())->removeAllChildren();
+	require(static_cast<SoBRLDatabaseSource *>(retiredSource.get())->realizePrototypeWireframe(),
+	    "repository callback clear retired source");
 	retiredGeometry.reset();
 
 	if (operation == RepositoryOperation::Clear)
@@ -32124,13 +32149,13 @@ check_repository_cache_operations()
 	    repository.renameObject(RepositoryRetirementFixture::oldName,
 		RepositoryRetirementFixture::newName);
 	if (!observer.called || !observer.complete ||
-	    laterGeometry->getRefCount() != laterReferences + 1)
+	    laterGeometry.use_count() != laterReferences + 1)
 	    throw std::runtime_error("repository cache callback kind " +
 		std::to_string(int(operation)) +
 		" lost its later cache publication (called " +
 		std::to_string(observer.called) + ", complete " +
 		std::to_string(observer.complete) + ", references " +
-		std::to_string(laterGeometry->getRefCount()) + "/" +
+		std::to_string(laterGeometry.use_count()) + "/" +
 		std::to_string(laterReferences + 1) + ")");
 	repository.releaseSource(
 	    static_cast<SoBRLDatabaseSource *>(laterSource.get()));
@@ -32140,14 +32165,11 @@ check_repository_cache_operations()
     for (bool view : {false, true}) {
 	ExternalPrimitiveInputs inputs;
 	BObolRealizationRepository repository;
-	const char *cacheKey = view ? "view.s:view-lod:1" : "clear.s";
-	auto geometry = repository_operation_geometry(cacheKey,
-	    view ? "view.s" : "clear.s");
+	auto geometry = wire_geometry(1.0f, false);
 	auto source = repository_operation_source(inputs, "allocation-free",
-	    view ? "view.s" : "clear.s",
-	    static_cast<SoBRLVListShape *>(geometry.get()));
+	    view ? "view.s" : "clear.s", geometry, view);
 	repository.seedSource(static_cast<SoBRLDatabaseSource *>(source.get()));
-	const int references = geometry->getRefCount();
+	const long references = geometry.use_count();
 	bool threw = false;
 	const size_t allocations = invoke_with_failure([&] {
 	    if (view)
@@ -32156,7 +32178,7 @@ check_repository_cache_operations()
 		repository.clear();
 	}, 0, threw);
 	require(allocations == 0 && !threw &&
-	    geometry->getRefCount() == references - 1,
+	    geometry.use_count() == references - 1,
 	    "repository clear/view invalidation allocated or retained its cache lease");
     }
 
@@ -32177,13 +32199,13 @@ check_repository_cache_operations()
 	if (!iteration)
 	    repositoryAllocations = allocations;
 	if (threw) {
-	    if (fixture.oldGeometry->getRefCount() != fixture.oldBeforeRename ||
-		fixture.newGeometry->getRefCount() != fixture.newBeforeRename)
+	    if (fixture.oldGeometry.use_count() != fixture.oldBeforeRename ||
+		fixture.newGeometry.use_count() != fixture.newBeforeRename)
 		throw std::runtime_error("repository rename allocation failure " +
 		    std::to_string(iteration - 1) + " changed cache ownership " +
-		    std::to_string(fixture.oldGeometry->getRefCount()) + "/" +
+		    std::to_string(fixture.oldGeometry.use_count()) + "/" +
 		    std::to_string(fixture.oldBeforeRename) + " " +
-		    std::to_string(fixture.newGeometry->getRefCount()) + "/" +
+		    std::to_string(fixture.newGeometry.use_count()) + "/" +
 		    std::to_string(fixture.newBeforeRename));
 	    require(fixture.precedingStateComplete(),
 		"repository rename allocation failure changed residency");
@@ -32206,81 +32228,64 @@ check_repository_source_update()
     for (auto change : {Change::First, Change::Replace, Change::Clear, Change::Shared}) {
 	struct RepositoryFixture {
 	    RepositoryFixture(bool mesh, Change change) : original(retain_node(new SoBRLDatabaseSource)),
-		sibling(retain_node(new SoBRLDatabaseSource)), previous(retain_node(mesh ? static_cast<SoNode *>(new SoBRLMeshShape) : new SoBRLVListShape)),
-		next(retain_node(mesh ? static_cast<SoNode *>(new SoBRLMeshShape) : new SoBRLVListShape))
+		sibling(retain_node(new SoBRLDatabaseSource)),
+		previous(mesh ? mesh_fixture_geometry(1.0f) : wire_geometry(1.0f, false)),
+		next(mesh ? mesh_fixture_geometry(2.0f) : wire_geometry(2.0f, false))
 	    {
 		for (auto *node : {original.get(), sibling.get()}) {
 		    auto *source = static_cast<SoBRLDatabaseSource *>(node);
 		    source->configureDatabaseSourceInstance(node == original.get() ? "seed" : "sibling", "box.s", inputs.database.get(),
 			mesh ? SoBRLDatabaseSource::SHADED : SoBRLDatabaseSource::WIREFRAME, 1);
 		}
-		for (auto *node : {previous.get(), next.get()}) {
-		    if (mesh) {
-			auto &geometry = *static_cast<SoBRLMeshShape *>(node);
-			geometry.sharedSource = TRUE; geometry.geometryName = node == previous.get() ? "old.s" : "new.s";
-			geometry.sourceName = geometry.geometryName.getValue(); geometry.cacheIdentity = "retained-identity";
-		    } else {
-			auto &geometry = *static_cast<SoBRLVListShape *>(node);
-			geometry.sharedSource = TRUE; geometry.geometryName = node == previous.get() ? "old.s" : "new.s";
-			geometry.sourceName = geometry.geometryName.getValue(); geometry.cacheIdentity = "retained-identity";
-		    }
-		}
-		auto install = [&](SoBRLDatabaseSource &source, SoNode *geometry) {
-		    source.removeAllChildren();
+		auto install = [&](SoBRLDatabaseSource &source,
+		    const std::shared_ptr<const Obol::PartGeometry> &geometry) {
 		    if (geometry) {
-			if (mesh) {
-			    auto *shape = new SoBRLMeshShape; shape->sourceName = geometry == previous.get() ? "old.s" : "new.s";
-			    shape->setSharedGeometry(static_cast<SoBRLMeshShape *>(geometry)); source.addChild(shape);
-			} else {
-			    auto *shape = new SoBRLVListShape; shape->sourceName = geometry == previous.get() ? "old.s" : "new.s";
-			    shape->setSharedGeometry(static_cast<SoBRLVListShape *>(geometry)); source.addChild(shape);
-			}
+			const char *name = geometry == previous ? "old.s" : "new.s";
+			require(source.setCompactOccurrenceRegistry({
+			    compact_cache_occurrence(name, geometry, mesh)}) == 1,
+			    "repository source update compact occurrence");
+		    } else {
+			require(source.realizePrototypeWireframe(),
+			    "repository source update clear occurrence");
 		    }
 		    source.setRealizationState(SoBRLDatabaseSource::REALIZED, source.sourceRevision.getValue(),
 			source.inputsRevision.getValue(), 0, "");
 		};
 		auto &source = *static_cast<SoBRLDatabaseSource *>(original.get());
 		if (change != Change::First) {
-		    install(source, previous.get()); repository.seedSource(&source);
+		    install(source, previous); repository.seedSource(&source);
 		}
 		if (change == Change::Shared) {
 		    auto &other = *static_cast<SoBRLDatabaseSource *>(sibling.get());
-		    install(other, previous.get()); repository.seedSource(&other);
+		    install(other, previous); repository.seedSource(&other);
 		}
-		install(source, change == Change::Clear ? nullptr : next.get());
-		oldReferences = previous->getRefCount(); newReferences = next->getRefCount();
+		install(source, change == Change::Clear ? std::shared_ptr<const Obol::PartGeometry>() : next);
+		oldReferences = previous.use_count(); newReferences = next.use_count();
 	    }
 	    ExternalPrimitiveInputs inputs;
-	    TestNodeRef original, sibling, previous, next;
+	    TestNodeRef original, sibling;
+	    std::shared_ptr<const Obol::PartGeometry> previous, next;
 	    BObolRealizationRepository repository;
-	    int oldReferences = 0, newReferences = 0;
+	    long oldReferences = 0, newReferences = 0;
 	};
 	size_t attempts = 0;
 	for (size_t iteration = 0; iteration <= attempts; ++iteration) {
 	    RepositoryFixture fixture(mesh, change);
-	    const ExternalSceneSnapshot previous(*fixture.previous), next(*fixture.next);
-	    size_t callbacks = 0;
-	    SoNodeSensor oldSensor([](void *data, SoSensor *) { ++*static_cast<size_t *>(data); }, &callbacks);
-	    SoNodeSensor newSensor([](void *data, SoSensor *) { ++*static_cast<size_t *>(data); }, &callbacks);
-	    oldSensor.setPriority(0); oldSensor.attach(fixture.previous.get());
-	    newSensor.setPriority(0); newSensor.attach(fixture.next.get());
 	    bool threw = false;
 	    const auto count = invoke_with_failure([&] { fixture.repository.seedSource(static_cast<SoBRLDatabaseSource *>(fixture.original.get())); },
 		iteration ? iteration - 1 : std::numeric_limits<size_t>::max(), threw);
 	    if (!iteration) attempts = count;
-	    require(!callbacks && previous.matches(*fixture.previous) && next.matches(*fixture.next), "repository seeding rewrote published geometry");
-	    const int retired = !threw && (change == Change::Replace || change == Change::Clear);
-	    const int added = !threw && change != Change::Clear;
-	    require(fixture.previous->getRefCount() == fixture.oldReferences - retired && fixture.next->getRefCount() == fixture.newReferences + added,
+	    const long retired = !threw && (change == Change::Replace || change == Change::Clear);
+	    const long added = !threw && change != Change::Clear;
+	    require(fixture.previous.use_count() == fixture.oldReferences - retired && fixture.next.use_count() == fixture.newReferences + added,
 		"repository seeding published partial cache ownership");
-	    oldSensor.detach(); newSensor.detach();
 	    if (threw) fixture.repository.seedSource(static_cast<SoBRLDatabaseSource *>(fixture.original.get()));
 	    fixture.repository.releaseSource(static_cast<SoBRLDatabaseSource *>(fixture.original.get()));
-	    require(fixture.next->getRefCount() == fixture.newReferences, "repository source retirement lost cache accounting");
+	    require(fixture.next.use_count() == fixture.newReferences, "repository source retirement lost cache accounting");
 	    if (change == Change::Shared) {
-		require(fixture.previous->getRefCount() == fixture.oldReferences, "repository retirement evicted another source's geometry");
+		require(fixture.previous.use_count() == fixture.oldReferences, "repository retirement evicted another source's geometry");
 		fixture.repository.releaseSource(static_cast<SoBRLDatabaseSource *>(fixture.sibling.get()));
-		require(fixture.previous->getRefCount() == fixture.oldReferences - 1, "repository shared geometry was not retired by its last source");
+		require(fixture.previous.use_count() == fixture.oldReferences - 1, "repository shared geometry was not retired by its last source");
 	    }
 	}
 	std::printf("PASS repository-source-update mesh%d kind%d: %zu allocation positions\n", int(mesh), int(change), attempts + 1);
@@ -33444,12 +33449,12 @@ check_shared_scene_edges()
 	auto root = retain_node(new SoSeparator); static_cast<SoGroup *>(root.get())->addChild(fixture.conflict);
 	BObolSceneController survivor(root.get()); survivor.shareRealizationRepository(fixture.scene.get());
 	const auto frame = peer.getFrameRevision(), survivorFrame = survivor.getFrameRevision();
-	const int references = fixture.cacheGeometry->getRefCount();
+	const long references = fixture.cacheGeometry.use_count();
 	require(fixture.publish() == 1 && peer.getFrameRevision() == frame + 1 && survivor.getFrameRevision() == survivorFrame &&
 	    peer.findDatabaseSourceInstance(SceneConfigurationFixture::replacementKey) == fixture.source &&
 	    !peer.findDatabaseSourceInstance(SceneConfigurationFixture::originalKey) &&
 	    survivor.findDatabaseSourceInstance(SceneConfigurationFixture::replacementKey) == fixture.conflict &&
-	    fixture.cacheGeometry->getRefCount() == references, "shared conflict retirement lost a surviving owner or duplicated a peer effect");
+	    fixture.cacheGeometry.use_count() == references, "shared conflict retirement lost a surviving owner or duplicated a peer effect");
 	++cases;
     }
     std::printf("PASS shared-scene-edges: %zu layout, batch, quiet, no-op, callback and conflict cases\n", cases);

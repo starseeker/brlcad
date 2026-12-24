@@ -14,8 +14,6 @@
 #include "common.h"
 
 #include "BObol/BDatabaseSource.h"
-#include "BObol/BMeshShape.h"
-#include "BObol/BVListShape.h"
 #include "cad_publication_private.h"
 #include "database_source_private.h"
 #include "database_source_realization.h"
@@ -24,43 +22,8 @@
 #include <memory>
 #include <set>
 #include <string>
-#include <type_traits>
 #include <utility>
 #include <vector>
-
-template <typename ShapeT>
-static void
-unref_cached_geometry_map(BObolRealizationCacheMap<ShapeT *> &cached)
-{
-    for (typename BObolRealizationCacheMap<ShapeT *>::iterator it = cached.begin();
-	 it != cached.end(); ++it) {
-	if (it->second)
-	    it->second->unref();
-    }
-    cached.clear();
-}
-
-template <typename ShapeT>
-static void
-store_cached_geometry_map(BObolRealizationCacheMap<ShapeT *> &cached,
-			  const std::string &key,
-			  ShapeT *shape)
-{
-    if (!shape)
-	return;
-
-    /*
-     * Realization seeding rebuilds the per-action cache from already realized
-     * shared geometry.  Keep the internal shared-geometry key aligned with the
-     * exact cache key used for storage, including view-LoD policy suffixes.
-     * Instance shapes keep their user-facing geometry names separately.
-     */
-    shape->geometryName = key.c_str();
-    shape->cacheIdentity =
-	record_identity_with_revision(key.c_str(), shape->sourceId.getValue());
-
-    bobol_cache_geometry_reference(cached, key, shape);
-}
 
 BObolDatabaseSourceRealizationCache::BObolDatabaseSourceRealizationCache(void)
 {
@@ -68,9 +31,6 @@ BObolDatabaseSourceRealizationCache::BObolDatabaseSourceRealizationCache(void)
 
 BObolDatabaseSourceRealizationCache::~BObolDatabaseSourceRealizationCache(void)
 {
-    unref_cached_geometry_map(this->sharedWireGeometry);
-    unref_cached_geometry_map(this->sharedMeshVListGeometry);
-    unref_cached_geometry_map(this->sharedMeshGeometry);
 }
 
 void
@@ -84,10 +44,6 @@ void
 BObolDatabaseSourceRealizationCache::swap(
     BObolDatabaseSourceRealizationCache &other) noexcept
 {
-    this->sharedWireGeometry.swap(other.sharedWireGeometry);
-    this->sharedWireBounds.swap(other.sharedWireBounds);
-    this->sharedMeshVListGeometry.swap(other.sharedMeshVListGeometry);
-    this->sharedMeshGeometry.swap(other.sharedMeshGeometry);
     this->sharedWireCadGeometry.swap(other.sharedWireCadGeometry);
     this->sharedMeshVListCadGeometry.swap(other.sharedMeshVListCadGeometry);
     this->sharedMeshCadGeometry.swap(other.sharedMeshCadGeometry);
@@ -122,14 +78,6 @@ BObolDatabaseSourceRealizationCache::eraseObject(const std::string &path)
 	return key == name || key.compare(0, prefix.size(), prefix) == 0;
     };
     BObolDatabaseSourceRealizationCache retired;
-    extract_realization_cache_entries(this->sharedWireGeometry,
-	retired.sharedWireGeometry, matches);
-    extract_realization_cache_entries(this->sharedWireBounds,
-	retired.sharedWireBounds, matches);
-    extract_realization_cache_entries(this->sharedMeshVListGeometry,
-	retired.sharedMeshVListGeometry, matches);
-    extract_realization_cache_entries(this->sharedMeshGeometry,
-	retired.sharedMeshGeometry, matches);
     extract_realization_cache_entries(this->sharedWireCadGeometry,
 	retired.sharedWireCadGeometry, matches);
     extract_realization_cache_entries(this->sharedMeshVListCadGeometry,
@@ -144,42 +92,20 @@ public:
     PreparedRealizationCacheMapRename(Map &values,
 	const std::string &oldName, const std::string &newName) : target(values)
     {
-	try {
-	    auto stage = [&](const auto &entry) {
-		const std::string nextKey = newName +
-		    entry.first.substr(oldName.size());
-		this->removedKeys.insert(entry.first);
-		this->removedKeys.insert(nextKey);
-		if constexpr (std::is_pointer_v<typename Map::mapped_type>) {
-		    if (entry.second)
-			entry.second->ref();
-		    try {
-			this->next.emplace(nextKey, entry.second);
-		    } catch (...) {
-			if (entry.second)
-			    entry.second->unref();
-			throw;
-		    }
-		} else {
-		    this->next.emplace(nextKey, entry.second);
-		}
-	    };
-	    auto exact = values.find(oldName);
-	    if (exact != values.end())
-		stage(*exact);
-	    const std::string prefix = oldName + ":";
-	    for (auto it = values.lower_bound(prefix); it != values.end() &&
-		it->first.compare(0, prefix.size(), prefix) == 0; ++it)
-		stage(*it);
-	} catch (...) {
-	    this->release(this->next);
-	    throw;
-	}
-    }
-    ~PreparedRealizationCacheMapRename()
-    {
-	this->release(this->next);
-	this->release(this->retired);
+	auto stage = [&](const auto &entry) {
+	    const std::string nextKey = newName +
+		entry.first.substr(oldName.size());
+	    this->removedKeys.insert(entry.first);
+	    this->removedKeys.insert(nextKey);
+	    this->next.emplace(nextKey, entry.second);
+	};
+	auto exact = values.find(oldName);
+	if (exact != values.end())
+	    stage(*exact);
+	const std::string prefix = oldName + ":";
+	for (auto it = values.lower_bound(prefix); it != values.end() &&
+	    it->first.compare(0, prefix.size(), prefix) == 0; ++it)
+	    stage(*it);
     }
     void commit() noexcept
     {
@@ -194,14 +120,6 @@ public:
 	}
     }
 private:
-    static void release(Map &values) noexcept
-    {
-	if constexpr (std::is_pointer_v<typename Map::mapped_type>)
-	    for (const auto &entry : values)
-		if (entry.second)
-		    entry.second->unref();
-	values.clear();
-    }
     Map &target;
     Map next;
     Map retired;
@@ -211,10 +129,6 @@ private:
 struct BObolDatabaseSourceRealizationCache::ObjectRename::Impl {
     Impl(BObolDatabaseSourceRealizationCache &cache,
 	const std::string &oldName, const std::string &newName) :
-	wire(cache.sharedWireGeometry, oldName, newName),
-	bounds(cache.sharedWireBounds, oldName, newName),
-	meshWire(cache.sharedMeshVListGeometry, oldName, newName),
-	mesh(cache.sharedMeshGeometry, oldName, newName),
 	wireCad(cache.sharedWireCadGeometry, oldName, newName),
 	meshWireCad(cache.sharedMeshVListCadGeometry, oldName, newName),
 	meshCad(cache.sharedMeshCadGeometry, oldName, newName)
@@ -222,13 +136,8 @@ struct BObolDatabaseSourceRealizationCache::ObjectRename::Impl {
     }
     void commit() noexcept
     {
-	wire.commit(); bounds.commit(); meshWire.commit(); mesh.commit();
 	wireCad.commit(); meshWireCad.commit(); meshCad.commit();
     }
-    PreparedRealizationCacheMapRename<decltype(BObolDatabaseSourceRealizationCache::sharedWireGeometry)> wire;
-    PreparedRealizationCacheMapRename<decltype(BObolDatabaseSourceRealizationCache::sharedWireBounds)> bounds;
-    PreparedRealizationCacheMapRename<decltype(BObolDatabaseSourceRealizationCache::sharedMeshVListGeometry)> meshWire;
-    PreparedRealizationCacheMapRename<decltype(BObolDatabaseSourceRealizationCache::sharedMeshGeometry)> mesh;
     PreparedRealizationCacheMapRename<decltype(BObolDatabaseSourceRealizationCache::sharedWireCadGeometry)> wireCad;
     PreparedRealizationCacheMapRename<decltype(BObolDatabaseSourceRealizationCache::sharedMeshVListCadGeometry)> meshWireCad;
     PreparedRealizationCacheMapRename<decltype(BObolDatabaseSourceRealizationCache::sharedMeshCadGeometry)> meshCad;
@@ -277,55 +186,12 @@ BObolDatabaseSourceRealizationCache::eraseViewVariants(void) noexcept
 	return key.find(marker) != std::string::npos;
     };
     BObolDatabaseSourceRealizationCache retired;
-    extract_realization_cache_entries(this->sharedWireGeometry,
-	retired.sharedWireGeometry, matches);
-    extract_realization_cache_entries(this->sharedWireBounds,
-	retired.sharedWireBounds, matches);
-    extract_realization_cache_entries(this->sharedMeshVListGeometry,
-	retired.sharedMeshVListGeometry, matches);
-    extract_realization_cache_entries(this->sharedMeshGeometry,
-	retired.sharedMeshGeometry, matches);
     extract_realization_cache_entries(this->sharedWireCadGeometry,
 	retired.sharedWireCadGeometry, matches);
     extract_realization_cache_entries(this->sharedMeshVListCadGeometry,
 	retired.sharedMeshVListCadGeometry, matches);
     extract_realization_cache_entries(this->sharedMeshCadGeometry,
 	retired.sharedMeshCadGeometry, matches);
-}
-
-void
-BObolDatabaseSourceRealizationCache::storeWireGeometry(
-    const std::string &key,
-    SoBRLVListShape *shape)
-{
-    store_cached_geometry_map(this->sharedWireGeometry, key, shape);
-}
-
-void
-BObolDatabaseSourceRealizationCache::storeWireBounds(
-    const std::string &key,
-    const SbBox3f &bounds)
-{
-    if (key.empty() || bounds.isEmpty())
-	return;
-
-    this->sharedWireBounds[key] = bounds;
-}
-
-void
-BObolDatabaseSourceRealizationCache::storeMeshVListGeometry(
-    const std::string &key,
-    SoBRLVListShape *shape)
-{
-    store_cached_geometry_map(this->sharedMeshVListGeometry, key, shape);
-}
-
-void
-BObolDatabaseSourceRealizationCache::storeMeshGeometry(
-    const std::string &key,
-    SoBRLMeshShape *shape)
-{
-    store_cached_geometry_map(this->sharedMeshGeometry, key, shape);
 }
 
 static std::shared_ptr<const Obol::PartGeometry>

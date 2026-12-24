@@ -372,10 +372,6 @@ struct BObolRealizationRepository::SourceUpdate::Impl {
     Impl(BObolRealizationRepository &repository, const std::vector<SoBRLDatabaseSource *> &seeded,
 	const std::vector<SoBRLDatabaseSource *> &released, const std::vector<SourceMembership> &memberships) :
 	objects(*repository.residency, seeded, released, memberships), cache(*repository.cache),
-	wire(cache.sharedWireGeometry, objects.names),
-	bounds(cache.sharedWireBounds, objects.names),
-	meshWire(cache.sharedMeshVListGeometry, objects.names),
-	mesh(cache.sharedMeshGeometry, objects.names),
 	wireCad(cache.sharedWireCadGeometry, objects.names),
 	meshWireCad(cache.sharedMeshVListCadGeometry, objects.names),
 	meshCad(cache.sharedMeshCadGeometry, objects.names)
@@ -385,22 +381,13 @@ struct BObolRealizationRepository::SourceUpdate::Impl {
     }
     void commit() noexcept
     {
-	wire.commit(); bounds.commit(); meshWire.commit(); mesh.commit();
 	wireCad.commit(); meshWireCad.commit(); meshCad.commit(); objects.commit();
-	publish_cached_entries(cache.sharedWireGeometry, candidate.sharedWireGeometry);
-	publish_cached_entries(cache.sharedWireBounds, candidate.sharedWireBounds);
-	publish_cached_entries(cache.sharedMeshVListGeometry, candidate.sharedMeshVListGeometry);
-	publish_cached_entries(cache.sharedMeshGeometry, candidate.sharedMeshGeometry);
 	publish_cached_entries(cache.sharedWireCadGeometry, candidate.sharedWireCadGeometry);
 	publish_cached_entries(cache.sharedMeshVListCadGeometry, candidate.sharedMeshVListCadGeometry);
 	publish_cached_entries(cache.sharedMeshCadGeometry, candidate.sharedMeshCadGeometry);
     }
     BObolDatabaseSourceRealizationCache &cache;
     BObolDatabaseSourceRealizationCache candidate;
-    PreparedCacheRemoval<decltype(BObolDatabaseSourceRealizationCache::sharedWireGeometry)> wire;
-    PreparedCacheRemoval<decltype(BObolDatabaseSourceRealizationCache::sharedWireBounds)> bounds;
-    PreparedCacheRemoval<decltype(BObolDatabaseSourceRealizationCache::sharedMeshVListGeometry)> meshWire;
-    PreparedCacheRemoval<decltype(BObolDatabaseSourceRealizationCache::sharedMeshGeometry)> mesh;
     PreparedCacheRemoval<decltype(BObolDatabaseSourceRealizationCache::sharedWireCadGeometry)> wireCad;
     PreparedCacheRemoval<decltype(BObolDatabaseSourceRealizationCache::sharedMeshVListCadGeometry)> meshWireCad;
     PreparedCacheRemoval<decltype(BObolDatabaseSourceRealizationCache::sharedMeshCadGeometry)> meshCad;
@@ -461,10 +448,6 @@ BObolRealizationRepository::detachController(const BObolSceneController *control
 	for (const auto &name : names)
 	    visit_cached_object(live, name, [&](auto entry) { previous.insert(live.extract(entry)); });
     };
-    release(this->cache->sharedWireGeometry, retired.sharedWireGeometry);
-    release(this->cache->sharedWireBounds, retired.sharedWireBounds);
-    release(this->cache->sharedMeshVListGeometry, retired.sharedMeshVListGeometry);
-    release(this->cache->sharedMeshGeometry, retired.sharedMeshGeometry);
     release(this->cache->sharedWireCadGeometry, retired.sharedWireCadGeometry);
     release(this->cache->sharedMeshVListCadGeometry, retired.sharedMeshVListCadGeometry);
     release(this->cache->sharedMeshCadGeometry, retired.sharedMeshCadGeometry);
@@ -699,18 +682,17 @@ SoBRLRealizeAction::databaseSourceAction(SoAction *action, SoNode *node)
 	SourcePublication publication(*realizeAction);
 	if (source->getDatabase()) {
 	    const int representation = source->representationMode.getValue();
-	    const bool evaluated =
-		representation == SoBRLDatabaseSource::REPRESENTATION_EVAL_WIRE ||
-		representation == SoBRLDatabaseSource::REPRESENTATION_EVAL_POINTS;
-	    const bool mesh = (roleFlags & SoBRLDatabaseSource::REALIZATION_ROLE_MESH) ||
-		representation == SoBRLDatabaseSource::REPRESENTATION_HIDDEN_LINE ||
-		representation == SoBRLDatabaseSource::REPRESENTATION_EVAL_POINTS ||
-		source->drawMode.getValue() == SoBRLDatabaseSource::SHADED;
-	    if (evaluated) {
-		const auto realize = mesh ? bobol_database_source_realize_mesh_with_cache :
-		    bobol_database_source_realize_wireframe_with_cache;
-		(void)realize(source, realizeAction->realizationCache, &publication);
+	    if (representation == SoBRLDatabaseSource::REPRESENTATION_EVAL_WIRE) {
+		(void)bobol_database_source_realize_evaluated_wire(
+		    source, &publication);
+	    } else if (representation ==
+		    SoBRLDatabaseSource::REPRESENTATION_EVAL_POINTS) {
+		(void)bobol_database_source_realize_evaluated_points(
+		    source, &publication);
 	    } else {
+		const bool mesh = (roleFlags & SoBRLDatabaseSource::REALIZATION_ROLE_MESH) ||
+		    representation == SoBRLDatabaseSource::REPRESENTATION_HIDDEN_LINE ||
+		    source->drawMode.getValue() == SoBRLDatabaseSource::SHADED;
 		const auto realize = mesh ? bobol_database_source_realize_mesh_compact_with_cache :
 		    bobol_database_source_realize_wireframe_compact_with_cache;
 		(void)realize(source, realizeAction->realizationCache, nullptr, &publication);

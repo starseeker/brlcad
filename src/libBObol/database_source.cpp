@@ -1013,64 +1013,6 @@ cache_mesh_cad_source_request(
     found->second.sourceMeshRequestValid = true;
 }
 
-template <typename ShapeT>
-static int
-cacheable_shared_geometry_key(ShapeT *shape,
-			      ShapeT *geometry,
-			      std::string &key)
-{
-    if (!shape || !geometry || geometry == shape)
-	return 0;
-    if (!geometry->sharedSource.getValue())
-	return 0;
-
-    const char *name = geometry->geometryName.getValue().getString();
-    if (!name || !name[0])
-	return 0;
-
-    key = name;
-    return 1;
-}
-
-static void
-seed_realization_cache_from_node(SoNode *node,
-				 BObolDatabaseSourceRealizationCache *cache,
-				 int meshRealization)
-{
-    if (!node || !cache)
-	return;
-
-    if (node->isOfType(SoBRLVListShape::getClassTypeId())) {
-	SoBRLVListShape *shape = static_cast<SoBRLVListShape *>(node);
-	SoBRLVListShape *geometry = shape->getSharedGeometrySource();
-	std::string key;
-	if (cacheable_shared_geometry_key(shape, geometry, key)) {
-	    if (meshRealization)
-		bobol_cache_geometry_reference(cache->sharedMeshVListGeometry, key, geometry);
-	    else
-		bobol_cache_geometry_reference(cache->sharedWireGeometry, key, geometry);
-	}
-	return;
-    }
-
-    if (node->isOfType(SoBRLMeshShape::getClassTypeId())) {
-	SoBRLMeshShape *shape = static_cast<SoBRLMeshShape *>(node);
-	SoBRLMeshShape *geometry = shape->getSharedGeometrySource();
-	std::string key;
-	if (meshRealization && cacheable_shared_geometry_key(shape,
-		geometry, key))
-	    bobol_cache_geometry_reference(cache->sharedMeshGeometry, key, geometry);
-	return;
-    }
-
-    if (node->isOfType(SoGroup::getClassTypeId())) {
-	SoGroup *group = static_cast<SoGroup *>(node);
-	for (int i = 0; i < group->getNumChildren(); i++)
-	    seed_realization_cache_from_node(group->getChild(i), cache,
-					     meshRealization);
-    }
-}
-
 void
 bobol_database_source_seed_realization_cache(
     SoBRLDatabaseSource *source,
@@ -1086,13 +1028,8 @@ bobol_database_source_seed_realization_cache(
     if (roleFlags & SoBRLDatabaseSource::REALIZATION_ROLE_EXTERNAL)
 	return;
 
-    if (source->hasCompactInstanceIndex()) {
+    if (source->hasCompactInstanceIndex())
 	source->seedCompactRealizationCache(cache);
-	return;
-    }
-
-    seed_realization_cache_from_node(source, cache,
-				     source->usesMeshRealization());
 }
 
 void
@@ -1151,9 +1088,6 @@ SoBRLDatabaseSource::seedCompactRealizationCache(
 	    else if (plottedGeometry)
 		cache->sharedWireCadGeometry[cacheKey] = cached;
 	}
-	if (!localBounds.isEmpty() &&
-	    plottedGeometry && !meshRealization)
-	    cache->storeWireBounds(cacheKey, localBounds);
     }
 }
 
@@ -2910,10 +2844,9 @@ SoBRLDatabaseSource::realizeDatabaseWireframe(
     BObolCompactOccurrenceStream *stream,
     BObolSourceRealizationEffects *effects)
 {
-    BObolDatabaseSourceRealizationCache cache;
     if (source_uses_evaluated_wire_realization(this))
-	return bobol_database_source_realize_wireframe_with_cache(
-	    this, &cache, effects);
+	return bobol_database_source_realize_evaluated_wire(this, effects);
+    BObolDatabaseSourceRealizationCache cache;
     return bobol_database_source_realize_wireframe_compact_with_cache(
 	this, &cache, stream, effects) > 0 ? TRUE : FALSE;
 }
