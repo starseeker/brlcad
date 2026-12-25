@@ -420,66 +420,10 @@ cdt_rebuild_repair_face(struct ON_Brep_CDT_State *s_cdt, cdt_mesh_t *mesh)
 }
 
 static bool
-do_triangulation(struct ON_Brep_CDT_State *s_cdt, int fi,
-	size_t *resampling_budget = NULL, double relative_scale = 1.0)
+triangulate_face_from_current_points(struct ON_Brep_CDT_State *s_cdt, int fi)
 {
     ON_BrepFace &face = s_cdt->brep->m_F[fi];
-    if (s_cdt->max_face_time_ms > 0) {
-	const int64_t now = bu_gettime();
-	const int64_t max_delta =
-	    std::numeric_limits<int64_t>::max() - now;
-	const int64_t requested = (int64_t)s_cdt->max_face_time_ms;
-	const int64_t delta = requested > max_delta / 1000 ?
-	    max_delta : requested * 1000;
-	s_cdt->face_deadline = now + delta;
-    } else {
-	s_cdt->face_deadline = 0;
-    }
-
-    // Document the min and max segment lengths - used to guide surface sampling
-    int loop_cnt = face.LoopCount();
-    double min_edge_seg_len = DBL_MAX;
-    double max_edge_seg_len = 0;
-    for (int li = 0; li < loop_cnt; li++) {
-	const ON_BrepLoop *loop = face.Loop(li);
-	for (int lti = 0; lti < loop->TrimCount(); lti++) {
-	    ON_BrepTrim *trim = loop->Trim(lti);
-	    ON_BrepEdge *edge = trim->Edge();
-	    if (!edge) continue;
-	    const ON_Curve* crv = edge->EdgeCurveOf();
-	    if (!crv) continue;
-	    std::set<bedge_seg_t *> &epsegs = s_cdt->e2polysegs[edge->m_edge_index];
-	    if (!epsegs.size()) continue;
-	    std::set<bedge_seg_t *>::iterator e_it;
-	    for (e_it = epsegs.begin(); e_it != epsegs.end(); e_it++) {
-		bedge_seg_t *b = *e_it;
-		double seg_dist = b->e_start->DistanceTo(*b->e_end);
-		min_edge_seg_len = (min_edge_seg_len > seg_dist) ? seg_dist : min_edge_seg_len;
-		max_edge_seg_len = (max_edge_seg_len < seg_dist) ? seg_dist : max_edge_seg_len;
-	    }
-	}
-    }
-    (*s_cdt->min_edge_seg_len)[face.m_face_index] = min_edge_seg_len;
-    (*s_cdt->max_edge_seg_len)[face.m_face_index] = max_edge_seg_len;
-
-    // Sample the surface, independent of the trimming curves, to get points that
-    // will tie the mesh to the interior surface.
     cdt_mesh_t *fmesh = &s_cdt->fmeshes[fi];
-    const size_t initial_points = fmesh->m_interior_pnts.size();
-    const size_t additional_points = resampling_budget ? *resampling_budget : 0;
-    if (!GetInteriorPoints(s_cdt, fi, additional_points, relative_scale)) {
-	cdt_diagnostic_set(s_cdt, BREP_CDT_RESULT_REFINEMENT_LIMIT,
-	    BREP_CDT_STAGE_ADAPTIVE_REFINEMENT, face.m_face_index, 0, 1,
-	    "initial surface subdivision exceeded the face point limit");
-	return false;
-    }
-
-    if (resampling_budget) {
-	const size_t added = fmesh->m_interior_pnts.size() - initial_points;
-	if (!added)
-	    return true;
-	*resampling_budget -= added;
-    }
 
     fmesh->brep = s_cdt->brep;
     fmesh->p_cdt = (void *)s_cdt;
@@ -572,6 +516,71 @@ do_triangulation(struct ON_Brep_CDT_State *s_cdt, int fi,
 	}
     }
     return true;
+}
+
+static bool
+do_triangulation(struct ON_Brep_CDT_State *s_cdt, int fi,
+	size_t *resampling_budget = NULL, double relative_scale = 1.0)
+{
+    ON_BrepFace &face = s_cdt->brep->m_F[fi];
+    if (s_cdt->max_face_time_ms > 0) {
+	const int64_t now = bu_gettime();
+	const int64_t max_delta =
+	    std::numeric_limits<int64_t>::max() - now;
+	const int64_t requested = (int64_t)s_cdt->max_face_time_ms;
+	const int64_t delta = requested > max_delta / 1000 ?
+	    max_delta : requested * 1000;
+	s_cdt->face_deadline = now + delta;
+    } else {
+	s_cdt->face_deadline = 0;
+    }
+
+    // Document the min and max segment lengths - used to guide surface sampling
+    int loop_cnt = face.LoopCount();
+    double min_edge_seg_len = DBL_MAX;
+    double max_edge_seg_len = 0;
+    for (int li = 0; li < loop_cnt; li++) {
+	const ON_BrepLoop *loop = face.Loop(li);
+	for (int lti = 0; lti < loop->TrimCount(); lti++) {
+	    ON_BrepTrim *trim = loop->Trim(lti);
+	    ON_BrepEdge *edge = trim->Edge();
+	    if (!edge) continue;
+	    const ON_Curve* crv = edge->EdgeCurveOf();
+	    if (!crv) continue;
+	    std::set<bedge_seg_t *> &epsegs = s_cdt->e2polysegs[edge->m_edge_index];
+	    if (!epsegs.size()) continue;
+	    std::set<bedge_seg_t *>::iterator e_it;
+	    for (e_it = epsegs.begin(); e_it != epsegs.end(); e_it++) {
+		bedge_seg_t *b = *e_it;
+		double seg_dist = b->e_start->DistanceTo(*b->e_end);
+		min_edge_seg_len = (min_edge_seg_len > seg_dist) ? seg_dist : min_edge_seg_len;
+		max_edge_seg_len = (max_edge_seg_len < seg_dist) ? seg_dist : max_edge_seg_len;
+	    }
+	}
+    }
+    (*s_cdt->min_edge_seg_len)[face.m_face_index] = min_edge_seg_len;
+    (*s_cdt->max_edge_seg_len)[face.m_face_index] = max_edge_seg_len;
+
+    // Sample the surface, independent of the trimming curves, to get points that
+    // will tie the mesh to the interior surface.
+    cdt_mesh_t *fmesh = &s_cdt->fmeshes[fi];
+    const size_t initial_points = fmesh->m_interior_pnts.size();
+    const size_t additional_points = resampling_budget ? *resampling_budget : 0;
+    if (!GetInteriorPoints(s_cdt, fi, additional_points, relative_scale)) {
+	cdt_diagnostic_set(s_cdt, BREP_CDT_RESULT_REFINEMENT_LIMIT,
+	    BREP_CDT_STAGE_ADAPTIVE_REFINEMENT, face.m_face_index, 0, 1,
+	    "initial surface subdivision exceeded the face point limit");
+	return false;
+    }
+
+    if (resampling_budget) {
+	const size_t added = fmesh->m_interior_pnts.size() - initial_points;
+	if (!added)
+	    return true;
+	*resampling_budget -= added;
+    }
+
+    return triangulate_face_from_current_points(s_cdt, fi);
 }
 
 static void
@@ -2431,9 +2440,26 @@ resample_intersecting_faces(struct ON_Brep_CDT_State *state,
 	    continue;
 
 	/* A shared-edge split replaces trim segments. Refresh the query
-	 * indexes before sampling this face again. */
+	 * indexes before sampling this face again.  Resampling is an
+	 * optimistic heuristic on an already-certified face; if the extra
+	 * interior samples cannot be recertified, restore the prior point
+	 * set and certified triangulation so assembled chord refinement can
+	 * still resolve the intersection. */
+	cdt_mesh_t &fmesh = state->fmeshes[face];
+	const std::set<long> saved_interior = fmesh.m_interior_pnts;
+	const std::set<long> saved_refinement = fmesh.m_chart_refinement_pnts;
+	const size_t saved_budget = budget;
+	const int saved_status = state->status;
+	const struct brep_cdt_diagnostic saved_diagnostic = state->diagnostic;
 	if (!finalize_face_rtrees(state, face) ||
 		!do_triangulation(state, face, &budget, relative_scale)) {
+	    fmesh.m_interior_pnts = saved_interior;
+	    fmesh.m_chart_refinement_pnts = saved_refinement;
+	    budget = saved_budget;
+	    state->status = saved_status;
+	    state->diagnostic = saved_diagnostic;
+	    if (triangulate_face_from_current_points(state, face))
+		continue;
 	    state->status = BREP_CDT_FAILED;
 	    cdt_diagnostic_set(state, BREP_CDT_RESULT_GEOMETRIC_FAILED,
 		BREP_CDT_STAGE_GEOMETRIC_VALIDATION, face, 0, 1,
