@@ -576,7 +576,7 @@ BObolViewController::getLodConvergenceStatus(
     status.committedAllocationPlanSerial = allocation.allocationPlanSerial;
 
     const std::vector<SoBRLDatabaseSource *> sources =
-	controller_render_database_source_roots(
+	controller_render_database_sources(
 	    const_cast<BObolViewController *>(this));
     bool structuralPending = false;
     for (const SoBRLDatabaseSource *source : sources) {

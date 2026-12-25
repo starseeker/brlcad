@@ -800,8 +800,11 @@ BObolViewLodState::refreshCadPresentationFrameStatus(void) const
 	    std::fabs(work.viewState.pointProxyPixelThreshold -
 		requestedView.pointProxyPixelThreshold) <=
 		VIEW_LOD_PRESENTATION_CONTROL_EPSILON &&
-	    work.viewState.cameraMotionFrameReuse ==
-		requestedView.cameraMotionFrameReuse;
+	    /* cameraMotionFrameReuse permits reusing a prepared motion frame,
+	     * so never accept an unrequested reuse, but never reject a freshly
+	     * prepared exact frame merely because reuse was permitted. */
+	    (!work.viewState.cameraMotionFrameReuse ||
+		requestedView.cameraMotionFrameReuse);
 	if (!requestedControlsPresented) {
 	    if (getenv("BOBOL_LOD_TRACE_PREPARATION"))
 		bu_log("BObol CAD presentation inexact: assembly=%p "

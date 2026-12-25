@@ -1318,15 +1318,15 @@ BObolViewController::computePendingPumpWork(void) const
     const bool servicePending = !generationWork.isIdle();
     const bool renderPending =
 	this->getHostWorkSnapshot().renderPending();
-    const std::vector<SoBRLDatabaseSource *> roots =
-	controller_render_database_source_roots(this);
+    const std::vector<SoBRLDatabaseSource *> sources =
+	controller_render_database_sources(this);
     const bool sourceInputsPending =
 	this->automaticLodControlEnabled() &&
 	controller_lod_source_inputs_unsubmitted(
-	    roots,
+	    sources,
 	    this->d->lodSourceEvidence.submitted());
     const bool compactInventoryPending =
-	controller_lod_compact_inventory_incomplete(roots);
+	controller_lod_compact_inventory_incomplete(sources);
     const uint64_t residentAdmissionRevision = this->d->lodService ?
 	this->d->lodService->residentMeshAdmissionRevision() : 0;
     const BObolViewLodState *viewState = this->d->viewAttachment ?

@@ -20,11 +20,14 @@
 
 #include "common.h"
 
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 #if defined(__linux__)
 #  include <unistd.h>
@@ -1097,6 +1100,221 @@ test_long_session_memory_stability(const char *db_path)
     return true;
 }
 
+/* Build a closed geodesic icosphere BoT at the requested subdivision depth:
+ * depth 3 = 1,280 triangles, depth 4 = 5,120 triangles. */
+static bool
+make_icosphere_bot(struct rt_wdb *wdbp, const char *name,
+    double cx, double cy, double cz, double radius, int subdivisions)
+{
+    const double phi = (1.0 + std::sqrt(5.0)) * 0.5;
+    std::vector<double> vx = {
+	-1,  1, -1,  1,  0,  0,  0,  0,  phi,  phi, -phi, -phi
+    };
+    std::vector<double> vy = {
+	 phi,  phi, -phi, -phi, -1,  1, -1,  1,  0,  0,  0,  0
+    };
+    std::vector<double> vz = {
+	 0,  0,  0,  0,  phi,  phi, -phi, -phi, -1,  1, -1,  1
+    };
+    for (size_t i = 0; i < vx.size(); ++i) {
+	const double len = std::sqrt(vx[i] * vx[i] + vy[i] * vy[i] + vz[i] * vz[i]);
+	vx[i] /= len;
+	vy[i] /= len;
+	vz[i] /= len;
+    }
+
+    std::vector<int> faces = {
+	0, 11, 5,   0, 5, 1,    0, 1, 7,    0, 7, 10,   0, 10, 11,
+	1, 5, 9,    5, 11, 4,   11, 10, 2,  10, 7, 6,   7, 1, 8,
+	3, 9, 4,    3, 4, 2,    3, 2, 6,    3, 6, 8,    3, 8, 9,
+	4, 9, 5,    2, 4, 11,   6, 2, 10,   8, 6, 7,    9, 8, 1
+    };
+
+    for (int s = 0; s < subdivisions; ++s) {
+	std::map<std::pair<int, int>, int> midpoint_cache;
+	auto midpoint = [&](int a, int b) -> int {
+	    const std::pair<int, int> key = (a < b) ?
+		std::make_pair(a, b) : std::make_pair(b, a);
+	    const auto found = midpoint_cache.find(key);
+	    if (found != midpoint_cache.end())
+		return found->second;
+	    double mx = 0.5 * (vx[a] + vx[b]);
+	    double my = 0.5 * (vy[a] + vy[b]);
+	    double mz = 0.5 * (vz[a] + vz[b]);
+	    const double len = std::sqrt(mx * mx + my * my + mz * mz);
+	    const int idx = static_cast<int>(vx.size());
+	    vx.push_back(mx / len);
+	    vy.push_back(my / len);
+	    vz.push_back(mz / len);
+	    midpoint_cache.emplace(key, idx);
+	    return idx;
+	};
+	std::vector<int> next_faces;
+	next_faces.reserve(faces.size() * 4);
+	for (size_t i = 0; i < faces.size(); i += 3) {
+	    const int v0 = faces[i];
+	    const int v1 = faces[i + 1];
+	    const int v2 = faces[i + 2];
+	    const int a = midpoint(v0, v1);
+	    const int b = midpoint(v1, v2);
+	    const int c = midpoint(v2, v0);
+	    next_faces.insert(next_faces.end(), {
+		v0, a, c,  v1, b, a,  v2, c, b,  a, b, c
+	    });
+	}
+	faces.swap(next_faces);
+    }
+
+    std::vector<fastf_t> verts(vx.size() * 3);
+    for (size_t i = 0; i < vx.size(); ++i) {
+	verts[i * 3 + 0] = static_cast<fastf_t>(cx + vx[i] * radius);
+	verts[i * 3 + 1] = static_cast<fastf_t>(cy + vy[i] * radius);
+	verts[i * 3 + 2] = static_cast<fastf_t>(cz + vz[i] * radius);
+    }
+    return mk_bot(wdbp, name, RT_BOT_SOLID, RT_BOT_CCW, 0,
+	vx.size(), faces.size() / 3, verts.data(), faces.data(),
+	NULL, NULL) == 0;
+}
+
+static bool
+create_high_poly_bot_fixture(const char *path)
+{
+    std::unique_ptr<struct rt_wdb, decltype(&wdb_close)> wdb(
+	wdb_fopen(path), wdb_close);
+    if (!wdb)
+	return false;
+
+    struct wmember top_members;
+    BU_LIST_INIT(&top_members.l);
+
+    /* 4 groups x 4 BoTs: 3 at 1,280 tris + 1 at 5,120 tris = 35,840 tris total. */
+    for (int g = 0; g < 4; ++g) {
+	struct wmember grp_members;
+	BU_LIST_INIT(&grp_members.l);
+	char grp_name[32];
+	snprintf(grp_name, sizeof(grp_name), "bot_grp_%d.c", g);
+
+	for (int i = 0; i < 4; ++i) {
+	    char bot_name[32];
+	    snprintf(bot_name, sizeof(bot_name), "hibot_%d_%02d.s", g, i);
+	    const double cx = (g % 2) * 24.0 + (i % 2) * 6.5;
+	    const double cy = (g / 2) * 20.0 + (i / 2) * 6.5;
+	    const double cz = (i % 2) * 4.0;
+	    const int subdiv = (i == 0) ? 4 : 3;
+	    if (!make_icosphere_bot(wdb.get(), bot_name, cx, cy, cz, 2.2, subdiv) ||
+		!mk_addmember(bot_name, &grp_members.l, NULL, WMOP_UNION)) {
+		mk_freemembers(&grp_members.l);
+		mk_freemembers(&top_members.l);
+		return false;
+	    }
+	}
+	unsigned char rgb[3] = {
+	    static_cast<unsigned char>(70 + g * 45),
+	    static_cast<unsigned char>(120 + g * 25),
+	    static_cast<unsigned char>(210 - g * 35)
+	};
+	if (mk_comb(wdb.get(), grp_name, &grp_members.l, 1, NULL, NULL, rgb,
+		4000 + g, 0, 1, 100, 0, 0, 0) != 0 ||
+	    !mk_addmember(grp_name, &top_members.l, NULL, WMOP_UNION)) {
+	    mk_freemembers(&top_members.l);
+	    return false;
+	}
+    }
+    return mk_comb(wdb.get(), "bot_all.g", &top_members.l, 0, NULL, NULL, NULL,
+	0, 0, 0, 0, 0, 0, 0) == 0;
+}
+
+static bool
+test_bot_lod_and_budget_stress(const char *db_path)
+{
+    bu_log("RUN stress: bot_lod_and_budget_stress\n");
+    std::unique_ptr<struct ged, decltype(&ged_close)> gedp(
+	ged_open("db", db_path, 1), ged_close);
+    if (!gedp)
+	return false;
+    db_add_changed_clbk(gedp->dbip, &stress_changed_callback, gedp.get());
+
+    struct ged_view_context *view = ged_view_active_ctx(gedp.get());
+    if (draw_test_obol_view_init(gedp.get(), view,
+	    STRESS_RENDER_SIZE, STRESS_RENDER_SIZE) != BRLCAD_OK)
+	return false;
+
+    BObolViewController *controller = static_cast<BObolViewController *>(
+	bobol_display_endpoint_controller(
+	    ged_view_context_obol_endpoint_get(view)));
+    if (!controller)
+	return false;
+
+    /* 1. Cold PoP build and convergence on 35,840 BoT triangles. */
+    if (run_cmd(gedp.get(), {"draw", "-m1", "bot_all.g"}) != BRLCAD_OK)
+	return false;
+    (void)run_cmd(gedp.get(), {"autoview"});
+    if (!drain_and_verify_nonempty(gedp.get(), view, "bot_lod_cold_converge"))
+	return false;
+
+    /* 2. Tight residency budget + forced eviction + zoom-in/out re-admission. */
+    const SbBool had_budget = controller->hasMeshResidencyBudget();
+    const size_t saved_budget = controller->getMaxResidentMeshBytes();
+    controller->setMeshResidencyBudget(256u * 1024u);
+    (void)controller->evictMeshPayloadsToBudget(128u * 1024u);
+    (void)run_cmd(gedp.get(), {"view", "size", "18"});
+    if (!render_one_frame(gedp.get(), view))
+	return false;
+    (void)run_cmd(gedp.get(), {"view", "aet", "125", "35", "0"});
+    (void)run_cmd(gedp.get(), {"view", "size", "120"});
+    if (!render_one_frame(gedp.get(), view))
+	return false;
+    if (had_budget)
+	controller->setMeshResidencyBudget(saved_budget);
+    else
+	controller->clearMeshResidencyBudget();
+
+    /* 3. Mode & WBOIT transparency churn on high-poly BoTs. */
+    const std::vector<std::vector<const char *>> transitions = {
+	{"draw", "-R", "-m0", "bot_all.g"},
+	{"draw", "-R", "-m2", "bot_all.g"},
+	{"draw", "-R", "-m1", "-t", "0.40", "bot_all.g"},
+	{"draw", "-R", "-m1", "bot_all.g"}
+    };
+    for (const auto &cmd : transitions) {
+	if (run_cmd(gedp.get(), cmd) != BRLCAD_OK)
+	    return false;
+	if (!render_one_frame(gedp.get(), view))
+	    return false;
+    }
+
+    /* 4. Live BoT edits (flip, sync, kill) while PoP refinement is active. */
+    if (run_cmd(gedp.get(), {"bot", "flip", "hibot_0_00.s"}) != BRLCAD_OK)
+	return false;
+    if (!render_one_frame(gedp.get(), view))
+	return false;
+    if (run_cmd(gedp.get(), {"bot", "sync", "hibot_0_00.s"}) != BRLCAD_OK)
+	return false;
+    if (run_cmd(gedp.get(), {"kill", "hibot_3_00.s"}) != BRLCAD_OK)
+	return false;
+    if (!render_one_frame(gedp.get(), view))
+	return false;
+
+    (void)run_cmd(gedp.get(), {"autoview"});
+    if (!drain_and_verify_nonempty(gedp.get(), view, "bot_lod_and_budget_stress"))
+	return false;
+    if (scene_contains_name(view, "hibot_3_00.s")) {
+	bu_log("FAIL [bot_lod_and_budget_stress]: killed high-poly BoT remained in scene\n");
+	return false;
+    }
+
+    if (run_cmd(gedp.get(), {"Z"}) != BRLCAD_OK)
+	return false;
+    if (!draw_test_obol_progressive_drain(gedp.get(), view, 2000, 1))
+	return false;
+    if (count_realized_shapes(view) != 0 || view_has_cad_presentations(view)) {
+	bu_log("FAIL [bot_lod_and_budget_stress]: leaked state after Z\n");
+	return false;
+    }
+    bu_log("PASS stress: bot_lod_and_budget_stress\n");
+    return true;
+}
+
 int
 main(int argc, char **argv)
 {
@@ -1147,11 +1365,24 @@ main(int argc, char **argv)
 	return EXIT_FAILURE;
     }
 
+    char bot_db_path[MAXPATHLEN] = {0};
+    FILE *bot_tmp = bu_temp_file(bot_db_path, sizeof(bot_db_path));
+    if (!bot_tmp || std::fclose(bot_tmp) != 0) {
+	bu_file_delete(db_path);
+	bu_file_delete(mut_db_path);
+	bu_file_delete(cache_db_path);
+	bu_file_delete(mixed_db_path);
+	if (bot_db_path[0])
+	    bu_file_delete(bot_db_path);
+	return EXIT_FAILURE;
+    }
+
     ON::Begin();
     bool ok = create_stress_fixture(db_path) &&
 	create_stress_fixture(mut_db_path) &&
 	create_stress_fixture(cache_db_path) &&
-	create_mixed_brep_csg_fixture(mixed_db_path);
+	create_mixed_brep_csg_fixture(mixed_db_path) &&
+	create_high_poly_bot_fixture(bot_db_path);
     if (ok) {
 	if (!only || BU_STR_EQUAL(only, "concurrent_db_mutations"))
 	    ok = test_concurrent_db_mutations(mut_db_path) && ok;
@@ -1169,6 +1400,8 @@ main(int argc, char **argv)
 	    ok = test_mixed_brep_csg_wboit_stress(mixed_db_path) && ok;
 	if (!only || BU_STR_EQUAL(only, "long_session_memory_stability"))
 	    ok = test_long_session_memory_stability(db_path) && ok;
+	if (!only || BU_STR_EQUAL(only, "bot_lod_and_budget_stress"))
+	    ok = test_bot_lod_and_budget_stress(bot_db_path) && ok;
     }
     ON::End();
 
@@ -1176,6 +1409,7 @@ main(int argc, char **argv)
     bu_file_delete(mut_db_path);
     bu_file_delete(cache_db_path);
     bu_file_delete(mixed_db_path);
+    bu_file_delete(bot_db_path);
     return ok ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 

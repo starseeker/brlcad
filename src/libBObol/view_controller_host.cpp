@@ -301,7 +301,7 @@ controller_synchronize_compact_cad_presentations(
 	return;
 
     const std::vector<SoBRLDatabaseSource *> sources =
-	controller_render_database_source_roots(controller);
+	controller_render_database_sources(controller);
     viewState->pruneCadPresentations(sources);
     for (SoBRLDatabaseSource *source : sources) {
 	if (!source || !source->isCompactOccurrenceRegistry())
@@ -1621,7 +1621,7 @@ BObolViewController::synchronizePresentation(void)
      * revision is an O(source-count) no-op. */
     if (this->automaticLodControlEnabled() &&
 	controller_lod_source_inputs_unsubmitted(
-	    controller_render_database_source_roots(this),
+	    controller_render_database_sources(this),
 	    this->d->lodSourceEvidence.submitted())) {
 	(void)this->publishPendingLodSourceRevision();
 	this->markProgressiveWorkPending();
