@@ -6178,14 +6178,24 @@ install_chart_triangles(cdt_mesh_t &mesh,
     size_t forward_count = 0;
     size_t reverse_count = 0;
     size_t component = 0;
+    const ON_Surface *face_surface = (mesh.brep && mesh.f_id >= 0 &&
+	    mesh.f_id < mesh.brep->m_F.Count()) ?
+	mesh.brep->m_F[mesh.f_id].SurfaceOf() : NULL;
+    const bool planar_face = face_surface &&
+	face_surface->IsPlanar(NULL, BN_TOL_DIST);
     for (size_t i = 0; i < mapped_triangles.size(); ++i) {
 	if (cdt_cancelled(state))
 	    return false;
 	while (i >= component_ends[component])
 	    ++component;
 	const triangle_t &triangle = mapped_triangles[i];
+	/* On a planar curved NURBS strip (e.g. a narrow parabolic flange), a
+	 * concave boundary chord midpoint can lie in the face plane slightly
+	 * outside the surface's finite UV patch.  bnorm() and
+	 * surface_triangle_deviation() fall back to vertex UV coordinates,
+	 * which are exact for a planar face. */
 	if (!mesh.record_chart_triangle(triangle, native_triangles[i],
-		charts[component])) {
+		charts[component]) && !planar_face) {
 	    failure = "chart triangle samples did not map to the source surface";
 	    return false;
 	}
