@@ -12,6 +12,7 @@
 #ifndef BOBOL_CAD_ASSEMBLY_PRIVATE_H
 #define BOBOL_CAD_ASSEMBLY_PRIVATE_H
 
+#include "BObol/BDefines.h"
 #include "BObol/BPickDetail.h"
 
 #include <Obol/cad/SoCADAssembly.h>
@@ -33,7 +34,7 @@ class BObolViewLodState;
 class SoBRLCadAssembly;
 class BObolCompactPresentationStaging;
 
-class SoBRLCadAssembly : public SoCADAssembly {
+class BOBOL_EXPORT SoBRLCadAssembly : public SoCADAssembly {
     typedef SoCADAssembly inherited;
 
     SO_NODE_HEADER(SoBRLCadAssembly);

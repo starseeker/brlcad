@@ -6252,7 +6252,7 @@ ged_obol_progressive_autoview_transaction(
 	    data->deferred_refine_stage = 3;
 	    data->deferred_paths.clear();
 	}
-	if (ctx->arm_autoview &&
+	if ((ctx->arm_autoview || (launch_deferred && ctx->txn->autoview)) &&
 	    ged_obol_progressive_autoview_arm(data,
 		BV_AUTOVIEW_SCALE_DEFAULT,
 		!ctx->txn->view ||

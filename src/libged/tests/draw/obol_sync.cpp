@@ -1126,6 +1126,8 @@ exercise_deferred_mode_replacement(struct ged *gedp,
 
     (void)try_path_transaction(gedp, GED_SCENE_REDUCER_ERASE, path,
 	ged_draw_active_view_ctx(gedp), -1);
+    if (ged_exec_draw(gedp, 3, draw_wire) != BRLCAD_OK)
+	FAIL("deferred mode replacement test should restore baseline draw");
     return 0;
 }
 
@@ -1159,7 +1161,7 @@ exercise_multi_instance_transform_reuse(struct ged *gedp,
     const char *path_a =
 	"reuse_root.c/reuse_inst_a.c/reuse_shared.c/reuse_leaf.s";
     const char *path_b =
-	"reuse_root.c/reuse_inst_b.c/reuse_shared.c@1/reuse_leaf.s@1";
+	"reuse_root.c/reuse_inst_b.c/reuse_shared.c/reuse_leaf.s";
     const char *draw_reuse_root[2] = {"draw", "reuse_root.c"};
     if (ged_exec_draw(gedp, 2, draw_reuse_root) != BRLCAD_OK)
 	FAIL("GED multi-instance transform root draw should succeed");
@@ -3238,8 +3240,8 @@ exercise_draw_frontier(struct ged *gedp, BObolSceneController *scene)
 	FAIL("staged librt edit should promote all drawn occurrences on one retained source");
 
     ged_edit_session_ref edit_session = GED_EDIT_SESSION_REF_NULL;
-    if (ged_edit_session_find(gedp, "nested_leaf.s", &edit_session) !=
-	    GED_EDIT_OK)
+    if (ged_edit_session_default_get(gedp, "nested_leaf.s",
+	    GED_EDIT_TARGET_OBJECT, 0, &edit_session) != GED_EDIT_OK)
 	FAIL("staged librt edit should expose its session identity");
     char edit_feature_name[96] = {0};
     snprintf(edit_feature_name, sizeof(edit_feature_name),
@@ -7215,38 +7217,38 @@ main(int argc, char **argv)
 	FAIL("attached Obol source-reference removal should remove matching nested source");
 
     const char *attached_draw_renamed_source[2] = {
-	"draw", "renamed_source.s"
+	"draw", "rename_source.s"
     };
     if (ged_exec_draw(gedp, 2, attached_draw_renamed_source) != BRLCAD_OK ||
 	    view_scene->getDatabaseSourceCount() != 3 ||
-	    !source_for_path(view_scene, "renamed_source.s"))
+	    !source_for_path(view_scene, "rename_source.s"))
 	FAIL("attached Obol rename setup should draw renamed source");
     if (!seed_view_lod_probe_payload(&view_controller, "box.s", "box.s"))
 	FAIL("attached Obol view-controller LoD invalidation probe should seed source-rename payload");
     const char *attached_move_source[3] = {
-	"move", "renamed_source.s", "__obol_attached_renamed_source.s"
+	"move", "rename_source.s", "__obol_attached_renamed_source.s"
     };
     if (ged_exec(gedp, 3, attached_move_source) != BRLCAD_OK ||
 	    view_controller.getViewLodState()->payloadCount() != 0)
 	FAIL("attached Obol source-rename command should clear view-local LoD state");
     if (view_scene->getDatabaseSourceCount() != 3 ||
-	    source_for_path(view_scene, "renamed_source.s") ||
+	    source_for_path(view_scene, "rename_source.s") ||
 	    !source_for_path(view_scene, "__obol_attached_renamed_source.s"))
 	FAIL("attached Obol source-rename command should rename source in place");
     const char *attached_move_source_back[3] = {
-	"move", "__obol_attached_renamed_source.s", "renamed_source.s"
+	"move", "__obol_attached_renamed_source.s", "rename_source.s"
     };
     if (ged_exec(gedp, 3, attached_move_source_back) != BRLCAD_OK ||
 	    view_scene->getDatabaseSourceCount() != 3 ||
-	    !source_for_path(view_scene, "renamed_source.s") ||
+	    !source_for_path(view_scene, "rename_source.s") ||
 	    source_for_path(view_scene, "__obol_attached_renamed_source.s"))
 	FAIL("attached Obol source-rename restore should return to database source name");
     const char *attached_erase_renamed_source[2] = {
-	"erase", "renamed_source.s"
+	"erase", "rename_source.s"
     };
     if (ged_exec_erase(gedp, 2, attached_erase_renamed_source) != BRLCAD_OK ||
 	    view_scene->getDatabaseSourceCount() != 2 ||
-	    source_for_path(view_scene, "renamed_source.s"))
+	    source_for_path(view_scene, "rename_source.s"))
 	FAIL("attached Obol source-rename cleanup should restore baseline sources");
 
     struct ged_scene_reducer_request attached_clear_scope =

@@ -321,8 +321,6 @@ controller_lod_compact_inventory_incomplete(
 	if (!source || source->realizationStatus.getValue() ==
 		SoBRLDatabaseSource::FAILED)
 	    continue;
-	if (source->hasCompactOverviewPlaceholder())
-	    return true;
 	const size_t expected = source->getCompactExpectedInstanceCount();
 	if (!expected)
 	    continue;

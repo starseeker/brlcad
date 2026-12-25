@@ -637,8 +637,9 @@ ged_edit_buf_set(struct ged *gedp, const struct db_full_path *dfp, struct rt_edi
     auto entry = _edit_find_default(internal, path, GED_EDIT_TARGET_OBJECT);
     if (entry != internal->edit_buf.end())
 	_edit_release_key(gedp, entry->first, GED_EDIT_SESSION_CANCEL);
-    (void)_edit_store(gedp, dfp, s, GED_EDIT_TARGET_OBJECT, path,
+    auto added = _edit_store(gedp, dfp, s, GED_EDIT_TARGET_OBJECT, path,
 	DB_FULL_PATH_CUR_DIR(dfp), NULL, 0, true);
+    _edit_notify(gedp, GED_EDIT_SESSION_BEGIN, path, added->second);
 }
 
 static void

@@ -3116,9 +3116,8 @@ ged_obol_progressive_autoview_arm(
 			view_ctx);
 	    }
 	}
-	if (data->pending_autoview_targets.empty())
-	    (void)ged_obol_progressive_autoview_append_target(data,
-		data->view_ctx);
+	(void)ged_obol_progressive_autoview_append_target(data,
+	    data->view_ctx);
     } else {
 	(void)ged_obol_progressive_autoview_append_target(data,
 	    data->view_ctx);
@@ -3360,6 +3359,23 @@ ged_obol_start_deferred_realization_targets(
 	return 0;
     if (!job->start()) {
 	bu_log("Obol deferred realization worker could not be started\n");
+	for (const auto &item : job->items) {
+	    BObolSceneController *owner = item->primaryScene ?
+		primaryScene : scene;
+	    const char *instanceKey = item->source ?
+		item->source->instanceKey.getValue().getString() : NULL;
+	    if (!owner || !instanceKey || !instanceKey[0])
+		continue;
+	    SoBRLDatabaseSource *live = owner->findDatabaseSourceInstance(
+		instanceKey);
+	    if (!live || live->getCompactSourceRoutingId() !=
+		    item->sourceStamp.sourceRoutingId())
+		continue;
+	    (void)owner->setDatabaseSourceInstanceRealizationState(
+		instanceKey, SoBRLDatabaseSource::FAILED,
+		0, 0, SoBRLDatabaseSource::STALE_SOURCE,
+		"deferred realization worker could not be started");
+	}
 	return 0;
     }
     if (data->deferred_job) {
