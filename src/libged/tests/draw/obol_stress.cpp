@@ -26,6 +26,9 @@
 #include <memory>
 #include <string>
 #include <vector>
+#if defined(__linux__)
+#  include <unistd.h>
+#endif
 
 #include "bu/app.h"
 #include "bu/file.h"
@@ -45,6 +48,7 @@
 #include "BObol/BDisplayEndpoint.h"
 #include "BObol/BSceneController.h"
 #include "BObol/BViewController.h"
+#include "BObol/BViewLod.h"
 #include "ged/display_obol_private.h"
 #include "view_test_util.h"
 
@@ -587,6 +591,512 @@ test_cancellation_storms(const char *db_path)
     return true;
 }
 
+static size_t
+current_process_rss_bytes(void)
+{
+#if defined(__linux__)
+    FILE *fp = std::fopen("/proc/self/statm", "r");
+    if (!fp)
+	return 0;
+    unsigned long size_pages = 0;
+    unsigned long resident_pages = 0;
+    const int fields = std::fscanf(fp, "%lu %lu", &size_pages, &resident_pages);
+    std::fclose(fp);
+    if (fields != 2)
+	return 0;
+    const long page_size = sysconf(_SC_PAGESIZE);
+    if (page_size <= 0)
+	return 0;
+    return static_cast<size_t>(resident_pages) * static_cast<size_t>(page_size);
+#else
+    return 0;
+#endif
+}
+
+static bool
+view_has_cad_presentations(struct ged_view_context *view)
+{
+    BObolViewController *controller = static_cast<BObolViewController *>(
+	bobol_display_endpoint_controller(
+	    ged_view_context_obol_endpoint_get(view)));
+    if (!controller || !controller->getViewLodState())
+	return false;
+    return controller->getViewLodState()->hasCadPresentationAssemblies() != FALSE;
+}
+
+static bool
+test_camera_zoom_and_selection_stress(const char *db_path)
+{
+    bu_log("RUN stress: camera_zoom_and_selection_stress\n");
+    std::unique_ptr<struct ged, decltype(&ged_close)> gedp(
+	ged_open("db", db_path, 1), ged_close);
+    if (!gedp)
+	return false;
+
+    struct ged_view_context *view = ged_view_active_ctx(gedp.get());
+    if (draw_test_obol_view_init(gedp.get(), view,
+	    STRESS_RENDER_SIZE, STRESS_RENDER_SIZE) != BRLCAD_OK)
+	return false;
+
+    BObolViewController *controller = static_cast<BObolViewController *>(
+	bobol_display_endpoint_controller(
+	    ged_view_context_obol_endpoint_get(view)));
+    if (!controller)
+	return false;
+
+    if (run_cmd(gedp.get(), {"draw", "-m1", "all.g"}) != BRLCAD_OK)
+	return false;
+    (void)run_cmd(gedp.get(), {"autoview"});
+
+    /* Drive continuous orbit and aggressive zoom-in/out inside an interactive
+     * camera gesture while deferred realization and LoD cuts are mid-flight,
+     * interleaved with selection/highlight mutations. */
+    controller->beginLodInteraction();
+    const struct {
+	const char *az;
+	const char *el;
+	const char *size;
+    } steps[] = {
+	{"35", "25", "1200"},
+	{"55", "30", "600"},
+	{"80", "35", "200"},
+	{"110", "40", "60"},
+	{"145", "20", "25"},
+	{"180", "15", "80"},
+	{"215", "45", "250"},
+	{"250", "35", "900"},
+	{"290", "25", "120"},
+	{"325", "10", "40"},
+	{"15", "30", "300"},
+	{"35", "25", "500"}
+    };
+    for (size_t i = 0; i < sizeof(steps) / sizeof(steps[0]); ++i) {
+	(void)run_cmd(gedp.get(), {"view", "aet", steps[i].az, steps[i].el, "0"});
+	(void)run_cmd(gedp.get(), {"view", "size", steps[i].size});
+	if (i == 2)
+	    (void)run_cmd(gedp.get(), {"select", "add", "all.g/sub_00.c"});
+	else if (i == 5)
+	    (void)run_cmd(gedp.get(), {"select", "add", "all.g/sub_01.c/bot_01_00.s"});
+	else if (i == 8)
+	    (void)run_cmd(gedp.get(), {"select", "rm", "all.g/sub_00.c"});
+	else if (i == 10)
+	    (void)run_cmd(gedp.get(), {"select", "clear"});
+	if (!render_one_frame(gedp.get(), view)) {
+	    controller->endLodInteraction();
+	    return false;
+	}
+    }
+    controller->endLodInteraction();
+
+    (void)run_cmd(gedp.get(), {"autoview"});
+    if (!drain_and_verify_nonempty(gedp.get(), view, "camera_zoom_and_selection_stress"))
+	return false;
+
+    if (run_cmd(gedp.get(), {"Z"}) != BRLCAD_OK)
+	return false;
+    if (!draw_test_obol_progressive_drain(gedp.get(), view, 2000, 1))
+	return false;
+    if (count_realized_shapes(view) != 0 || view_has_cad_presentations(view)) {
+	bu_log("FAIL [camera_zoom_and_selection_stress]: leaked state after Z "
+	       "(shapes=%d presentations=%d)\n",
+	       count_realized_shapes(view),
+	       view_has_cad_presentations(view) ? 1 : 0);
+	return false;
+    }
+    bu_log("PASS stress: camera_zoom_and_selection_stress\n");
+    return true;
+}
+
+static bool
+test_cross_session_cache_invalidation(const char *db_path)
+{
+    bu_log("RUN stress: cross_session_cache_invalidation\n");
+
+    /* Session 1: populate warm leaf-manifest and PoP caches from cold start. */
+    {
+	std::unique_ptr<struct ged, decltype(&ged_close)> gedp(
+	    ged_open("db", db_path, 1), ged_close);
+	if (!gedp)
+	    return false;
+	struct ged_view_context *view = ged_view_active_ctx(gedp.get());
+	if (draw_test_obol_view_init(gedp.get(), view,
+		STRESS_RENDER_SIZE, STRESS_RENDER_SIZE) != BRLCAD_OK)
+	    return false;
+	if (run_cmd(gedp.get(), {"draw", "-m1", "all.g"}) != BRLCAD_OK)
+	    return false;
+	(void)run_cmd(gedp.get(), {"autoview"});
+	if (!drain_and_verify_nonempty(gedp.get(), view,
+		"cross_session_cache_invalidation_session1"))
+	    return false;
+	if (!scene_contains_name(view, "sub_11.c") ||
+	    !scene_contains_name(view, "bot_03_00.s")) {
+	    bu_log("FAIL [cross_session_cache_invalidation]: baseline objects missing in session 1\n");
+	    return false;
+	}
+    }
+
+    /* Session 2: mutate/kill descendants without directly modifying all.g,
+     * interrupting warm-manifest streaming and closing immediately. */
+    {
+	std::unique_ptr<struct ged, decltype(&ged_close)> gedp(
+	    ged_open("db", db_path, 1), ged_close);
+	if (!gedp)
+	    return false;
+	db_add_changed_clbk(gedp->dbip, &stress_changed_callback, gedp.get());
+	struct ged_view_context *view = ged_view_active_ctx(gedp.get());
+	if (draw_test_obol_view_init(gedp.get(), view,
+		STRESS_RENDER_SIZE, STRESS_RENDER_SIZE) != BRLCAD_OK)
+	    return false;
+	if (run_cmd(gedp.get(), {"draw", "-m1", "all.g"}) != BRLCAD_OK)
+	    return false;
+	if (!render_one_frame(gedp.get(), view))
+	    return false;
+	if (run_cmd(gedp.get(), {"kill", "sub_11.c"}) != BRLCAD_OK)
+	    return false;
+	if (run_cmd(gedp.get(), {"kill", "bot_03_00.s"}) != BRLCAD_OK)
+	    return false;
+	if (run_cmd(gedp.get(), {"mater", "sub_00.c", "plastic", "250", "10", "10", "0"}) != BRLCAD_OK)
+	    return false;
+	(void)run_cmd(gedp.get(), {"Z"});
+    }
+
+    /* Session 3: reopen and verify the warm manifest cache does not resurrect
+     * deleted descendants from Session 1. */
+    {
+	std::unique_ptr<struct ged, decltype(&ged_close)> gedp(
+	    ged_open("db", db_path, 1), ged_close);
+	if (!gedp)
+	    return false;
+	struct ged_view_context *view = ged_view_active_ctx(gedp.get());
+	if (draw_test_obol_view_init(gedp.get(), view,
+		STRESS_RENDER_SIZE, STRESS_RENDER_SIZE) != BRLCAD_OK)
+	    return false;
+	if (run_cmd(gedp.get(), {"draw", "-m1", "all.g"}) != BRLCAD_OK)
+	    return false;
+	(void)run_cmd(gedp.get(), {"autoview"});
+	if (!drain_and_verify_nonempty(gedp.get(), view,
+		"cross_session_cache_invalidation_session3"))
+	    return false;
+	if (scene_contains_name(view, "sub_11.c") ||
+	    scene_contains_name(view, "bot_03_00.s")) {
+	    bu_log("FAIL [cross_session_cache_invalidation]: stale warm cache "
+		   "resurrected killed object (sub_11=%d bot_03_00=%d)\n",
+		   scene_contains_name(view, "sub_11.c") ? 1 : 0,
+		   scene_contains_name(view, "bot_03_00.s") ? 1 : 0);
+	    return false;
+	}
+	/* Verify mater color change on sub_00.c (250/10/10) was not masked by
+	 * a stale Session 1 warm leaf manifest. */
+	BObolViewController *controller = static_cast<BObolViewController *>(
+	    bobol_display_endpoint_controller(
+		ged_view_context_obol_endpoint_get(view)));
+	BObolSceneController scene(controller->getRenderSceneRoot());
+	bool saw_updated_color = false;
+	const SbColor expected_rgb(250.0f / 255.0f, 10.0f / 255.0f, 10.0f / 255.0f);
+	for (int i = 0; i < scene.getRealizedShapeSummaryCount(); ++i) {
+	    BObolRealizedShapeSummary sum;
+	    if (!scene.getRealizedShapeSummary(i, sum) || !sum.valid)
+		continue;
+	    if (strstr(sum.path.getString(), "sub_00.c/") == NULL)
+		continue;
+	    if (sum.materialColorValid &&
+		sum.materialColor.equals(expected_rgb, 0.02f)) {
+		saw_updated_color = true;
+		break;
+	    }
+	}
+	if (!saw_updated_color) {
+	    bu_log("FAIL [cross_session_cache_invalidation]: stale warm cache "
+		   "masked updated mater color on sub_00.c\n");
+	    return false;
+	}
+	if (run_cmd(gedp.get(), {"Z"}) != BRLCAD_OK)
+	    return false;
+	if (!draw_test_obol_progressive_drain(gedp.get(), view, 2000, 1))
+	    return false;
+	if (count_realized_shapes(view) != 0)
+	    return false;
+    }
+
+    bu_log("PASS stress: cross_session_cache_invalidation\n");
+    return true;
+}
+
+static bool
+create_mixed_brep_csg_fixture(const char *path)
+{
+    std::unique_ptr<struct rt_wdb, decltype(&wdb_close)> wdb(
+	wdb_fopen(path), wdb_close);
+    if (!wdb)
+	return false;
+
+    struct wmember top_members;
+    BU_LIST_INIT(&top_members.l);
+
+    /* 12 closed 6-face BREPs + 12 BoTs + 12 CSG difference regions. */
+    struct wmember brep_group, bot_group, csg_group, shell_group;
+    BU_LIST_INIT(&brep_group.l);
+    BU_LIST_INIT(&bot_group.l);
+    BU_LIST_INIT(&csg_group.l);
+    BU_LIST_INIT(&shell_group.l);
+
+    for (int i = 0; i < 12; ++i) {
+	const double ox = (i % 4) * 14.0;
+	const double oy = (i / 4) * 14.0;
+
+	/* Closed BREP box */
+	ON_3dPoint corners[8] = {
+	    ON_3dPoint(ox, oy, 0.0),       ON_3dPoint(ox + 4.0, oy, 0.0),
+	    ON_3dPoint(ox + 4.0, oy + 4.0, 0.0), ON_3dPoint(ox, oy + 4.0, 0.0),
+	    ON_3dPoint(ox, oy, 4.0),       ON_3dPoint(ox + 4.0, oy, 4.0),
+	    ON_3dPoint(ox + 4.0, oy + 4.0, 4.0), ON_3dPoint(ox, oy + 4.0, 4.0)
+	};
+	std::unique_ptr<ON_Brep> brep(ON_BrepBox(corners));
+	char brep_name[32];
+	snprintf(brep_name, sizeof(brep_name), "brep_%02d.s", i);
+	if (!brep || !brep->IsValid() ||
+	    mk_brep(wdb.get(), brep_name, brep.get()) < 0 ||
+	    !mk_addmember(brep_name, &brep_group.l, NULL, WMOP_UNION))
+	    goto fail;
+
+	/* BoT mesh */
+	char bot_name[32];
+	snprintf(bot_name, sizeof(bot_name), "mbot_%02d.s", i);
+	if (!make_box_bot(wdb.get(), bot_name, ox + 2.0, oy + 2.0, 8.0, 1.8) ||
+	    !mk_addmember(bot_name, &bot_group.l, NULL, WMOP_UNION))
+	    goto fail;
+
+	/* CSG subtraction region (box - sphere) */
+	char box_name[32], hole_name[32], reg_name[32];
+	snprintf(box_name, sizeof(box_name), "csg_box_%02d.s", i);
+	snprintf(hole_name, sizeof(hole_name), "csg_hole_%02d.s", i);
+	snprintf(reg_name, sizeof(reg_name), "csg_%02d.r", i);
+	point_t rpp_min, rpp_max, sph_c;
+	VSET(rpp_min, ox, oy, 12.0);
+	VSET(rpp_max, ox + 4.0, oy + 4.0, 16.0);
+	VSET(sph_c, ox + 2.0, oy + 2.0, 14.0);
+	if (mk_rpp(wdb.get(), box_name, rpp_min, rpp_max) != 0 ||
+	    mk_sph(wdb.get(), hole_name, sph_c, 1.6) != 0)
+	    goto fail;
+	struct wmember reg_members;
+	BU_LIST_INIT(&reg_members.l);
+	if (!mk_addmember(box_name, &reg_members.l, NULL, WMOP_UNION) ||
+	    !mk_addmember(hole_name, &reg_members.l, NULL, WMOP_SUBTRACT)) {
+	    mk_freemembers(&reg_members.l);
+	    goto fail;
+	}
+	unsigned char csg_rgb[3] = {180, 120, 60};
+	if (mk_comb(wdb.get(), reg_name, &reg_members.l, 1, NULL, NULL,
+		csg_rgb, 2000 + i, 0, 1, 100, 0, 0, 0) != 0 ||
+	    !mk_addmember(reg_name, &csg_group.l, NULL, WMOP_UNION))
+	    goto fail;
+    }
+
+    /* Two overlapping outer translucent shells for WBOIT stress. */
+    for (int s = 0; s < 2; ++s) {
+	char shell_s[32], shell_r[32];
+	snprintf(shell_s, sizeof(shell_s), "shell_%d.s", s);
+	snprintf(shell_r, sizeof(shell_r), "shell_%d.r", s);
+	const double pad = 2.0 + s * 3.0;
+	point_t smin, smax;
+	VSET(smin, -pad, -pad, -pad);
+	VSET(smax, 50.0 + pad, 36.0 + pad, 18.0 + pad);
+	if (mk_rpp(wdb.get(), shell_s, smin, smax) != 0)
+	    goto fail;
+	struct wmember sm;
+	BU_LIST_INIT(&sm.l);
+	if (!mk_addmember(shell_s, &sm.l, NULL, WMOP_UNION)) {
+	    mk_freemembers(&sm.l);
+	    goto fail;
+	}
+	unsigned char srgb[3] = {
+	    static_cast<unsigned char>(s ? 80 : 120),
+	    static_cast<unsigned char>(s ? 180 : 140),
+	    220
+	};
+	if (mk_comb(wdb.get(), shell_r, &sm.l, 1, "glass { tr 0.65 }", NULL,
+		srgb, 3000 + s, 0, 1, 100, 0, 0, 0) != 0 ||
+	    !mk_addmember(shell_r, &shell_group.l, NULL, WMOP_UNION))
+	    goto fail;
+    }
+
+    {
+	unsigned char brep_rgb[3] = {90, 160, 210};
+	unsigned char bot_rgb[3] = {120, 190, 110};
+	if (mk_comb(wdb.get(), "breps.r", &brep_group.l, 1, NULL, NULL,
+		brep_rgb, 1500, 0, 1, 100, 0, 0, 0) != 0 ||
+	    mk_comb(wdb.get(), "bots.r", &bot_group.l, 1, NULL, NULL,
+		bot_rgb, 1501, 0, 1, 100, 0, 0, 0) != 0 ||
+	    mk_comb(wdb.get(), "csgs.c", &csg_group.l, 0, NULL, NULL,
+		NULL, 0, 0, 0, 0, 0, 0, 0) != 0 ||
+	    mk_comb(wdb.get(), "shells.c", &shell_group.l, 0, NULL, NULL,
+		NULL, 0, 0, 0, 0, 0, 0, 0) != 0)
+	    goto fail;
+	if (!mk_addmember("breps.r", &top_members.l, NULL, WMOP_UNION) ||
+	    !mk_addmember("bots.r", &top_members.l, NULL, WMOP_UNION) ||
+	    !mk_addmember("csgs.c", &top_members.l, NULL, WMOP_UNION) ||
+	    !mk_addmember("shells.c", &top_members.l, NULL, WMOP_UNION))
+	    goto fail;
+	return mk_comb(wdb.get(), "mixed_all.g", &top_members.l, 0, NULL, NULL,
+	    NULL, 0, 0, 0, 0, 0, 0, 0) == 0;
+    }
+
+fail:
+    mk_freemembers(&brep_group.l);
+    mk_freemembers(&bot_group.l);
+    mk_freemembers(&csg_group.l);
+    mk_freemembers(&shell_group.l);
+    mk_freemembers(&top_members.l);
+    return false;
+}
+
+static bool
+test_mixed_brep_csg_wboit_stress(const char *db_path)
+{
+    bu_log("RUN stress: mixed_brep_csg_wboit_stress\n");
+    std::unique_ptr<struct ged, decltype(&ged_close)> gedp(
+	ged_open("db", db_path, 1), ged_close);
+    if (!gedp)
+	return false;
+
+    struct ged_view_context *view = ged_view_active_ctx(gedp.get());
+    if (draw_test_obol_view_init(gedp.get(), view,
+	    STRESS_RENDER_SIZE, STRESS_RENDER_SIZE) != BRLCAD_OK)
+	return false;
+
+    const std::vector<std::vector<const char *>> transitions = {
+	{"draw", "-m1", "mixed_all.g"},
+	{"draw", "-m1", "-t", "0.35", "mixed_all.g"},
+	{"draw", "-m2", "mixed_all.g"},
+	{"draw", "-m3", "breps.r", "csgs.c"},
+	{"draw", "-m1", "-t", "0.55", "mixed_all.g"}
+    };
+    for (size_t i = 0; i < transitions.size(); ++i) {
+	if (run_cmd(gedp.get(), transitions[i]) != BRLCAD_OK) {
+	    bu_log("FAIL [mixed_brep_csg_wboit_stress]: transition %zu failed: %s\n",
+		i, bu_vls_cstr(gedp->ged_result_str));
+	    return false;
+	}
+	if (i == 0)
+	    (void)run_cmd(gedp.get(), {"autoview"});
+	if (i == 1) {
+	    (void)run_cmd(gedp.get(), {"view", "aet", "65", "30", "0"});
+	    (void)run_cmd(gedp.get(), {"view", "size", "60"});
+	} else if (i == 4) {
+	    (void)run_cmd(gedp.get(), {"autoview"});
+	}
+	if (!render_one_frame(gedp.get(), view))
+	    return false;
+    }
+
+    if (!drain_and_verify_nonempty(gedp.get(), view, "mixed_brep_csg_wboit_stress"))
+	return false;
+
+    /* Zoom tightly onto brep_00.s after convergence to exercise BREP/CSG
+     * close-up retargeting under translucency. */
+    (void)run_cmd(gedp.get(), {"view", "center", "2", "2", "2"});
+    (void)run_cmd(gedp.get(), {"view", "size", "10"});
+    if (!drain_and_verify_nonempty(gedp.get(), view,
+	    "mixed_brep_csg_wboit_zoom_in"))
+	return false;
+
+    if (run_cmd(gedp.get(), {"Z"}) != BRLCAD_OK)
+	return false;
+    if (!draw_test_obol_progressive_drain(gedp.get(), view, 2000, 1))
+	return false;
+    if (count_realized_shapes(view) != 0 || view_has_cad_presentations(view)) {
+	bu_log("FAIL [mixed_brep_csg_wboit_stress]: leaked state after Z\n");
+	return false;
+    }
+    bu_log("PASS stress: mixed_brep_csg_wboit_stress\n");
+    return true;
+}
+
+static bool
+test_long_session_memory_stability(const char *db_path)
+{
+    bu_log("RUN stress: long_session_memory_stability\n");
+
+    /* Part A: 20 full draw -> converge -> Z cycles in a single session. */
+    size_t rss_after_warmup = 0;
+    size_t rss_after_cycles = 0;
+    {
+	std::unique_ptr<struct ged, decltype(&ged_close)> gedp(
+	    ged_open("db", db_path, 1), ged_close);
+	if (!gedp)
+	    return false;
+	struct ged_view_context *view = ged_view_active_ctx(gedp.get());
+	if (draw_test_obol_view_init(gedp.get(), view,
+		STRESS_RENDER_SIZE, STRESS_RENDER_SIZE) != BRLCAD_OK)
+	    return false;
+
+	for (int cycle = 0; cycle < 20; ++cycle) {
+	    const char *mode = (cycle % 2 == 0) ? "-m1" : "-m0";
+	    if (run_cmd(gedp.get(), {"draw", mode, "all.g"}) != BRLCAD_OK)
+		return false;
+	    if (cycle == 0)
+		(void)run_cmd(gedp.get(), {"autoview"});
+	    if (!drain_and_verify_nonempty(gedp.get(), view,
+		    "long_session_memory_stability"))
+		return false;
+	    if (run_cmd(gedp.get(), {"Z"}) != BRLCAD_OK)
+		return false;
+	    if (!draw_test_obol_progressive_drain(gedp.get(), view, 2000, 1))
+		return false;
+	    if (count_realized_shapes(view) != 0 ||
+		view_has_cad_presentations(view)) {
+		bu_log("FAIL [long_session_memory_stability]: leaked state at cycle %d "
+		       "(shapes=%d presentations=%d)\n",
+		       cycle, count_realized_shapes(view),
+		       view_has_cad_presentations(view) ? 1 : 0);
+		return false;
+	    }
+	    if (cycle == 3)
+		rss_after_warmup = current_process_rss_bytes();
+	}
+	rss_after_cycles = current_process_rss_bytes();
+    }
+
+    /* Part B: 5 full ged_open -> draw -> converge -> Z -> ged_close cycles. */
+    for (int session = 0; session < 5; ++session) {
+	std::unique_ptr<struct ged, decltype(&ged_close)> gedp(
+	    ged_open("db", db_path, 1), ged_close);
+	if (!gedp)
+	    return false;
+	struct ged_view_context *view = ged_view_active_ctx(gedp.get());
+	if (draw_test_obol_view_init(gedp.get(), view,
+		STRESS_RENDER_SIZE, STRESS_RENDER_SIZE) != BRLCAD_OK)
+	    return false;
+	if (run_cmd(gedp.get(), {"draw", "-m1", "all.g"}) != BRLCAD_OK)
+	    return false;
+	(void)run_cmd(gedp.get(), {"autoview"});
+	if (!drain_and_verify_nonempty(gedp.get(), view,
+		"long_session_reopen"))
+	    return false;
+	if (run_cmd(gedp.get(), {"Z"}) != BRLCAD_OK)
+	    return false;
+	if (!draw_test_obol_progressive_drain(gedp.get(), view, 2000, 1))
+	    return false;
+    }
+    const size_t rss_final = current_process_rss_bytes();
+
+    if (rss_after_warmup > 0 && rss_after_cycles > 0 && rss_final > 0) {
+	constexpr size_t max_allowed_growth = 64u * 1024u * 1024u;
+	bu_log("  RSS warmup=%.1f MB after_20_cycles=%.1f MB final=%.1f MB\n",
+	    rss_after_warmup / (1024.0 * 1024.0),
+	    rss_after_cycles / (1024.0 * 1024.0),
+	    rss_final / (1024.0 * 1024.0));
+	if (rss_after_cycles > rss_after_warmup + max_allowed_growth ||
+	    rss_final > rss_after_warmup + max_allowed_growth) {
+	    bu_log("FAIL [long_session_memory_stability]: unbounded RSS growth\n");
+	    return false;
+	}
+    }
+
+    bu_log("PASS stress: long_session_memory_stability\n");
+    return true;
+}
+
 int
 main(int argc, char **argv)
 {
@@ -616,8 +1126,32 @@ main(int argc, char **argv)
 	return EXIT_FAILURE;
     }
 
+    char cache_db_path[MAXPATHLEN] = {0};
+    FILE *cache_tmp = bu_temp_file(cache_db_path, sizeof(cache_db_path));
+    if (!cache_tmp || std::fclose(cache_tmp) != 0) {
+	bu_file_delete(db_path);
+	bu_file_delete(mut_db_path);
+	if (cache_db_path[0])
+	    bu_file_delete(cache_db_path);
+	return EXIT_FAILURE;
+    }
+
+    char mixed_db_path[MAXPATHLEN] = {0};
+    FILE *mixed_tmp = bu_temp_file(mixed_db_path, sizeof(mixed_db_path));
+    if (!mixed_tmp || std::fclose(mixed_tmp) != 0) {
+	bu_file_delete(db_path);
+	bu_file_delete(mut_db_path);
+	bu_file_delete(cache_db_path);
+	if (mixed_db_path[0])
+	    bu_file_delete(mixed_db_path);
+	return EXIT_FAILURE;
+    }
+
+    ON::Begin();
     bool ok = create_stress_fixture(db_path) &&
-	create_stress_fixture(mut_db_path);
+	create_stress_fixture(mut_db_path) &&
+	create_stress_fixture(cache_db_path) &&
+	create_mixed_brep_csg_fixture(mixed_db_path);
     if (ok) {
 	if (!only || BU_STR_EQUAL(only, "concurrent_db_mutations"))
 	    ok = test_concurrent_db_mutations(mut_db_path) && ok;
@@ -627,10 +1161,21 @@ main(int argc, char **argv)
 	    ok = test_quad_view_churn(db_path) && ok;
 	if (!only || BU_STR_EQUAL(only, "cancellation_storms"))
 	    ok = test_cancellation_storms(db_path) && ok;
+	if (!only || BU_STR_EQUAL(only, "camera_zoom_and_selection_stress"))
+	    ok = test_camera_zoom_and_selection_stress(db_path) && ok;
+	if (!only || BU_STR_EQUAL(only, "cross_session_cache_invalidation"))
+	    ok = test_cross_session_cache_invalidation(cache_db_path) && ok;
+	if (!only || BU_STR_EQUAL(only, "mixed_brep_csg_wboit_stress"))
+	    ok = test_mixed_brep_csg_wboit_stress(mixed_db_path) && ok;
+	if (!only || BU_STR_EQUAL(only, "long_session_memory_stability"))
+	    ok = test_long_session_memory_stability(db_path) && ok;
     }
+    ON::End();
 
     bu_file_delete(db_path);
     bu_file_delete(mut_db_path);
+    bu_file_delete(cache_db_path);
+    bu_file_delete(mixed_db_path);
     return ok ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 
