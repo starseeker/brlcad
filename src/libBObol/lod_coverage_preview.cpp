@@ -282,12 +282,21 @@ coverage_voxel_builder(const struct BObolMeshLodData &data,
     }
     if (mesh.indices.empty() && wireRep.segmentPoints.empty())
 	return false;
+    SbBox3f effectiveBounds = bounds;
+    for (const SbVec3f &position : mesh.positions) {
+	mesh.bounds.extendBy(position);
+	effectiveBounds.extendBy(position);
+    }
+    for (const SbVec3f &position : wireRep.segmentPoints) {
+	wireRep.bounds.extendBy(position);
+	effectiveBounds.extendBy(position);
+    }
     if (!mesh.indices.empty())
 	geometry.shaded = std::move(mesh);
     if (!wireRep.segmentPoints.empty())
 	geometry.wire = std::move(wireRep);
-    if (!bounds.isEmpty())
-	geometry.conservativeBounds = bounds;
+    if (!effectiveBounds.isEmpty())
+	geometry.conservativeBounds = effectiveBounds;
     geometry.subpixelProxyEligible = true;
     return true;
 }
@@ -377,12 +386,15 @@ coverage_point_builder(const struct BObolMeshLodData &data,
 	    candidateCounts, drawMode, 1);
     }
 
+    SbBox3f effectiveBounds = bounds;
+    effectiveBounds.extendBy(sourceMinimum);
+    effectiveBounds.extendBy(sourceMaximum);
     Obol::PointRep points;
     points.positions = std::move(representatives);
     points.bounds.setBounds(sourceMinimum, sourceMaximum);
     geometry.points = std::move(points);
-    if (!bounds.isEmpty())
-	geometry.conservativeBounds = bounds;
+    if (!effectiveBounds.isEmpty())
+	geometry.conservativeBounds = effectiveBounds;
     geometry.subpixelProxyEligible = true;
     counts = candidateCounts;
     renderCost = candidateCost;
