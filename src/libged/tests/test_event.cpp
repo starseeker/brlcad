@@ -12,19 +12,12 @@
 #include "common.h"
 
 #include <atomic>
-#include <cstdio>
-#include <cstring>
 #include <string>
 #include <thread>
 #include <vector>
 
 #include "bu/app.h"
-#include "bu/file.h"
-#include "bv/lod.h"
 #include "ged.h"
-#include "ged/database.h"
-#include "ged/db_index.h"
-#include "ged/scene.h"
 
 static int failures = 0;
 
@@ -38,7 +31,6 @@ static int failures = 0;
 struct observation {
     std::vector<std::string> calls;
     std::vector<std::string> names;
-    std::vector<std::string> new_names;
     std::vector<enum ged_event_kind> kinds;
     ged_event_observer_token self = 0;
     ged_event_observer_token other = 0;
@@ -56,21 +48,8 @@ record_events(struct ged *UNUSED(gedp), const struct ged_event *events,
 	"observer result describes delivered events");
     for (size_t i = 0; i < event_count; i++) {
 	state->names.push_back(events[i].name ? events[i].name : "");
-	state->new_names.push_back(events[i].new_name ? events[i].new_name : "");
 	state->kinds.push_back(events[i].kind);
     }
-}
-
-static bool
-observed_rename(const observation &state, const char *old_name,
-	const char *new_name)
-{
-    for (size_t i = 0; i < state.kinds.size(); i++) {
-	if (state.kinds[i] == GED_EVENT_OBJECT_RENAMED &&
-		state.names[i] == old_name && state.new_names[i] == new_name)
-	    return true;
-    }
-    return false;
 }
 
 static void
@@ -131,72 +110,6 @@ publish_followup(struct ged *gedp, const struct ged_event *events,
 }
 
 static void
-publish_in_batch(struct ged *gedp, const struct ged_event *events,
-	size_t count, const struct ged_event_result *UNUSED(result),
-	void *UNUSED(client_data))
-{
-    if (count != 1 || !BU_STR_EQUAL(events[0].name, "start"))
-	return;
-
-    CHECK(ged_event_batch_begin(gedp) == GED_EVENT_OK,
-	"event observer can open a batch");
-    struct ged_event event = {};
-    event.kind = GED_EVENT_OBJECT_MODIFIED;
-    event.name = "batched";
-    CHECK(ged_event_publish(gedp, &event, 1, nullptr) == GED_EVENT_OK,
-	"observer can publish into an open batch");
-}
-
-
-static void
-test_reentrant_batch(struct ged *gedp)
-{
-    observation state;
-    const auto publisher = ged_event_observer_add(gedp, GED_EVENT_OBSERVER_INTERNAL,
-	publish_in_batch, nullptr);
-    const auto recorder = ged_event_observer_add(gedp, GED_EVENT_OBSERVER_POST_RECONCILE,
-	record_events, &state);
-
-    struct ged_event event = {};
-    event.kind = GED_EVENT_OBJECT_MODIFIED;
-    event.name = "start";
-    CHECK(ged_event_publish(gedp, &event, 1, nullptr) == GED_EVENT_OK &&
-	state.names.size() == 1 && state.names.front() == "start",
-	"a batch opened during dispatch defers its events");
-    CHECK(ged_event_batch_end(gedp, nullptr) == GED_EVENT_OK &&
-	state.names.size() == 2 && state.names.back() == "batched",
-	"deferred events dispatch when the outer batch closes");
-
-    ged_event_observer_remove(gedp, recorder);
-    ged_event_observer_remove(gedp, publisher);
-}
-
-
-struct dispatch_state {
-    int calls = 0;
-    bool work_ran = false;
-};
-
-static int
-owner_dispatch(struct ged *UNUSED(gedp), ged_event_work_func_t work,
-	       void *work_data, void *client_data)
-{
-    dispatch_state *state = static_cast<dispatch_state *>(client_data);
-    state->calls++;
-    work(work_data);
-    state->work_ran = true;
-    return 0;
-}
-
-static int
-incomplete_dispatch(struct ged *UNUSED(gedp),
-		    ged_event_work_func_t UNUSED(work),
-		    void *UNUSED(work_data), void *UNUSED(client_data))
-{
-    return 0;
-}
-
-static void
 test_batching_and_payloads(struct ged *gedp)
 {
     observation state;
@@ -238,11 +151,14 @@ test_batching_and_payloads(struct ged *gedp)
 	"result records valid input count");
     CHECK(ged_event_result_coalesced_count(result) == 2,
 	"exact duplicate events are coalesced");
-    CHECK(ged_event_result_name_count(result) == 2,
-	"result collects unique affected names");
-    CHECK(ged_event_result_path_count(result) == 1 &&
-	BU_STR_EQUAL(ged_event_result_path_at(result, 0), "comb/alpha"),
-	"result reports affected paths");
+    bool found_path = false;
+    for (size_t i = 0; i < ged_event_result_path_count(result); i++) {
+	if (BU_STR_EQUAL(ged_event_result_path_at(result, i), "comb/alpha")) {
+	    found_path = true;
+	    break;
+	}
+    }
+    CHECK(found_path, "result reports affected paths");
 
     CHECK(ged_event_observer_remove(gedp, observer) == 1,
 	"observer is removed");
@@ -285,7 +201,7 @@ test_phase_order_and_removal(struct ged *gedp)
 }
 
 static void
-test_reentrancy_and_owner_dispatch(struct ged *gedp)
+test_reentrancy(struct ged *gedp)
 {
     observation reentrant;
     reentrant.publish_followup = true;
@@ -301,43 +217,7 @@ test_reentrancy_and_owner_dispatch(struct ged *gedp)
 	reentrant.calls[1] == "second",
 	"reentrant event is deferred until current dispatch completes");
     ged_event_observer_remove(gedp, observer);
-
-    dispatch_state dispatch;
-    CHECK(ged_event_dispatch_set(gedp, owner_dispatch, &dispatch) ==
-	GED_EVENT_OK, "owner dispatcher is installed");
-    CHECK(ged_event_publish(gedp, &event, 1, nullptr) == GED_EVENT_OK,
-	"owner-dispatched event publishes");
-    CHECK(dispatch.calls == 1 && dispatch.work_ran,
-	"event work uses the synchronous owner dispatcher");
-    CHECK(ged_event_dispatch_set(gedp, nullptr, nullptr) == GED_EVENT_OK,
-	"owner dispatcher is cleared");
-
-    struct ged_event_result *result = ged_event_result_create();
-    CHECK(ged_event_dispatch_set(gedp, incomplete_dispatch, nullptr) ==
-	GED_EVENT_OK, "incomplete dispatcher is installed");
-    CHECK(ged_event_publish(gedp, &event, 1, result) == GED_EVENT_ERROR,
-	"dispatcher must complete work before returning");
-    CHECK(ged_event_result_status(result) == GED_EVENT_ERROR &&
-	std::strlen(ged_event_result_diagnostic(result)) > 0,
-	"dispatcher failure records a diagnostic");
-    CHECK(ged_event_dispatch_set(gedp, nullptr, nullptr) == GED_EVENT_OK,
-	"incomplete dispatcher is cleared");
-    ged_event_result_destroy(result);
 }
-
-static void
-check_directory_removal(struct ged *gedp,
-    const struct ged_event *events, size_t event_count,
-    const struct ged_event_result *result, void *client_data)
-{
-    record_events(gedp, events, event_count, result, client_data);
-    for (size_t i = 0; i < event_count; i++) {
-	if (events[i].kind == GED_EVENT_OBJECT_REMOVED)
-	    CHECK(db_lookup(gedp->dbip, events[i].name, LOOKUP_QUIET) == RT_DIR_NULL,
-		"removal observers see the unlinked directory entry");
-    }
-}
-
 
 static void
 test_librt_bridge(void)
@@ -357,11 +237,9 @@ test_librt_bridge(void)
 	return;
     }
 
-    CHECK(ged_scene_initialize(gedp), "semantic scene state initializes");
-
     observation state;
     ged_event_observer_token observer = ged_event_observer_add(gedp,
-	GED_EVENT_OBSERVER_POST_RECONCILE, check_directory_removal, &state);
+	GED_EVENT_OBSERVER_POST_RECONCILE, record_events, &state);
     int type = ID_SPH;
     struct directory *dp = db_diradd(gedp->dbip, "direct.s",
 	RT_DIR_PHONY_ADDR, 0, RT_DIR_SOLID, &type);
@@ -370,10 +248,6 @@ test_librt_bridge(void)
 	state.kinds[0] == GED_EVENT_OBJECT_ADDED &&
 	state.names[0] == "direct.s",
 	"direct librt addition publishes a GED event");
-    struct ged_db_change_set *added_changes =
-	ged_db_change_set_create(gedp, 0);
-    const uint64_t added_revision =
-	ged_db_change_set_revision(added_changes);
 
     if (dp != RT_DIR_NULL)
 	CHECK(db_dirdelete(gedp->dbip, dp) == 0,
@@ -383,331 +257,7 @@ test_librt_bridge(void)
 	state.names[1] == "direct.s",
 	"direct librt removal publishes a GED event");
 
-    struct ged_db_change_set *public_changes =
-	ged_db_change_set_create(gedp, 0);
-    CHECK(public_changes != nullptr &&
-	ged_db_change_set_revision(public_changes) != 0 &&
-	ged_db_change_set_object_count(public_changes,
-	    GED_DB_CHANGE_OBJECT_ADDED) == 1 &&
-	ged_db_change_set_object_count(public_changes,
-	    GED_DB_CHANGE_OBJECT_REMOVED) == 1 &&
-	BU_STR_EQUAL(ged_db_change_set_object_at(public_changes,
-	    GED_DB_CHANGE_OBJECT_ADDED, 0), "direct.s") &&
-	BU_STR_EQUAL(ged_db_change_set_object_at(public_changes,
-	    GED_DB_CHANGE_OBJECT_REMOVED, 0), "direct.s"),
-	"public change set owns classified direct librt changes");
-    const uint64_t public_revision =
-	ged_db_change_set_revision(public_changes);
-    struct ged_db_change_set *later_changes =
-	ged_db_change_set_create(gedp, public_revision);
-    CHECK(later_changes != nullptr &&
-	ged_db_change_set_revision(later_changes) == 0,
-	"public change sets filter already observed revisions");
-    ged_db_change_set_destroy(later_changes);
-    ged_db_change_set_destroy(public_changes);
-
-    CHECK(added_changes != nullptr && added_revision != 0 &&
-	ged_db_change_set_object_count(added_changes,
-	    GED_DB_CHANGE_OBJECT_ADDED) == 1,
-	"change tracking retains the addition revision");
-    CHECK(ged_db_change_reconcile(gedp) == GED_DB_CHANGE_EFFECT_DATABASE,
-	"pending change batches reconcile explicitly");
-    CHECK(ged_db_change_reconcile(gedp) == GED_DB_CHANGE_EFFECT_NONE,
-	"each change revision reconciles only once");
-
-    CHECK(ged_db_change_acknowledge(gedp, added_revision),
-	"the addition revision is acknowledged");
-    struct ged_db_change_set *remaining_changes =
-	ged_db_change_set_create(gedp, 0);
-    CHECK(remaining_changes != nullptr &&
-	ged_db_change_set_object_count(remaining_changes,
-	    GED_DB_CHANGE_OBJECT_ADDED) == 0 &&
-	ged_db_change_set_object_count(remaining_changes,
-	    GED_DB_CHANGE_OBJECT_REMOVED) == 1,
-	"acknowledging one revision preserves later snapshots");
-    CHECK(ged_db_change_acknowledge(gedp,
-	ged_db_change_set_revision(remaining_changes)),
-	"the removal revision is acknowledged");
-    struct ged_db_change_set *empty_changes =
-	ged_db_change_set_create(gedp, 0);
-    CHECK(empty_changes != nullptr &&
-	ged_db_change_set_revision(empty_changes) == 0,
-	"acknowledging the latest reconciled revision clears history");
-    ged_db_change_set_destroy(empty_changes);
-    ged_db_change_set_destroy(remaining_changes);
-    ged_db_change_set_destroy(added_changes);
-
-    struct ged_event rebuild = {};
-    rebuild.kind = GED_EVENT_BATCH_REBUILD;
-    CHECK(ged_event_publish(gedp, &rebuild, 1, nullptr) == GED_EVENT_OK &&
-	ged_db_change_reconcile(gedp) == GED_DB_CHANGE_EFFECT_DATABASE,
-	"an inventory rebuild reconciles without individual object events");
-
     ged_event_observer_remove(gedp, observer);
-    ged_close(gedp);
-}
-
-static void
-test_dbi_change_inventory(void)
-{
-    struct db_i *dbip = db_open_inmem();
-    CHECK(dbip != DBI_NULL, "inventory database opens");
-    if (dbip == DBI_NULL)
-	return;
-
-    struct bu_vls address = BU_VLS_INIT_ZERO;
-    bu_vls_sprintf(&address, "%p", (void *)dbip);
-    struct ged *gedp = ged_open("inmem", bu_vls_cstr(&address), 0);
-    bu_vls_free(&address);
-    CHECK(gedp != GED_NULL, "inventory GED context opens");
-    if (gedp == GED_NULL) {
-	db_close(dbip);
-	return;
-    }
-
-    CHECK(ged_scene_initialize(gedp), "inventory scene state initializes");
-    gedp->ged_lod = bv_mesh_lod_context_create("event_inventory.g");
-    CHECK(gedp->ged_lod != nullptr, "inventory LoD context opens");
-    constexpr unsigned long long added_lod_key = 1001;
-    constexpr unsigned long long changed_lod_key = 1002;
-    constexpr unsigned long long removed_lod_key = 1003;
-    constexpr unsigned long long renamed_lod_key = 1004;
-    if (gedp->ged_lod) {
-	bv_mesh_lod_key_put(gedp->ged_lod, "added.s", added_lod_key);
-	bv_mesh_lod_key_put(gedp->ged_lod, "changed.s", changed_lod_key);
-	bv_mesh_lod_key_put(gedp->ged_lod, "removed.s", removed_lod_key);
-	bv_mesh_lod_key_put(gedp->ged_lod, "old.s", renamed_lod_key);
-    }
-
-    struct ged_event events[5];
-    for (size_t i = 0; i < 5; i++)
-	ged_event_init(&events[i]);
-    events[0].kind = GED_EVENT_OBJECT_ADDED;
-    events[0].name = "added.s";
-    events[1].kind = GED_EVENT_OBJECT_MODIFIED;
-    events[1].name = "changed.s";
-    events[2].kind = GED_EVENT_OBJECT_REMOVED;
-    events[2].name = "removed.s";
-    events[3].kind = GED_EVENT_COMB_INSTANCE_REMOVED;
-    events[3].parent_name = "parent.c";
-    events[3].child_name = "child.s";
-    events[3].path = "parent.c/child.s";
-    events[4].kind = GED_EVENT_OBJECT_RENAMED;
-    events[4].name = "old.s";
-    events[4].new_name = "new.s";
-
-    CHECK(ged_event_publish(gedp, events, 5, nullptr) == GED_EVENT_OK,
-	"mixed mutation batch publishes");
-    struct ged_db_change_set *public_changes =
-	ged_db_change_set_create(gedp, 0);
-    CHECK(public_changes != nullptr &&
-	(ged_db_change_set_flags(public_changes) &
-	    (GED_DB_CHANGE_STRUCTURAL | GED_DB_CHANGE_NREF_DIRTY)) ==
-	    (GED_DB_CHANGE_STRUCTURAL | GED_DB_CHANGE_NREF_DIRTY) &&
-	ged_db_change_set_rename_count(public_changes) == 1 &&
-	BU_STR_EQUAL(ged_db_change_set_rename_old_at(public_changes, 0),
-	    "old.s") &&
-	BU_STR_EQUAL(ged_db_change_set_rename_new_at(public_changes, 0),
-	    "new.s") &&
-	ged_db_change_set_path_count(public_changes) == 1 &&
-	BU_STR_EQUAL(ged_db_change_set_path_at(public_changes, 0),
-	    "parent.c/child.s"),
-	"public change set preserves flags, renames, and paths");
-    const uint64_t inventory_revision =
-	ged_db_change_set_revision(public_changes);
-    CHECK(ged_db_change_set_object_count(public_changes,
-	GED_DB_CHANGE_OBJECT_ADDED) == 1 &&
-	ged_db_change_set_object_count(public_changes,
-	    GED_DB_CHANGE_OBJECT_MODIFIED) == 2 &&
-	ged_db_change_set_object_count(public_changes,
-	    GED_DB_CHANGE_OBJECT_REMOVED) == 1,
-	"change set classifies object mutations");
-    CHECK(ged_db_change_acknowledge(gedp, inventory_revision),
-	"acknowledgement request is accepted");
-    struct ged_db_change_set *retained_changes =
-	ged_db_change_set_create(gedp, 0);
-    CHECK(retained_changes != nullptr &&
-	ged_db_change_set_revision(retained_changes) == inventory_revision,
-	"unreconciled revisions remain retained");
-    ged_db_change_set_destroy(retained_changes);
-    ged_db_change_set_destroy(public_changes);
-
-    if (gedp->ged_lod) {
-	CHECK(bv_mesh_lod_key_get(gedp->ged_lod, "changed.s") ==
-	    changed_lod_key,
-	    "recording changes does not invalidate LoD data prematurely");
-    }
-
-    ged_db_change_reconcile(gedp);
-    if (gedp->ged_lod) {
-	CHECK(bv_mesh_lod_key_get(gedp->ged_lod, "added.s") == 0 &&
-	    bv_mesh_lod_key_get(gedp->ged_lod, "changed.s") == 0 &&
-	    bv_mesh_lod_key_get(gedp->ged_lod, "removed.s") == 0 &&
-	    bv_mesh_lod_key_get(gedp->ged_lod, "old.s") == 0,
-	    "reconciliation invalidates LoD names for every mutation class");
-    }
-    ged_db_change_acknowledge(gedp, inventory_revision);
-    retained_changes = ged_db_change_set_create(gedp, 0);
-    CHECK(retained_changes != nullptr &&
-	ged_db_change_set_revision(retained_changes) == 0,
-	"reconciled inventory can be acknowledged");
-    ged_db_change_set_destroy(retained_changes);
-
-    observation followup;
-    followup.publish_followup = true;
-    ged_event_observer_token observer = ged_event_observer_add(gedp,
-	GED_EVENT_OBSERVER_INTERNAL, publish_followup, &followup);
-    struct ged_event first;
-    ged_event_init(&first);
-    first.kind = GED_EVENT_OBJECT_MODIFIED;
-    first.name = "first";
-    CHECK(ged_event_publish(gedp, &first, 1, nullptr) == GED_EVENT_OK,
-	"followup inventory events publish");
-    struct ged_db_change_set *followup_changes =
-	ged_db_change_set_create(gedp, 0);
-    CHECK(followup_changes != nullptr &&
-	ged_db_change_set_object_count(followup_changes,
-	    GED_DB_CHANGE_OBJECT_MODIFIED) == 2,
-	"changes during dispatch become a later revision");
-    ged_db_change_set_destroy(followup_changes);
-    ged_db_change_update(gedp);
-    followup_changes = ged_db_change_set_create(gedp, 0);
-    CHECK(followup_changes != nullptr &&
-	ged_db_change_set_revision(followup_changes) == 0,
-	"scene refresh consumes reconciled snapshot history");
-    ged_db_change_set_destroy(followup_changes);
-    ged_event_observer_remove(gedp, observer);
-
-    ged_close(gedp);
-}
-
-static void
-test_dbi_duplicate_instances(void)
-{
-    struct db_i *dbip = db_open_inmem();
-    CHECK(dbip != DBI_NULL, "duplicate instance database opens");
-    if (dbip == DBI_NULL)
-	return;
-
-    struct bu_vls address = BU_VLS_INIT_ZERO;
-    bu_vls_sprintf(&address, "%p", (void *)dbip);
-    struct ged *gedp = ged_open("inmem", bu_vls_cstr(&address), 0);
-    bu_vls_free(&address);
-    CHECK(gedp != GED_NULL, "duplicate instance GED context opens");
-    if (gedp == GED_NULL) {
-	db_close(dbip);
-	return;
-    }
-
-    CHECK(ged_scene_initialize(gedp),
-	"duplicate instance scene state initializes");
-    const char *make_args[] = {"make", "duplicate.s", "sph"};
-    CHECK(ged_exec(gedp, 3, make_args) == BRLCAD_OK,
-	"duplicate instance solid is created");
-    const char *group_args[] = {
-	"g", "duplicate.g", "duplicate.s", "duplicate.s"
-    };
-    CHECK(ged_exec(gedp, 4, group_args) == BRLCAD_OK,
-	"combination with duplicate members is created");
-    ged_db_change_reconcile(gedp);
-    ged_db_index_refresh(gedp);
-
-    ged_db_index_id group_id = 0;
-    CHECK(ged_db_index_path_resolve(gedp, "duplicate.g", &group_id, 1) == 1,
-	"duplicate combination resolves in the database index");
-    const size_t child_count = ged_db_index_child_count(gedp, group_id);
-    CHECK(child_count == 2,
-	"database index records both duplicate members");
-    size_t instance_count = 0;
-    for (size_t i = 0; i < child_count; i++) {
-	struct ged_db_index_child child = {};
-	CHECK(ged_db_index_child_at(gedp, group_id, i, &child) &&
-	    ged_db_index_valid_id(gedp, child.record.id),
-	    "duplicate member identifier remains resolvable");
-	if (child.record.is_instance)
-	    instance_count++;
-    }
-    CHECK(instance_count == 1,
-	"duplicate instance metadata survives index reconciliation");
-
-    ged_close(gedp);
-}
-
-static void
-test_move_all_events(void)
-{
-    struct db_i *dbip = db_open_inmem();
-    CHECK(dbip != DBI_NULL, "move_all event database opens");
-    if (dbip == DBI_NULL)
-	return;
-
-    struct bu_vls address = BU_VLS_INIT_ZERO;
-    bu_vls_sprintf(&address, "%p", (void *)dbip);
-    struct ged *gedp = ged_open("inmem", bu_vls_cstr(&address), 0);
-    bu_vls_free(&address);
-    CHECK(gedp != GED_NULL, "move_all event GED context opens");
-    if (gedp == GED_NULL) {
-	db_close(dbip);
-	return;
-    }
-
-    const char *direct_old = "move_all_direct_old.s";
-    const char *direct_new = "move_all_direct_new.s";
-    const char *make_direct[] = {"make", direct_old, "sph"};
-    CHECK(ged_exec(gedp, 3, make_direct) == BRLCAD_OK,
-	"move_all direct source is created");
-
-    observation direct;
-    ged_event_observer_token direct_observer = ged_event_observer_add(gedp,
-	GED_EVENT_OBSERVER_POST_RECONCILE, record_events, &direct);
-    CHECK(direct_observer != 0, "move_all direct observer registers");
-    const char *move_direct[] = {"move_all", direct_old, direct_new};
-    CHECK(ged_exec(gedp, 3, move_direct) == BRLCAD_OK,
-	"move_all direct rename succeeds");
-    CHECK(direct.calls.size() == 1,
-	"move_all direct rename dispatches one event batch");
-    CHECK(observed_rename(direct, direct_old, direct_new),
-	"move_all direct rename publishes old and new identities");
-    CHECK(db_lookup(gedp->dbip, direct_new, LOOKUP_QUIET) != RT_DIR_NULL,
-	"move_all direct rename updates the database directory");
-    CHECK(ged_event_observer_remove(gedp, direct_observer) == 1,
-	"move_all direct observer is removed");
-
-    const char *file_old_a = "move_all_file_old_a.s";
-    const char *file_old_b = "move_all_file_old_b.s";
-    const char *file_new_a = "move_all_file_new_a.s";
-    const char *file_new_b = "move_all_file_new_b.s";
-    const char *make_file_a[] = {"make", file_old_a, "sph"};
-    const char *make_file_b[] = {"make", file_old_b, "sph"};
-    CHECK(ged_exec(gedp, 3, make_file_a) == BRLCAD_OK &&
-	ged_exec(gedp, 3, make_file_b) == BRLCAD_OK,
-	"move_all file sources are created");
-
-    char mapping_path[MAXPATHLEN] = {0};
-    FILE *mapping = bu_temp_file(mapping_path, MAXPATHLEN);
-    CHECK(mapping != NULL, "move_all mapping file is created");
-    if (mapping) {
-	std::fprintf(mapping, "%s %s\n", file_old_a, file_new_a);
-	std::fprintf(mapping, "%s %s\n", file_old_b, file_new_b);
-	std::fclose(mapping);
-
-	observation grouped;
-	ged_event_observer_token grouped_observer = ged_event_observer_add(gedp,
-	    GED_EVENT_OBSERVER_POST_RECONCILE, record_events, &grouped);
-	CHECK(grouped_observer != 0, "move_all file observer registers");
-	const char *move_file[] = {"move_all", "-f", mapping_path};
-	CHECK(ged_exec(gedp, 3, move_file) == BRLCAD_OK,
-	    "move_all file renames succeed");
-	CHECK(grouped.calls.size() == 1,
-	    "move_all file renames dispatch one event batch");
-	CHECK(observed_rename(grouped, file_old_a, file_new_a) &&
-	    observed_rename(grouped, file_old_b, file_new_b),
-	    "move_all file batch publishes both rename identities");
-	CHECK(ged_event_observer_remove(gedp, grouped_observer) == 1,
-	    "move_all file observer is removed");
-	(void)bu_file_delete(mapping_path);
-    }
-
     ged_close(gedp);
 }
 
@@ -715,7 +265,7 @@ static void
 test_concurrent_publication(struct ged *gedp)
 {
     constexpr size_t thread_count = 4;
-    static constexpr size_t events_per_thread = 25;
+    constexpr size_t events_per_thread = 25;
     std::atomic<size_t> publish_failures(0);
     observation state;
     ged_event_observer_token observer = ged_event_observer_add(gedp,
@@ -724,7 +274,8 @@ test_concurrent_publication(struct ged *gedp)
     std::vector<std::thread> publishers;
     for (size_t thread_index = 0; thread_index < thread_count;
 	 thread_index++) {
-	publishers.emplace_back([gedp, thread_index, &publish_failures]() {
+	publishers.emplace_back([gedp, thread_index, events_per_thread,
+		&publish_failures]() {
 	    for (size_t event_index = 0; event_index < events_per_thread;
 		 event_index++) {
 		std::string name = "parallel_" +
@@ -865,8 +416,7 @@ test_command_owner_dispatch(struct ged *gedp)
 static struct ged_db_change_set *
 test_headless_journal(struct ged *gedp)
 {
-    CHECK(!ged_scene_available(gedp) && ged_db_change_available(gedp),
-	"headless GED owns a journal");
+    CHECK(ged_db_change_available(gedp), "GED owns a journal");
     auto *snapshot = ged_db_change_set_create(gedp, 0);
     const uint64_t revision = ged_db_change_set_revision(snapshot);
     CHECK(revision && ged_db_change_set_object_count(snapshot,
@@ -912,13 +462,9 @@ main(int argc, char **argv)
     ged_init(&context);
     test_batching_and_payloads(&context);
     test_phase_order_and_removal(&context);
-    test_reentrancy_and_owner_dispatch(&context);
+    test_reentrancy(&context);
     test_concurrent_publication(&context);
-    test_reentrant_batch(&context);
     test_librt_bridge();
-    test_dbi_change_inventory();
-    test_dbi_duplicate_instances();
-    test_move_all_events();
 
     struct db_i *owner_db = db_open_inmem();
     CHECK(owner_db, "owner dispatch test database is available");

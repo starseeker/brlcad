@@ -11,11 +11,14 @@
 
 #include "common.h"
 
+#include <cstdlib>
 #include <cstring>
 #include <initializer_list>
+#include <string>
 
 #include "bu.h"
 #include "ged.h"
+#include "ged/view_feature.h"
 #include "rt/geom.h"
 #include "wdb.h"
 
@@ -54,20 +57,26 @@ write_fixture(const char *path)
 }
 
 static size_t
-vlist_command_count(struct ged *gedp)
+feature_point_count(struct ged *gedp, const char *feature_name)
 {
-    size_t count = 0;
-    struct bu_list *head = (struct bu_list *)ged_dl(gedp);
-    struct display_list *display;
-    for (BU_LIST_FOR(display, display_list, head)) {
-	struct bv_scene_obj *object;
-	for (BU_LIST_FOR(object, bv_scene_obj, &display->dl_head_scene_obj)) {
-	    struct bv_vlist *vlist;
-	    for (BU_LIST_FOR(vlist, bv_vlist, &object->s_vlist))
-		count += vlist->nused;
+    struct ged_view_context *view_ctx = ged_view_active_ctx(gedp);
+    if (!view_ctx || !ged_view_feature_exists(view_ctx, feature_name))
+	return 0;
+    size_t count = ged_view_feature_metadata_count(view_ctx, feature_name);
+    struct bu_vls key = BU_VLS_INIT_ZERO;
+    struct bu_vls val = BU_VLS_INIT_ZERO;
+    size_t points = 0;
+    for (size_t i = 0; i < count; i++) {
+	if (!ged_view_feature_metadata_copy(view_ctx, feature_name, i, &key, &val))
+	    continue;
+	if (BU_STR_EQUAL(bu_vls_cstr(&key), "result.point_count")) {
+	    points = (size_t)std::strtoull(bu_vls_cstr(&val), NULL, 10);
+	    break;
 	}
     }
-    return count;
+    bu_vls_free(&key);
+    bu_vls_free(&val);
+    return points;
 }
 
 static void
@@ -75,6 +84,8 @@ run_plot(struct ged *gedp, const char *type)
 {
     const char *command[] = {"bot", "plot", "triangle.bot", type};
     CHECK(ged_exec_bot(gedp, 4, command) == BRLCAD_OK, type);
+    std::string feature = std::string("bot::_BOT_") + type + "_triangle.bot";
+    CHECK(feature_point_count(gedp, feature.c_str()) > 0, feature.c_str());
 }
 
 int
@@ -87,14 +98,21 @@ main(int argc, char **argv)
     struct ged *gedp = ged_open("db", argv[1], 1);
     if (!gedp)
 	return 1;
-    gedp->new_cmd_forms = 0;
 
     const char *face[] = {"bot", "plot", "triangle.bot", "F", "0"};
     CHECK(ged_exec_bot(gedp, 5, face) == BRLCAD_OK, "crosshatched face plot failed");
-    CHECK(vlist_command_count(gedp) >= 18, "face plot did not emit crosshatching");
+    CHECK(feature_point_count(gedp, "bot::_BOT_F_triangle.bot") >= 18,
+	"face plot did not emit crosshatching");
+
+    const char *outline[] = {"bot", "plot", "triangle.bot", "F", "--outline", "0"};
+    CHECK(ged_exec_bot(gedp, 6, outline) == BRLCAD_OK, "outline face plot failed");
+    CHECK(feature_point_count(gedp, "bot::_BOT_F_triangle.bot") == 6,
+	"outline face plot did not emit 3 boundary segments");
 
     const char *legacy[] = {"bot", "plot", "triangle.bot", "0"};
     CHECK(ged_exec_bot(gedp, 4, legacy) == BRLCAD_OK, "legacy face plot syntax failed");
+    CHECK(feature_point_count(gedp, "bot::_BOT_F_triangle.bot") >= 18,
+	"legacy face plot did not emit crosshatching");
 
     for (const char *type : {"E", "V", "FN", "N", "P", "UV"})
 	run_plot(gedp, type);
@@ -115,10 +133,16 @@ main(int argc, char **argv)
     CHECK(std::strstr(bu_vls_cstr(gedp->ged_result_str),
 	"pick <objname>") != NULL, "pick help still advertises object-first syntax");
 
-    gedp->new_cmd_forms = 1;
-    run_plot(gedp, "V");
-
     ged_close(gedp);
     bu_file_delete(argv[1]);
     return failures ? 1 : 0;
 }
+
+// Local Variables:
+// tab-width: 8
+// mode: C++
+// c-basic-offset: 4
+// indent-tabs-mode: t
+// c-file-style: "stroustrup"
+// End:
+// ex: shiftwidth=4 tabstop=8
