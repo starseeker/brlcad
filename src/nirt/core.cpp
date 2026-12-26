@@ -1283,9 +1283,9 @@ _nirt_core_if_hit(struct application *ap, struct partition *part_head, struct se
 		{
 		    int rgb[3] = {0, 0, 0};
 		    bu_color_to_rgb_ints(&nss->color_gap, &rgb[RED], &rgb[GRN], &rgb[BLU]);
-		    vhead = bv_vlblock_find(nss->i->segs, rgb[RED], rgb[GRN], rgb[BLU]);
-		    BV_ADD_VLIST(nss->i->segs->free_vlist_hd, vhead, s->gap_in, BV_VLIST_LINE_MOVE);
-		    BV_ADD_VLIST(nss->i->segs->free_vlist_hd, vhead, s->in, BV_VLIST_LINE_DRAW);
+		    vhead = bg_vlblock_find(nss->i->segs, rgb[RED], rgb[GRN], rgb[BLU]);
+		    BG_ADD_VLIST(nss->i->segs->free_vlist_hd, vhead, s->gap_in, BG_VLIST_LINE_MOVE);
+		    BG_ADD_VLIST(nss->i->segs->free_vlist_hd, vhead, s->in, BG_VLIST_LINE_DRAW);
 		}
 		nss->i->b_segs = true;
 		s->type = NIRT_PARTITION_SEG;
@@ -1373,9 +1373,9 @@ _nirt_core_if_hit(struct application *ap, struct partition *part_head, struct se
 	_nirt_core_find_ovlps(seg_ovlps, nss, part);
 	if (!seg_ovlps.size()) {
 	    // Easy case - no ovlps, just draw the segment
-	    vhead = bv_vlblock_find(nss->i->segs, seg_rgb[RED], seg_rgb[GRN], seg_rgb[BLU]);
-	    BV_ADD_VLIST(nss->i->segs->free_vlist_hd, vhead, s->in, BV_VLIST_LINE_MOVE);
-	    BV_ADD_VLIST(nss->i->segs->free_vlist_hd, vhead, s->out, BV_VLIST_LINE_DRAW);
+	    vhead = bg_vlblock_find(nss->i->segs, seg_rgb[RED], seg_rgb[GRN], seg_rgb[BLU]);
+	    BG_ADD_VLIST(nss->i->segs->free_vlist_hd, vhead, s->in, BG_VLIST_LINE_MOVE);
+	    BG_ADD_VLIST(nss->i->segs->free_vlist_hd, vhead, s->out, BG_VLIST_LINE_DRAW);
 	} else {
 	    // Have ovlps - need to be nuanced about what we draw and when
 	    fastf_t curr_dist = part->pt_inhit->hit_dist;
@@ -1394,9 +1394,9 @@ _nirt_core_if_hit(struct application *ap, struct partition *part_head, struct se
 			curr_dist = (op->out_dist < part->pt_outhit->hit_dist) ? op->out_dist : part->pt_outhit->hit_dist;
 			VJOIN1(curr_pnt, ap->a_ray.r_pt, curr_dist, ap->a_ray.r_dir);
 		    }
-		    vhead = bv_vlblock_find(nss->i->segs, ovlp_rgb[RED], ovlp_rgb[GRN], ovlp_rgb[BLU]);
-		    BV_ADD_VLIST(nss->i->segs->free_vlist_hd, vhead, overlap_start, BV_VLIST_LINE_MOVE);
-		    BV_ADD_VLIST(nss->i->segs->free_vlist_hd, vhead, curr_pnt, BV_VLIST_LINE_DRAW);
+		    vhead = bg_vlblock_find(nss->i->segs, ovlp_rgb[RED], ovlp_rgb[GRN], ovlp_rgb[BLU]);
+		    BG_ADD_VLIST(nss->i->segs->free_vlist_hd, vhead, overlap_start, BG_VLIST_LINE_MOVE);
+		    BG_ADD_VLIST(nss->i->segs->free_vlist_hd, vhead, curr_pnt, BG_VLIST_LINE_DRAW);
 		    seg_ovlps.erase(op);
 		} else {
 		    // Current distance is not in an overlap.  If op ended up as non-NULL,
@@ -1404,21 +1404,21 @@ _nirt_core_if_hit(struct application *ap, struct partition *part_head, struct se
 		    // If that is the case, we need to draw segment color from the current distance
 		    // to the start of the next overlap.  Otherwise, we need to complete the
 		    // segment.
-		    vhead = bv_vlblock_find(nss->i->segs, seg_rgb[RED], seg_rgb[GRN], seg_rgb[BLU]);
-		    BV_ADD_VLIST(nss->i->segs->free_vlist_hd, vhead, curr_pnt, BV_VLIST_LINE_MOVE);
+		    vhead = bg_vlblock_find(nss->i->segs, seg_rgb[RED], seg_rgb[GRN], seg_rgb[BLU]);
+		    BG_ADD_VLIST(nss->i->segs->free_vlist_hd, vhead, curr_pnt, BG_VLIST_LINE_MOVE);
 		    if (op) {
-			BV_ADD_VLIST(nss->i->segs->free_vlist_hd, vhead, op->in_point, BV_VLIST_LINE_DRAW);
+			BG_ADD_VLIST(nss->i->segs->free_vlist_hd, vhead, op->in_point, BG_VLIST_LINE_DRAW);
 			VMOVE(curr_pnt, op->in_point);
 			curr_dist = op->in_dist;
 		    } else {
-			BV_ADD_VLIST(nss->i->segs->free_vlist_hd, vhead, s->out, BV_VLIST_LINE_DRAW);
+			BG_ADD_VLIST(nss->i->segs->free_vlist_hd, vhead, s->out, BG_VLIST_LINE_DRAW);
 		    }
 		}
 	    }
 	    if (curr_dist < part->pt_outhit->hit_dist) {
-		vhead = bv_vlblock_find(nss->i->segs, seg_rgb[RED], seg_rgb[GRN], seg_rgb[BLU]);
-		BV_ADD_VLIST(nss->i->segs->free_vlist_hd, vhead, curr_pnt, BV_VLIST_LINE_MOVE);
-		BV_ADD_VLIST(nss->i->segs->free_vlist_hd, vhead, s->out, BV_VLIST_LINE_DRAW);
+		vhead = bg_vlblock_find(nss->i->segs, seg_rgb[RED], seg_rgb[GRN], seg_rgb[BLU]);
+		BG_ADD_VLIST(nss->i->segs->free_vlist_hd, vhead, curr_pnt, BG_VLIST_LINE_MOVE);
+		BG_ADD_VLIST(nss->i->segs->free_vlist_hd, vhead, s->out, BG_VLIST_LINE_DRAW);
 	    }
 	}
 	nss->i->b_segs = true;
@@ -2352,7 +2352,7 @@ nirt_core_flush_plot(struct nirt_core_state *ns)
 	    nirt_core_err(ns, "Unable to open plot file: %s\n", bu_vls_cstr(&ns->plotfile));
 	    return -1;
 	}
-	bv_plot_vlblock(fp, ns->i->segs);
+	bg_plot_vlblock(fp, ns->i->segs);
 	int failed = ferror(fp);
 	if (fclose(fp) != 0)
 	    failed = 1;
@@ -2910,7 +2910,7 @@ nirt_core_init(struct nirt_core_state *ns)
     bu_vls_init(n->err);
     n->err_accumulate = 0;
     BU_LIST_INIT(&(n->s_vlist));
-    n->segs = bv_vlblock_init(&(n->s_vlist), 32);
+    n->segs = bg_vlblock_init(&(n->s_vlist), 32);
     n->plot_overlaps = 1;
     n->ret = 0;
 
@@ -3085,8 +3085,8 @@ nirt_core_destroy_contents(struct nirt_core_state *ns)
     bu_vls_free(ns->i->err);
     bu_vls_free(ns->i->msg);
     bu_vls_free(ns->i->out);
-    bv_vlist_cleanup(&(ns->i->s_vlist));
-    bv_vlblock_free(ns->i->segs);
+    bg_vlist_cleanup(&(ns->i->s_vlist));
+    bg_vlblock_free(ns->i->segs);
 
     _nirt_core_diff_destroy(ns);
 
@@ -3211,7 +3211,7 @@ nirt_core_clear(struct nirt_core_state *ns, int flags)
 
     if (NCFC(NIRT_CORE_SEGS)) {
 	for (size_t i = 0; i < ns->i->segs->nused; ++i)
-	    BV_FREE_VLIST(ns->i->segs->free_vlist_hd, &ns->i->segs->head[i]);
+	    BG_FREE_VLIST(ns->i->segs->free_vlist_hd, &ns->i->segs->head[i]);
     }
 
     if (NCFC(NIRT_CORE_OBJS)) {

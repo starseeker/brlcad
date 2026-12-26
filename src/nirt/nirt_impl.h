@@ -324,7 +324,7 @@ struct nirt_core_state_impl {
     struct bu_vls *err;
     int err_accumulate;
     struct bu_list s_vlist; /* used by the segs vlblock */
-    struct bv_vlblock *segs;
+    struct bg_vlblock *segs;
     int plot_overlaps;
     //TODO - int segs_accumulate;
     int ret;  // return code to be returned by nirt_core_exec after execution
