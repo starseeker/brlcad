@@ -336,7 +336,7 @@ check_tessellation(void)
     struct bu_list vhead;
     point2d_t plot_points[MAX_PLOT_POINTS];
     size_t point_count = 0;
-    struct bv_vlist *vlist;
+    struct bg_vlist *vlist;
     int failures = 0;
 
     initialize_sketch(&sketch, vertices, 3, segments, reverse, 1);
@@ -346,11 +346,11 @@ check_tessellation(void)
     if (internal.idb_meth->ft_plot(&vhead, &internal, &tess_tol,
 	    &tolerance, NULL))
 	failures++;
-    for (BU_LIST_FOR(vlist, bv_vlist, &vhead)) {
+    for (BU_LIST_FOR(vlist, bg_vlist, &vhead)) {
 	for (size_t command_index = 0; command_index < vlist->nused;
 		command_index++) {
-	    if (vlist->cmd[command_index] != BV_VLIST_LINE_MOVE &&
-		    vlist->cmd[command_index] != BV_VLIST_LINE_DRAW)
+	    if (vlist->cmd[command_index] != BG_VLIST_LINE_MOVE &&
+		    vlist->cmd[command_index] != BG_VLIST_LINE_DRAW)
 		continue;
 	    if (point_count >= MAX_PLOT_POINTS) {
 		failures++;
@@ -386,7 +386,7 @@ check_tessellation(void)
 	    }
 	}
     }
-    BV_FREE_VLIST(&rt_vlfree, &vhead);
+    BG_FREE_VLIST(&rt_vlfree, &vhead);
     bu_avs_free(&internal.idb_avs);
     return failures;
 }

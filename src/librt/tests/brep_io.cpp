@@ -46,6 +46,7 @@ make_brep_archive(struct bu_external *external)
 	rt_db_free_internal(&intern);
 	return BRLCAD_ERROR;
     }
+    (void)brep_internal->brep->BoundingBox();
 
     int ret = OBJ[ID_BREP].ft_export5(external, &intern, 1.0, NULL);
     rt_db_free_internal(&intern);
@@ -198,6 +199,17 @@ main(int argc, char **argv)
     int ret = test_concurrent_imports(&external);
     if (import_brep_archive(&external, true) != BRLCAD_OK)
 	ret = BRLCAD_ERROR;
+
+    point_t ext_min = VINIT_ZERO;
+    point_t ext_max = VINIT_ZERO;
+    if (rt_brep_external_bbox(&external, ext_min, ext_max) != 0 ||
+	ext_min[X] > -9.9 || ext_max[X] < 9.9 ||
+	ext_min[Y] > -9.9 || ext_max[Y] < 9.9 ||
+	ext_min[Z] > -9.9 || ext_max[Z] < 9.9) {
+	bu_log("rt_brep_external_bbox failed or returned wrong bounds\n");
+	ret = BRLCAD_ERROR;
+    }
+
     if (test_adjust(&external) != BRLCAD_OK)
 	ret = BRLCAD_ERROR;
 
