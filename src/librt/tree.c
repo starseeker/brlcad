@@ -104,6 +104,44 @@ _rt_tree_region_assign(union tree *tp, const struct region *regionp)
 }
 
 
+void
+rt_tree_draw_leaves(const union tree *tp, int bool_op, int complemented,
+	rt_tree_draw_leaf_func_t leaf, void *data)
+{
+    if (!tp || !leaf)
+	return;
+
+    RT_CK_TREE(tp);
+    switch (tp->tr_op) {
+	case OP_DB_LEAF:
+	    if (tp->tr_l.tl_name)
+		leaf(tp->tr_l.tl_name, tp->tr_l.tl_mat,
+		    complemented ? OP_SUBTRACT :
+		    bool_op == OP_SUBTRACT ? OP_UNION : bool_op, data);
+	    return;
+	case OP_UNION:
+	case OP_INTERSECT:
+	case OP_SUBTRACT:
+	case OP_XOR:
+	    rt_tree_draw_leaves(tp->tr_b.tb_left, OP_UNION, complemented, leaf, data);
+	    rt_tree_draw_leaves(tp->tr_b.tb_right,
+		tp->tr_op == OP_XOR ? bool_op : tp->tr_op,
+		complemented != (tp->tr_op == OP_SUBTRACT), leaf, data);
+	    return;
+	case OP_NOT:
+	    rt_tree_draw_leaves(tp->tr_b.tb_left, OP_UNION, !complemented, leaf, data);
+	    return;
+	case OP_GUARD:
+	case OP_XNOP:
+	    rt_tree_draw_leaves(tp->tr_b.tb_left, OP_UNION, complemented, leaf, data);
+	    return;
+	default:
+	    bu_log("drawing walk: skipping unsupported tree operator %d\n", tp->tr_op);
+	    return;
+    }
+}
+
+
 /**
  * This routine must be prepared to run in parallel.
  */
