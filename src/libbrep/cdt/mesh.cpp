@@ -43,7 +43,7 @@
 #include "bu/str.h"
 #include "bu/vls.h"
 #include "bn/mat.h" /* bn_vec_perp */
-#include "bv/plot3.h"
+#include "bg/plot3.h"
 #include "bg/plane.h" /* bg_fit_plane */
 #include "bg/polygon.h"
 #include "bg/tri_pt.h"
@@ -3426,6 +3426,9 @@ cdt_mesh_t::folded_boundary_segments()
 bool
 cdt_mesh_t::repair_incorrect_normal_edges()
 {
+    const auto *state = static_cast<const ON_Brep_CDT_State *>(p_cdt);
+    if (cdt_cancelled(state))
+	return false;
     if (m_face_charts.empty() || self_intersections(NULL, 1))
 	return false;
     boundary_edges_update();
@@ -3485,6 +3488,11 @@ cdt_mesh_t::repair_incorrect_normal_edges()
     const size_t flip_limit = 4 * folded.size() + 32;
     size_t flip_count = 0;
     while (!folded.empty() && flip_count < flip_limit) {
+	if (cdt_cancelled(state)) {
+	    saved_triangles.restore();
+	    tris_2d = saved_triangles_2d;
+	    return false;
+	}
 	bool changed = false;
 	for (const triangle_t &folded_triangle : folded) {
 	    if (!tri_active(folded_triangle.ind))
@@ -6149,6 +6157,7 @@ install_chart_triangles(cdt_mesh_t &mesh,
 	cdt_face_chart *charts, const std::vector<size_t> &component_ends,
 	std::string &failure)
 {
+    const auto *state = static_cast<const ON_Brep_CDT_State *>(mesh.p_cdt);
     std::vector<triangle_t> mapped_triangles;
     mapped_triangles.reserve(native_triangles.size());
     for (const triangle_t &native : native_triangles) {
@@ -6175,6 +6184,8 @@ install_chart_triangles(cdt_mesh_t &mesh,
     const bool planar_face = face_surface &&
 	face_surface->IsPlanar(NULL, BN_TOL_DIST);
     for (size_t i = 0; i < mapped_triangles.size(); ++i) {
+	if (cdt_cancelled(state))
+	    return false;
 	while (i >= component_ends[component])
 	    ++component;
 	const triangle_t &triangle = mapped_triangles[i];
