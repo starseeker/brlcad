@@ -112,40 +112,12 @@ if {![info exists mged_default(gdisplay)]} {
     set mged_default(gdisplay) $mged_default(display)
 }
 
-if {![info exists mged_default(dm_type)]} {
-    set mged_default(dm_type) [dm_bestXType $mged_default(gdisplay)]
+if {![info exists mged_default(host_type)]} {
+    set mged_default(host_type) tkobol
 }
 
 if {![info exists mged_default(comb)]} {
     set mged_default(comb) 0
-}
-
-if {![info exists mged_default(window_layout)]} {
-    if {$mged_default(comb)} {
-	set mged_default(window_layout) combined
-    } else {
-	set mged_default(window_layout) separate
-    }
-}
-
-if {![info exists mged_default(window_docked)]} {
-    if {$mged_default(window_layout) eq "combined"} {
-	set mged_default(window_docked) {command graphics}
-    } else {
-	set mged_default(window_docked) {}
-    }
-}
-
-if {![info exists mged_default(browser_open)]} {
-    set mged_default(browser_open) 0
-}
-
-if {![info exists mged_default(layout_geom)]} {
-    set mged_default(layout_geom) $mged_default(ggeom)
-}
-
-if {![info exists mged_default(browser_geom)]} {
-    set mged_default(browser_geom) ""
 }
 
 if {![info exists mged_default(edit_style)]} {
@@ -184,7 +156,7 @@ if {![info exists mged_default(status_bar)]} {
 }
 
 if {![info exists mged_default(faceplate)]} {
-    set mged_default(faceplate) 0
+    set mged_default(faceplate) 1
 }
 
 if {![info exists mged_default(orig_gui)]} {
@@ -201,493 +173,6 @@ if {![info exists mged_default(zbuffer)]} {
 
 if {![info exists mged_default(lighting)]} {
     set mged_default(lighting) 1
-}
-
-proc mged_dm_supports {id setting} {
-    global mged_gui
-
-    if {[catch {winset $mged_gui($id,active_dm)}]} {
-	return 0
-    }
-    return [mged_curr_dm_supports $setting]
-}
-
-proc mged_curr_dm_supports {setting} {
-    if {[catch {dm set $setting} value]} {
-	return 0
-    }
-    return [expr {$value eq "0" || $value eq "1"}]
-}
-
-proc mged_cmd_text {id} {
-    global mged_gui
-
-    return $mged_gui($id,cmd_text)
-}
-
-proc mged_clear_command_window {id} {
-    set text [mged_cmd_text $id]
-
-    $text delete 1.0 end
-    mged_print_prompt $text "mged> "
-    $text insert insert " "
-    beginning_of_line $text
-    $text edit reset
-}
-
-proc mged_layout_pane_widget {id pane} {
-    global mged_gui
-
-    switch -- $pane {
-	command {
-	    return $mged_gui($id,cmd_frame)
-	}
-	graphics {
-	    return $mged_gui($id,dmc)
-	}
-	browser {
-	    return $mged_gui($id,browser_frame)
-	}
-	default {
-	    error "Unknown MGED layout pane: $pane"
-	}
-    }
-}
-
-proc mged_layout_pane_visible {id pane} {
-    global mged_gui
-
-    switch -- $pane {
-	command {
-	    return $mged_gui($id,show_cmd)
-	}
-	graphics {
-	    return $mged_gui($id,show_dm)
-	}
-	browser {
-	    return $mged_gui($id,show_browser)
-	}
-	default {
-	    error "Unknown MGED layout pane: $pane"
-	}
-    }
-}
-
-proc mged_layout_set_pane_visible {id pane visible} {
-    global mged_gui
-
-    switch -- $pane {
-	command {
-	    set mged_gui($id,show_cmd) $visible
-	}
-	graphics {
-	    set mged_gui($id,show_dm) $visible
-	}
-	browser {
-	    set mged_gui($id,show_browser) $visible
-	}
-	default {
-	    error "Unknown MGED layout pane: $pane"
-	}
-    }
-}
-
-proc mged_layout_pane_docked {id pane} {
-    global mged_gui
-
-    return $mged_gui($id,dock_$pane)
-}
-
-proc mged_layout_set_pane_docked {id pane docked} {
-    global mged_gui
-
-    set mged_gui($id,dock_$pane) $docked
-}
-
-proc mged_layout_pane_managed {id pane} {
-    global mged_gui
-
-    return $mged_gui($id,managed_$pane)
-}
-
-proc mged_layout_set_pane_managed {id pane managed} {
-    global mged_gui
-
-    set mged_gui($id,managed_$pane) $managed
-}
-
-proc mged_layout_docked_panes {id} {
-    set docked {}
-
-    foreach pane {command graphics browser} {
-	if {[mged_layout_pane_docked $id $pane]} {
-	    lappend docked $pane
-	}
-    }
-
-    return $docked
-}
-
-proc mged_layout_update_state {id} {
-    global mged_gui
-
-    set visible_panes {command graphics}
-    if {$mged_gui($id,show_browser)} {
-	lappend visible_panes browser
-    }
-
-    set docked_count 0
-    foreach pane $visible_panes {
-	if {[mged_layout_pane_docked $id $pane]} {
-	    incr docked_count
-	}
-    }
-
-    if {$docked_count == [llength $visible_panes]} {
-	set mged_gui($id,layout) combined
-    } elseif {$docked_count == 0} {
-	set mged_gui($id,layout) separate
-    } else {
-	set mged_gui($id,layout) custom
-    }
-
-    set mged_gui($id,comb) [expr {
-	$mged_gui($id,dock_command) && $mged_gui($id,dock_graphics)
-    }]
-}
-
-proc mged_layout_manage_pane {id pane} {
-    set widget [mged_layout_pane_widget $id $pane]
-
-    if {![mged_layout_pane_managed $id $pane]} {
-	wm manage $widget
-	mged_layout_set_pane_managed $id $pane 1
-    }
-}
-
-proc mged_layout_forget_pane {id pane} {
-    set widget [mged_layout_pane_widget $id $pane]
-
-    if {[mged_layout_pane_managed $id $pane]} {
-	wm forget $widget
-	mged_layout_set_pane_managed $id $pane 0
-    }
-}
-
-proc mged_layout_install_pane_menu {id pane} {
-    set widget [mged_layout_pane_widget $id $pane]
-    set menubar $widget.menubar
-
-    if {![winfo exists $menubar]} {
-	.$id.menubar clone $menubar menubar
-    }
-
-    if {$pane == "browser"} {
-	$widget component hull configure -menu $menubar
-    } else {
-	$widget configure -menu $menubar
-    }
-}
-
-proc mged_layout_set_pane_protocol {id pane} {
-    set widget [mged_layout_pane_widget $id $pane]
-
-    switch -- $pane {
-	command {
-	    wm protocol $widget WM_DELETE_WINDOW "cmd_win_hide $id"
-	}
-	graphics {
-	    wm protocol $widget WM_DELETE_WINDOW "dm_win_hide $id"
-	}
-	browser {
-	    wm protocol $widget WM_DELETE_WINDOW "mged_geometry_browser_hide $id"
-	}
-    }
-}
-
-proc mged_layout_pane_geometry_key {pane} {
-    switch -- $pane {
-	command {
-	    return cmd_geometry
-	}
-	graphics {
-	    return graphics_geometry
-	}
-	browser {
-	    return browser_geometry
-	}
-	default {
-	    error "Unknown MGED layout pane: $pane"
-	}
-    }
-}
-
-proc mged_layout_restore_pane_geometry {id pane} {
-    global mged_gui
-
-    set geometry_key [mged_layout_pane_geometry_key $pane]
-    set geometry $mged_gui($id,$geometry_key)
-    if {$geometry != ""} {
-	wm geometry [mged_layout_pane_widget $id $pane] $geometry
-    }
-}
-
-proc mged_layout_capture_pane_geometry {id pane} {
-    global mged_gui
-
-    if {![mged_layout_pane_managed $id $pane]} {
-	return
-    }
-
-    set geometry_key [mged_layout_pane_geometry_key $pane]
-    set mged_gui($id,$geometry_key) [wm geometry [mged_layout_pane_widget $id $pane]]
-}
-
-proc mged_layout_capture_geometries {id} {
-    global mged_gui
-
-    foreach pane {command graphics browser} {
-	if {$pane != "browser" || [winfo exists $mged_gui($id,browser_frame)]} {
-	    mged_layout_capture_pane_geometry $id $pane
-	}
-    }
-
-    set mged_gui($id,layout_geometry) [wm geometry .$id]
-}
-
-proc mged_layout_apply {id {map_windows 1}} {
-    global mged_gui
-
-    set host_has_pane 0
-    foreach pane {command graphics browser} {
-	set widget [mged_layout_pane_widget $id $pane]
-	if {$pane == "browser" && ![winfo exists $widget]} {
-	    continue
-	}
-
-	set visible [mged_layout_pane_visible $id $pane]
-	if {[mged_layout_pane_docked $id $pane]} {
-	    mged_layout_forget_pane $id $pane
-	    if {$visible} {
-		switch -- $pane {
-		    command {
-			grid $widget -in .$id -sticky nsew -row 1 -column 0
-		    }
-		    graphics {
-			grid $widget -in .$id -sticky nsew -row 0 -column 0
-		    }
-		    browser {
-			grid $widget -in .$id -sticky nsew -row 0 -column 1 -rowspan 2
-		    }
-		}
-		set host_has_pane 1
-	    } else {
-		grid forget $widget
-	    }
-	} else {
-	    grid forget $widget
-	    mged_layout_manage_pane $id $pane
-	    mged_layout_install_pane_menu $id $pane
-	    mged_layout_set_pane_protocol $id $pane
-	    if {$visible && $map_windows} {
-		mged_layout_restore_pane_geometry $id $pane
-		wm deiconify $widget
-	    } else {
-		wm withdraw $widget
-	    }
-	}
-    }
-
-    grid columnconfigure .$id 0 -weight 1
-    grid columnconfigure .$id 1 -weight 0
-    grid rowconfigure .$id 0 -weight 1
-    grid rowconfigure .$id 1 -weight 0
-
-    if {$host_has_pane && $map_windows} {
-	wm deiconify .$id
-    } else {
-	wm withdraw .$id
-    }
-
-    mged_layout_update_state $id
-    mview_build_menubar $id
-    if {[info procs set_wm_title] != ""} {
-	set_wm_title $id [_mged_opendb]
-    }
-}
-
-proc mged_layout_initialize_geometry {id} {
-    global mged_gui
-
-    set host .$id
-    set height [expr {[winfo screenheight $host] - 70}]
-    set width $height
-
-    if {[mged_layout_pane_managed $id graphics]} {
-	wm geometry [mged_layout_pane_widget $id graphics] $width\x$height
-	mged_layout_restore_pane_geometry $id graphics
-    }
-
-    if {[mged_layout_pane_managed $id command]} {
-	mged_layout_restore_pane_geometry $id command
-    }
-
-    if {[mged_layout_pane_managed $id browser]} {
-	mged_layout_restore_pane_geometry $id browser
-    }
-
-    if {$mged_gui($id,layout_geometry) != ""} {
-	wm geometry $host $width\x$height
-	wm geometry $host $mged_gui($id,layout_geometry)
-    }
-}
-
-proc mged_layout_set_mode {id mode} {
-    global mged_gui
-
-    switch -- $mode {
-	combined {
-	    foreach pane {command graphics} {
-		mged_layout_set_pane_docked $id $pane 1
-	    }
-	    if {$mged_gui($id,show_browser)} {
-		mged_layout_set_pane_docked $id browser 1
-	    }
-	}
-	separate {
-	    foreach pane {command graphics browser} {
-		mged_layout_set_pane_docked $id $pane 0
-	    }
-	}
-	default {
-	    error "Unknown MGED window layout: $mode"
-	}
-    }
-
-    mged_layout_apply $id
-}
-
-proc mged_layout_tear_off {id pane} {
-    global mged_gui
-
-    if {$pane == "browser" && !$mged_gui($id,show_browser)} {
-	mged_geometry_browser_open $id
-	return
-    }
-
-    mged_layout_set_pane_docked $id $pane 0
-    mged_layout_apply $id
-}
-
-proc mged_layout_dock {id pane} {
-    global mged_gui
-
-    if {$pane == "browser" && !$mged_gui($id,show_browser)} {
-	mged_geometry_browser_open $id
-	return
-    }
-
-    mged_layout_capture_pane_geometry $id $pane
-    mged_layout_set_pane_docked $id $pane 1
-    mged_layout_apply $id
-}
-
-proc mged_layout_show_pane {id pane} {
-    if {$pane == "browser"} {
-	mged_geometry_browser_open $id
-	return
-    }
-
-    mged_layout_set_pane_visible $id $pane 1
-    mged_layout_apply $id
-
-    if {[mged_layout_pane_docked $id $pane]} {
-	raise .$id
-    } else {
-	raise [mged_layout_pane_widget $id $pane]
-    }
-
-    if {$pane == "command"} {
-	focus [mged_cmd_text $id]
-    } else {
-	setmv $id
-    }
-}
-
-proc mged_layout_hide_pane {id pane} {
-    global mged_gui
-
-    mged_layout_capture_pane_geometry $id $pane
-    mged_layout_set_pane_visible $id $pane 0
-    mged_layout_apply $id
-
-    if {($pane == "command" || $pane == "graphics") &&
-	!$mged_gui($id,show_cmd) && !$mged_gui($id,show_dm)} {
-	gui_destroy $id
-    }
-}
-
-proc mged_layout_hide_host {id} {
-    wm withdraw .$id
-}
-
-proc mged_geometry_browser_create {id} {
-    global mged_gui
-
-    set browser $mged_gui($id,browser_frame)
-    if {[winfo exists $browser]} {
-	return 1
-    }
-
-    if {[catch {package require GeometryBrowser} result]} {
-	puts $result
-	return 0
-    }
-
-    if {[catch {GeometryBrowser $browser -mgedid $id -toplevel 0} result]} {
-	catch {itcl::delete object $browser}
-	catch {destroy $browser}
-	puts $result
-	return 0
-    }
-
-    return 1
-}
-
-proc mged_geometry_browser_open {id} {
-    global mged_gui
-
-    if {![mged_geometry_browser_create $id]} {
-	return
-    }
-
-    set mged_gui($id,show_browser) 1
-    if {$mged_gui($id,layout) == "combined"} {
-	mged_layout_set_pane_docked $id browser 1
-    } elseif {$mged_gui($id,layout) == "separate"} {
-	mged_layout_set_pane_docked $id browser 0
-    }
-
-    mged_layout_apply $id
-    if {[mged_layout_pane_docked $id browser]} {
-	raise .$id
-    } else {
-	raise $mged_gui($id,browser_frame)
-    }
-}
-
-proc mged_geometry_browser_hide {id} {
-    global mged_gui
-
-    set browser $mged_gui($id,browser_frame)
-    if {[winfo exists $browser]} {
-	mged_layout_capture_pane_geometry $id browser
-	destroy $browser
-    }
-
-    set mged_gui($id,managed_browser) 0
-    set mged_gui($id,show_browser) 0
-    mged_layout_apply $id
 }
 
 if {![info exists mged_default(perspective_mode)]} {
@@ -769,9 +254,8 @@ proc gui { args } {
     # set defaults
     set save_id [cmd_win get]
     set comb $mged_default(comb)
-    set layout_explicit 0
     set join_c 0
-    set dtype $mged_default(dm_type)
+    set host_type $mged_default(host_type)
     set id ""
     set scw 0
     set sgw 0
@@ -795,7 +279,7 @@ proc gui { args } {
     # PHASE 0: Process options
     #==============================================================================
     set argc [llength $args]
-    set dtype_set 0
+    set host_type_set 0
     set screen_set 0
     set gscreen_set 0
 
@@ -817,7 +301,7 @@ proc gui { args } {
 		set scw 1
 		set sgw 0
 	    } elseif {$arg == "g"} {
-		# show display manager window
+		# show graphics pane
 		set scw 0
 		set sgw 1
 	    } else {
@@ -836,8 +320,8 @@ proc gui { args } {
 	    if {!$gscreen_set} {
 		set gscreen $screen
 
-		if {!$dtype_set} {
-		    set dtype [dm_bestXType $gscreen]
+		if {!$host_type_set} {
+		    set host_type tkobol
 		}
 	    }
 	} elseif {$arg == "-gd" || $arg == "-gdisplay"} {
@@ -854,18 +338,18 @@ proc gui { args } {
 		set screen $gscreen
 	    }
 
-	    if {!$dtype_set} {
-		set dtype [dm_bestXType $gscreen]
+	    if {!$host_type_set} {
+		set host_type tkobol
 	    }
-	} elseif {$arg == "-dt"} {
+	} elseif {$arg == "-host"} {
 	    incr i
 
 	    if {$i >= $argc} {
 		return [help gui]
 	    }
 
-	    set dtype [lindex $args $i]
-	    set dtype_set 1
+	    set host_type [lindex $args $i]
+	    set host_type_set 1
 	} elseif {$arg == "-id"} {
 	    incr i
 
@@ -880,10 +364,8 @@ proc gui { args } {
 	    return [help gui]
 	} elseif {$arg == "-s" || $arg == "-sep"} {
 	    set comb 0
-	    set layout_explicit 1
 	} elseif {$arg == "-c" || $arg == "-comb"} {
 	    set comb 1
-	    set layout_explicit 1
 	} else {
 	    return [help gui]
 	}
@@ -910,43 +392,21 @@ proc gui { args } {
 	set sgw 1
     }
 
-    if {$layout_explicit} {
-	if {$comb} {
-	    set docked_panes {command graphics}
-	} else {
-	    set docked_panes {}
-	}
-    } else {
-	set docked_panes $mged_default(window_docked)
-    }
-
+    set mged_gui($id,comb) $comb
     set mged_gui($id,show_cmd) $scw
-    set mged_gui($id,show_dm) $sgw
-    set mged_gui($id,show_browser) $mged_default(browser_open)
+    set mged_gui($id,show_graphics) $sgw
     set mged_gui($id,show_status) $mged_default(status_bar)
     set mged_gui($id,apply_to) 0
     set mged_gui($id,edit_info_pos) "+0+0"
     set mged_gui($id,num_lines) $mged_default(num_lines)
     set mged_gui($id,multi_pane) $mged_default(multi_pane)
-    set mged_gui($id,dm_loc) $mged_default(pane)
-    set mged_gui($id,dtype) $dtype
+    set mged_gui($id,pane_loc) $mged_default(pane)
+    set mged_gui($id,host_type) $host_type
     set mged_gui($id,lastButtonPress) 0
     set mged_gui($id,lastItem) ""
-    set mged_gui($id,dock_command) [expr {[lsearch -exact $docked_panes command] != -1}]
-    set mged_gui($id,dock_graphics) [expr {[lsearch -exact $docked_panes graphics] != -1}]
-    set mged_gui($id,dock_browser) [expr {[lsearch -exact $docked_panes browser] != -1}]
-    set mged_gui($id,managed_command) 0
-    set mged_gui($id,managed_graphics) 0
-    set mged_gui($id,managed_browser) 0
-    set mged_gui($id,cmd_geometry) $mged_default(geom)
-    set mged_gui($id,graphics_geometry) $mged_default(ggeom)
-    set mged_gui($id,browser_geometry) $mged_default(browser_geom)
-    set mged_gui($id,layout_geometry) $mged_default(layout_geom)
-    set mged_gui($id,browser_frame) .$id.browser
-    mged_layout_update_state $id
 
-    if {![dm_validXType $gscreen $dtype]} {
-	set dtype [dm_bestXType $gscreen]
+    if {$host_type ne "tkobol"} {
+	return "gui: unsupported Obol host type \"$host_type\" (expected tkobol)"
     }
 
     if { [info exists tk_strictMotif] == 0 } {
@@ -967,23 +427,33 @@ proc gui { args } {
     set mged_gui($id,screen) $screen
 
     #==============================================================================
-    # Create reusable command and display manager panes.  Tk can promote the
-    # frames to independent managed windows without reparenting their contents.
+    # Create graphics pane and menu
     #==============================================================================
-    set mged_gui($id,cmd_frame) .$id.command
-    frame $mged_gui($id,cmd_frame)
+    if {$comb} {
+	set mged_gui($id,top) .$id
+	set mged_gui($id,dmc) .$id.dmf
 
-    set mged_gui($id,top) .$id.graphics
-    set mged_gui($id,dmc) $mged_gui($id,top)
-    frame $mged_gui($id,dmc) -relief sunken -borderwidth 2
+	frame $mged_gui($id,dmc) -relief sunken -borderwidth 2
 
-    if {[catch { openmv $id $mged_gui($id,top) $mged_gui($id,dmc) $screen $dtype } result]} {
-	gui_destroy $id
-	return $result
+	if {[catch { openmv $id $mged_gui($id,top) $mged_gui($id,dmc) $screen $host_type } result]} {
+	    gui_destroy $id
+	    return $result
+	}
+    } else {
+	set mged_gui($id,top) .top$id
+	set mged_gui($id,dmc) $mged_gui($id,top)
+
+	toplevel $mged_gui($id,dmc) -screen $gscreen -relief sunken -borderwidth 2
+	wm withdraw $mged_gui($id,dmc)
+
+	if {[catch { openmv $id $mged_gui($id,top) $mged_gui($id,dmc) $gscreen $host_type } result]} {
+	    gui_destroy $id
+	    return $result
+	}
     }
 
-    set mged_gui($id,active_dm) $mged_gui($id,top).$mged_default(pane)
-    set mged_gui($id,apply_list) $mged_gui($id,active_dm)
+    set mged_gui($id,active_pane) $mged_gui($id,top).$mged_default(pane)
+    set mged_gui($id,apply_list) $mged_gui($id,active_pane)
 
     #==============================================================================
     # PHASE 2: Construction of menu bar
@@ -996,40 +466,9 @@ proc gui { args } {
     .$id.menubar add cascade -label "ViewRing" -underline 4 -menu .$id.menubar.viewring
     .$id.menubar add cascade -label "Settings" -underline 0 -menu .$id.menubar.settings
     .$id.menubar add cascade -label "Modes" -underline 0 -menu .$id.menubar.modes
-    .$id.menubar add cascade -label "Windows" -underline 0 -menu .$id.menubar.windows
     .$id.menubar add cascade -label "Misc" -underline 1 -menu .$id.menubar.misc
     .$id.menubar add cascade -label "Tools" -underline 0 -menu .$id.menubar.tools
     .$id.menubar add cascade -label "Help" -underline 0 -menu .$id.menubar.help
-
-    menu .$id.menubar.windows -title "Windows" -tearoff $mged_default(tearoff_menus)
-    .$id.menubar.windows add radiobutton -label "Combine All Windows" \
-	-variable mged_gui($id,layout) -value combined \
-	-command "mged_layout_set_mode $id combined"
-    .$id.menubar.windows add radiobutton -label "Separate All Windows" \
-	-variable mged_gui($id,layout) -value separate \
-	-command "mged_layout_set_mode $id separate"
-    .$id.menubar.windows add separator
-    .$id.menubar.windows add command -label "Tear Off Command Window" \
-	-command "mged_layout_tear_off $id command"
-    .$id.menubar.windows add command -label "Dock Command Window" \
-	-command "mged_layout_dock $id command"
-    .$id.menubar.windows add command -label "Tear Off Graphics Window" \
-	-command "mged_layout_tear_off $id graphics"
-    .$id.menubar.windows add command -label "Dock Graphics Window" \
-	-command "mged_layout_dock $id graphics"
-    .$id.menubar.windows add command -label "Tear Off Geometry Browser" \
-	-command "mged_layout_tear_off $id browser"
-    .$id.menubar.windows add command -label "Dock Geometry Browser" \
-	-command "mged_layout_dock $id browser"
-    .$id.menubar.windows add separator
-    .$id.menubar.windows add command -label "Show Command Window" \
-	-command "mged_layout_show_pane $id command"
-    .$id.menubar.windows add command -label "Show Graphics Window" \
-	-command "mged_layout_show_pane $id graphics"
-    .$id.menubar.windows add command -label "Show Geometry Browser" \
-	-command "mged_geometry_browser_open $id"
-    .$id.menubar.windows add command -label "Hide Geometry Browser" \
-	-command "mged_geometry_browser_hide $id"
 
     menu .$id.menubar.file -title "File" -tearoff $mged_default(tearoff_menus)
     .$id.menubar.file add command -label "New..." -underline 0 -command "do_New $id"
@@ -1064,7 +503,7 @@ proc gui { args } {
 	{ { summary "Create the .mgedrc startup file with default variable settings, or update to current settings." }
 	    { see_also } }
     .$id.menubar.file add command -label "Clear Command Window" -underline 14 \
-	-command "mged_clear_command_window $id"
+	-command ".$id.t delete 1.0 end; mged_print_prompt .$id.t {mged> }; .$id.t insert insert \" \"; beginning_of_line .$id.t; .$id.t edit reset;"
     hoc_register_menu_data "File" "Clear Command Window" "Delete all text from command window"\
 	{ { summary "Delete all text from command window" } see_also }
     .$id.menubar.file add command -label "Exit" -underline 1 \
@@ -1279,11 +718,11 @@ against MGED database objects."\
 
     menu .$id.menubar.edit -title "Edit" -tearoff $mged_default(tearoff_menus)
     .$id.menubar.edit add command -label "Primitive Selection..." -underline 0 \
-	-command "winset \$mged_gui($id,active_dm); build_edit_menu_all s1"
+	-command "winset \$mged_gui($id,active_pane); build_edit_menu_all s1"
     hoc_register_menu_data "Edit" "Primitive Selection..." "Primitive Selection"\
 	{ { summary "A tool for selecting a primitive to edit." } }
     .$id.menubar.edit add command -label "Matrix Selection..." -underline 0 \
-	-command "winset \$mged_gui($id,active_dm); build_edit_menu_all o"
+	-command "winset \$mged_gui($id,active_pane); build_edit_menu_all o"
     hoc_register_menu_data "Edit" "Matrix Selection..." "Matrix Selection"\
 	{ { summary "A tool for selecting a matrix to edit." } }
     .$id.menubar.edit add separator
@@ -1297,8 +736,7 @@ against MGED database objects."\
 	{ { summary "A tool for editing/creating combinations." } }
     .$id.menubar.edit add command -label "Attribute Editor" -underline 0 \
 	-command "Attr_editor::start_editor $id"
-    .$id.menubar.edit add command -label "Browse Geometry" -underline 0 \
-	-command "mged_geometry_browser_open $id"
+    .$id.menubar.edit add command -label "Browse Geometry" -underline 0 -command "geometree"
 
     menu .$id.menubar.create -title "Create" -tearoff $mged_default(tearoff_menus)
 
@@ -1487,7 +925,7 @@ hoc_register_menu_data "Create" "$ptype..." "Make a $ptype" $ksl
     hoc_register_menu_data "ViewRing" "Add View" "Add View"\
 	{ { synopsis "Add a view to the view ring." }
 	    { description "A view ring is a mechanism for managing multiple
-	views within a single pane or display manager. Each pane
+	views within a single pane or graphics window. Each pane
 	has its own view ring where any number of views can be stored.
 	The stored views can be removed or traversed." } }
     .$id.menubar.viewring add cascade -label "Select View" -underline 0 -menu .$id.menubar.viewring.select
@@ -1746,52 +1184,52 @@ hoc_register_menu_data "Create" "$ptype..." "Make a $ptype" $ksl
 	    { see_also "qray" } }
 
     set tmp_summary "Set the active pane to be the upper left pane. Any interaction with the GUI that affects a pane
-	(display manager) will be directed at the upper left pane.
+	(graphics view) will be directed at the upper left pane.
 
 	The following is a list of default key bindings for panes:
 
-	$mged_default(dm_key_bindings)"
+	$mged_default(pane_key_bindings)"
     set tmp_hoc [list [list summary $tmp_summary]]
     menu .$id.menubar.settings.mpane -title "Active Pane" -tearoff $mged_default(tearoff_menus)
-    .$id.menubar.settings.mpane add radiobutton -value ul -variable mged_gui($id,dm_loc)\
+    .$id.menubar.settings.mpane add radiobutton -value ul -variable mged_gui($id,pane_loc)\
 	-label "Upper Left" -underline 6\
-	-command "set_active_dm $id"
+	-command "set_active_pane $id"
     hoc_register_menu_data "Active Pane" "Upper Left" "Active Pane - Upper Left" $tmp_hoc
 
     set tmp_summary "Set the active pane to be the upper right pane. Any interaction with the GUI that affects a pane
-	(display manager) will be directed at the upper right pane.
+	(graphics view) will be directed at the upper right pane.
 
 	The following is a list of default key bindings for panes:
 
-	$mged_default(dm_key_bindings)"
+	$mged_default(pane_key_bindings)"
     set tmp_hoc [list [list summary $tmp_summary]]
-    .$id.menubar.settings.mpane add radiobutton -value ur -variable mged_gui($id,dm_loc)\
+    .$id.menubar.settings.mpane add radiobutton -value ur -variable mged_gui($id,pane_loc)\
 	-label "Upper Right" -underline 6\
-	-command "set_active_dm $id"
+	-command "set_active_pane $id"
     hoc_register_menu_data "Active Pane" "Upper Right" "Active Pane - Upper Right" $tmp_hoc
 
     set tmp_summary "Set the active pane to be the lower left pane. Any interaction with the GUI that affects a pane
-	(display manager) will be directed at the lower left pane.
+	(graphics view) will be directed at the lower left pane.
 
 	The following is a list of default key bindings for panes:
 
-	$mged_default(dm_key_bindings)"
+	$mged_default(pane_key_bindings)"
     set tmp_hoc [list [list summary $tmp_summary]]
-    .$id.menubar.settings.mpane add radiobutton -value ll -variable mged_gui($id,dm_loc)\
+    .$id.menubar.settings.mpane add radiobutton -value ll -variable mged_gui($id,pane_loc)\
 	-label "Lower Left" -underline 2\
-	-command "set_active_dm $id"
+	-command "set_active_pane $id"
     hoc_register_menu_data "Active Pane" "Lower Left" "Active Pane - Lower Left" $tmp_hoc
 
     set tmp_summary "Set the active pane to be the lower right pane. Any interaction with the GUI that affects a pane
-	(display manager) will be directed at the lower right pane.
+	(graphics view) will be directed at the lower right pane.
 
 	The following is a list of default key bindings for panes:
 
-	$mged_default(dm_key_bindings)"
+	$mged_default(pane_key_bindings)"
     set tmp_hoc [list [list summary $tmp_summary]]
-    .$id.menubar.settings.mpane add radiobutton -value lr -variable mged_gui($id,dm_loc)\
+    .$id.menubar.settings.mpane add radiobutton -value lr -variable mged_gui($id,pane_loc)\
 	-label "Lower Right" -underline 3\
-	-command "set_active_dm $id"
+	-command "set_active_pane $id"
     hoc_register_menu_data "Active Pane" "Lower Right" "Active Pane - Lower Right" $tmp_hoc
 
     menu .$id.menubar.settings.fb -title "Framebuffer" -tearoff $mged_default(tearoff_menus)
@@ -2213,9 +1651,9 @@ hoc_register_menu_data "Create" "$ptype..." "Make a $ptype" $ksl
 	    -command "set_cmd_win $id"
 	hoc_register_menu_data "Modes" "Command Window" "Command Window"\
 	    { { summary "Toggle display of the command window." } }
-	.$id.menubar.modes add checkbutton -offvalue 0 -onvalue 1 -variable mged_gui($id,show_dm)\
+	.$id.menubar.modes add checkbutton -offvalue 0 -onvalue 1 -variable mged_gui($id,show_graphics)\
 	    -label "Graphics Window" -underline 0\
-	    -command "set_dm_win $id"
+	    -command "set_graphics_win $id"
 	hoc_register_menu_data "Modes" "Graphics Window" "Graphics Window"\
 	    { { summary "Toggle display of the graphics window." } }
     }
@@ -2238,23 +1676,6 @@ hoc_register_menu_data "Create" "$ptype..." "Make a $ptype" $ksl
 	the X axis, the view continues to rotate about the
 	X axis until the rate rotation is stopped." }
 	    { see_also "knob" } }
-    .$id.menubar.modes add checkbutton -offvalue 0 -onvalue 1 -variable mged_gui($id,dlist)\
-	-label "Display Lists" -underline 8\
-	-command "mged_apply $id \"set dlist \$mged_gui($id,dlist)\""
-    hoc_register_menu_data "Modes" "Display Lists" "Display Lists"\
-	{ { summary "Toggle the use of display lists. This currently affects
-	only Ogl display managers. When using display lists the
-	screen update time is significantly faster. This is especially
-	noticeable when running MGED remotely. Use of display lists
-	is encouraged unless the geometry being viewed is bigger
-	than the Ogl server can handle (i.e. the server runs out
-	of available memory for storing display lists). When this
-	happens the machine will begin to swap (and little else).
-	If huge pieces of geometry need to be viewed, consider
-	toggling off display lists. Note that using display lists
-	while viewing geometry of any significant size will incur
-	noticeable compute time up front to create the display lists."} }
-
     menu .$id.menubar.modes.axes -title "Axes" -tearoff $mged_default(tearoff_menus)
     .$id.menubar.modes.axes add checkbutton -offvalue 0 -onvalue 1\
 	-variable mged_gui($id,view_draw) -label "View" -underline 0\
@@ -2306,7 +1727,7 @@ hoc_register_menu_data "Create" "$ptype..." "Make a $ptype" $ksl
     menu .$id.menubar.misc -title "Misc" -tearoff $mged_default(tearoff_menus)
     .$id.menubar.misc add checkbutton -offvalue 0 -onvalue 1\
 	-variable mged_gui($id,zclip) -label "Z Clipping" -underline 0\
-	-command "mged_apply $id \"dm set zclip \$mged_gui($id,zclip)\""
+	-command "mged_apply $id \"dm set view.zclip \$mged_gui($id,zclip)\""
     hoc_register_menu_data "Misc" "Z Clipping" "Z Clipping"\
 	{ { summary "Toggle zclipping. When zclipping is active, the Z value
 	of each point is checked against the min and max Z values
@@ -2344,25 +1765,27 @@ hoc_register_menu_data "Create" "$ptype..." "Make a $ptype" $ksl
 	modify the state of the drawing window) will apply only to the
 	drawing window wherein the user typed. This feature is provided
 	to lessen the need to use the mouse." } }
-    if {[mged_dm_supports $id depthcue] &&
-	[mged_dm_supports $id zbuffer] &&
-	[mged_dm_supports $id lighting]} {
+    if {![catch {dm get renderer.depth_cue}]} {
 	.$id.menubar.misc add checkbutton -offvalue 0 -onvalue 1\
 	    -variable mged_gui($id,depthcue) -label "Depth Cueing" -underline 0\
-	    -command "mged_apply $id \"dm set depthcue \$mged_gui($id,depthcue)\""
+	    -command "mged_apply $id \"dm set renderer.depth_cue \$mged_gui($id,depthcue)\""
 	hoc_register_menu_data "Misc" "Depth Cueing" "Depth Cueing"\
 	    { { summary "Toggle depth cueing. When depth cueing is active,
 		lines that are farther away appear more faint." }
 		{ see_also "dm" } }
+    }
+    if {![catch {dm get renderer.depth_test}]} {
 	.$id.menubar.misc add checkbutton -offvalue 0 -onvalue 1\
 	    -variable mged_gui($id,zbuffer) -label "Z Buffer" -underline 2\
-	    -command "mged_apply $id \"dm set zbuffer \$mged_gui($id,zbuffer)\""
+	    -command "mged_apply $id \"dm set renderer.depth_test \$mged_gui($id,zbuffer)\""
 	hoc_register_menu_data "Misc" "Z Buffer" "Z Buffer"\
 	    { { summary "Toggle Z buffer." }
 		{ see_also "dm" } }
+    }
+    if {![catch {dm get renderer.lighting}]} {
 	.$id.menubar.misc add checkbutton -offvalue 0 -onvalue 1\
 	    -variable mged_gui($id,lighting) -label "Lighting" -underline 0\
-	    -command "mged_apply $id \"dm set lighting \$mged_gui($id,lighting)\""
+	    -command "mged_apply $id \"dm set renderer.lighting \$mged_gui($id,lighting)\""
 	hoc_register_menu_data "Misc" "Lighting" "Lighting"\
 	    { { summary "Toggle lighting." }
 		{ see_also "dm" } }
@@ -2419,7 +1842,7 @@ hoc_register_menu_data "Create" "$ptype..." "Make a $ptype" $ksl
 	{ { summary "Tool for creating, displaying, and selecting colors." } }
 
     .$id.menubar.tools add command -label "Geometry Browser" -underline 0\
-	-command "mged_geometry_browser_open $id"
+	-command "geometree"
     hoc_register_menu_data "Tools" "Geometry Browser" "Geometry Browser"\
 	{ { summary "Tool for browsing the geometry in a database." } }
 
@@ -2458,7 +1881,7 @@ hoc_register_menu_data "Create" "$ptype..." "Make a $ptype" $ksl
     hoc_register_menu_data "Tools" "Command Window" "Command Window"\
 	{ { summary "Raise the command window." } }
     .$id.menubar.tools add command -label "Graphics Window" -underline 7\
-	-command "set mged_gui($id,show_dm) 1; wm deiconify $mged_gui($id,top); raise $mged_gui($id,top)"
+	-command "set mged_gui($id,show_graphics) 1; wm deiconify $mged_gui($id,top); raise $mged_gui($id,top)"
     hoc_register_menu_data "Tools" "Graphics Window" "Graphics Window"\
 	{ { summary "Raise the geometry window." } }
 
@@ -2573,38 +1996,32 @@ hoc_register_menu_data "Create" "$ptype..." "Make a $ptype" $ksl
     #==============================================================================
     # PHASE 3: Bottom-row display
     #==============================================================================
-    set cmd_frame $mged_gui($id,cmd_frame)
-    set mged_gui($id,cmd_status) $cmd_frame.status
-    set mged_gui($id,cmd_text_frame) $cmd_frame.tf
-    set mged_gui($id,cmd_text) $cmd_frame.t
-    set mged_gui($id,cmd_scrollbar) $cmd_frame.s
+    frame .$id.status
+    frame .$id.status.dpy
+    frame .$id.status.illum
 
-    frame $mged_gui($id,cmd_status)
-    frame $mged_gui($id,cmd_status).dpy
-    frame $mged_gui($id,cmd_status).illum
-
-    label $mged_gui($id,cmd_status).cent -textvar mged_display($mged_gui($id,active_dm),center) -anchor w
-    hoc_register_data $mged_gui($id,cmd_status).cent "View Center"\
+    label .$id.status.cent -textvar mged_display($mged_gui($id,active_pane),center) -anchor w
+    hoc_register_data .$id.status.cent "View Center"\
 	{ { summary "These numbers indicate the view center in\nmodel coordinates (local units)." }
 	    { see_also "center, view" } }
-    label $mged_gui($id,cmd_status).size -textvar mged_display($mged_gui($id,active_dm),size) -anchor w
-    hoc_register_data $mged_gui($id,cmd_status).size "View Size"\
+    label .$id.status.size -textvar mged_display($mged_gui($id,active_pane),size) -anchor w
+    hoc_register_data .$id.status.size "View Size"\
 	{ { summary "This number indicates the view size (local units)." }
 	    { see_also size} }
-    label $mged_gui($id,cmd_status).units -textvar mged_display(units) -anchor w -padx 4
-    hoc_register_data $mged_gui($id,cmd_status).units "Units"\
+    label .$id.status.units -textvar mged_display(units) -anchor w -padx 4
+    hoc_register_data .$id.status.units "Units"\
 	{ { summary "This indicates the local units.		 " }
 	    { see_also units} }
-    label $mged_gui($id,cmd_status).aet -textvar mged_display($mged_gui($id,active_dm),aet) -anchor w
-    hoc_register_data $mged_gui($id,cmd_status).aet "View Orientation"\
+    label .$id.status.aet -textvar mged_display($mged_gui($id,active_pane),aet) -anchor w
+    hoc_register_data .$id.status.aet "View Orientation"\
 	{ { summary "These numbers indicate the view orientation using azimuth,\nelevation and twist." }
 	    { see_also "ae, view" } }
-    label $mged_gui($id,cmd_status).ang -textvar mged_display($mged_gui($id,active_dm),ang) -anchor w -padx 4
-    hoc_register_data $mged_gui($id,cmd_status).ang "Rateknobs"\
+    label .$id.status.ang -textvar mged_display($mged_gui($id,active_pane),ang) -anchor w -padx 4
+    hoc_register_data .$id.status.ang "Rateknobs"\
 	{ { summary "These numbers give some indication of\nrate of rotation about the x,y,z axes." }
 	    { see_also knob} }
-    label $mged_gui($id,cmd_status).illum.label -textvar mged_gui($id,illum_label)
-    hoc_register_data $mged_gui($id,cmd_status).illum.label "Status Area"\
+    label .$id.status.illum.label -textvar mged_gui($id,illum_label)
+    hoc_register_data .$id.status.illum.label "Status Area"\
 	{ { summary "This area is for displaying either the frames per second,
 	the illuminated path, the keypoint during an edit
 	or the ADC attributes." } }
@@ -2612,31 +2029,28 @@ hoc_register_menu_data "Create" "$ptype..." "Make a $ptype" $ksl
     #==============================================================================
     # PHASE 4: Text widget for interaction
     #==============================================================================
-    frame $mged_gui($id,cmd_text_frame)
-    if {[mged_layout_pane_docked $id command]} {
-	text $mged_gui($id,cmd_text) -height $mged_gui($id,num_lines) \
+    frame .$id.tf
+    if {$comb} {
+	text .$id.t -height $mged_gui($id,num_lines) \
 	    -relief sunken \
 	    -bd 2 \
-	    -yscrollcommand "$mged_gui($id,cmd_scrollbar) set" \
+	    -yscrollcommand ".$id.s set" \
 	    -undo 1 \
 	    -autoseparators 0
     } else {
-	text $mged_gui($id,cmd_text) -relief sunken \
+	text .$id.t -relief sunken \
 	    -bd 2 \
-	    -yscrollcommand "$mged_gui($id,cmd_scrollbar) set" \
+	    -yscrollcommand ".$id.s set" \
 	    -undo 1 \
 	    -autoseparators 0
     }
-    scrollbar $mged_gui($id,cmd_scrollbar) -relief flat -command "$mged_gui($id,cmd_text) yview"
+    scrollbar .$id.s -relief flat -command ".$id.t yview"
 
     if { $::tcl_platform(platform) != "windows" && $::tcl_platform(os) != "Darwin" } {
-	bind $mged_gui($id,cmd_text) <Enter> "focus $mged_gui($id,cmd_text); break"
-    } else {
-	# some platforms should not be forced window activation
-	focus $mged_gui($id,cmd_text)
+	bind .$id.t <Enter> "focus .$id.t; break"
     }
 
-    hoc_register_data $mged_gui($id,cmd_text) "Command Window"\
+    hoc_register_data .$id.t "Command Window"\
 	{ { summary "This is MGED's default command window. Its main
 	function is to allow the user to enter commands.
 	The command window supports command line editing
@@ -2674,46 +2088,45 @@ hoc_register_menu_data "Create" "$ptype..." "Make a $ptype" $ksl
 	The user can also scroll the window using the scrollbar." } }
 
     set mged_gui($id,edit_style) $mged_default(edit_style)
-    set cmd_text $mged_gui($id,cmd_text)
-    set mged_gui($cmd_text,insert_char_flag) 0
+    set mged_gui(.$id.t,insert_char_flag) 0
     set_text_key_bindings $id
-    set_text_button_bindings $cmd_text
+    set_text_button_bindings .$id.t
 
     set mged_gui($id,cmd_prefix) ""
     set mged_gui($id,more_default) ""
-    mged_print_prompt $cmd_text "mged> "
-    $cmd_text insert insert " "
-    beginning_of_line $cmd_text
-    $cmd_text edit reset
-    set mged_gui($cmd_text,moveView) 0
-    set mged_gui($cmd_text,freshline) 1
-    set mged_gui($cmd_text,scratchline) ""
-    set vi_state($cmd_text,overwrite_flag) 0
-    set vi_state($cmd_text,yank_flag) 0
-    set vi_state($cmd_text,delete_flag) 0
-    set vi_state($cmd_text,change_flag) 0
-    set vi_state($cmd_text,search_flag) ""
-    set vi_state($cmd_text,hsrch_flag) 0
-    set vi_state($cmd_text,count_flag) 0
-    set vi_state($cmd_text,warn_flag) 0
-    set vi_state($cmd_text,dot_flag) 0
-    set vi_state($cmd_text,cmd_count) 1
-    set vi_state($cmd_text,pos_count) 1
-    set vi_state($cmd_text,tmp_count) 1
-    set vi_state($cmd_text,cmd_list) [list]
-    set vi_state($cmd_text,dot_list) [list]
-    set vi_state($cmd_text,cut_buf) ""
-    set vi_state($cmd_text,reset_buf) ""
-    set vi_state($cmd_text,insert_buf) ""
-    set vi_state($cmd_text,hsrch_buf) ""
-    set vi_state($cmd_text,hsrch_type) ""
-    set vi_state($cmd_text,search_char) ""
-    set vi_state($cmd_text,search_type) ""
+    mged_print_prompt .$id.t "mged> "
+    .$id.t insert insert " "
+    beginning_of_line .$id.t
+    .$id.t  edit reset
+    set mged_gui(.$id.t,moveView) 0
+    set mged_gui(.$id.t,freshline) 1
+    set mged_gui(.$id.t,scratchline) ""
+    set vi_state(.$id.t,overwrite_flag) 0
+    set vi_state(.$id.t,yank_flag) 0
+    set vi_state(.$id.t,delete_flag) 0
+    set vi_state(.$id.t,change_flag) 0
+    set vi_state(.$id.t,search_flag) ""
+    set vi_state(.$id.t,hsrch_flag) 0
+    set vi_state(.$id.t,count_flag) 0
+    set vi_state(.$id.t,warn_flag) 0
+    set vi_state(.$id.t,dot_flag) 0
+    set vi_state(.$id.t,cmd_count) 1
+    set vi_state(.$id.t,pos_count) 1
+    set vi_state(.$id.t,tmp_count) 1
+    set vi_state(.$id.t,cmd_list) [list]
+    set vi_state(.$id.t,dot_list) [list]
+    set vi_state(.$id.t,cut_buf) ""
+    set vi_state(.$id.t,reset_buf) ""
+    set vi_state(.$id.t,insert_buf) ""
+    set vi_state(.$id.t,hsrch_buf) ""
+    set vi_state(.$id.t,hsrch_type) ""
+    set vi_state(.$id.t,search_char) ""
+    set vi_state(.$id.t,search_type) ""
 
-    $cmd_text tag configure sel -background #fefe8e
-    $cmd_text tag configure result -foreground blue3
-    $cmd_text tag configure oldcmd -foreground red3
-    $cmd_text tag configure prompt -foreground red1
+    .$id.t tag configure sel -background #fefe8e
+    .$id.t tag configure result -foreground blue3
+    .$id.t tag configure oldcmd -foreground red3
+    .$id.t tag configure prompt -foreground red1
 
     #==============================================================================
     # Pack windows
@@ -2721,38 +2134,49 @@ hoc_register_menu_data "Create" "$ptype..." "Make a $ptype" $ksl
     setupmv $id
     setmv $id
 
-    set cmd_status $mged_gui($id,cmd_status)
-    set cmd_text_frame $mged_gui($id,cmd_text_frame)
-    set cmd_scrollbar $mged_gui($id,cmd_scrollbar)
+    if { $comb } {
+	if { $mged_gui($id,show_graphics) } {
+	    grid $mged_gui($id,dmc) -sticky nsew -row 0 -column 0
+	}
+    }
 
-    grid $cmd_text $cmd_scrollbar -in $cmd_text_frame -sticky "nsew"
-    grid columnconfigure $cmd_text_frame 0 -weight 1
-    grid rowconfigure $cmd_text_frame 0 -weight 1
-    grid $cmd_text_frame -in $cmd_frame -sticky nsew -row 0 -column 0
+    grid .$id.t .$id.s -in .$id.tf -sticky "nsew"
+    grid columnconfigure .$id.tf 0 -weight 1
+    grid rowconfigure .$id.tf 0 -weight 1
 
-    grid $cmd_status.cent $cmd_status.size $cmd_status.units $cmd_status.aet\
-	$cmd_status.ang x -in $cmd_status.dpy -sticky "ew"
-    grid columnconfigure $cmd_status.dpy 5 -weight 1
-    grid $cmd_status.dpy -sticky "ew"
-    grid $cmd_status.illum.label x -sticky "ew"
-    grid columnconfigure $cmd_status.illum 1 -weight 1
-    grid $cmd_status.illum -sticky "w"
-    grid columnconfigure $cmd_status 0 -weight 1
+    if { !$comb || ($comb && $mged_gui($id,show_cmd)) } {
+	grid .$id.tf -sticky "nsew" -row 1 -column 0
+    }
+
+    grid .$id.status.cent .$id.status.size .$id.status.units .$id.status.aet\
+	.$id.status.ang x -in .$id.status.dpy -sticky "ew"
+    grid columnconfigure .$id.status.dpy 5 -weight 1
+    grid .$id.status.dpy -sticky "ew"
+    grid .$id.status.illum.label x -sticky "ew"
+    grid columnconfigure .$id.status.illum 1 -weight 1
+    grid .$id.status.illum -sticky "w"
+    grid columnconfigure .$id.status 0 -weight 1
 
     if { $mged_gui($id,show_status) } {
-	grid $cmd_status -in $cmd_frame -sticky ew -row 1 -column 0
+	grid .$id.status -sticky "ew" -row 2 -column 0
     }
 
-    grid columnconfigure $cmd_frame 0 -weight 1
-    grid rowconfigure $cmd_frame 0 -weight 1
-
-    if {$mged_gui($id,show_browser) && ![mged_geometry_browser_create $id]} {
-	set mged_gui($id,show_browser) 0
+    grid columnconfigure .$id 0 -weight 1
+    if { $comb } {
+	# Let only the graphics window grow.
+	grid rowconfigure .$id 0 -weight 1
+    } else {
+	# let only the text window (i.e. enter commands here) grow
+	grid rowconfigure .$id 1 -weight 1
     }
-    mged_layout_apply $id 0
 
     #==============================================================================
-    # PHASE 5: Further setup
+    # PHASE 5: Creation of other auxiliary windows
+    #==============================================================================
+    mview_build_menubar $id
+
+    #==============================================================================
+    # PHASE 6: Further setup
     #==============================================================================
     if {[info procs cad_MenuFirstEntry] == ""} {
 	# trigger the Tcl source file to be loaded
@@ -2760,10 +2184,10 @@ hoc_register_menu_data "Create" "$ptype..." "Make a $ptype" $ksl
     }
 
     cmd_win open $id
-    ::brlcad::mged tie $id $mged_gui($id,active_dm)
+    ::brlcad::mged tie $id $mged_gui($id,active_pane)
     reconfig_gui_default $id
 
-    # Force display manager windows to update their respective color schemes
+    # Force graphics windows to update their respective color schemes.
     mged_apply_local $id "rset cs mode 0"
     rset cs mode 1
 
@@ -2771,13 +2195,11 @@ hoc_register_menu_data "Create" "$ptype..." "Make a $ptype" $ksl
 	collaborate join $id
     }
 
-    trace variable mged_display($mged_gui($id,active_dm),fps) w "ia_changestate $id"
+    trace variable mged_display($mged_gui($id,active_pane),fps) w "ia_changestate $id"
     update_mged_vars $id
     set mged_gui($id,qray_effects) [qray effects]
 
-    if {[mged_dm_supports $id zbuffer]} {
-	mged_apply_local $id "dm set zbuffer $mged_default(zbuffer)"
-    }
+    catch {mged_apply_local $id "dm set renderer.depth_test $mged_default(zbuffer)"}
 
     # reset current_cmd_list so that its cur_hist gets updated
     cmd_win set $save_id
@@ -2796,23 +2218,65 @@ hoc_register_menu_data "Create" "$ptype..." "Make a $ptype" $ksl
     set dbname [::brlcad::mged opendb]
     set_wm_title $id $dbname
 
-    # Finish pane layout before mapping any managed window so the window manager
-    # does not get a chance to place it before startup geometry is restored.
+    # Finish widget layout before either toplevel is mapped so the window
+    # manager doesn't get a chance to place them before startup geometry is set.
     update idletasks
 
-    mged_layout_initialize_geometry $id
-    wm protocol .$id WM_DELETE_WINDOW "mged_layout_hide_host $id"
-    mged_layout_apply $id
+    # set the size here in case the user didn't specify it in mged_default(ggeom)
+    set height [expr [winfo screenheight $mged_gui($id,top)] - 70]
+    set width $height
+    set ggeom $mged_default(ggeom)
+    if {[regexp {^[+-]} $ggeom]} {
+	set ggeom $width\x$height$ggeom
+    }
+    wm geometry $mged_gui($id,top) $ggeom
+
+    wm protocol $mged_gui($id,top) WM_DELETE_WINDOW "graphics_win_hide $id"
+    wm protocol .$id WM_DELETE_WINDOW "cmd_win_hide $id"
+
+    if { $comb } {
+	if { !$mged_gui($id,show_graphics) } {
+	    set_graphics_win $id
+	}
+    } else {
+	wm geometry .$id $mged_default(geom)
+	update idletasks
+    }
+
+    if {!$comb && $mged_gui($id,show_graphics)} {
+	wm deiconify $mged_gui($id,top)
+    }
+
+    if {$comb || $mged_gui($id,show_cmd)} {
+	wm deiconify .$id
+    }
+
+    if {$mged_gui($id,show_cmd) &&
+	($::tcl_platform(platform) == "windows" || $::tcl_platform(os) == "Darwin")} {
+	# These platforms use startup focus instead of the pointer-enter binding.
+	# Wait until the command toplevel is mapped before requesting focus.
+	focus .$id.t
+    }
 }
 
 proc cmd_win_hide args {
+    global mged_gui
+
     set id [lindex $args 0]
-    mged_layout_hide_pane $id command
+    set mged_gui($id,show_cmd) 0
+    wm state .$id withdrawn
+
+    gui_destroy $id
 }
 
-proc dm_win_hide args {
+proc graphics_win_hide args {
+    global mged_gui
+
     set id [lindex $args 0]
-    mged_layout_hide_pane $id graphics
+    set mged_gui($id,show_graphics) 0
+    wm state $mged_gui($id,dmc) withdrawn
+
+    gui_destroy $id
 }
 
 proc gui_destroy args {
@@ -2826,7 +2290,7 @@ proc gui_destroy args {
 
     set id [lindex $args 0]
 
-    if { $mged_gui($id,show_dm) == 0 && $mged_gui($id,show_cmd) == 0 } {
+    if { $mged_gui($id,show_graphics) == 0 && $mged_gui($id,show_cmd) == 0 } {
 
         set i [lsearch -exact $mged_players $id]
         if { $i == -1 } {
@@ -2852,20 +2316,19 @@ proc gui_destroy args {
 
 proc reconfig_gui_default { id } {
     global mged_display
-    global mged_gui
 
     cmd_win set $id
-    set dm_id [::brlcad::mged tie $id]
-    if { [llength $dm_id] != 1 } {
+    set display_id [::brlcad::mged tie $id]
+    if { [llength $display_id] != 1 } {
 	return
     }
 
-    $mged_gui($id,cmd_status).cent configure -textvar mged_display($dm_id,center)
-    $mged_gui($id,cmd_status).size configure -textvar mged_display($dm_id,size)
-    $mged_gui($id,cmd_status).units configure -textvar mged_display(units)
+    .$id.status.cent configure -textvar mged_display($display_id,center)
+    .$id.status.size configure -textvar mged_display($display_id,size)
+    .$id.status.units configure -textvar mged_display(units)
 
-    $mged_gui($id,cmd_status).aet configure -textvar mged_display($dm_id,aet)
-    $mged_gui($id,cmd_status).ang configure -textvar mged_display($dm_id,ang)
+    .$id.status.aet configure -textvar mged_display($display_id,aet)
+    .$id.status.ang configure -textvar mged_display($display_id,ang)
 
     #		 update_view_ring_entries $id s
     #		 update_view_ring_entries $id d
@@ -2889,7 +2352,6 @@ proc update_mged_vars { id } {
     global fb
     global fb_all
     global fb_overlay
-    global dlist
     global mouse_behavior
     global coords
     global rotate_about
@@ -2898,7 +2360,7 @@ proc update_mged_vars { id } {
     global perspective_mode
     global orig_gui
 
-    winset $mged_gui($id,active_dm)
+    winset $mged_gui($id,active_pane)
     set mged_gui($id,rateknobs) $rateknobs
     if {![catch {adc draw} result]} {
 	set mged_gui($id,adc_draw) $result
@@ -2908,7 +2370,6 @@ proc update_mged_vars { id } {
     set mged_gui($id,view_draw) [rset ax view_draw]
     set mged_gui($id,edit_draw) [rset ax edit_draw]
     set mged($id,use_air) $use_air
-    set mged_gui($id,dlist) $dlist
     set mged_gui($id,rubber_band) [rset rb draw]
     set mged_gui($id,mouse_behavior) $mouse_behavior
     set mged_gui($id,coords) $coords
@@ -2917,16 +2378,14 @@ proc update_mged_vars { id } {
     set mged_gui($id,grid_draw) [rset grid draw]
     set mged_gui($id,draw_snap) [rset grid snap]
     set mged_gui($id,faceplate) $faceplate
-    set mged_gui($id,zclip) [dm set zclip]
+    set mged_gui($id,zclip) [expr {[dm get view.zclip] ? 1 : 0}]
     set mged_gui($id,perspective_mode) $perspective_mode
     set mged_gui($id,orig_gui) $orig_gui
-    set mged_gui($id,forward_keys) $forwarding_key($mged_gui($id,active_dm))
+    set mged_gui($id,forward_keys) $forwarding_key($mged_gui($id,active_pane))
 
-    foreach setting {depthcue zbuffer lighting} {
-	if {[mged_dm_supports $id $setting]} {
-	    set mged_gui($id,$setting) [dm set $setting]
-	}
-    }
+    catch {set mged_gui($id,depthcue) [expr {[dm get renderer.depth_cue] ? 1 : 0}]}
+    catch {set mged_gui($id,zbuffer) [expr {[dm get renderer.depth_test] ? 1 : 0}]}
+    catch {set mged_gui($id,lighting) [expr {[dm get renderer.lighting] ? 1 : 0}]}
 
     set_mged_v_axes_pos $id
 
@@ -3025,36 +2484,36 @@ proc pmp {} {
     return $mged_players
 }
 
-proc set_active_dm { id } {
+proc set_active_pane { id } {
     global mged_gui
     global mged_display
     global view_ring
 
-    set new_dm $mged_gui($id,top).$mged_gui($id,dm_loc)
+    set new_pane $mged_gui($id,top).$mged_gui($id,pane_loc)
 
     # Nothing to do
-    if { $new_dm == $mged_gui($id,active_dm) } {
+    if { $new_pane == $mged_gui($id,active_pane) } {
 	return
     }
 
-    trace vdelete mged_display($mged_gui($id,active_dm),fps) w "ia_changestate $id"
+    trace vdelete mged_display($mged_gui($id,active_pane),fps) w "ia_changestate $id"
 
     # make inactive
-    winset $mged_gui($id,active_dm)
+    winset $mged_gui($id,active_pane)
     rset cs mode 0
 
-    set mged_gui($id,active_dm) $new_dm
+    set mged_gui($id,active_pane) $new_pane
 
     # make active
-    winset $mged_gui($id,active_dm)
+    winset $mged_gui($id,active_pane)
     rset cs mode 1
 
-    trace variable mged_display($mged_gui($id,active_dm),fps) w "ia_changestate $id"
+    trace variable mged_display($mged_gui($id,active_pane),fps) w "ia_changestate $id"
 
     update_mged_vars $id
     #		 set view_ring($id) [view_ring get]
 
-    ::brlcad::mged tie $id $mged_gui($id,active_dm)
+    ::brlcad::mged tie $id $mged_gui($id,active_pane)
     reconfig_gui_default $id
 
     if {!$mged_gui($id,multi_pane)} {
@@ -3085,63 +2544,96 @@ proc set_wm_title { id dbname } {
 
     set ver [lindex $version 2]
 
-    switch -- $mged_gui($id,dm_loc) {
-	ul {
-	    set location "Upper Left"
+    if {$mged_gui($id,top) == $mged_gui($id,dmc)} {
+	if {$mged_gui($id,pane_loc) == "ul"} {
+	    wm title $mged_gui($id,top) "MGED $ver Graphics Window ($id) - $dbname - Upper Left"
+	    wm title .$id "MGED $ver Command Window ($id) - $dbname - Upper Left"
+	} elseif {$mged_gui($id,pane_loc) == "ur"} {
+	    wm title $mged_gui($id,top) "MGED $ver Graphics Window ($id) - $dbname - Upper Right"
+	    wm title .$id "MGED $ver Command Window ($id) - $dbname - Upper Right"
+	} elseif {$mged_gui($id,pane_loc) == "ll"} {
+	    wm title $mged_gui($id,top) "MGED $ver Graphics Window ($id) - $dbname - Lower Left"
+	    wm title .$id "MGED $ver Command Window ($id) - $dbname - Lower Left"
+	} elseif {$mged_gui($id,pane_loc) == "lr"} {
+	    wm title $mged_gui($id,top) "MGED $ver Graphics Window ($id) - $dbname - Lower Right"
+	    wm title .$id "MGED $ver Command Window ($id) - $dbname - Lower Right"
 	}
-	ur {
-	    set location "Upper Right"
+    } else {
+	if {$mged_gui($id,pane_loc) == "ul"} {
+	    wm title $mged_gui($id,top) "MGED $ver Command Window ($id) - $dbname - Upper Left"
+	} elseif {$mged_gui($id,pane_loc) == "ur"} {
+	    wm title $mged_gui($id,top) "MGED $ver Command Window ($id) - $dbname - Upper Right"
+	} elseif {$mged_gui($id,pane_loc) == "ll"} {
+	    wm title $mged_gui($id,top) "MGED $ver Command Window ($id) - $dbname - Lower Left"
+	} elseif {$mged_gui($id,pane_loc) == "lr"} {
+	    wm title $mged_gui($id,top) "MGED $ver Command Window ($id) - $dbname - Lower Right"
 	}
-	ll {
-	    set location "Lower Left"
-	}
-	lr {
-	    set location "Lower Right"
-	}
-	default {
-	    set location ""
-	}
-    }
-
-    wm title .$id "MGED $ver ($id) - $dbname - $location"
-    if {[mged_layout_pane_managed $id command]} {
-	wm title $mged_gui($id,cmd_frame) "MGED $ver Command Window ($id) - $dbname - $location"
-    }
-    if {[mged_layout_pane_managed $id graphics]} {
-	wm title $mged_gui($id,dmc) "MGED $ver Graphics Window ($id) - $dbname - $location"
-    }
-    if {[mged_layout_pane_managed $id browser] && [winfo exists $mged_gui($id,browser_frame)]} {
-	wm title $mged_gui($id,browser_frame) "MGED $ver Geometry Browser ($id) - $dbname"
     }
 }
 
 proc set_cmd_win { id } {
     global mged_gui
 
-    if {!$mged_gui($id,show_cmd) && !$mged_gui($id,show_dm)} {
-	set mged_gui($id,show_dm) 1
-    }
+    if { $mged_gui($id,show_cmd) } {
+	if { $mged_gui($id,show_graphics) } {
+	    .$id.t configure -height $mged_gui($id,num_lines)
+	    grid .$id.tf -sticky nsew -row 1 -column 0
+	} else {
+	    grid .$id.tf -sticky nsew -row 0 -column 0
+	}
+    } else {
+	grid forget .$id.tf
 
-    mged_layout_apply $id
-    if {$mged_gui($id,show_dm)} {
-	setmv $id
+	if { !$mged_gui($id,show_graphics) } {
+	    set mged_gui($id,show_graphics) 1
+	    grid $mged_gui($id,dmc) -sticky nsew -row 0 -column 0
+	    update
+	    setmv $id
+	}
     }
 }
 
 proc open_cmd_win {id} {
-    mged_layout_show_pane $id command
-}
-
-proc set_dm_win { id } {
     global mged_gui
 
-    if {!$mged_gui($id,show_dm) && !$mged_gui($id,show_cmd)} {
-	set mged_gui($id,show_cmd) 1
-    }
+    set mged_gui($id,show_cmd) 1
+    wm deiconify .$id
+    raise .$id
+}
 
-    mged_layout_apply $id
-    if {$mged_gui($id,show_dm)} {
+proc set_graphics_win { id } {
+    global mged_gui
+
+    if { $mged_gui($id,show_graphics) } {
+	if { $mged_gui($id,show_cmd) } {
+	    grid forget .$id.tf
+	    .$id.t configure -height $mged_gui($id,num_lines)
+	    update
+	}
+
+	grid $mged_gui($id,dmc) -sticky nsew -row 0 -column 0
+
+	if { $mged_gui($id,show_cmd) } {
+	    grid .$id.tf -sticky nsew -row 1 -column 0
+	    update
+	    .$id.t see end
+	}
+
 	setmv $id
+    } else {
+	grid forget $mged_gui($id,dmc)
+
+	set mged_gui($id,show_cmd) 1
+	set_cmd_win $id
+	set fh [get_font_height .$id.t]
+	set h [winfo height $mged_gui($id,top)]
+
+	if { $mged_gui($id,show_status) } {
+	    set h [expr $h - [winfo height .$id.status]]
+	}
+
+	set nlines [expr $h / $fh]
+	.$id.t configure -height $nlines
     }
 }
 
@@ -3151,7 +2643,7 @@ proc view_ring_add {id} {
     global view_ring
     global mged_collaborators
 
-    winset $mged_gui($id,active_dm)
+    winset $mged_gui($id,active_pane)
 
     # already have 10 views in the view ring, ignore add
     if {$mged_default(max_views) <= [llength $mged_gui($id,views)]} {
@@ -3242,19 +2734,19 @@ proc view_ring_set_view {id vid vi} {
 
     # we're collaborating, so update collaborators
     if {[lsearch -exact $mged_collaborators $id] != -1 && \
-	    "$mged_gui($id,top).ur" == "$mged_gui($id,active_dm)"} {
+	    "$mged_gui($id,top).ur" == "$mged_gui($id,active_pane)"} {
 	foreach cid $mged_collaborators {
-	    if {"$mged_gui($cid,top).ur" == "$mged_gui($cid,active_dm)"} {
+	    if {"$mged_gui($cid,top).ur" == "$mged_gui($cid,active_pane)"} {
 		set view_ring($cid,prev) $view_ring($cid)
 		set view_ring($cid) $vid
-		winset $mged_gui($cid,active_dm)
+		winset $mged_gui($cid,active_pane)
 		eval [lindex $mged_gui($cid,views) $vi]
 	    }
 	}
     } else {
 	set view_ring($id,prev) $view_ring($id)
 	set view_ring($id) $vid
-	winset $mged_gui($id,active_dm)
+	winset $mged_gui($id,active_pane)
 	eval [lindex $mged_gui($id,views) $vi]
     }
 }
@@ -3318,7 +2810,7 @@ proc view_ring_goto {id vid} {
     global view_ring
     global mged_collaborators
 
-    #		 winset $mged_gui($id,active_dm)
+    #		 winset $mged_gui($id,active_pane)
 
     if {![find_view_index $vid vi .$id.menubar.viewring.select]} {
 	return
@@ -3335,7 +2827,7 @@ proc view_ring_next {id} {
     global mged_gui
     global view_ring
 
-    #		 winset $mged_gui($id,active_dm)
+    #		 winset $mged_gui($id,active_pane)
 
     # find view index of menu entry whose value is $view_ring($id)
     if {![find_view_index $view_ring($id) vi .$id.menubar.viewring.select]} {
@@ -3358,7 +2850,7 @@ proc view_ring_prev {id} {
     global mged_gui
     global view_ring
 
-    #		 winset $mged_gui($id,active_dm)
+    #		 winset $mged_gui($id,active_pane)
 
     # find view index of menu entry whose value is $view_ring($id)
     if {![find_view_index $view_ring($id) vi .$id.menubar.viewring.select]} {
@@ -3458,7 +2950,7 @@ proc update_view_ring_labels { id } {
 	    error "No database has been opened!"
 	}
 
-	winset $mged_gui($id,active_dm)
+	winset $mged_gui($id,active_pane)
 	set view_ring($id) [view_ring get]
 	set views [view_ring get -a]
 	set llen [llength $views]
@@ -3493,9 +2985,9 @@ proc toggle_status_bar { id } {
     global mged_gui
 
     if {$mged_gui($id,show_status)} {
-	grid $mged_gui($id,cmd_status) -in $mged_gui($id,cmd_frame) -sticky ew -row 1 -column 0
+	grid .$id.status -sticky ew -row 2 -column 0
     } else {
-	grid forget $mged_gui($id,cmd_status)
+	grid forget .$id.status
     }
 }
 
@@ -3519,7 +3011,7 @@ proc set_transform { id } {
     set transform $mged_gui($id,transform)
     default_mouse_bindings $mged_gui($id,top).lr
 
-    winset $mged_gui($id,active_dm)
+    winset $mged_gui($id,active_pane)
 }
 
 proc do_rebind_keys { id } {
@@ -3549,13 +3041,13 @@ proc adc { args } {
 
     # toggling ADC on/off
     if { ![llength $args] } {
-	set dm_id [winset]
+	set display_id [winset]
 	set tie_list [::brlcad::mged tie]
 	set id mged
 
-	# see if dm_id is tied to a command window
+	# see if display_id is tied to a command window
 	foreach pair $tie_list {
-	    if { [lindex $pair 1] == $dm_id } {
+	    if { [lindex $pair 1] == $display_id } {
 		set id [lindex $pair 0]
 		break
 	    }
@@ -3637,7 +3129,7 @@ proc get_font_height { w } {
 proc get_cmd_win_height { id } {
     global mged_gui
 
-    set fh [get_font_height $mged_gui($id,cmd_text)]
+    set fh [get_font_height .$id.t]
 
     return [expr $fh * $mged_gui($id,num_lines)]
 }
@@ -3651,7 +3143,7 @@ proc mged_handle_configure { id } {
 proc mged_draw_grid {id} {
     global mged_gui
 
-    catch { winset $mged_gui($id,active_dm) } msg
+    catch { winset $mged_gui($id,active_pane) } msg
     mged_apply $id "rset grid draw $mged_gui($id,grid_draw)"
 
     # Reconcile the Tcl grid_draw with the internal grid_draw.
@@ -3664,8 +3156,8 @@ proc call_dbupgrade {id} {
     catch {dbupgrade} msg
 
     if {$msg != ""} {
-	# Pass the session window instead of its command widget so the message
-	# is distributed to every command window.
+	# Calling with .$id instead of .$id.t to fool it into
+	# adding the msg text
 	distribute_text .$id dbupgrade $msg
     }
 }
