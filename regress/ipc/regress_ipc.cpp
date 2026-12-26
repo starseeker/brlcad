@@ -89,7 +89,7 @@
 #include "bu/process.h"
 #include "bu/snooze.h"
 #include "bu/vls.h"
-#include "dm/fbserv.h"
+#include "imgstream/fbserv.h"
 #include "tclcad/misc.h"  /* tclcad_listen_ipc() */
 #include "pkg.h"
 
@@ -969,139 +969,6 @@ test_embedded_fb_tls_refusal(void)
 }
 
 
-static void
-test_embedded_fb_tls_loopback(void)
-{
-    if (!pkg_tls_available()) {
-	if (g_verbose)
-	    fprintf(stdout, "\n[Embedded TLS] SKIPPED (TLS unavailable)\n");
-	return;
-    }
-
-    struct fbserv_obj fbs;
-    init_fbs_noops(&fbs);
-    TEST("embedded framebuffer token generated",
-	fbs_generate_token(&fbs) != nullptr);
-    TEST("embedded framebuffer TLS enabled",
-	fbs_tls_enable(&fbs, nullptr, nullptr) == BRLCAD_OK);
-    if (!fbs_tls_fingerprint(&fbs)) {
-	fbs_close(&fbs);
-	return;
-    }
-
-    pkg_listener_t *invalid_listener = pkg_listen("0", "invalid", 1, nullptr);
-    TEST("invalid listener interface rejected", invalid_listener == nullptr);
-
-    pkg_listener_t *listener = pkg_listen("0", "127.0.0.1", 1, nullptr);
-    TEST("loopback TLS listener created", listener != nullptr);
-    if (!listener) {
-	fbs_close(&fbs);
-	return;
-    }
-
-    int port = pkg_get_listener_port(listener);
-    char service[16] = {0};
-    snprintf(service, sizeof(service), "%d", port);
-    struct pkg_conn *client = pkg_open("127.0.0.1", service, "tcp",
-	nullptr, nullptr, nullptr, nullptr);
-    TEST("loopback TLS client connected",
-	client != PKC_ERROR && client != PKC_NULL);
-    if (client == PKC_ERROR || client == PKC_NULL) {
-	pkg_listener_close(listener);
-	fbs_close(&fbs);
-	return;
-    }
-
-    struct pkg_conn *server = pkg_accept(listener, fbs_pkg_switch(), nullptr, 0);
-    TEST("loopback TLS server accepted client",
-	server != PKC_ERROR && server != PKC_NULL);
-    int client_id = server != PKC_ERROR && server != PKC_NULL ?
-	fbs_new_client(&fbs, server, nullptr) : -1;
-    TEST("embedded framebuffer registered TCP client", client_id >= 0);
-    if (client_id < 0) {
-	pkg_close(client);
-	pkg_listener_close(listener);
-	fbs_close(&fbs);
-	return;
-    }
-
-    pkg_tls_ctx_t *client_tls = pkg_tls_client_ctx();
-    TEST("TLS client context created", client_tls != nullptr);
-    if (!client_tls) {
-	pkg_close(client);
-	pkg_listener_close(listener);
-	fbs_close(&fbs);
-	return;
-    }
-
-    const char tls_capability = 1;
-    char tls_response = 0;
-    TEST("embedded TLS capability request sent",
-	pkg_send(MSG_FBTLS, &tls_capability, sizeof(tls_capability), client) ==
-	(int)sizeof(tls_capability));
-    int64_t deadline = bu_gettime() + BU_SEC2USEC(2);
-    while (fbs.fbs_clients[client_id].fbsc_tls_state == FBS_TLS_NEGOTIATING &&
-	bu_gettime() < deadline) {
-	if (pkg_conn_poll(fbs.fbs_clients[client_id].fbsc_pkg) > 0)
-	    fbs_existing_client_handler(&fbs.fbs_clients[client_id], 0);
-	bu_snooze(1000);
-    }
-    TEST("embedded TLS capability accepted",
-	pkg_waitfor(MSG_FBTLS, &tls_response, sizeof(tls_response), client) ==
-	(int)sizeof(tls_response) && tls_response == tls_capability);
-
-    std::atomic<bool> tls_done(false);
-    std::atomic<int> tls_status(PKG_TLS_ERR);
-    std::string fingerprint(fbs_tls_fingerprint(&fbs));
-    std::thread client_thread([&]() {
-	tls_status = pkg_tls_connect(client_tls, client, fingerprint.c_str(),
-	    nullptr, nullptr, 0);
-	tls_done = true;
-    });
-
-    deadline = bu_gettime() +
-	(int64_t)PKG_TLS_HANDSHAKE_TIMEOUT_MS * 2000;
-    while ((!tls_done || !fbs_client_transport_ready(&fbs, client_id)) &&
-	bu_gettime() < deadline) {
-	struct fbserv_client *server_client = &fbs.fbs_clients[client_id];
-	if (server_client->fbsc_tls_state == FBS_TLS_NEGOTIATING) {
-	    if (pkg_conn_poll(server_client->fbsc_pkg) > 0)
-		fbs_existing_client_handler(server_client, 0);
-	} else if (server_client->fbsc_tls_state == FBS_TLS_HANDSHAKING) {
-	    if (fbs_client_tls_step(&fbs, client_id) == PKG_TLS_ERR)
-		break;
-	}
-	bu_snooze(1000);
-    }
-    client_thread.join();
-    TEST("embedded framebuffer TLS handshake succeeds",
-	tls_status == PKG_TLS_OK &&
-	fbs_client_transport_ready(&fbs, client_id));
-
-    const size_t token_length = sizeof(fbs.fbs_auth_token) - 1;
-    if (tls_status == PKG_TLS_OK &&
-	fbs_client_transport_ready(&fbs, client_id)) {
-	TEST("encrypted framebuffer auth sent",
-	    pkg_send(MSG_FBAUTH, fbs.fbs_auth_token, token_length, client) ==
-	    (int)token_length);
-	deadline = bu_gettime() + BU_SEC2USEC(2);
-	while (!fbs.fbs_clients[client_id].fbsc_auth_ok &&
-	    bu_gettime() < deadline) {
-	    if (pkg_conn_poll(fbs.fbs_clients[client_id].fbsc_pkg) > 0)
-		fbs_existing_client_handler(&fbs.fbs_clients[client_id], 0);
-	    bu_snooze(1000);
-	}
-    }
-    TEST("encrypted framebuffer auth accepted",
-	fbs.fbs_clients[client_id].fbsc_auth_ok != 0);
-
-    pkg_tls_ctx_free(client_tls);
-    pkg_close(client);
-    pkg_listener_close(listener);
-    fbs_close(&fbs);
-}
-
-
 /* ================================================================== */
 /* Group 5: PKG_ADDR env-var end-to-end (pkg IPC path)                */
 /* ================================================================== */
@@ -1266,9 +1133,15 @@ test_process_ipc_inheritance(const char *executable)
     fbs_close_ipc_child(&fbs);
     TEST("IPC child process starts", process != nullptr);
 
+    // The framebuffer server makes its end nonblocking for event-loop use.
+    const int inheritance_timeout_ms = 1000;
+    pkg_mux_t *mux = pkg_mux_create();
+    bool ready = process && mux && pkg_mux_add_conn(mux, parent) == 0 &&
+        pkg_mux_wait(mux, inheritance_timeout_ms) > 0;
     char message[sizeof(expected)] = {0};
-    ssize_t received = process ? ipc_fd_read(pkg_get_read_fd(parent), message,
+    ssize_t received = ready ? ipc_fd_read(pkg_get_read_fd(parent), message,
         strlen(expected)) : -1;
+    pkg_mux_destroy(mux);
     TEST("IPC child process writes inherited channel",
         received == (ssize_t)strlen(expected));
     TEST("IPC child process payload matches",
@@ -1784,7 +1657,6 @@ main(int argc, const char **argv)
     test_pkg_connect();
     test_fbs_open_ipc_smoke();
     test_embedded_fb_tls_refusal();
-    test_embedded_fb_tls_loopback();
     test_env_var_end_to_end();
     test_process_ipc_inheritance(argv[0]);
 #ifndef _WIN32

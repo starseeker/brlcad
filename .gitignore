@@ -38,5 +38,3 @@ CMakeLists.txt.user
 .clang-format
 .worktrees
 *__pycache__*
-
-
