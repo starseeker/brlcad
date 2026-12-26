@@ -27,14 +27,14 @@
 
 #include "renderer/kernel/rendering/itilecallback.h"
 
-struct fb;
+#include "imgstream/fb_compat.h"
 
 // MasterRenderer serializes calls when given a single ITileCallback.
 // Own the framebuffer for exactly one render, including failure cleanup.
 class ArtTileCallback final : public renderer::ITileCallback
 {
 public:
-    explicit ArtTileCallback(struct fb *framebuffer) : m_framebuffer(framebuffer) {}
+    explicit ArtTileCallback(imgstream_fb_t *framebuffer) : m_framebuffer(framebuffer) {}
     ~ArtTileCallback() override;
     ArtTileCallback(const ArtTileCallback&) = delete;
     ArtTileCallback& operator=(const ArtTileCallback&) = delete;
@@ -52,7 +52,7 @@ public:
     bool finish();
 
 private:
-    struct fb *m_framebuffer;
+    imgstream_fb_t *m_framebuffer;
     bool m_failed = false;
 };
 

@@ -33,7 +33,7 @@ set(
   libged
   librt
   libnmg
-  libdm
+  libimgstream
   liboptical
   libicv
   ${Appleseed_LIBRARIES}
@@ -46,6 +46,7 @@ set(
   ../rt/do.c
   ../rt/opt.c
   ../rt/grid.c
+  ../rt/progressive.c
   ../rt/usage.cpp
   art.cpp
   brlcadplugin.cpp
