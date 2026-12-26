@@ -23,41 +23,88 @@
  *
  */
 
-#ifndef QDM_FBSERV_H
-#define QDM_FBSERV_H
+#ifndef QGED_FBSERV_H
+#define QGED_FBSERV_H
 
 #include "common.h"
 
-#include "dm/fbserv.h"
+#include <QByteArray>
+#include <QHostAddress>
+#include <QObject>
+#include <QSocketNotifier>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QTimer>
+#include <iostream>
 
-__BEGIN_DECLS
+struct ged;
+class QgView;
 
-extern int
-qdm_is_listening(struct fbserv_obj *fbsp);
-extern int
-qdm_listen_on_port(struct fbserv_obj *fbsp, int available_port);
-extern void
-qdm_open_server_handler(struct fbserv_obj *fbsp);
-extern void
-qdm_close_server_handler(struct fbserv_obj *fbsp);
-#ifdef BRLCAD_OPENGL
-extern void
-qdm_open_client_handler(struct fbserv_obj *fbsp, int i, void *data);
-extern void
-qdm_open_ipc_client_handler(struct fbserv_obj *fbsp, int i, void *data);
-#endif
-extern void
-qdm_open_sw_client_handler(struct fbserv_obj *fbsp, int i, void *data);
-extern void
-qdm_open_ipc_sw_client_handler(struct fbserv_obj *fbsp, int i, void *data);
-extern void
-qdm_close_client_handler(struct fbserv_obj *fbsp, int sub);
-extern void
-qdm_close_ipc_client_handler(struct fbserv_obj *fbsp, int sub);
+// Per client info (TCP path)
+class QFBSocket : public QObject
+{
+    Q_OBJECT
 
-__END_DECLS
+    public:
+	QTcpSocket *s = nullptr;
+	int ind = -1;
+	void *fbsp = nullptr;
 
-#endif /* QDM_FBSERV_H */
+    signals:
+	void updated();
+
+    public slots:
+	void client_handler();
+	void on_disconnected();
+
+    private:
+        QByteArray buff;
+};
+
+// Per client info (IPC path — pipe/socketpair instead of TCP)
+class QFBIPCSocket : public QObject
+{
+    Q_OBJECT
+
+    public:
+	QSocketNotifier *notifier = nullptr;
+	QTimer *timer = nullptr;
+	int ind = -1;
+	void *fbsp = nullptr;
+
+    signals:
+	void updated();
+
+    public slots:
+	void ipc_handler();
+};
+
+// Overall server that sets up clients
+// in response to connection requests
+class QFBServer : public QTcpServer
+{
+	Q_OBJECT
+
+    public:
+	QFBServer(void *fp = nullptr);
+	~QFBServer();
+
+	int port = -1;
+	void *fbsp;
+
+    public slots:
+	void on_Connect();
+};
+
+
+extern void
+qged_fbserv_configure_ged_handlers(struct ged *gedp, QgView *display);
+
+/** Clear QGED's non-owning Qt transport target before GED tears down fbserv. */
+extern void
+qged_fbserv_release_ged_handlers(struct ged *gedp);
+
+#endif /* QGED_FBSERV_H */
 
 /** @} */
 /*
