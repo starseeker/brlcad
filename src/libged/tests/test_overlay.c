@@ -23,8 +23,7 @@
 #include "bu/app.h"
 #include "bu/file.h"
 #include "bu/log.h"
-#include "bv/plot3.h"
-#include "dm.h"
+#include "bg/plot3.h"
 #include "ged.h"
 #include "wdb.h"
 
@@ -46,10 +45,8 @@ main(int argc, char *argv[])
     const char *database = "ged_test_overlay.g";
     const char *first_plot = "ged_test_overlay_first.plot3";
     const char *second_plot = "ged_test_overlay_second.plot3";
-    const char *dm_name = "nu";
     struct rt_wdb *wdbp;
     struct ged *gedp;
-    struct dm *dmp;
     int ret;
 
     bu_setprogname(argv[0]);
@@ -72,11 +69,6 @@ main(int argc, char *argv[])
     if (!gedp)
 	bu_exit(EXIT_FAILURE, "Unable to open %s\n", database);
 
-    dmp = dm_open(NULL, NULL, dm_name, 1, &dm_name);
-    if (!dmp)
-	bu_exit(EXIT_FAILURE, "Unable to open null display manager\n");
-    gedp->ged_gvp->dmp = dmp;
-
     const char *command[] = {
 	"overlay", "-N", "multiple", first_plot, second_plot
     };
@@ -85,8 +77,6 @@ main(int argc, char *argv[])
 	bu_log("Multiple plot overlay failed: %s\n",
 	       bu_vls_cstr(gedp->ged_result_str));
 
-    gedp->ged_gvp->dmp = NULL;
-    dm_close(dmp);
     ged_close(gedp);
 
     bu_file_delete(first_plot);

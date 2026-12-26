@@ -27,8 +27,6 @@
 #include <bu.h>
 #include <ged.h>
 
-#include "ged/scene.h"
-
 int
 main(int ac, char *av[]) {
     struct ged *gedp;
@@ -52,9 +50,6 @@ main(int ac, char *av[]) {
     bu_setenv("BU_DIR_CACHE", lcache, 1);
 
     gedp = ged_open("db", av[1], 1);
-
-    ged_scene_initialize(gedp);
-    bu_setenv("DM_SWRAST", "1", 1);
 
     const char *s_av[5] = {NULL, NULL, NULL, NULL, NULL};
 

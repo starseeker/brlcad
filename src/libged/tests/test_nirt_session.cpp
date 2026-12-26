@@ -30,8 +30,8 @@
 #include "bu/app.h"
 #include "bu/file.h"
 #include "bu/log.h"
-#include "bv/plot3.h"
-#include "bv/vlist.h"
+#include "bg/plot3.h"
+#include "bg/vlist.h"
 #include "ged.h"
 #include "rt/vlist.h"
 #include "wdb.h"
@@ -503,7 +503,7 @@ check_process_plot(struct ged *gedp, const char *script,
     BU_LIST_INIT(&free_vlist);
     /* The block initializes yellow and white color entries. */
     const int initial_colors = 2;
-    struct bv_vlblock *vectors = bv_vlblock_init(&free_vlist, initial_colors);
+    struct bg_vlblock *vectors = bg_vlblock_init(&free_vlist, initial_colors);
     check(rt_uplot_to_vlist(vectors, plot, 1.0, PL_OUTPUT_MODE_BINARY) == 0,
 	"could not read saved plot");
     check(fclose(plot) == 0, "could not close saved plot");
@@ -511,17 +511,17 @@ check_process_plot(struct ged *gedp, const char *script,
 
     std::vector<fastf_t> actual_y;
     for (size_t color = 0; color < vectors->nused; ++color) {
-	struct bv_vlist *vlist;
-	for (BU_LIST_FOR(vlist, bv_vlist, &vectors->head[color])) {
+	struct bg_vlist *vlist;
+	for (BU_LIST_FOR(vlist, bg_vlist, &vectors->head[color])) {
 	    for (size_t i = 0; i < vlist->nused; ++i) {
-		check(vlist->cmd[i] == BV_VLIST_LINE_MOVE ||
-		    vlist->cmd[i] == BV_VLIST_LINE_DRAW, "unexpected plot command");
+		check(vlist->cmd[i] == BG_VLIST_LINE_MOVE ||
+		    vlist->cmd[i] == BG_VLIST_LINE_DRAW, "unexpected plot command");
 		actual_y.push_back(vlist->pt[i][Y]);
 	    }
 	}
     }
-    bv_vlblock_free(vectors);
-    bv_vlist_cleanup(&free_vlist);
+    bg_vlblock_free(vectors);
+    bg_vlist_cleanup(&free_vlist);
 
     std::vector<fastf_t> expected_y;
     for (fastf_t y : shot_y) {

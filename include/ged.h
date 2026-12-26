@@ -22,15 +22,14 @@
  * Functions provided by the LIBGED geometry editing library.  These routines
  * are a procedural basis for the geometric editing capabilities available in
  * BRL-CAD.  The library is tightly coupled to the LIBRT library for geometric
- * representation and analysis. Display and framebuffer commands are supplied
- * by the dynamic ged-dm plugin, which uses libdm.
+ * representation and analysis.  Obol-backed view endpoints own commands that
+ * manipulate geometric views.
  *
- * Set BRLCAD_NO_PLUGIN_SCAN=1 to suppress automatic plugin discovery in
- * libged and libdm, or GED_NO_PLUGIN_SCAN=1 to suppress libged discovery
- * alone. Either flag set to 1 disables automatic discovery;
- * GED_NO_PLUGIN_SCAN=0 does not override the common flag. Each library
- * samples its policy once, at its first registry query, so changing flags
- * later does not restart automatic discovery.
+ * Set BRLCAD_NO_PLUGIN_SCAN=1 or GED_NO_PLUGIN_SCAN=1 to suppress automatic
+ * plugin discovery in libged. Either flag set to 1 disables automatic
+ * discovery; GED_NO_PLUGIN_SCAN=0 does not override the common flag. Each
+ * library samples its policy once, at its first registry query, so changing
+ * flags later does not restart automatic discovery.
  *
  * ged_init() and ged_open() do not scan. Command execution, registry queries,
  * and ged_init_msgs() follow the automatic discovery policy. Applications
@@ -58,12 +57,14 @@
 
 #include "common.h"
 
-#include "bv/defines.h"
 #include "raytrace.h"
 #include "analyze.h"
 #include "ged/defines.h"
 #include "ged/version.h"
 #include "ged/database.h"
+#include "ged/db_index.h"
+#include "ged/event.h"
+#include "ged/selection.h"
 #include "ged/commands.h"
 #include "ged/objects.h"
 #include "ged/view.h"
@@ -124,7 +125,7 @@ GED_EXPORT extern int ged_help(struct ged *gedp, int argc, const char *argv[]);
  * }                   |
  *                     |
  * struct geometry { <-'
- *   display lists
+ *   drawn scene records
  *   directory *
  *   update()
  * }

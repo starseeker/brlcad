@@ -7,6 +7,15 @@
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public License
  * version 2.1 as published by the Free Software Foundation.
+ *
+ * This library is distributed in the hope that it will be useful, but
+ * WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with this file; see the file named COPYING for more
+ * information.
  */
 /** @file libged/bot/plot.cpp
  *
@@ -15,24 +24,35 @@
 
 #include "common.h"
 
+#include <array>
 #include <climits>
 #include <cmath>
+#include <cstdio>
 #include <set>
 #include <vector>
 
+#include "bg/line_layer.h"
 #include "bu/cmd.h"
 #include "bu/opt.h"
-#include "bv/vlist.h"
+#include "ged/view_feature_batch.h"
 #include "rt/primitives/bot.h"
 
 #include "../ged_private.h"
 #include "./ged_bot.h"
+
+static_assert(sizeof(std::array<fastf_t, 3>) == sizeof(point_t),
+    "plot point storage must match point_t layout");
 
 struct _ged_bot_iplot {
     struct _ged_bot_info *gb;
     struct bu_vls *vls;
     const struct bu_cmdtab *cmds;
     const struct rt_bot_internal *bot;
+};
+
+struct _bot_plot_line_buf {
+    std::vector<std::array<fastf_t, 3>> points;
+    std::vector<int> cmds;
 };
 
 static int
@@ -50,29 +70,105 @@ _bot_plot_msgs(void *bs, int argc, const char **argv, const char *usage, const c
     return 0;
 }
 
-static void
-_bot_plot_output(struct _ged_bot_iplot *gib, const char *type)
-{
-    struct bu_vls name = BU_VLS_INIT_ZERO;
-    bu_vls_sprintf(&name, "_BOT_%s_%s", type, gib->gb->solid_name.c_str());
-    if (gib->gb->gedp->new_cmd_forms) {
-	struct bu_vls root = BU_VLS_INIT_ZERO;
-	bu_vls_sprintf(&root, "bot::%s", bu_vls_cstr(&name));
-	bv_vlblock_obj(gib->gb->vbp, gib->gb->gedp->ged_gvp, bu_vls_cstr(&root));
-	bu_vls_free(&root);
-    } else {
-	_ged_cvt_vlblock_to_solids(gib->gb->gedp, gib->gb->vbp, bu_vls_cstr(&name), 0);
-    }
-    bu_vls_free(&name);
-}
-
-static struct bu_list *
-_bot_plot_vhead(struct _ged_bot_iplot *gib)
+static struct ged_view_feature_style
+_bot_plot_style(const struct _ged_bot_iplot *gib)
 {
     unsigned char rgb[3] = {255, 255, 0};
     if (gib->gb->color)
 	bu_color_to_rgb_chars(gib->gb->color, rgb);
-    return bv_vlblock_find(gib->gb->vbp, rgb[0], rgb[1], rgb[2]);
+    struct ged_view_feature_style style = ged_view_feature_style_default();
+    style.color_valid = 1;
+    VSET(style.color, rgb[0], rgb[1], rgb[2]);
+    return style;
+}
+
+static int
+_bot_plot_publish_lines(struct _ged_bot_iplot *gib, const char *type,
+	const char *result_kind, const struct _bot_plot_line_buf &buf)
+{
+    struct bu_vls root = BU_VLS_INIT_ZERO;
+    bu_vls_sprintf(&root, "bot::_BOT_%s_%s", type, gib->gb->solid_name.c_str());
+    struct ged_view_feature_style style = _bot_plot_style(gib);
+    const point_t *pts = buf.points.empty() ? NULL :
+	reinterpret_cast<const point_t *>(buf.points.data());
+    const int *cmds = buf.cmds.empty() ? NULL : buf.cmds.data();
+    int ret = _ged_view_feature_batch_publish_line_set(gib->gb->gedp,
+	    bu_vls_cstr(&root), pts, cmds, buf.points.size(),
+	    &style, "bot", "command-result", NULL, result_kind, 0);
+    bu_vls_free(&root);
+    return ret;
+}
+
+static int
+_bot_plot_publish_points(struct _ged_bot_iplot *gib, const char *type,
+	const char *result_kind, const std::vector<std::array<fastf_t, 3>> &points)
+{
+    struct ged_view_context *view_ctx = ged_view_active_ctx(gib->gb->gedp);
+    if (!view_ctx)
+	return BRLCAD_ERROR;
+
+    struct bu_vls root = BU_VLS_INIT_ZERO;
+    bu_vls_sprintf(&root, "bot::_BOT_%s_%s", type, gib->gb->solid_name.c_str());
+    const char *name = bu_vls_cstr(&root);
+
+    struct ged_view_feature_style style = _bot_plot_style(gib);
+    style.visible = 1;
+    style.selectable = 1;
+
+    struct ged_view_feature_batch_desc desc = ged_view_feature_batch_desc_default();
+    desc.owner_id = "bot";
+    desc.owner_role = "command-result";
+
+    struct ged_view_feature_batch *batch =
+	ged_view_feature_batch_begin(view_ctx, &desc);
+    if (!batch) {
+	int ret = points.empty() && ged_view_feature_remove(view_ctx, name) ?
+	    BRLCAD_OK : BRLCAD_ERROR;
+	bu_vls_free(&root);
+	return ret;
+    }
+
+    const point_t *pts = points.empty() ? NULL :
+	reinterpret_cast<const point_t *>(points.data());
+    const int published = ged_view_feature_batch_point_set_replace(
+	    batch, name, pts, points.size(), &style);
+    int metadata_published = 1;
+    if (published && !points.empty()) {
+	char count_buf[64] = {0};
+	std::snprintf(count_buf, sizeof(count_buf), "%zu", points.size());
+	struct ged_view_feature_metadata metadata[5];
+	const char *keys[5] = {
+	    "result.feature",
+	    "result.format",
+	    "result.point_count",
+	    "result.owner",
+	    "result.kind"
+	};
+	const char *vals[5] = {
+	    name,
+	    "point-set",
+	    count_buf,
+	    "bot",
+	    result_kind
+	};
+	for (size_t i = 0; i < 5; i++) {
+	    ged_view_feature_metadata_init(&metadata[i]);
+	    metadata[i].key = keys[i];
+	    metadata[i].value = vals[i];
+	}
+	metadata_published = ged_view_feature_batch_metadata_replace(
+		batch, name, metadata, 5);
+    }
+
+    int ret = BRLCAD_ERROR;
+    if (published && metadata_published && ged_view_feature_batch_commit(batch)) {
+	ret = BRLCAD_OK;
+    } else if (!published || !metadata_published) {
+	ged_view_feature_batch_abort(batch);
+    }
+
+    bu_vls_free(&root);
+    return ret;
 }
 
 static int
@@ -147,20 +243,20 @@ _bot_plot_scale(const struct rt_bot_internal *bot)
 }
 
 static void
-_bot_plot_line(struct _ged_bot_iplot *gib, struct bu_list *vhead,
-	const point_t start, const point_t end)
+_bot_plot_line(struct _bot_plot_line_buf &buf, const point_t start, const point_t end)
 {
-    BV_ADD_VLIST(gib->gb->vlfree, vhead, start, BV_VLIST_LINE_MOVE);
-    BV_ADD_VLIST(gib->gb->vlfree, vhead, end, BV_VLIST_LINE_DRAW);
+    buf.points.push_back({start[X], start[Y], start[Z]});
+    buf.cmds.push_back(BG_GEOMETRY_LINE_MOVE);
+    buf.points.push_back({end[X], end[Y], end[Z]});
+    buf.cmds.push_back(BG_GEOMETRY_LINE_DRAW);
 }
 
 static void
-_bot_plot_hatched_face(struct _ged_bot_iplot *gib, struct bu_list *vhead,
-	point_t vertices[3], bool hatch)
+_bot_plot_hatched_face(struct _bot_plot_line_buf &buf, point_t vertices[3], bool hatch)
 {
-    _bot_plot_line(gib, vhead, vertices[0], vertices[1]);
-    _bot_plot_line(gib, vhead, vertices[1], vertices[2]);
-    _bot_plot_line(gib, vhead, vertices[2], vertices[0]);
+    _bot_plot_line(buf, vertices[0], vertices[1]);
+    _bot_plot_line(buf, vertices[1], vertices[2]);
+    _bot_plot_line(buf, vertices[2], vertices[0]);
     if (!hatch)
 	return;
 
@@ -169,10 +265,10 @@ _bot_plot_hatched_face(struct _ged_bot_iplot *gib, struct bu_list *vhead,
 	point_t first, second;
 	VBLEND2(first, 1.0 - fraction, vertices[0], fraction, vertices[1]);
 	VBLEND2(second, 1.0 - fraction, vertices[0], fraction, vertices[2]);
-	_bot_plot_line(gib, vhead, first, second);
+	_bot_plot_line(buf, first, second);
 	VBLEND2(first, 1.0 - fraction, vertices[1], fraction, vertices[0]);
 	VBLEND2(second, 1.0 - fraction, vertices[1], fraction, vertices[2]);
-	_bot_plot_line(gib, vhead, first, second);
+	_bot_plot_line(buf, first, second);
     }
 }
 
@@ -197,15 +293,17 @@ _bot_cmd_face_plot(void *bs, int argc, const char **argv)
     std::set<int> faces;
     if (_bot_plot_indices(faces, gib, argc, argv, gib->bot->num_faces, "face") != BRLCAD_OK)
 	return BRLCAD_ERROR;
-    struct bu_list *vhead = _bot_plot_vhead(gib);
+
+    struct _bot_plot_line_buf buf;
+    buf.points.reserve(faces.size() * (outline ? 6 : 18));
+    buf.cmds.reserve(faces.size() * (outline ? 6 : 18));
     for (int face_index : faces) {
 	point_t vertices[3];
 	if (_bot_plot_face_vertices(vertices, gib, face_index) != BRLCAD_OK)
 	    return BRLCAD_ERROR;
-	_bot_plot_hatched_face(gib, vhead, vertices, !outline);
+	_bot_plot_hatched_face(buf, vertices, !outline);
     }
-    _bot_plot_output(gib, "F");
-    return BRLCAD_OK;
+    return _bot_plot_publish_lines(gib, "F", "face-plot", buf);
 }
 
 extern "C" int
@@ -225,7 +323,10 @@ _bot_cmd_edge_plot(void *bs, int argc, const char **argv)
 	    bu_free(edge_vertices, "BoT edge list");
 	return BRLCAD_ERROR;
     }
-    struct bu_list *vhead = _bot_plot_vhead(gib);
+
+    struct _bot_plot_line_buf buf;
+    buf.points.reserve(edges.size() * 2);
+    buf.cmds.reserve(edges.size() * 2);
     for (int edge_index : edges) {
 	size_t first = edge_vertices[edge_index * 2];
 	size_t second = edge_vertices[edge_index * 2 + 1];
@@ -234,13 +335,12 @@ _bot_cmd_edge_plot(void *bs, int argc, const char **argv)
 	    bu_free(edge_vertices, "BoT edge list");
 	    return BRLCAD_ERROR;
 	}
-	_bot_plot_line(gib, vhead, &gib->bot->vertices[first * 3],
+	_bot_plot_line(buf, &gib->bot->vertices[first * 3],
 	    &gib->bot->vertices[second * 3]);
     }
     if (edge_vertices)
 	bu_free(edge_vertices, "BoT edge list");
-    _bot_plot_output(gib, "E");
-    return BRLCAD_OK;
+    return _bot_plot_publish_lines(gib, "E", "edge-plot", buf);
 }
 
 extern "C" int
@@ -255,13 +355,14 @@ _bot_cmd_vertex_plot(void *bs, int argc, const char **argv)
     std::set<int> vertices;
     if (_bot_plot_indices(vertices, gib, argc, argv, gib->bot->num_vertices, "vertex") != BRLCAD_OK)
 	return BRLCAD_ERROR;
-    struct bu_list *vhead = _bot_plot_vhead(gib);
-    BV_VLIST_SET_POINT_SIZE(gib->gb->vlfree, vhead, 5.0);
-    for (int vertex_index : vertices)
-	BV_ADD_VLIST(gib->gb->vlfree, vhead,
-	    &gib->bot->vertices[vertex_index * 3], BV_VLIST_POINT_DRAW);
-    _bot_plot_output(gib, "V");
-    return BRLCAD_OK;
+
+    std::vector<std::array<fastf_t, 3>> points;
+    points.reserve(vertices.size());
+    for (int vertex_index : vertices) {
+	const fastf_t *v = &gib->bot->vertices[vertex_index * 3];
+	points.push_back({v[X], v[Y], v[Z]});
+    }
+    return _bot_plot_publish_points(gib, "V", "vertex-plot", points);
 }
 
 static int
@@ -292,7 +393,10 @@ _bot_cmd_face_normal_plot(void *bs, int argc, const char **argv)
     std::set<int> faces;
     if (_bot_plot_indices(faces, gib, argc, argv, gib->bot->num_faces, "face") != BRLCAD_OK)
 	return BRLCAD_ERROR;
-    struct bu_list *vhead = _bot_plot_vhead(gib);
+
+    struct _bot_plot_line_buf buf;
+    buf.points.reserve(faces.size() * 2);
+    buf.cmds.reserve(faces.size() * 2);
     for (int face_index : faces) {
 	point_t vertices[3], centroid, endpoint;
 	vect_t normal;
@@ -301,10 +405,9 @@ _bot_cmd_face_normal_plot(void *bs, int argc, const char **argv)
 	VADD3(centroid, vertices[0], vertices[1], vertices[2]);
 	VSCALE(centroid, centroid, 1.0 / 3.0);
 	VJOIN1(endpoint, centroid, scale, normal);
-	_bot_plot_line(gib, vhead, centroid, endpoint);
+	_bot_plot_line(buf, centroid, endpoint);
     }
-    _bot_plot_output(gib, "FN");
-    return BRLCAD_OK;
+    return _bot_plot_publish_lines(gib, "FN", "face-normal-plot", buf);
 }
 
 extern "C" int
@@ -330,7 +433,10 @@ _bot_cmd_stored_normal_plot(void *bs, int argc, const char **argv)
     std::set<int> faces;
     if (_bot_plot_indices(faces, gib, argc, argv, gib->bot->num_faces, "face") != BRLCAD_OK)
 	return BRLCAD_ERROR;
-    struct bu_list *vhead = _bot_plot_vhead(gib);
+
+    struct _bot_plot_line_buf buf;
+    buf.points.reserve(faces.size() * 6);
+    buf.cmds.reserve(faces.size() * 6);
     for (int face_index : faces) {
 	if ((size_t)face_index >= gib->bot->num_face_normals) {
 	    bu_vls_printf(gib->vls, "face %d has no stored normals\n", face_index);
@@ -347,11 +453,28 @@ _bot_cmd_stored_normal_plot(void *bs, int argc, const char **argv)
 	    point_t endpoint;
 	    const fastf_t *start = &gib->bot->vertices[vertex_index * 3];
 	    VJOIN1(endpoint, start, scale, &gib->bot->normals[normal_index * 3]);
-	    _bot_plot_line(gib, vhead, start, endpoint);
+	    _bot_plot_line(buf, start, endpoint);
 	}
     }
-    _bot_plot_output(gib, "N");
-    return BRLCAD_OK;
+    return _bot_plot_publish_lines(gib, "N", "stored-normal-plot", buf);
+}
+
+static bool
+_bot_plot_has_uvs(const struct rt_bot_internal *bot)
+{
+    if (!bot || !(bot->bot_flags & RT_BOT_HAS_TEXTURE_UVS) || !bot->uvs ||
+	!bot->face_uvs || !bot->num_faces || bot->num_face_uvs != bot->num_faces)
+	return false;
+
+    for (size_t i = 0; i < bot->num_faces * 3; i++) {
+	int uv = bot->face_uvs[i];
+	if (uv < 0 || (size_t)uv >= bot->num_uvs)
+	    return false;
+	const fastf_t *coord = &bot->uvs[(size_t)uv * 3];
+	if (!std::isfinite(coord[0]) || !std::isfinite(coord[1]))
+	    return false;
+    }
+    return true;
 }
 
 extern "C" int
@@ -363,14 +486,17 @@ _bot_cmd_uv_plot(void *bs, int argc, const char **argv)
 	return BRLCAD_OK;
     argc--; argv++;
     struct _ged_bot_iplot *gib = (struct _ged_bot_iplot *)bs;
-    if (!rt_bot_has_uvs(gib->bot)) {
+    if (!_bot_plot_has_uvs(gib->bot)) {
 	bu_vls_printf(gib->vls, "BoT does not have valid texture coordinates\n");
 	return BRLCAD_ERROR;
     }
     std::set<int> faces;
     if (_bot_plot_indices(faces, gib, argc, argv, gib->bot->num_faces, "face") != BRLCAD_OK)
 	return BRLCAD_ERROR;
-    struct bu_list *vhead = _bot_plot_vhead(gib);
+
+    struct _bot_plot_line_buf buf;
+    buf.points.reserve(faces.size() * 6);
+    buf.cmds.reserve(faces.size() * 6);
     for (int face_index : faces) {
 	point_t uv[3];
 	for (int corner = 0; corner < 3; corner++) {
@@ -378,10 +504,9 @@ _bot_cmd_uv_plot(void *bs, int argc, const char **argv)
 	    VSET(uv[corner], gib->bot->uvs[uv_index * 3],
 		gib->bot->uvs[uv_index * 3 + 1], 0.0);
 	}
-	_bot_plot_hatched_face(gib, vhead, uv, false);
+	_bot_plot_hatched_face(buf, uv, false);
     }
-    _bot_plot_output(gib, "UV");
-    return BRLCAD_OK;
+    return _bot_plot_publish_lines(gib, "UV", "uv-plot", buf);
 }
 
 extern "C" int
@@ -401,7 +526,10 @@ _bot_cmd_plate_plot(void *bs, int argc, const char **argv)
     std::set<int> faces;
     if (_bot_plot_indices(faces, gib, argc, argv, gib->bot->num_faces, "face") != BRLCAD_OK)
 	return BRLCAD_ERROR;
-    struct bu_list *vhead = _bot_plot_vhead(gib);
+
+    struct _bot_plot_line_buf buf;
+    buf.points.reserve(faces.size() * 2);
+    buf.cmds.reserve(faces.size() * 2);
     for (int face_index : faces) {
 	point_t vertices[3], centroid, start, end;
 	vect_t normal;
@@ -420,10 +548,9 @@ _bot_cmd_plate_plot(void *bs, int argc, const char **argv)
 	    VJOIN1(start, centroid, -0.5 * thickness, normal);
 	    VJOIN1(end, centroid, 0.5 * thickness, normal);
 	}
-	_bot_plot_line(gib, vhead, start, end);
+	_bot_plot_line(buf, start, end);
     }
-    _bot_plot_output(gib, "P");
-    return BRLCAD_OK;
+    return _bot_plot_publish_lines(gib, "P", "plate-plot", buf);
 }
 
 static void

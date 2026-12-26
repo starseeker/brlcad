@@ -33,8 +33,8 @@
 #include "bu/file.h"
 #include "bu/log.h"
 #include "bu/str.h"
-#include "bv/vlist.h"
 #include "ged.h"
+#include "ged/view_feature.h"
 #include "raytrace.h"
 #include "wdb.h"
 
@@ -92,24 +92,19 @@ write_fixture(const char *path)
 static size_t
 drawn_defects(struct ged *gedp, const std::string &drawing)
 {
+    struct ged_view_context *view = ged_view_active_ctx(gedp);
+    const std::string feature = "bot_check::" + drawing;
+    struct ged_view_feature_summary summary = ged_view_feature_summary_default();
+    if (!ged_view_feature_get_summary(view, feature.c_str(), &summary) ||
+	    !summary.exists || std::memcmp(summary.color, default_color, sizeof(default_color)) != 0)
+	return 0;
+
     size_t count = 0;
-    struct bu_list *head = (struct bu_list *)ged_dl(gedp);
-    struct display_list *display;
-    for (BU_LIST_FOR(display, display_list, head)) {
-	if (std::string(bu_vls_cstr(&display->dl_path)).compare(0, drawing.size(), drawing) != 0)
-	    continue;
-	struct bv_scene_obj *object;
-	for (BU_LIST_FOR(object, bv_scene_obj, &display->dl_head_scene_obj)) {
-	    if (std::memcmp(object->s_color, default_color, sizeof(default_color)) != 0)
-		continue;
-	    struct bv_vlist *vlist;
-	    for (BU_LIST_FOR(vlist, bv_vlist, &object->s_vlist)) {
-		for (size_t i = 0; i < vlist->nused; i++) {
-		    if (vlist->cmd[i] == BV_VLIST_LINE_DRAW)
-			++count;
-		}
-	    }
-	}
+    for (size_t i = 0; i < summary.geometry_command_count; ++i) {
+	int command;
+	if (ged_view_feature_line_command_at(view, feature.c_str(), i, &command) &&
+		command == GED_DRAW_VIEW_LINE_DRAW)
+	    ++count;
     }
     return count;
 }
@@ -154,7 +149,6 @@ main(int argc, char **argv)
     struct ged *gedp = ged_open("db", argv[1], 1);
     if (!gedp)
 	return 1;
-    gedp->new_cmd_forms = 0;
 
     int failures = 0;
     for (const mesh_case &mesh : mesh_cases) {

@@ -1,33 +1,25 @@
-set(PLUGIN_LIBS libged libdm libbu)
+set(PLUGIN_LIBS libged libBObol libimgstream libicv libbu)
 
 set(DM_SRCS
-  dm.c
+  dm.cpp
   ert.cpp
-  fb2pix.c
-  fbclear.c
-  fbserv.cpp
-  overlay.c
-  pix2fb.c
-  png2fb.c
+  fb2pix.cpp
+  fbclear.cpp
+  overlay.cpp
+  pix2fb.cpp
+  png2fb.cpp
   rtwizard.c
-  screengrab.c
+  screengrab.cpp
 )
 
-if(NOT TARGET libdm)
-  cmakefiles(${DM_SRCS} CMakeLists.txt fbserv_private.h)
-  return()
-endif()
-
-# These commands require a renderer; keep them outside the built-in core.
 ged_plugin_library(ged-dm
+  PLUGIN_ONLY
   ${DM_SRCS}
   LIBS ${PLUGIN_LIBS}
-  PLUGIN_ONLY
 )
 
 cmakefiles(
   CMakeLists.txt
-  fbserv_private.h
 )
 
 # Local Variables:

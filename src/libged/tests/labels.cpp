@@ -25,9 +25,8 @@
 #include "bu/app.h"
 #include "bu/file.h"
 #include "bu/log.h"
-#include "bu/str.h"
-#include "bv/tcl_data.h"
 #include "ged.h"
+#include "ged/view_feature.h"
 #include "nmg.h"
 #include "wdb.h"
 
@@ -67,20 +66,10 @@ create_fixture(const char *path)
 
 
 static bool
-has_labels(struct ged *gedp, const char *prefix)
+has_labels(struct ged *gedp, const char *feature_name)
 {
-    struct bu_list *head = reinterpret_cast<struct bu_list *>(ged_dl(gedp));
-    struct display_list *display;
-    for (BU_LIST_FOR(display, display_list, head)) {
-	if (bu_strncmp(bu_vls_cstr(&display->dl_path), prefix, std::strlen(prefix)) != 0)
-	    continue;
-	struct bv_scene_obj *object;
-	for (BU_LIST_FOR(object, bv_scene_obj, &display->dl_head_scene_obj)) {
-	    if (!BU_LIST_IS_EMPTY(&object->s_vlist))
-		return true;
-	}
-    }
-    return false;
+    struct ged_view_context *view_ctx = ged_view_active_ctx(gedp);
+    return view_ctx && ged_view_feature_exists(view_ctx, feature_name) != 0;
 }
 
 
@@ -104,11 +93,10 @@ main(int argc, char **argv)
 	bu_file_delete(path);
 	return 1;
     }
-    gedp->new_cmd_forms = 0;
     const char *draw[] = { "draw", "triangle.nmg" };
     int result = 0;
-    if (ged_exec(gedp, 2, draw) != BRLCAD_OK || gedp->ged_gvp->dmp) {
-	bu_log("Could not draw the label fixture without a display manager\n");
+    if (ged_exec(gedp, 2, draw) != BRLCAD_OK) {
+	bu_log("Could not draw the label fixture without a display endpoint\n");
 	result = 1;
     } else {
 	size_t refreshes = 0;
@@ -117,9 +105,9 @@ main(int argc, char **argv)
 	const char *labelvert[] = { "labelvert", "triangle.nmg" };
 	const char *labelface[] = { "labelface", "triangle.nmg" };
 	if (ged_exec(gedp, 2, labelvert) != BRLCAD_OK || refreshes != 1 ||
-	    !has_labels(gedp, "_LABELVERT_") ||
+	    !has_labels(gedp, "_LABELVERT_ffffff") ||
 	    ged_exec(gedp, 2, labelface) != BRLCAD_OK || refreshes != 2 ||
-	    !has_labels(gedp, "_LABELFACE_")) {
+	    !has_labels(gedp, "_LABELFACE_ffffff")) {
 	    bu_log("Label geometry or refresh notification failed: %s\n", bu_vls_cstr(gedp->ged_result_str));
 	    result = 1;
 	}

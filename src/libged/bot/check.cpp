@@ -37,6 +37,7 @@
 #include "bu/sort.h"
 #include "bg/chull.h"
 #include "bg/trimesh.h"
+#include "ged/draw.h"
 #include "rt/geom.h"
 #include "wdb.h"
 #include "../ged_private.h"
@@ -251,41 +252,48 @@ edges_from_bot(struct rt_bot_internal *bot)
 }
 
 static void
-draw_edges(struct ged *gedp, struct rt_bot_internal *bot, int num_edges, int edges[], struct bu_color *color, const char *draw_name)
+draw_edges(struct ged *gedp, const struct rt_bot_internal *bot, int num_edges, const int edges[], struct bu_color *color, const char *draw_name)
 {
-    struct bu_list *vhead;
-    point_t a,b;
     /* color is NULL when the user did not ask for one */
     unsigned char draw_color[3] = {255, 255, 0};
     if (color)
 	bu_color_to_rgb_chars(color, draw_color);
-    struct bv_vlblock *vbp;
-    struct bu_list local_vlist;
 
-    BU_LIST_INIT(&local_vlist);
-    vbp = bv_vlblock_init(&local_vlist, 32);
-
-    for (int curr_edge = 0; curr_edge < num_edges; curr_edge++) {
-	int p1 = edges[curr_edge*2];
-	int p2 = edges[curr_edge*2+1];
-	VSET(a, bot->vertices[p1*3], bot->vertices[p1*3+1], bot->vertices[p1*3+2]);
-	VSET(b, bot->vertices[p2*3], bot->vertices[p2*3+1], bot->vertices[p2*3+2]);
-	vhead = bv_vlblock_find(vbp, draw_color[0], draw_color[1], draw_color[2]);
-	BV_ADD_VLIST(vbp->free_vlist_hd, vhead, a, BV_VLIST_LINE_MOVE);
-	BV_ADD_VLIST(vbp->free_vlist_hd, vhead, b, BV_VLIST_LINE_DRAW);
+    /* Each edge is independent.  The default line set is a polyline. */
+    const size_t point_count = (size_t)num_edges * 2;
+    std::vector<point_t> points(point_count);
+    std::vector<int> commands(point_count);
+    for (size_t i = 0; i < point_count; ++i) {
+	VMOVE(points[i], &bot->vertices[edges[i] * ELEMENTS_PER_POINT]);
+	commands[i] = (i % 2) ? GED_DRAW_VIEW_LINE_DRAW : GED_DRAW_VIEW_LINE_MOVE;
     }
 
-    if (gedp->new_cmd_forms) {
-	struct bu_vls nroot = BU_VLS_INIT_ZERO;
-	bu_vls_sprintf(&nroot, "bot_check::%s", draw_name);
-	struct bview *view = gedp->ged_gvp;
-	bv_vlblock_obj(vbp, view, bu_vls_cstr(&nroot));
-	bu_vls_free(&nroot);
-    } else {
-	_ged_cvt_vlblock_to_solids(gedp, vbp, draw_name, 0);
-    }
-    bv_vlist_cleanup(&local_vlist);
-    bv_vlblock_free(vbp);
+    struct bu_vls nroot = BU_VLS_INIT_ZERO;
+    bu_vls_sprintf(&nroot, "bot_check::%s", draw_name);
+    struct ged_view_feature_style style = ged_view_feature_style_default();
+    style.color_valid = 1;
+    VSET(style.color, draw_color[0], draw_color[1], draw_color[2]);
+    (void)_ged_view_feature_batch_publish_line_set(gedp,
+	    bu_vls_cstr(&nroot), points.data(), commands.data(),
+	    point_count, &style, "bot_check", "command-result",
+	    NULL, "edge-check", 0);
+    bu_vls_free(&nroot);
+}
+
+static void
+draw_defects(struct _ged_bot_info *gb, struct rt_bot_internal *bot, const char *test_name,
+	const struct bg_trimesh_edges *defects, const struct bg_trimesh_edges *other)
+{
+    struct bu_vls name = BU_VLS_INIT_ZERO;
+    bu_vls_sprintf(&name, "%s_%s", gb->dp->d_namep, test_name);
+    draw_edges(gb->gedp, bot, defects->count, defects->edges, gb->color, bu_vls_cstr(&name));
+
+    /* Publishing under the same name would replace the defect edges. */
+    bu_vls_strcat(&name, "::other");
+    struct bu_color red = BU_COLOR_INIT_ZERO;
+    bu_color_from_str(&red, "255/0/0");
+    draw_edges(gb->gedp, bot, other->count, other->edges, &red, bu_vls_cstr(&name));
+    bu_vls_free(&name);
 }
 
 static int
@@ -318,7 +326,6 @@ _bot_cmd_degen_faces(void *bs, int argc, const char **argv)
     struct _ged_bot_icheck *gib = (struct _ged_bot_icheck *)bs;
 
     struct rt_bot_internal *bot = (struct rt_bot_internal *)(gib->gb->intern->idb_ptr);
-    struct bu_color *color = gib->gb->color;
 
     struct bg_trimesh_faces degenerate = BG_TRIMESH_FACES_INIT_NULL;
     struct bg_trimesh_edges *degen_edges, *all_edges, *other_edges;
@@ -343,15 +350,7 @@ _bot_cmd_degen_faces(void *bs, int argc, const char **argv)
 	    bg_free_trimesh_edges(all_edges);
 	    BU_FREE(all_edges, struct bg_trimesh_edges);
 
-	    struct bu_vls dg_name = BU_VLS_INIT_ZERO;
-	    bu_vls_sprintf(&dg_name, "%s_degen_faces", gib->gb->dp->d_namep);
-
-	    draw_edges(gib->gb->gedp, bot, degen_edges->count, degen_edges->edges, color, bu_vls_cstr(&dg_name));
-	    struct bu_color red = BU_COLOR_INIT_ZERO;
-	    bu_color_from_str(&red, "255/0/0");
-	    draw_edges(gib->gb->gedp, bot, other_edges->count, other_edges->edges, &red, bu_vls_cstr(&dg_name));
-
-	    bu_vls_free(&dg_name);
+	    draw_defects(gib->gb, bot, "degen_faces", degen_edges, other_edges);
 
 	    bg_free_trimesh_edges(degen_edges);
 	    BU_FREE(degen_edges, struct bg_trimesh_edges);
@@ -404,15 +403,7 @@ check_edges(struct _ged_bot_icheck *gib, edge_test_func_t edge_test, const char 
 	    bg_free_trimesh_edges(all_edges);
 	    BU_FREE(all_edges, struct bg_trimesh_edges);
 
-	    struct bu_vls name = BU_VLS_INIT_ZERO;
-	    bu_vls_sprintf(&name, "%s_%s", gib->gb->dp->d_namep, test_name);
-
-	    draw_edges(gib->gb->gedp, bot, error_edges.count, error_edges.edges, gib->gb->color, bu_vls_cstr(&name));
-	    struct bu_color red = BU_COLOR_INIT_ZERO;
-	    bu_color_from_str(&red, "255/0/0");
-	    draw_edges(gib->gb->gedp, bot, other_edges->count, other_edges->edges, &red, bu_vls_cstr(&name));
-
-	    bu_vls_free(&name);
+	    draw_defects(gib->gb, bot, test_name, &error_edges, other_edges);
 
 	    bg_free_trimesh_edges(&error_edges);
 	    bg_free_trimesh_edges(other_edges);

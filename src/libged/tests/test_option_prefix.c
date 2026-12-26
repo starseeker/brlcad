@@ -24,6 +24,7 @@
 #include <string.h>
 
 #include "bu.h"
+#include "bv.h"
 #include "ged.h"
 #include "wdb.h"
 
@@ -58,12 +59,7 @@ main(int argc, char **argv)
 	{{"view", "faceplate", "grid", "-h", "draw", NULL}, "view faceplate grid draw"},
 	{{"view", "faceplate", "model_axes", "-h", "size", NULL}, "axes size [#]"},
 	{{"view", "faceplate", "view_axes", "-h", "size", NULL}, "axes size [#]"},
-	{{"view", "faceplate", "irect", "-h", "draw", NULL}, "view faceplate irect draw"},
-	{{"view", "obj", "axes_marker", "axes", "-s", "create", "1", "2", "3", NULL}, ""},
-	{{"view", "obj", "axes_marker", "axes", "pos", NULL}, "1.000000 2.000000 3.000000"},
-	{{"view", "obj", "line_marker", "line", "-s", "create", "1", "2", "3", NULL}, ""},
-	{{"view", "obj", "line_marker", "line", "append", "4", "5", "6", NULL}, ""},
-	{{"view", "obj", "label_marker", "label", "-s", "-h", "create", NULL}, "view obj <objname> label create"}
+	{{"view", "faceplate", "irect", "-h", "draw", NULL}, "view faceplate irect draw"}
     };
     char database_path[MAXPATHLEN] = {0};
     struct rt_wdb *wdbp;
@@ -86,8 +82,11 @@ main(int argc, char **argv)
     gedp = ged_open("db", database_path, 1);
     if (!gedp)
 	bu_exit(1, "Could not open option test database\n");
-    gedp->new_cmd_forms = 1;
-    bu_vls_strcpy(&gedp->ged_gvp->gv_name, "size");
+    struct ged_view_context *vctx = ged_view_active_ctx(gedp);
+    struct bv *view = vctx ? bv_context_view(ged_view_context_bv(vctx)) : NULL;
+    if (!view)
+	bu_exit(1, "Could not obtain active view\n");
+    bv_name_set(view, "size");
 
     for (size_t case_index = 0; case_index < sizeof(cases) / sizeof(cases[0]); case_index++) {
 	struct option_prefix_case test_case = cases[case_index];
@@ -105,17 +104,11 @@ main(int argc, char **argv)
 	}
     }
 
-    if (!NEAR_EQUAL(gedp->ged_gvp->gv_size, 25.0, SMALL_FASTF) ||
-	!gedp->ged_gvp->gv_s->gv_grid.draw) {
-	bu_log("FAIL: view setters did not update the requested state\n");
-	failures++;
-    }
-
     {
-	const char *polygon_help[] = {"view", "obj", "polygon_marker", "polygon", "-s", "-h", "create"};
-	if (ged_exec(gedp, 7, polygon_help) != GED_HELP ||
-	    !strstr(bu_vls_cstr(gedp->ged_result_str), "view obj <objname> polygon [options] [args]")) {
-	    bu_log("FAIL: polygon help convention changed\n");
+	struct bv_grid_state grid;
+	if (!NEAR_EQUAL(bv_size_get(view), 25.0, SMALL_FASTF) ||
+	    !bv_grid_state_get(&grid, view) || !grid.draw) {
+	    bu_log("FAIL: view setters did not update the requested state\n");
 	    failures++;
 	}
     }

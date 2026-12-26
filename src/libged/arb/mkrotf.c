@@ -30,6 +30,7 @@
 #include <string.h>
 
 #include "rt/geom.h"
+#include "ged/event.h"
 #include "../ged_private.h"
 
 
@@ -260,17 +261,27 @@ ged_arb_mkrotf_core(struct ged *gedp, int argc, const char *argv[])
 	}
     }
 
+    int event_batch_opened = (ged_event_batch_begin(gedp) == GED_EVENT_OK);
+
     dp = db_diradd(gedp->dbip, argv[1], RT_DIR_PHONY_ADDR, 0, RT_DIR_SOLID, (void *)&internal.idb_type);
     if (dp == RT_DIR_NULL) {
+	rt_db_free_internal(&internal);
 	bu_vls_printf(gedp->ged_result_str, "%s: Cannot add %s to the directory\n", argv[0], argv[1]);
+	if (event_batch_opened)
+	    ged_event_batch_end(gedp, NULL);
 	return BRLCAD_ERROR;
     }
 
     if (rt_db_put_internal(dp, gedp->dbip, &internal) < 0) {
 	rt_db_free_internal(&internal);
 	bu_vls_printf(gedp->ged_result_str, "%s: Database write error, aborting.\n", argv[0]);
+	if (event_batch_opened)
+	    ged_event_batch_end(gedp, NULL);
 	return BRLCAD_ERROR;
     }
+    (void)ged_event_notify_object_added(gedp, argv[1], NULL);
+    if (event_batch_opened)
+	ged_event_batch_end(gedp, NULL);
 
     return BRLCAD_OK;
 }

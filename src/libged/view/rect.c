@@ -29,6 +29,7 @@
 #include "bu/color.h"
 #include "bu/log.h"
 #include "bu/opt.h"
+#include "bv.h"
 #include "vmath.h"
 
 #include "../ged_private.h"
@@ -102,23 +103,28 @@ rect_adjust_for_zoom(struct bv_interactive_rect_state *rect)
 
 
 static int
-rect_zoom(struct ged *gedp)
+rect_zoom(struct bv *view, struct bv_interactive_rect_state *rect)
 {
-    struct bv_interactive_rect_state *rect = &gedp->ged_gvp->gv_s->gv_rect;
     point_t old_model_center;
     point_t new_model_center;
     point_t old_view_center;
     point_t new_view_center;
+    mat_t model2view;
+    mat_t view2model;
 
     if (ZERO(rect->width) && ZERO(rect->height))
 	return BRLCAD_OK;
 
     rect_adjust_for_zoom(rect);
-    MAT_DELTAS_GET_NEG(old_model_center, gedp->ged_gvp->gv_center);
-    MAT4X3PNT(old_view_center, gedp->ged_gvp->gv_model2view, old_model_center);
+    if (!bv_center_get(old_model_center, view) ||
+	!bv_model2view_get(model2view, view) ||
+	!bv_view2model_get(view2model, view))
+	return BRLCAD_ERROR;
+
+    MAT4X3PNT(old_view_center, model2view, old_model_center);
     VSET(new_view_center, rect->x + rect->width * 0.5,
 	rect->y + rect->height * 0.5, old_view_center[Z]);
-    MAT4X3PNT(new_model_center, gedp->ged_gvp->gv_view2model, new_view_center);
+    MAT4X3PNT(new_model_center, view2model, new_view_center);
 
     fastf_t width = fabs(rect->width);
     fastf_t height = fabs(rect->height);
@@ -126,9 +132,9 @@ rect_zoom(struct ged *gedp)
     if (scale <= SMALL_FASTF || !isfinite(scale))
 	return BRLCAD_OK;
 
-    MAT_DELTAS_VEC_NEG(gedp->ged_gvp->gv_center, new_model_center);
-    bv_view_set_scale(gedp->ged_gvp, gedp->ged_gvp->gv_scale * scale);
-    bv_update(gedp->ged_gvp);
+    (void)bv_center_set(view, new_model_center);
+    (void)bv_scale_set(view, bv_scale_get(view) * scale);
+    (void)bv_update(view);
     return BRLCAD_OK;
 }
 
@@ -215,21 +221,32 @@ _ged_rect_core(struct ged *gedp, int argc, const char *argv[])
 	return (argc < 2) ? BRLCAD_ERROR : GED_HELP;
     }
 
+    struct ged_view_context *view_ctx = ged_view_active_ctx(gedp);
+    struct bv *view = view_ctx ? bv_context_view(ged_view_context_bv(view_ctx)) : NULL;
+    struct bv_interactive_rect_state rect;
+    if (!view || !bv_interactive_rect_state_get(&rect, view)) {
+	bu_vls_printf(gedp->ged_result_str, "no active view\n");
+	return BRLCAD_ERROR;
+    }
+
     const char *command = argv[0];
     const char *subcmd = argv[1];
     argc -= 2;
     argv += 2;
-    struct bv_interactive_rect_state *rect = &gedp->ged_gvp->gv_s->gv_rect;
 
-    if (BU_STR_EQUAL(subcmd, "active"))
-	return rect_toggle(gedp, &rect->active, subcmd, argc, argv);
-    if (BU_STR_EQUAL(subcmd, "draw"))
-	return rect_toggle(gedp, &rect->draw, subcmd, argc, argv);
+    int ret = BRLCAD_OK;
+    int modified = 0;
 
-    if (BU_STR_EQUAL(subcmd, "pos") || BU_STR_EQUAL(subcmd, "dim") ||
-	BU_STR_EQUAL(subcmd, "canvas") || BU_STR_EQUAL(subcmd, "cdim")) {
-	int *values = BU_STR_EQUAL(subcmd, "pos") ? rect->pos :
-	    (BU_STR_EQUAL(subcmd, "dim") ? rect->dim : rect->cdim);
+    if (BU_STR_EQUAL(subcmd, "active")) {
+	ret = rect_toggle(gedp, &rect.active, subcmd, argc, argv);
+	modified = (ret == BRLCAD_OK && argc > 0);
+    } else if (BU_STR_EQUAL(subcmd, "draw")) {
+	ret = rect_toggle(gedp, &rect.draw, subcmd, argc, argv);
+	modified = (ret == BRLCAD_OK && argc > 0);
+    } else if (BU_STR_EQUAL(subcmd, "pos") || BU_STR_EQUAL(subcmd, "dim") ||
+	       BU_STR_EQUAL(subcmd, "canvas") || BU_STR_EQUAL(subcmd, "cdim")) {
+	int *values = BU_STR_EQUAL(subcmd, "pos") ? rect.pos :
+	    (BU_STR_EQUAL(subcmd, "dim") ? rect.dim : rect.cdim);
 	if (!argc) {
 	    bu_vls_printf(gedp->ged_result_str, "%d %d", V2ARGS(values));
 	    return BRLCAD_OK;
@@ -238,109 +255,106 @@ _ged_rect_core(struct ged *gedp, int argc, const char *argv[])
 	if (argc != 2 || rect_parse_int(gedp, argv[0], &input[X]) != BRLCAD_OK ||
 	    rect_parse_int(gedp, argv[1], &input[Y]) != BRLCAD_OK)
 	    return BRLCAD_ERROR;
-	if (values == rect->cdim) {
+	if (values == rect.cdim) {
 	    if (input[X] <= 0 || input[Y] <= 0) {
 		bu_vls_printf(gedp->ged_result_str, "rectangle canvas dimensions must be positive\n");
 		return BRLCAD_ERROR;
 	    }
-	    V2MOVE(rect->cdim, input);
-	    rect->aspect = (fastf_t)input[X] / input[Y];
+	    V2MOVE(rect.cdim, input);
+	    rect.aspect = (fastf_t)input[X] / input[Y];
 	} else {
-	    if (!rect_canvas_valid(gedp, rect))
+	    if (!rect_canvas_valid(gedp, &rect))
 		return BRLCAD_ERROR;
 	    V2MOVE(values, input);
 	}
-	rect_image2view(rect);
-	return BRLCAD_OK;
-    }
-
-    fastf_t *normalized = NULL;
-    if (BU_STR_EQUAL(subcmd, "x")) normalized = &rect->x;
-    if (BU_STR_EQUAL(subcmd, "y")) normalized = &rect->y;
-    if (BU_STR_EQUAL(subcmd, "width")) normalized = &rect->width;
-    if (BU_STR_EQUAL(subcmd, "height")) normalized = &rect->height;
-    if (normalized) {
+	rect_image2view(&rect);
+	modified = 1;
+    } else if (BU_STR_EQUAL(subcmd, "x") || BU_STR_EQUAL(subcmd, "y") ||
+	       BU_STR_EQUAL(subcmd, "width") || BU_STR_EQUAL(subcmd, "height")) {
+	fastf_t *normalized = BU_STR_EQUAL(subcmd, "x") ? &rect.x :
+	    (BU_STR_EQUAL(subcmd, "y") ? &rect.y :
+	     (BU_STR_EQUAL(subcmd, "width") ? &rect.width : &rect.height));
 	if (!argc) {
 	    bu_vls_printf(gedp->ged_result_str, "%.17g", *normalized);
 	    return BRLCAD_OK;
 	}
-	if (!rect_canvas_valid(gedp, rect))
+	if (!rect_canvas_valid(gedp, &rect))
 	    return BRLCAD_ERROR;
 	fastf_t input = 0.0;
 	if (argc != 1 || rect_parse_fastf(gedp, argv[0], &input) != BRLCAD_OK)
 	    return BRLCAD_ERROR;
 	*normalized = input;
-	rect_view2image(rect);
-	return BRLCAD_OK;
-    }
-
-    if (BU_STR_EQUAL(subcmd, "color"))
-	return rect_color(gedp, rect->color, subcmd, argc, argv);
-    if (BU_STR_EQUAL(subcmd, "background") || BU_STR_EQUAL(subcmd, "bg"))
-	return rect_color(gedp, rect->bg, subcmd, argc, argv);
-
-    if (BU_STR_EQUAL(subcmd, "line_width") || BU_STR_EQUAL(subcmd, "lwidth")) {
+	rect_view2image(&rect);
+	modified = 1;
+    } else if (BU_STR_EQUAL(subcmd, "color")) {
+	ret = rect_color(gedp, rect.color, subcmd, argc, argv);
+	modified = (ret == BRLCAD_OK && argc > 0);
+    } else if (BU_STR_EQUAL(subcmd, "background") || BU_STR_EQUAL(subcmd, "bg")) {
+	ret = rect_color(gedp, rect.bg, subcmd, argc, argv);
+	modified = (ret == BRLCAD_OK && argc > 0);
+    } else if (BU_STR_EQUAL(subcmd, "line_width") || BU_STR_EQUAL(subcmd, "lwidth")) {
 	if (!argc) {
-	    bu_vls_printf(gedp->ged_result_str, "%d", rect->line_width);
+	    bu_vls_printf(gedp->ged_result_str, "%d", rect.line_width);
 	    return BRLCAD_OK;
 	}
 	int width = 0;
 	if (argc != 1 || rect_parse_int(gedp, argv[0], &width) != BRLCAD_OK)
 	    return BRLCAD_ERROR;
-	rect->line_width = (width > 0) ? width : 0;
-	return BRLCAD_OK;
-    }
-
-    if (BU_STR_EQUAL(subcmd, "line_style") || BU_STR_EQUAL(subcmd, "lstyle")) {
+	rect.line_width = (width > 0) ? width : 0;
+	modified = 1;
+    } else if (BU_STR_EQUAL(subcmd, "line_style") || BU_STR_EQUAL(subcmd, "lstyle")) {
 	if (!argc) {
-	    bu_vls_printf(gedp->ged_result_str, "%d", rect->line_style);
+	    bu_vls_printf(gedp->ged_result_str, "%d", rect.line_style);
 	    return BRLCAD_OK;
 	}
 	if (argc != 1) {
 	    bu_vls_printf(gedp->ged_result_str, "%s accepts zero or one argument\n", subcmd);
 	    return BRLCAD_ERROR;
 	}
-	if (BU_STR_EQUAL(argv[0], "solid")) rect->line_style = 0;
-	else if (BU_STR_EQUAL(argv[0], "dashed")) rect->line_style = 1;
+	if (BU_STR_EQUAL(argv[0], "solid")) rect.line_style = 0;
+	else if (BU_STR_EQUAL(argv[0], "dashed")) rect.line_style = 1;
 	else {
 	    int style = 0;
 	    if (rect_parse_int(gedp, argv[0], &style) != BRLCAD_OK)
 		return BRLCAD_ERROR;
-	    rect->line_style = style > 0 ? 1 : 0;
+	    rect.line_style = style > 0 ? 1 : 0;
 	}
-	return BRLCAD_OK;
-    }
-
-    if (BU_STR_EQUAL(subcmd, "zoom")) {
-	if (!argc)
-	    return rect_zoom(gedp);
-	bu_vls_printf(gedp->ged_result_str, "zoom accepts no arguments\n");
-	return BRLCAD_ERROR;
-    }
-    if (BU_STR_EQUAL(subcmd, "clear")) {
+	modified = 1;
+    } else if (BU_STR_EQUAL(subcmd, "zoom")) {
+	if (argc) {
+	    bu_vls_printf(gedp->ged_result_str, "zoom accepts no arguments\n");
+	    return BRLCAD_ERROR;
+	}
+	ret = rect_zoom(view, &rect);
+	modified = (ret == BRLCAD_OK);
+    } else if (BU_STR_EQUAL(subcmd, "clear")) {
 	if (argc) {
 	    bu_vls_printf(gedp->ged_result_str, "clear accepts no arguments\n");
 	    return BRLCAD_ERROR;
 	}
-	rect->active = 0;
-	rect->draw = 0;
-	V2SET(rect->pos, 0, 0);
-	V2SET(rect->dim, 0, 0);
-	rect->x = rect->y = rect->width = rect->height = 0.0;
-	return BRLCAD_OK;
-    }
-    if (BU_STR_EQUAL(subcmd, "get") || BU_STR_EQUAL(subcmd, "vars")) {
+	rect.active = 0;
+	rect.draw = 0;
+	V2SET(rect.pos, 0, 0);
+	V2SET(rect.dim, 0, 0);
+	rect.x = rect.y = rect.width = rect.height = 0.0;
+	modified = 1;
+    } else if (BU_STR_EQUAL(subcmd, "get") || BU_STR_EQUAL(subcmd, "vars")) {
 	if (argc) {
 	    bu_vls_printf(gedp->ged_result_str, "%s accepts no arguments\n", subcmd);
 	    return BRLCAD_ERROR;
 	}
-	rect_get(gedp, rect);
+	rect_get(gedp, &rect);
 	return BRLCAD_OK;
+    } else {
+	bu_vls_printf(gedp->ged_result_str, "unrecognized rectangle subcommand '%s'\n", subcmd);
+	rect_usage(gedp, command);
+	return BRLCAD_ERROR;
     }
 
-    bu_vls_printf(gedp->ged_result_str, "unrecognized rectangle subcommand '%s'\n", subcmd);
-    rect_usage(gedp, command);
-    return BRLCAD_ERROR;
+    if (modified)
+	(void)bv_interactive_rect_state_set(view, &rect);
+
+    return ret;
 }
 
 
@@ -348,10 +362,15 @@ int
 _view_cmd_rect(void *bs, int argc, const char **argv)
 {
     struct _ged_view_info *view_info = (struct _ged_view_info *)bs;
-    struct bview *saved_view = view_info->gedp->ged_gvp;
-    view_info->gedp->ged_gvp = view_info->cv;
+    const char *usage_string = "view [options] rect <subcommand> [args]";
+    const char *purpose_string = "manage interactive view rectangle";
+    if (_view_cmd_msgs(bs, argc, argv, usage_string, purpose_string))
+	return BRLCAD_OK;
+
+    struct ged_view_context *saved_view = ged_view_active_ctx(view_info->gedp);
+    ged_view_active_ctx_set(view_info->gedp, view_info->cv);
     int ret = _ged_rect_core(view_info->gedp, argc, argv);
-    view_info->gedp->ged_gvp = saved_view;
+    ged_view_active_ctx_set(view_info->gedp, saved_view);
     return ret;
 }
 
@@ -369,13 +388,13 @@ ged_rect_core(struct ged *gedp, int argc, const char *argv[])
 	    if (bu_opt_int(NULL, 1, &argv[2], &legacy_port) == 1)
 		extra = 0;
 	}
-	const char **ert_argv = (const char **)bu_calloc(extra + 2, sizeof(char *), "rect ert arguments");
+	const char **ert_argv = (const char **)bu_calloc((size_t)extra + 2, sizeof(char *), "rect ert arguments");
 	ert_argv[0] = "ert";
 	ert_argv[1] = "--rect";
 	for (int i = 0; i < extra; i++)
 	    ert_argv[i + 2] = argv[i + 2];
 	int ret = ged_exec_ert(gedp, extra + 2, ert_argv);
-	bu_free(ert_argv, "rect ert arguments");
+	bu_free((void *)ert_argv, "rect ert arguments");
 	return ret;
     }
 

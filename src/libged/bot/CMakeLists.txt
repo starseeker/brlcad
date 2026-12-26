@@ -16,7 +16,7 @@ set(
   bot_flip.c
   bot_flood_exterior.cpp
   bot_flood_occupancy.cpp
-  bot_fuse.c
+  bot_fuse.cpp
   bot_merge.c
   bot_smooth.c
   bot_split.c
@@ -41,6 +41,7 @@ set(
   smooth.cpp
   subdivide.cpp
 )
+set_source_files_properties(bot_fuse.cpp PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
 
 # The OpenVDB LeafManager sentinel can trigger a false positive under LTO.
 check_cxx_flag(fno-lto VARS BOT_OPENVDB_NO_LTO_FLAG)

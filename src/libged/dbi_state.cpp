@@ -234,29 +234,6 @@ DbiState::~DbiState()
 }
 
 
-void
-ged_dbi_state_create_private(struct ged *gedp)
-{
-    if (!gedp || !gedp->i || !gedp->i->i || gedp->i->i->scene_renderer)
-	return;
-    if (!ged_db_index_prepare_private(gedp))
-	return;
-
-    gedp->i->i->scene_renderer = new DbiState(gedp);
-}
-
-
-void
-ged_dbi_state_destroy_private(struct ged *gedp)
-{
-    if (!gedp || !gedp->i || !gedp->i->i)
-	return;
-
-    delete gedp->i->i->scene_renderer;
-    gedp->i->i->scene_renderer = nullptr;
-}
-
-
 int
 DbiState::selection_present(struct ged *gedp, void *client_data)
 {
