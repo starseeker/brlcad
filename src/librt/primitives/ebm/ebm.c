@@ -41,9 +41,12 @@
 #include "rt/db4.h"
 #include "nmg.h"
 #include "rt/geom.h"
+#include "rt/primitives/ebm.h"
 #include "raytrace.h"
+#include "rt/vlist.h"
 #include "../fixpt.h"
 #include "../../librt_private.h"
+
 
 struct rt_ebm_specific {
     struct rt_ebm_internal ebm_i;
@@ -1348,46 +1351,98 @@ rt_ebm_free(struct soltab *stp)
 }
 
 
+struct ebm_line_sink {
+    struct bu_list *vlfree;
+    struct bu_list *vhead;
+    struct rt_primitive_lod_realization *realization;
+    int ok;
+};
+
+
+static void
+rt_ebm_line_sink_append(struct ebm_line_sink *sink, const point_t p,
+			int command)
+{
+    if (!sink || !sink->ok)
+	return;
+
+    if (sink->realization) {
+	if (!primitive_lod_line_set_append(sink->realization, p, command))
+	    sink->ok = 0;
+	return;
+    }
+
+    if (!sink->vlfree || !sink->vhead) {
+	sink->ok = 0;
+	return;
+    }
+
+    if (command == RT_PRIMITIVE_LINE_MOVE) {
+	RT_ADD_VLIST(sink->vlfree, sink->vhead, p, RT_VLIST_LINE_MOVE);
+    } else if (command == RT_PRIMITIVE_LINE_DRAW) {
+	RT_ADD_VLIST(sink->vlfree, sink->vhead, p, RT_VLIST_LINE_DRAW);
+    } else {
+	sink->ok = 0;
+    }
+}
+
+
 /* either x1==x2, or y1==y2 */
-void
-rt_ebm_plate(int x_1, int y_1, int x_2, int y_2, double t, register fastf_t *mat, struct bu_list *vlfree, register struct bu_list *vhead)
+static void
+rt_ebm_plate_line_sink(int x_1, int y_1, int x_2, int y_2, double t,
+		       register fastf_t *mat, struct ebm_line_sink *sink)
 {
     point_t s, p;
     point_t srot, prot;
 
-    BU_CK_LIST_HEAD(vhead);
     VSET(s, x_1, y_1, 0.0);
     MAT4X3PNT(srot, mat, s);
-    BV_ADD_VLIST(vlfree, vhead, srot, BV_VLIST_LINE_MOVE);
+    rt_ebm_line_sink_append(sink, srot, RT_PRIMITIVE_LINE_MOVE);
 
     VSET(p, x_1, y_1, t);
     MAT4X3PNT(prot, mat, p);
-    BV_ADD_VLIST(vlfree, vhead, prot, BV_VLIST_LINE_DRAW);
+    rt_ebm_line_sink_append(sink, prot, RT_PRIMITIVE_LINE_DRAW);
 
     VSET(p, x_2, y_2, t);
     MAT4X3PNT(prot, mat, p);
-    BV_ADD_VLIST(vlfree, vhead, prot, BV_VLIST_LINE_DRAW);
+    rt_ebm_line_sink_append(sink, prot, RT_PRIMITIVE_LINE_DRAW);
 
     p[Z] = 0;
     MAT4X3PNT(prot, mat, p);
-    BV_ADD_VLIST(vlfree, vhead, prot, BV_VLIST_LINE_DRAW);
+    rt_ebm_line_sink_append(sink, prot, RT_PRIMITIVE_LINE_DRAW);
 
-    BV_ADD_VLIST(vlfree, vhead, srot, BV_VLIST_LINE_DRAW);
+    rt_ebm_line_sink_append(sink, srot, RT_PRIMITIVE_LINE_DRAW);
 }
 
 
-C_DECL int
-rt_ebm_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_tess_tol *UNUSED(ttol), const struct bn_tol *UNUSED(tol), const struct bview *UNUSED(info))
+void
+rt_ebm_plate(int x_1, int y_1, int x_2, int y_2, double t,
+	     register fastf_t *mat, struct bu_list *vlfree,
+	     register struct bu_list *vhead)
 {
-    register struct rt_ebm_internal *eip;
+    struct ebm_line_sink sink;
+
+    BU_CK_LIST_HEAD(vhead);
+
+    sink.vlfree = vlfree;
+    sink.vhead = vhead;
+    sink.realization = NULL;
+    sink.ok = 1;
+
+    rt_ebm_plate_line_sink(x_1, y_1, x_2, y_2, t, mat, &sink);
+}
+
+
+static int
+rt_ebm_standard_line_set(struct ebm_line_sink *sink,
+			 struct rt_ebm_internal *eip)
+{
     size_t x, y;
     register int following;
     register int base;
 
-    BU_CK_LIST_HEAD(vhead);
-    RT_CK_DB_INTERNAL(ip);
-    struct bu_list *vlfree = &rt_vlfree;
-    eip = (struct rt_ebm_internal *)ip->idb_ptr;
+    if (!sink || !eip)
+	return -1;
     RT_EBM_CK_MAGIC(eip);
 
     /* Find vertical lines */
@@ -1398,8 +1453,8 @@ rt_ebm_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_te
 	    if (following) {
 		if ((*bit(eip, x-1, y) == 0) != (*bit(eip, x, y) == 0))
 		    continue;
-		rt_ebm_plate(x, base, x, y, eip->tallness,
-			     eip->mat, vlfree, vhead);
+		rt_ebm_plate_line_sink(x, base, x, y, eip->tallness,
+			eip->mat, sink);
 		following = 0;
 	    } else {
 		if ((*bit(eip, x-1, y) == 0) == (*bit(eip, x, y) == 0))
@@ -1417,8 +1472,8 @@ rt_ebm_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_te
 	    if (following) {
 		if ((*bit(eip, x, y-1) == 0) != (*bit(eip, x, y) == 0))
 		    continue;
-		rt_ebm_plate(base, y, x, y, eip->tallness,
-			     eip->mat, vlfree, vhead);
+		rt_ebm_plate_line_sink(base, y, x, y, eip->tallness,
+			eip->mat, sink);
 		following = 0;
 	    } else {
 		if ((*bit(eip, x, y-1) == 0) == (*bit(eip, x, y) == 0))
@@ -1428,7 +1483,58 @@ rt_ebm_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_te
 	    }
 	}
     }
-    return 0;
+    return sink->ok ? 0 : -1;
+}
+
+
+int
+rt_ebm_wireframe_line_set(struct rt_primitive_lod_realization *realization,
+			  struct rt_db_internal *ip,
+			  const struct bg_tess_tol *UNUSED(ttol),
+			  const struct bn_tol *UNUSED(tol))
+{
+    struct rt_ebm_internal *eip;
+    struct ebm_line_sink sink;
+    int ret;
+
+    if (!primitive_lod_line_set_begin(realization))
+	return -1;
+    RT_CK_DB_INTERNAL(ip);
+    eip = (struct rt_ebm_internal *)ip->idb_ptr;
+    RT_EBM_CK_MAGIC(eip);
+
+    sink.vlfree = NULL;
+    sink.vhead = NULL;
+    sink.realization = realization;
+    sink.ok = 1;
+
+    ret = rt_ebm_standard_line_set(&sink, eip);
+    if (ret < 0)
+	return ret;
+    return primitive_lod_line_set_finish(realization) ? ret : -1;
+}
+
+
+C_DECL int
+rt_ebm_plot(struct bu_list *vhead, struct rt_db_internal *ip,
+	    const struct bg_tess_tol *UNUSED(ttol),
+	    const struct bn_tol *UNUSED(tol),
+	    const struct bv_view_info *UNUSED(info))
+{
+    struct rt_ebm_internal *eip;
+    struct ebm_line_sink sink;
+
+    BU_CK_LIST_HEAD(vhead);
+    RT_CK_DB_INTERNAL(ip);
+    eip = (struct rt_ebm_internal *)ip->idb_ptr;
+    RT_EBM_CK_MAGIC(eip);
+
+    sink.vlfree = &rt_vlfree;
+    sink.vhead = vhead;
+    sink.realization = NULL;
+    sink.ok = 1;
+
+    return rt_ebm_standard_line_set(&sink, eip);
 }
 
 

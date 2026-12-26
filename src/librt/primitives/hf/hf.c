@@ -57,7 +57,10 @@
 #include "rt/db4.h"
 #include "nmg.h"
 #include "rt/geom.h"
+#include "rt/primitives/hf.h"
 #include "raytrace.h"
+#include "rt/vlist.h"
+#include "../../librt_private.h"
 
 #include "../../librt_private.h"
 
@@ -1657,8 +1660,46 @@ rt_hf_free(struct soltab *stp)
 }
 
 
-C_DECL int
-rt_hf_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_tess_tol *ttol, const struct bn_tol *UNUSED(tol), const struct bview *UNUSED(info))
+struct hf_line_sink {
+    struct bu_list *vlfree;
+    struct bu_list *vhead;
+    struct rt_primitive_lod_realization *realization;
+    int ok;
+};
+
+
+static void
+rt_hf_line_sink_append(struct hf_line_sink *sink, const point_t p,
+		       int command)
+{
+    if (!sink || !sink->ok)
+	return;
+
+    if (sink->realization) {
+	if (!primitive_lod_line_set_append(sink->realization, p, command))
+	    sink->ok = 0;
+	return;
+    }
+
+    if (!sink->vlfree || !sink->vhead) {
+	sink->ok = 0;
+	return;
+    }
+
+    if (command == RT_PRIMITIVE_LINE_MOVE) {
+	RT_ADD_VLIST(sink->vlfree, sink->vhead, p, RT_VLIST_LINE_MOVE);
+    } else if (command == RT_PRIMITIVE_LINE_DRAW) {
+	RT_ADD_VLIST(sink->vlfree, sink->vhead, p, RT_VLIST_LINE_DRAW);
+    } else {
+	sink->ok = 0;
+    }
+}
+
+
+static int
+rt_hf_standard_line_set(struct hf_line_sink *sink,
+			struct rt_db_internal *ip,
+			const struct bg_tess_tol *ttol)
 {
     struct rt_hf_internal *xip;
     unsigned short *sp = (unsigned short *)NULL;
@@ -1675,9 +1716,9 @@ rt_hf_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_tes
     int half_step;
     int goal;
 
-    BU_CK_LIST_HEAD(vhead);
+    if (!sink)
+	return -1;
     RT_CK_DB_INTERNAL(ip);
-    struct bu_list *vlfree = &rt_vlfree;
     xip = (struct rt_hf_internal *)ip->idb_ptr;
     RT_HF_CK_MAGIC(xip);
 
@@ -1690,18 +1731,18 @@ rt_hf_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_tes
     goal = 20000;
 
     /* Draw the 4 corners of the base plate */
-    BV_ADD_VLIST(vlfree, vhead, xip->v, BV_VLIST_LINE_MOVE);
+    rt_hf_line_sink_append(sink, xip->v, RT_PRIMITIVE_LINE_MOVE);
 
     VJOIN1(start, xip->v, xip->xlen, xip->x);
-    BV_ADD_VLIST(vlfree, vhead, start, BV_VLIST_LINE_DRAW);
+    rt_hf_line_sink_append(sink, start, RT_PRIMITIVE_LINE_DRAW);
 
     VJOIN2(start, xip->v, xip->xlen, xip->x, xip->ylen, xip->y);
-    BV_ADD_VLIST(vlfree, vhead, start, BV_VLIST_LINE_DRAW);
+    rt_hf_line_sink_append(sink, start, RT_PRIMITIVE_LINE_DRAW);
 
     VJOIN1(start, xip->v, xip->ylen, xip->y);
-    BV_ADD_VLIST(vlfree, vhead, start, BV_VLIST_LINE_DRAW);
+    rt_hf_line_sink_append(sink, start, RT_PRIMITIVE_LINE_DRAW);
 
-    BV_ADD_VLIST(vlfree, vhead, xip->v, BV_VLIST_LINE_DRAW);
+    rt_hf_line_sink_append(sink, xip->v, RT_PRIMITIVE_LINE_DRAW);
     goal -= 5;
 
 #define HF_GET(_p, _x, _y)	((_p)[(_y)*xip->w+(_x)])
@@ -1710,92 +1751,92 @@ rt_hf_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_tes
      */
     if (xip->shorts) {
 	/* X direction, Y=0, with edges down to base */
-	BV_ADD_VLIST(vlfree, vhead, xip->v, BV_VLIST_LINE_MOVE);
+	rt_hf_line_sink_append(sink, xip->v, RT_PRIMITIVE_LINE_MOVE);
 	sp = &HF_GET((unsigned short *)xip->mp->apbuf, 0, 0);
 	for (x = 0; x < xip->w; x++) {
 	    VJOIN2(cur, xip->v, x, xbasis, *sp, zbasis);
-	    BV_ADD_VLIST(vlfree, vhead, cur, BV_VLIST_LINE_DRAW);
+	    rt_hf_line_sink_append(sink, cur, RT_PRIMITIVE_LINE_DRAW);
 	    sp++;
 	}
 	VJOIN1(cur, xip->v, xip->xlen, xip->x);
-	BV_ADD_VLIST(vlfree, vhead, cur, BV_VLIST_LINE_DRAW);
+	rt_hf_line_sink_append(sink, cur, RT_PRIMITIVE_LINE_DRAW);
 
 	/* X direction, Y=n-1, with edges down to base */
 	VJOIN1(start, xip->v, xip->ylen, xip->y);
-	BV_ADD_VLIST(vlfree, vhead, start, BV_VLIST_LINE_MOVE);
+	rt_hf_line_sink_append(sink, start, RT_PRIMITIVE_LINE_MOVE);
 	sp = &HF_GET((unsigned short *)xip->mp->apbuf, 0, xip->n - 1);
 	VJOIN1(start, xip->v, xip->ylen, xip->y);
 	for (x = 0; x < xip->w; x++) {
 	    VJOIN2(cur, start, x, xbasis, *sp, zbasis);
-	    BV_ADD_VLIST(vlfree, vhead, cur, BV_VLIST_LINE_DRAW);
+	    rt_hf_line_sink_append(sink, cur, RT_PRIMITIVE_LINE_DRAW);
 	    sp++;
 	}
 	VJOIN2(cur, xip->v, xip->xlen, xip->x, xip->ylen, xip->y);
-	BV_ADD_VLIST(vlfree, vhead, cur, BV_VLIST_LINE_DRAW);
+	rt_hf_line_sink_append(sink, cur, RT_PRIMITIVE_LINE_DRAW);
 
 	/* Y direction, X=0 */
-	cmd = BV_VLIST_LINE_MOVE;
+	cmd = RT_PRIMITIVE_LINE_MOVE;
 	sp = &HF_GET((unsigned short *)xip->mp->apbuf, 0, 0);
 	for (y = 0; y < xip->n; y++) {
 	    VJOIN2(cur, xip->v, y, ybasis, *sp, zbasis);
-	    BV_ADD_VLIST(vlfree, vhead, cur, cmd);
-	    cmd = BV_VLIST_LINE_DRAW;
+	    rt_hf_line_sink_append(sink, cur, cmd);
+	    cmd = RT_PRIMITIVE_LINE_DRAW;
 	    sp += xip->w;
 	}
 
 	/* Y direction, X=w-1 */
-	cmd = BV_VLIST_LINE_MOVE;
+	cmd = RT_PRIMITIVE_LINE_MOVE;
 	sp = &HF_GET((unsigned short *)xip->mp->apbuf, xip->w - 1, 0);
 	VJOIN1(start, xip->v, xip->xlen, xip->x);
 	for (y = 0; y < xip->n; y++) {
 	    VJOIN2(cur, start, y, ybasis, *sp, zbasis);
-	    BV_ADD_VLIST(vlfree, vhead, cur, cmd);
-	    cmd = BV_VLIST_LINE_DRAW;
+	    rt_hf_line_sink_append(sink, cur, cmd);
+	    cmd = RT_PRIMITIVE_LINE_DRAW;
 	    sp += xip->w;
 	}
     } else {
 	/* X direction, Y=0, with edges down to base */
-	BV_ADD_VLIST(vlfree, vhead, xip->v, BV_VLIST_LINE_MOVE);
+	rt_hf_line_sink_append(sink, xip->v, RT_PRIMITIVE_LINE_MOVE);
 	dp = &HF_GET((double *)xip->mp->apbuf, 0, 0);
 	for (x = 0; x < xip->w; x++) {
 	    VJOIN2(cur, xip->v, x, xbasis, *dp, zbasis);
-	    BV_ADD_VLIST(vlfree, vhead, cur, BV_VLIST_LINE_DRAW);
+	    rt_hf_line_sink_append(sink, cur, RT_PRIMITIVE_LINE_DRAW);
 	    dp++;
 	}
 	VJOIN1(cur, xip->v, xip->xlen, xip->x);
-	BV_ADD_VLIST(vlfree, vhead, cur, BV_VLIST_LINE_DRAW);
+	rt_hf_line_sink_append(sink, cur, RT_PRIMITIVE_LINE_DRAW);
 
 	/* X direction, Y=n-1, with edges down to base */
 	VJOIN1(start, xip->v, xip->ylen, xip->y);
-	BV_ADD_VLIST(vlfree, vhead, start, BV_VLIST_LINE_MOVE);
+	rt_hf_line_sink_append(sink, start, RT_PRIMITIVE_LINE_MOVE);
 	dp = &HF_GET((double *)xip->mp->apbuf, 0, xip->n - 1);
 	VJOIN1(start, xip->v, xip->ylen, xip->y);
 	for (x = 0; x < xip->w; x++) {
 	    VJOIN2(cur, start, x, xbasis, *dp, zbasis);
-	    BV_ADD_VLIST(vlfree, vhead, cur, BV_VLIST_LINE_DRAW);
+	    rt_hf_line_sink_append(sink, cur, RT_PRIMITIVE_LINE_DRAW);
 	    dp++;
 	}
 	VJOIN2(cur, xip->v, xip->xlen, xip->x, xip->ylen, xip->y);
-	BV_ADD_VLIST(vlfree, vhead, cur, BV_VLIST_LINE_DRAW);
+	rt_hf_line_sink_append(sink, cur, RT_PRIMITIVE_LINE_DRAW);
 
 	/* Y direction, X=0 */
-	cmd = BV_VLIST_LINE_MOVE;
+	cmd = RT_PRIMITIVE_LINE_MOVE;
 	dp = &HF_GET((double *)xip->mp->apbuf, 0, 0);
 	for (y = 0; y < xip->n; y++) {
 	    VJOIN2(cur, xip->v, y, ybasis, *dp, zbasis);
-	    BV_ADD_VLIST(vlfree, vhead, cur, cmd);
-	    cmd = BV_VLIST_LINE_DRAW;
+	    rt_hf_line_sink_append(sink, cur, cmd);
+	    cmd = RT_PRIMITIVE_LINE_DRAW;
 	    sp += xip->w;
 	}
 
 	/* Y direction, X=w-1 */
-	cmd = BV_VLIST_LINE_MOVE;
+	cmd = RT_PRIMITIVE_LINE_MOVE;
 	dp = &HF_GET((double *)xip->mp->apbuf, xip->w - 1, 0);
 	VJOIN1(start, xip->v, xip->xlen, xip->x);
 	for (y = 0; y < xip->n; y++) {
 	    VJOIN2(cur, start, y, ybasis, *dp, zbasis);
-	    BV_ADD_VLIST(vlfree, vhead, cur, cmd);
-	    cmd = BV_VLIST_LINE_DRAW;
+	    rt_hf_line_sink_append(sink, cur, cmd);
+	    cmd = RT_PRIMITIVE_LINE_DRAW;
 	    dp += xip->w;
 	}
     }
@@ -1809,7 +1850,7 @@ rt_hf_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_tes
 	step = ttol->rel * rstep;
     } else {
 	/* No relative tol specified, limit drawing to 'goal' # of vectors */
-	if (goal <= 0) return 0;		/* no vectors for interior */
+	if (goal <= 0) return sink->ok ? 0 : -1;		/* no vectors for interior */
 
 	/* Compute data stride based upon producing no more than 'goal' vectors */
 	step = ceil(sqrt(2*(xip->w-1)*(xip->n-1) / (double)goal));
@@ -1824,37 +1865,37 @@ rt_hf_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_tes
 	if (xip->shorts) {
 	    sp = &HF_GET((unsigned short *)xip->mp->apbuf, x, y);
 	    VJOIN2(cur, start, x, xbasis, *sp, zbasis);
-	    BV_ADD_VLIST(vlfree, vhead, cur, BV_VLIST_LINE_MOVE);
+	    rt_hf_line_sink_append(sink, cur, RT_PRIMITIVE_LINE_MOVE);
 	    x += half_step;
 	    sp = &HF_GET((unsigned short *)xip->mp->apbuf, x, y);
 	    for (; x < xip->w; x += step) {
 		VJOIN2(cur, start, x, xbasis, *sp, zbasis);
-		BV_ADD_VLIST(vlfree, vhead, cur, BV_VLIST_LINE_DRAW);
+		rt_hf_line_sink_append(sink, cur, RT_PRIMITIVE_LINE_DRAW);
 		sp += step;
 	    }
 	    if (x != step+xip->w-1+step) {
 		x = xip->w - 1;
 		sp = &HF_GET((unsigned short *)xip->mp->apbuf, x, y);
 		VJOIN2(cur, start, x, xbasis, *sp, zbasis);
-		BV_ADD_VLIST(vlfree, vhead, cur, BV_VLIST_LINE_DRAW);
+		rt_hf_line_sink_append(sink, cur, RT_PRIMITIVE_LINE_DRAW);
 	    }
 	} else {
 	    /* doubles */
 	    dp = &HF_GET((double *)xip->mp->apbuf, x, y);
 	    VJOIN2(cur, start, x, xbasis, *dp, zbasis);
-	    BV_ADD_VLIST(vlfree, vhead, cur, BV_VLIST_LINE_MOVE);
+	    rt_hf_line_sink_append(sink, cur, RT_PRIMITIVE_LINE_MOVE);
 	    x += half_step;
 	    dp = &HF_GET((double *)xip->mp->apbuf, x, y);
 	    for (; x < xip->w; x+=step) {
 		VJOIN2(cur, start, x, xbasis, *dp, zbasis);
-		BV_ADD_VLIST(vlfree, vhead, cur, BV_VLIST_LINE_DRAW);
+		rt_hf_line_sink_append(sink, cur, RT_PRIMITIVE_LINE_DRAW);
 		dp += step;
 	    }
 	    if (x != step+xip->w-1+step) {
 		x = xip->w - 1;
 		dp = &HF_GET((double *)xip->mp->apbuf, x, y);
 		VJOIN2(cur, start, x, xbasis, *dp, zbasis);
-		BV_ADD_VLIST(vlfree, vhead, cur, BV_VLIST_LINE_DRAW);
+		rt_hf_line_sink_append(sink, cur, RT_PRIMITIVE_LINE_DRAW);
 	    }
 	}
     }
@@ -1866,18 +1907,18 @@ rt_hf_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_tes
 	    y = 0;
 	    sp = &HF_GET((unsigned short *)xip->mp->apbuf, x, y);
 	    VJOIN2(cur, start, y, ybasis, *sp, zbasis);
-	    BV_ADD_VLIST(vlfree, vhead, cur, BV_VLIST_LINE_MOVE);
+	    rt_hf_line_sink_append(sink, cur, RT_PRIMITIVE_LINE_MOVE);
 	    y += half_step;
 	    for (; y < xip->n; y += step) {
 		sp = &HF_GET((unsigned short *)xip->mp->apbuf, x, y);
 		VJOIN2(cur, start, y, ybasis, *sp, zbasis);
-		BV_ADD_VLIST(vlfree, vhead, cur, BV_VLIST_LINE_DRAW);
+		rt_hf_line_sink_append(sink, cur, RT_PRIMITIVE_LINE_DRAW);
 	    }
 	    if (y != step+xip->n-1+step) {
 		y = xip->n - 1;
 		sp = &HF_GET((unsigned short *)xip->mp->apbuf, x, y);
 		VJOIN2(cur, start, y, ybasis, *sp, zbasis);
-		BV_ADD_VLIST(vlfree, vhead, cur, BV_VLIST_LINE_DRAW);
+		rt_hf_line_sink_append(sink, cur, RT_PRIMITIVE_LINE_DRAW);
 	    }
 	}
     } else {
@@ -1887,22 +1928,65 @@ rt_hf_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_tes
 	    y = 0;
 	    dp = &HF_GET((double *)xip->mp->apbuf, x, y);
 	    VJOIN2(cur, start, y, ybasis, *dp, zbasis);
-	    BV_ADD_VLIST(vlfree, vhead, cur, BV_VLIST_LINE_MOVE);
+	    rt_hf_line_sink_append(sink, cur, RT_PRIMITIVE_LINE_MOVE);
 	    y += half_step;
 	    for (; y < xip->n; y += step) {
 		dp = &HF_GET((double *)xip->mp->apbuf, x, y);
 		VJOIN2(cur, start, y, ybasis, *dp, zbasis);
-		BV_ADD_VLIST(vlfree, vhead, cur, BV_VLIST_LINE_DRAW);
+		rt_hf_line_sink_append(sink, cur, RT_PRIMITIVE_LINE_DRAW);
 	    }
 	    if (y != step+xip->n-1+step) {
 		y = xip->n - 1;
 		dp = &HF_GET((double *)xip->mp->apbuf, x, y);
 		VJOIN2(cur, start, y, ybasis, *dp, zbasis);
-		BV_ADD_VLIST(vlfree, vhead, cur, BV_VLIST_LINE_DRAW);
+		rt_hf_line_sink_append(sink, cur, RT_PRIMITIVE_LINE_DRAW);
 	    }
 	}
     }
-    return 0;
+    return sink->ok ? 0 : -1;
+}
+
+
+int
+rt_hf_wireframe_line_set(struct rt_primitive_lod_realization *realization,
+			 struct rt_db_internal *ip,
+			 const struct bg_tess_tol *ttol,
+			 const struct bn_tol *UNUSED(tol))
+{
+    struct hf_line_sink sink;
+    int ret;
+
+    if (!primitive_lod_line_set_begin(realization))
+	return -1;
+
+    sink.vlfree = NULL;
+    sink.vhead = NULL;
+    sink.realization = realization;
+    sink.ok = 1;
+
+    ret = rt_hf_standard_line_set(&sink, ip, ttol);
+    if (ret < 0)
+	return ret;
+    return primitive_lod_line_set_finish(realization) ? ret : -1;
+}
+
+
+C_DECL int
+rt_hf_plot(struct bu_list *vhead, struct rt_db_internal *ip,
+	   const struct bg_tess_tol *ttol,
+	   const struct bn_tol *UNUSED(tol),
+	   const struct bv_view_info *UNUSED(info))
+{
+    struct hf_line_sink sink;
+
+    BU_CK_LIST_HEAD(vhead);
+
+    sink.vlfree = &rt_vlfree;
+    sink.vhead = vhead;
+    sink.realization = NULL;
+    sink.ok = 1;
+
+    return rt_hf_standard_line_set(&sink, ip, ttol);
 }
 
 

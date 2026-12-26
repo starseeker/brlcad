@@ -38,6 +38,7 @@
 #include "bu/cv.h"
 #include "bg/polygon.h"
 #include "nmg.h"
+#include "nmg/plot.h"
 #include "rt/db4.h"
 #include "rt/conv.h"
 #include "rt/primitives/bot.h"
@@ -1788,7 +1789,7 @@ rt_nmg_free(struct soltab *stp)
 
 
 C_DECL int
-rt_nmg_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_tess_tol *UNUSED(ttol), const struct bn_tol *UNUSED(tol), const struct bview *UNUSED(info))
+rt_nmg_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_tess_tol *UNUSED(ttol), const struct bn_tol *UNUSED(tol), const struct bv_view_info *UNUSED(info))
 {
     struct bu_list *vlfree = &rt_vlfree;
     struct model *m;
@@ -2735,12 +2736,10 @@ rt_nmg_do_bool(
     nmg_r_radial_check(tl->tr_d.td_r, vlfree, tol);
 
     if (nmg_debug & NMG_DEBUG_BOOL) {
-	char *estr = bu_strdup("");
 	bu_log("Before model fuse\nShell A:\n");
-	nmg_pr_s_briefly(BU_LIST_FIRST(shell, &tl->tr_d.td_r->s_hd), estr);
+	nmg_pr_s_briefly(BU_LIST_FIRST(shell, &tl->tr_d.td_r->s_hd), "");
 	bu_log("Shell B:\n");
-	nmg_pr_s_briefly(BU_LIST_FIRST(shell, &tr->tr_d.td_r->s_hd), estr);
-	bu_free(estr, "estr");
+	nmg_pr_s_briefly(BU_LIST_FIRST(shell, &tr->tr_d.td_r->s_hd), "");
     }
 
     /* move operands into the same model */

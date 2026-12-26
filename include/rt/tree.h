@@ -452,6 +452,17 @@ RT_EXPORT extern int db_follow_path_for_state(struct db_tree_state *tsp,
 RT_EXPORT extern union tree *db_dup_subtree(const union tree *tp);
 RT_EXPORT extern void db_ck_tree(const union tree *tp);
 
+/**
+ * Visit database leaves in tree order with their effective drawing Boolean
+ * operation.  Complemented leaves are reported as OP_SUBTRACT; nested
+ * subtraction restores positive leaves to OP_UNION.  The input tree is not
+ * modified, and matrix storage is borrowed for the duration of the callback.
+ */
+typedef void (*rt_tree_draw_leaf_func_t)(const char *name,
+	const matp_t matrix, int bool_op, void *data);
+RT_EXPORT extern void rt_tree_draw_leaves(const union tree *tp, int bool_op,
+	int complemented, rt_tree_draw_leaf_func_t leaf, void *data);
+
 
 /**
  * Release all storage associated with node 'tp', including children
@@ -566,6 +577,32 @@ RT_EXPORT extern int db_walk_tree(struct db_i *dbip,
 							    struct rt_db_internal * /*ip*/,
 							    void *client_data),
 				  void *client_data);
+
+/**
+ * Like db_walk_tree(), but leaf_func is called before librt imports the
+ * primitive with the accumulated instance transform.  The callback receives
+ * the current tree state, full path, and directory entry, allowing callers
+ * that maintain their own scene graph or geometry cache to import local
+ * primitive geometry once and apply tsp->ts_mat separately per instance.
+ */
+RT_EXPORT extern int db_walk_tree_leaf_instances(struct db_i *dbip,
+						 int argc,
+						 const char **argv,
+						 int ncpu,
+						 const struct db_tree_state *init_state,
+						 int (*reg_start_func) (struct db_tree_state * /*tsp*/,
+									const struct db_full_path * /*pathp*/,
+									const struct rt_comb_internal * /* combp */,
+									void *client_data),
+						 union tree *(*reg_end_func) (struct db_tree_state * /*tsp*/,
+									      const struct db_full_path * /*pathp*/,
+									      union tree * /*curtree*/,
+									      void *client_data),
+						 union tree *(*leaf_func) (struct db_tree_state * /*tsp*/,
+									   const struct db_full_path * /*pathp*/,
+									   struct directory * /*dp*/,
+									   void *client_data),
+						 void *client_data);
 
 /**
  * Fills a bu_vls with a representation of the given tree appropriate

@@ -14,6 +14,8 @@ set(
   db5.h
   db_attr.h
   db_diff.h
+  db_discovery.h
+  display_bounds.h
   db_fullpath.h
   db_instance.h
   db_internal.h
@@ -25,6 +27,7 @@ set(
   dspline.h
   edit.h
   field.h
+  eval_wireframe.h
   func.h
   functab.h
   geom.h

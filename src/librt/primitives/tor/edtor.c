@@ -118,8 +118,7 @@ static const struct rt_edit_param_desc tor_r2_params[] = {
 
 static const struct rt_edit_cmd_desc tor_cmds[] = {
     {
-	ECMD_TOR_R1,          /* cmd_id       */
-	RT_EDIT_CMD_NAME(ECMD_TOR_R1),          /* name       */
+	ECMD_TOR_R1, RT_EDIT_CMD_NAME(ECMD_TOR_R1),          /* cmd_id       */
 	"Set Radius 1",       /* label        */
 	"radius",             /* category     */
 	1,                    /* nparam       */
@@ -129,8 +128,7 @@ static const struct rt_edit_cmd_desc tor_cmds[] = {
 	NULL                  /* req_types */
     },
     {
-	ECMD_TOR_R2,          /* cmd_id       */
-	RT_EDIT_CMD_NAME(ECMD_TOR_R2),          /* name       */
+	ECMD_TOR_R2, RT_EDIT_CMD_NAME(ECMD_TOR_R2),          /* cmd_id       */
 	"Set Radius 2",       /* label        */
 	"radius",             /* category     */
 	1,                    /* nparam       */
@@ -181,6 +179,14 @@ tor_current_numbers(struct rt_edit *s, int cmd_id, fastf_t *vals)
 	default:
 	    return 0;
     }
+}
+
+C_DECL int
+rt_edit_tor_get_values(struct rt_edit *s, int cmd_id,
+	struct rt_edit_cmd_values *result)
+{
+    return edit_current_values_from_numbers(s, cmd_id, result,
+	tor_current_numbers);
 }
 
 #define V3BASE2LOCAL(_pt) (_pt)[X]*base2local, (_pt)[Y]*base2local, (_pt)[Z]*base2local
@@ -338,14 +344,6 @@ rt_edit_tor_edit_xy(
     }
 }
 
-
-C_DECL int
-rt_edit_tor_get_values(struct rt_edit *s, int cmd_id,
-	struct rt_edit_cmd_values *result)
-{
-    return edit_current_values_from_numbers(s, cmd_id, result,
-	tor_current_numbers);
-}
 
 /*
  * Local Variables:

@@ -36,6 +36,7 @@
 #include "bn.h"
 
 #include "raytrace.h"
+#include "rt/vlist.h"
 #include "rt/geom.h"
 #include "vmath.h"
 
@@ -59,8 +60,9 @@ struct pnts_specific {
 
 
 __BEGIN_DECLS
-extern int rt_ell_plot(struct bu_list *, struct rt_db_internal *, const struct bg_tess_tol *, const struct bn_tol *, const struct bview *);
+extern int rt_ell_plot(struct bu_list *, struct rt_db_internal *, const struct bg_tess_tol *, const struct bn_tol *, const struct bv_view_info *);
 __END_DECLS
+
 
 static unsigned char *
 pnts_pack_double(unsigned char *buf, unsigned char *data, unsigned int count)
@@ -794,7 +796,7 @@ rt_pnts_print(register const struct soltab *stp)
  * Plot pnts collection as axes or spheres.
  */
 C_DECL int
-rt_pnts_plot(struct bu_list *vhead, struct rt_db_internal *internal, const struct bg_tess_tol *ttol, const struct bn_tol *tol, const struct bview *UNUSED(info))
+rt_pnts_plot(struct bu_list *vhead, struct rt_db_internal *internal, const struct bg_tess_tol *ttol, const struct bn_tol *tol, const struct bv_view_info *UNUSED(info))
 {
     struct rt_pnts_internal *pnts;
     struct bu_list *head;
@@ -845,20 +847,20 @@ rt_pnts_plot(struct bu_list *vhead, struct rt_db_internal *internal, const struc
 	    /* draw first horizontal segment for this point */
 	    VSET(a, point->v[X] - hCoord, point->v[Y], point->v[Z]);
 	    VSET(b, point->v[X] + hCoord, point->v[Y], point->v[Z]);
-	    BV_ADD_VLIST(vlfree, vhead, a, BV_VLIST_LINE_MOVE);
-	    BV_ADD_VLIST(vlfree, vhead, b, BV_VLIST_LINE_DRAW);
+	    RT_ADD_VLIST(vlfree, vhead, a, RT_VLIST_LINE_MOVE);
+	    RT_ADD_VLIST(vlfree, vhead, b, RT_VLIST_LINE_DRAW);
 
 	    /* draw perpendicular horizontal segment */
 	    VSET(a, point->v[X], point->v[Y] - hCoord, point->v[Z]);
 	    VSET(b, point->v[X], point->v[Y] + hCoord, point->v[Z]);
-	    BV_ADD_VLIST(vlfree, vhead, a, BV_VLIST_LINE_MOVE);
-	    BV_ADD_VLIST(vlfree, vhead, b, BV_VLIST_LINE_DRAW);
+	    RT_ADD_VLIST(vlfree, vhead, a, RT_VLIST_LINE_MOVE);
+	    RT_ADD_VLIST(vlfree, vhead, b, RT_VLIST_LINE_DRAW);
 
 	    /* draw vertical segment */
 	    VSET(a, point->v[X], point->v[Y], point->v[Z] - vCoord);
 	    VSET(b, point->v[X], point->v[Y], point->v[Z] + vCoord);
-	    BV_ADD_VLIST(vlfree, vhead, a, BV_VLIST_LINE_MOVE);
-	    BV_ADD_VLIST(vlfree, vhead, b, BV_VLIST_LINE_DRAW);
+	    RT_ADD_VLIST(vlfree, vhead, a, RT_VLIST_LINE_MOVE);
+	    RT_ADD_VLIST(vlfree, vhead, b, RT_VLIST_LINE_DRAW);
 	}
     }
 
