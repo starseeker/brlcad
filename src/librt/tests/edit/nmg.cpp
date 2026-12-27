@@ -685,6 +685,18 @@ rt_edit_test_nmg(void)
 	struct rt_edit *ws = rt_edit_create(&wfp, wdbip, &tol, wv);
 	if (!ws || !NEAR_EQUAL(ws->local2base, local2base, VUNITIZE_TOL))
 	    bu_exit(1, "ERROR: NMG wire edit did not inherit database units\n");
+
+	/* No faces contribute to a wire loop's solid centroid.  Check all
+	 * output coordinates and guard the next two points against writes. */
+	const point_t guard = {1, 2, 3};
+	point_t output[3];
+	for (auto &pt : output)
+	    VMOVE(pt, guard);
+	ws->es_int.idb_meth->ft_centroid(&output[0], &ws->es_int);
+	if (!VNEAR_ZERO(output[0], SMALL_FASTF) ||
+		!VEQUAL(output[1], guard) || !VEQUAL(output[2], guard))
+	    bu_exit(1, "NMG wire centroid did not zero exactly one point\n");
+
 	ws->mv_context = 0;
 	MAT_IDN(ws->e_invmat);
 	struct rt_nmg_edit *wne = (struct rt_nmg_edit *)ws->ipe_ptr;

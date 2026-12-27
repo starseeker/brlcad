@@ -2477,9 +2477,7 @@ rt_nmg_centroid(point_t *cent, const struct rt_db_internal *ip)
     size_t i = 0;
     struct bu_list *vlfree = &rt_vlfree;
 
-    *cent[0] = 0.0;
-    *cent[1] = 0.0;
-    *cent[2] = 0.0;
+    VSETALL(*cent, 0.0);
     m = (struct model *)ip->idb_ptr;
     r = BU_LIST_FIRST(nmgregion, &m->r_hd);
     s = BU_LIST_FIRST(shell, &r->s_hd);
