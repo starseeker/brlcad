@@ -1617,10 +1617,31 @@ annot_is_fill_compatibility_outline(const struct rt_ant *ant, size_t seg_no)
 }
 
 
+static void
+ant_vlist_count_since(struct rt_annot_plot_range *range, struct bu_list *vhead,
+	struct bg_vlist *tail, size_t tail_used)
+{
+    struct bg_vlist *vp = tail ? tail : BU_LIST_FIRST(bg_vlist, vhead);
+    while (BU_LIST_NOT_HEAD(vp, vhead)) {
+	for (size_t i = tail_used; i < vp->nused; ++i) {
+	    if (vp->cmd[i] == BG_VLIST_LINE_DRAW)
+		range->line_count++;
+	    else if (vp->cmd[i] == BG_VLIST_POLY_END ||
+		    vp->cmd[i] == BG_VLIST_TRI_END)
+		range->triangle_count++;
+	}
+	vp = BU_LIST_PNEXT(bg_vlist, vp);
+	tail_used = 0;
+    }
+}
+
+
 static int
-ant_to_vlist(struct bu_list *vlfree, struct bu_list *vhead, const struct bg_tess_tol *ttol, fastf_t *V, struct rt_annot_internal *annot_ip, struct rt_ant *ant)
+ant_to_vlist(struct bu_list *vlfree, struct bu_list *vhead, const struct bg_tess_tol *ttol, fastf_t *V, struct rt_annot_internal *annot_ip, struct rt_ant *ant, rt_annot_plot_range_callback callback, void *callback_data)
 {
     size_t seg_no;
+    size_t line_count = 0;
+    size_t triangle_count = 0;
     int ret=0;
     point_t base = VINIT_ZERO;
 
@@ -1649,9 +1670,9 @@ ant_to_vlist(struct bu_list *vlfree, struct bu_list *vhead, const struct bg_tess
 	     * text blanking masks). */
 	    if (!fill_pass && annot_is_fill_compatibility_outline(ant, seg_no))
 		continue;
-	    if (annot_ip->styles) {
-		const struct rt_annot_seg_style *style =
-		    &annot_ip->styles[seg_no];
+	    const struct rt_annot_seg_style *style = annot_ip->styles ?
+		&annot_ip->styles[seg_no] : NULL;
+	    if (style) {
 		if (style->flags & RT_ANNOT_STYLE_WIDTH) {
 		    custom_width = 1;
 		    width = style->line_width;
@@ -1664,9 +1685,22 @@ ant_to_vlist(struct bu_list *vlfree, struct bu_list *vhead, const struct bg_tess
 	    }
 	    if (custom_width)
 		BG_VLIST_SET_LINE_WIDTH(vlfree, vhead, width);
+	    struct bg_vlist *tail = (callback && !BU_LIST_IS_EMPTY(vhead)) ?
+		BU_LIST_LAST(bg_vlist, vhead) : NULL;
+	    const size_t tail_used = tail ? tail->nused : 0;
 	    ret += seg_to_vlist(vlfree, vhead, ttol, base, annot_ip,
-		ant->segments[seg_no], annot_ip->styles ?
-		&annot_ip->styles[seg_no] : NULL);
+		ant->segments[seg_no], style);
+	    if (callback) {
+		struct rt_annot_plot_range range = {0};
+		range.segment = seg_no;
+		range.style = style;
+		range.first_line = line_count;
+		range.first_triangle = triangle_count;
+		ant_vlist_count_since(&range, vhead, tail, tail_used);
+		line_count += range.line_count;
+		triangle_count += range.triangle_count;
+		callback(&range, callback_data);
+	    }
 	    if (custom_width)
 		BG_VLIST_SET_LINE_WIDTH(vlfree, vhead, 1.0);
 	}
@@ -2178,6 +2212,18 @@ rt_annot_plot_vlist(struct bu_list *vhead, struct bu_list *vlfree,
 	struct rt_db_internal *ip, const struct bg_tess_tol *ttol,
 	const struct bn_tol *UNUSED(tol), const struct bvs_view_info *UNUSED(info))
 {
+    return rt_annot_plot_with_styles_vlfree(vhead, vlfree, ip, ttol, NULL, NULL);
+}
+
+
+int
+rt_annot_plot_with_styles_vlfree(struct bu_list *vhead, struct bu_list *vlfree,
+	struct rt_db_internal *ip, const struct bg_tess_tol *ttol,
+	rt_annot_plot_range_callback callback, void *data)
+{
+    if (!vhead || !vlfree || vhead == vlfree || !ip)
+	return -1;
+    BU_CK_LIST_HEAD(vlfree);
     struct rt_annot_internal *annot_ip;
     int ret;
     int myret=0;
@@ -2187,7 +2233,9 @@ rt_annot_plot_vlist(struct bu_list *vhead, struct bu_list *vlfree,
     annot_ip = (struct rt_annot_internal *)ip->idb_ptr;
     RT_ANNOT_CK_MAGIC(annot_ip);
 
-    ret=ant_to_vlist(vlfree, vhead, ttol, annot_ip->V, annot_ip, &annot_ip->ant);
+    const struct bg_tess_tol defaults = BG_TESS_TOL_INIT_TOL;
+    ret = ant_to_vlist(vlfree, vhead, ttol ? ttol : &defaults, annot_ip->V, annot_ip,
+	&annot_ip->ant, callback, data);
     if (ret) {
 	myret--;
 	bu_log("WARNING: Errors in annotation (%d segments reference non-existent vertices)\n",
@@ -2773,9 +2821,9 @@ rt_annot_export5(struct bu_external *ep, const struct rt_db_internal *ip, double
 	    presentation_size += (10 + (size_t)fsg->loop_count +
 		(size_t)fsg->point_count) * SIZEOF_NETWORK_LONG +
 		5 * SIZEOF_NETWORK_DOUBLE;
-	    if (annot_ip->styles) {
-		const struct rt_annot_seg_style *style =
-		    &annot_ip->styles[seg_no];
+	    const struct rt_annot_seg_style *style = annot_ip->styles ?
+		&annot_ip->styles[seg_no] : NULL;
+	    if (style) {
 		if (style->font) presentation_size += strlen(style->font);
 		if (style->symbol) presentation_size += strlen(style->symbol);
 	    }

@@ -18,6 +18,7 @@
 #include "bu/file.h"
 #include "bu/malloc.h"
 #include "bu/str.h"
+#include "bg/vlist.h"
 #include "bv/vlist.h"
 #include "nmg.h"
 #include "raytrace.h"
@@ -25,6 +26,27 @@
 #include "rt/primitives/annot.h"
 #include "rt/primitives/datum.h"
 #include "wdb.h"
+
+
+struct plot_counts {
+    const struct rt_annot_internal *annotation;
+    size_t lines;
+    size_t triangles;
+};
+
+static void
+check_range(const struct rt_annot_plot_range *range, void *data)
+{
+    struct plot_counts *counts = (struct plot_counts *)data;
+    if (range->segment >= counts->annotation->ant.count ||
+	range->style != &counts->annotation->styles[range->segment] ||
+	range->first_line != counts->lines ||
+	range->first_triangle != counts->triangles ||
+	(range->triangle_count && counts->lines))
+	bu_exit(1, "invalid annotation segment range or style\n");
+    counts->lines += range->line_count;
+    counts->triangles += range->triangle_count;
+}
 
 
 static void
@@ -472,6 +494,19 @@ main(int argc, char **argv)
 	    bu_exit(1, "enhanced annotation fields did not round trip\n");
 	}
 	VMOVE(original_anchor, loaded->V);
+	{
+	    struct plot_counts counts = {loaded, 0, 0};
+	    struct bu_list pool;
+	    BU_LIST_INIT(&pool);
+	    BU_LIST_INIT(&vhead);
+	    const int before = bu_list_len(&rt_vlfree);
+	    if (rt_annot_plot_with_styles_vlfree(&vhead, &pool, &intern,
+			&ttol, check_range, &counts) || !counts.lines ||
+		    !counts.triangles || before != bu_list_len(&rt_vlfree))
+		bu_exit(1, "styled annotation plot or pool isolation failed\n");
+	    bg_vlist_cleanup(&vhead);
+	    bg_vlist_cleanup(&pool);
+	}
 	BU_LIST_INIT(&vhead);
 	if (OBJ[ID_ANNOT].ft_plot(&vhead, &intern, &ttol, &tol, NULL) < 0)
 	    bu_exit(1, "unable to plot model-space annotation\n");
