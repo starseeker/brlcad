@@ -37,6 +37,9 @@ brlcad_addexec(bg_spsr spsr.cpp "${BG_TEST_LIBS}" TEST)
 
 brlcad_add_test(NAME bg_spsr COMMAND bg_spsr)
 
+brlcad_addexec(bg_line_layer line_layer.c "${BG_TEST_LIBS}" TEST)
+brlcad_add_test(NAME bg_line_layer_basic COMMAND bg_line_layer)
+
 brlcad_addexec(bg_polygon_sort polygon_sort.c "${BG_TEST_LIBS}" TEST)
 
 brlcad_add_test(NAME bg_polygon_sort COMMAND bg_polygon_sort)

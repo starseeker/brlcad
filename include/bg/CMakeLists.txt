@@ -5,6 +5,7 @@ set(
   chull.h
   clip.h
   defines.h
+  line_layer.h
   lseg.h
   obr.h
   pca.h

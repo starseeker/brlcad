@@ -117,6 +117,7 @@ set(
   clip.c
   clipper.cpp
   decimate.cpp
+  line_layer.c
   lseg_lseg.cpp
   lseg_pt.cpp
   obr.cpp
