@@ -341,12 +341,12 @@ _ged_rect_core(struct ged *gedp, int argc, const char *argv[])
 	return (argc < 2) ? BRLCAD_ERROR : GED_HELP;
     }
 
-    struct bv_interactive_rect_state rect;
-    if (ged_camera_rect(gedp, &rect, GED_RECT_READ) != BRLCAD_OK)
+    struct ged_faceplate fp;
+    if (ged_camera_faceplate(gedp, &fp, GED_FACEPLATE_READ) != BRLCAD_OK)
 	return BRLCAD_ERROR;
-    int ret = rect_command(gedp, &rect, argc, argv);
+    int ret = rect_command(gedp, &fp.interactive_rect, argc, argv);
     if (ret == BRLCAD_OK && (argc > 2 || BU_STR_EQUAL(argv[1], "clear") || BU_STR_EQUAL(argv[1], "zoom")))
-	return ged_camera_rect(gedp, &rect, GED_RECT_WRITE);
+	return ged_camera_faceplate(gedp, &fp, GED_FACEPLATE_WRITE);
     return ret;
 }
 

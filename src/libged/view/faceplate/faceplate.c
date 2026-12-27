@@ -40,14 +40,10 @@
 #include "../ged_view.h"
 #include "./faceplate.h"
 
-#ifndef COMMA
-#  define COMMA ','
-#endif
-
 #define HELPFLAG "--print-help"
 #define PURPOSEFLAG "--print-purpose"
 
-static int
+int
 _fp_cmd_msgs(void *bs, int argc, const char **argv, const char *us, const char *ps)
 {
     struct _ged_fp_info *gd = (struct _ged_fp_info *)bs;
@@ -63,324 +59,142 @@ _fp_cmd_msgs(void *bs, int argc, const char **argv, const char *us, const char *
 }
 
 
-int
+static int
+fp_toggle(struct ged *gedp, int *flag, const char *arg)
+{
+    if (!BU_STR_EQUAL(arg, "0") && !BU_STR_EQUAL(arg, "1")) {
+	bu_vls_printf(gedp->ged_result_str, "expected 0 or 1, got %s\n", arg);
+	return BRLCAD_ERROR;
+    }
+    *flag = BU_STR_EQUAL(arg, "1");
+    return BRLCAD_OK;
+}
+
+static int
+fp_color(struct ged *gedp, int *rgb, int argc, const char **argv)
+{
+    struct bu_color color;
+    if (!argc || bu_opt_color(NULL, argc, argv, &color) != argc) {
+	bu_vls_printf(gedp->ged_result_str, "invalid color specification\n");
+	return BRLCAD_ERROR;
+    }
+    bu_color_to_rgb_ints(&color, &rgb[0], &rgb[1], &rgb[2]);
+    return BRLCAD_OK;
+}
+
+static int
+fp_indicator(struct _ged_fp_info *gd, struct bv_other_state *state, int argc, const char **argv)
+{
+    struct ged *gedp = gd->gedp;
+    if (argc == 1) {
+	bu_vls_printf(gedp->ged_result_str, "%d", state->gos_draw);
+	if (gd->verbosity)
+	    bu_vls_printf(gedp->ged_result_str, " (%d/%d/%d)", V3ARGS(state->gos_line_color));
+	return BRLCAD_OK;
+    }
+    if (argc == 2)
+	return fp_toggle(gedp, &state->gos_draw, argv[1]);
+    if (BU_STR_EQUAL("color", argv[1]))
+	return fp_color(gedp, state->gos_line_color, argc - 2, argv + 2);
+    bu_vls_printf(gedp->ged_result_str, "unknown subcommand %s\n", argv[1]);
+    return BRLCAD_ERROR;
+}
+
+static int
 _fp_cmd_center_dot(void *ds, int argc, const char **argv)
 {
-    const char *usage_string = "faceplate [options] center_dot [0|1] [color r/g/b]";
-    const char *purpose_string = "Enable/disable center dot and set its color.";
-    if (_fp_cmd_msgs(ds, argc, argv, usage_string, purpose_string)) {
-	return BRLCAD_OK;
-    }
-
-    argc--; argv++;
-
     struct _ged_fp_info *gd = (struct _ged_fp_info *)ds;
-    struct ged *gedp = gd->gedp;
-    struct bview *v = gedp->ged_gvp;
-
-    if (!argc) {
-	if (gd->verbosity) {
-	    bu_vls_printf(gedp->ged_result_str, "%d (%d/%d/%d)", v->gv_s->gv_center_dot.gos_draw,
-		    v->gv_s->gv_center_dot.gos_line_color[0], v->gv_s->gv_center_dot.gos_line_color[1],
-		    v->gv_s->gv_center_dot.gos_line_color[2]);
-	} else {
-	    bu_vls_printf(gedp->ged_result_str, "%d", v->gv_s->gv_center_dot.gos_draw);
-	}
+    if (_fp_cmd_msgs(ds, argc, argv, "faceplate [options] center_dot [0|1] [color r/g/b]",
+		"Enable/disable center dot and set its color."))
 	return BRLCAD_OK;
-    }
-
-    if (argc == 1) {
-	if (BU_STR_EQUAL("1", argv[0])) {
-	    v->gv_s->gv_center_dot.gos_draw = 1;
-	    return BRLCAD_OK;
-	}
-	if (BU_STR_EQUAL("0", argv[0])) {
-	    v->gv_s->gv_center_dot.gos_draw = 0;
-	    return BRLCAD_OK;
-	}
-	bu_vls_printf(gedp->ged_result_str, "value %s is invalid - valid values are 0 or 1\n", argv[0]);
-	return BRLCAD_ERROR;
-    }
-
-    if (argc > 1) {
-	if (!BU_STR_EQUAL("color", argv[0])) {
-	    bu_vls_printf(gedp->ged_result_str, "unknown subcommand %s\n", argv[0]);
-	    return BRLCAD_ERROR;
-	}
-	argc--; argv++;
-	struct bu_color c;
-	struct bu_vls msg = BU_VLS_INIT_ZERO;
-	if (bu_opt_color(&msg, argc, argv, &c) == -1) {
-	    bu_vls_printf(gedp->ged_result_str, "invalid color specification\n");
-	}
-	int *cls = (int *)(v->gv_s->gv_center_dot.gos_line_color);
-	bu_color_to_rgb_ints(&c, &cls[0], &cls[1], &cls[2]);
-	return BRLCAD_OK;
-    }
-
-    bu_vls_printf(gedp->ged_result_str, "invalid command\n");
-
-    return BRLCAD_OK;
+    return fp_indicator(gd, &gd->state.center_dot, argc, argv);
 }
 
-int
-_fp_cmd_fb(void *ds, int argc, const char **argv)
-{
-    const char *usage_string = "faceplate [options] fb [0|1|2]";
-    const char *purpose_string = "Report/set framebuffer mode";
-    if (_fp_cmd_msgs(ds, argc, argv, usage_string, purpose_string)) {
-	return BRLCAD_OK;
-    }
-
-    argc--; argv++;
-
-    struct _ged_fp_info *gd = (struct _ged_fp_info *)ds;
-    struct ged *gedp = gd->gedp;
-    struct bview *v = gedp->ged_gvp;
-
-    if (!argc) {
-	bu_vls_printf(gedp->ged_result_str, "%d", v->gv_s->gv_fb_mode);
-	return BRLCAD_OK;
-    }
-
-    if (argc == 1) {
-	if (BU_STR_EQUAL("2", argv[0])) {
-	    v->gv_s->gv_fb_mode = 2;
-	    return BRLCAD_OK;
-	}
-	if (BU_STR_EQUAL("1", argv[0])) {
-	    v->gv_s->gv_fb_mode = 1;
-	    return BRLCAD_OK;
-	}
-	if (BU_STR_EQUAL("0", argv[0])) {
-	    v->gv_s->gv_fb_mode = 0;
-	    return BRLCAD_OK;
-	}
-	bu_vls_printf(gedp->ged_result_str, "value %s is invalid - valid values are 0, 1 and 2\n", argv[0]);
-	return BRLCAD_ERROR;
-    }
-
-    bu_vls_printf(gedp->ged_result_str, "invalid command\n");
-
-    return BRLCAD_OK;
-}
-
-int
+static int
 _fp_cmd_scale(void *ds, int argc, const char **argv)
 {
-    const char *usage_string = "faceplate [options] scale [0|1] [color r/g/b]";
-    const char *purpose_string = "Enable/disable scale and set its color.";
-    if (_fp_cmd_msgs(ds, argc, argv, usage_string, purpose_string)) {
-	return BRLCAD_OK;
-    }
-
-    argc--; argv++;
-
     struct _ged_fp_info *gd = (struct _ged_fp_info *)ds;
-    struct ged *gedp = gd->gedp;
-    struct bview *v = gedp->ged_gvp;
+    if (_fp_cmd_msgs(ds, argc, argv, "faceplate [options] scale [0|1] [color r/g/b]",
+		"Enable/disable scale and set its color."))
+	return BRLCAD_OK;
+    return fp_indicator(gd, &gd->state.scale_overlay, argc, argv);
+}
 
-    if (!argc) {
-	if (gd->verbosity) {
-	    bu_vls_printf(gedp->ged_result_str, "%d (%d/%d/%d)", v->gv_s->gv_view_scale.gos_draw,
-		    v->gv_s->gv_view_scale.gos_line_color[0], v->gv_s->gv_view_scale.gos_line_color[1],
-		    v->gv_s->gv_view_scale.gos_line_color[2]);
-	} else {
-	    bu_vls_printf(gedp->ged_result_str, "%d", v->gv_s->gv_view_scale.gos_draw);
-	}
+static int
+_fp_cmd_fb(void *ds, int argc, const char **argv)
+{
+    struct _ged_fp_info *gd = (struct _ged_fp_info *)ds;
+    if (_fp_cmd_msgs(ds, argc, argv, "faceplate [options] fb [0|1|2]", "Report/set framebuffer mode"))
+	return BRLCAD_OK;
+    if (argc == 1) {
+	bu_vls_printf(gd->gedp->ged_result_str, "%d", gd->state.framebuffer_mode);
 	return BRLCAD_OK;
     }
-
-    if (argc == 1) {
-	if (BU_STR_EQUAL("1", argv[0])) {
-	    v->gv_s->gv_view_scale.gos_draw = 1;
-	    return BRLCAD_OK;
-	}
-	if (BU_STR_EQUAL("0", argv[0])) {
-	    v->gv_s->gv_view_scale.gos_draw = 0;
-	    return BRLCAD_OK;
-	}
-	bu_vls_printf(gedp->ged_result_str, "value %s is invalid - valid values are 0 or 1\n", argv[0]);
+    int mode;
+    if (argc != 2 || bu_opt_int(NULL, 1, argv + 1, &mode) != 1 || mode < 0 || mode > 2) {
+	bu_vls_printf(gd->gedp->ged_result_str, "expected framebuffer mode 0, 1 or 2\n");
 	return BRLCAD_ERROR;
     }
-
-    if (argc > 1) {
-	if (!BU_STR_EQUAL("color", argv[0])) {
-	    bu_vls_printf(gedp->ged_result_str, "unknown subcommand %s\n", argv[0]);
-	    return BRLCAD_ERROR;
-	}
-	argc--; argv++;
-	struct bu_color c;
-	struct bu_vls msg = BU_VLS_INIT_ZERO;
-	if (bu_opt_color(&msg, argc, argv, &c) == -1) {
-	    bu_vls_printf(gedp->ged_result_str, "invalid color specification\n");
-	}
-	int *cls = (int *)(v->gv_s->gv_view_scale.gos_line_color);
-	bu_color_to_rgb_ints(&c, &cls[0], &cls[1], &cls[2]);
-	return BRLCAD_OK;
-    }
-
-    bu_vls_printf(gedp->ged_result_str, "invalid command\n");
-
+    gd->state.framebuffer_mode = mode;
     return BRLCAD_OK;
 }
 
-int
+static int
 _fp_cmd_params(void *ds, int argc, const char **argv)
 {
-    const char *usage_string = "faceplate [options] params [0|1] [size 0/1] [center 0/1] [az 0/1] [el 0/1] [tw 0/1] [fps 0/1] [color r/g/b] [font_size #|auto]";
-    const char *purpose_string = "Enable/disable params and set color/font size.";
-    if (_fp_cmd_msgs(ds, argc, argv, usage_string, purpose_string)) {
-	return BRLCAD_OK;
-    }
-
-    argc--; argv++;
-
     struct _ged_fp_info *gd = (struct _ged_fp_info *)ds;
     struct ged *gedp = gd->gedp;
-    struct bview *v = gedp->ged_gvp;
-
-    if (!argc) {
-	if (gd->verbosity) {
-	    bu_vls_printf(gedp->ged_result_str, "%d[%d] (%d/%d/%d) [%d %d %d %d %d %d]",
-		    v->gv_s->gv_view_params.draw,
-		    v->gv_s->gv_view_params.font_size,
-		    V3ARGS(v->gv_s->gv_view_params.color),
-		    v->gv_s->gv_view_params.draw_size,
-		    v->gv_s->gv_view_params.draw_center,
-		    v->gv_s->gv_view_params.draw_az,
-		    v->gv_s->gv_view_params.draw_el,
-		    v->gv_s->gv_view_params.draw_tw,
-		    v->gv_s->gv_view_params.draw_fps
-		    );
-	} else {
-	    bu_vls_printf(gedp->ged_result_str, "%d", v->gv_s->gv_view_params.draw);
-	}
+    struct bv_params_state *params = &gd->state.params;
+    const char *usage = "faceplate [options] params [0|1] [size|center|az|el|tw|fps [0|1]] "
+	"[color r/g/b] [font_size #|auto]";
+    if (_fp_cmd_msgs(ds, argc, argv, usage, "Enable/disable params and set color/font size."))
+	return BRLCAD_OK;
+    if (argc == 1) {
+	bu_vls_printf(gedp->ged_result_str, "%d", params->draw);
+	if (gd->verbosity)
+	    bu_vls_printf(gedp->ged_result_str, "[%d] (%d/%d/%d) [%d %d %d %d %d %d]",
+		    params->font_size, V3ARGS(params->color), params->draw_size, params->draw_center,
+		    params->draw_az, params->draw_el, params->draw_tw, params->draw_fps);
 	return BRLCAD_OK;
     }
 
-    if (argc == 1) {
-	if (BU_STR_EQUAL("1", argv[0])) {
-	    v->gv_s->gv_view_params.draw = 1;
-	    return BRLCAD_OK;
-	}
-	if (BU_STR_EQUAL("0", argv[0])) {
-	    v->gv_s->gv_view_params.draw = 0;
-	    return BRLCAD_OK;
-	}
-	if (BU_STR_EQUAL("size", argv[0])) {
-	    bu_vls_printf(gedp->ged_result_str, "%d", v->gv_s->gv_view_params.draw_size);
-	    return BRLCAD_OK;
-	}
-	if (BU_STR_EQUAL("center", argv[0])) {
-	    bu_vls_printf(gedp->ged_result_str, "%d", v->gv_s->gv_view_params.draw_center);
-	    return BRLCAD_OK;
-	}
-	if (BU_STR_EQUAL("az", argv[0])) {
-	    bu_vls_printf(gedp->ged_result_str, "%d", v->gv_s->gv_view_params.draw_az);
-	    return BRLCAD_OK;
-	}
-	if (BU_STR_EQUAL("el", argv[0])) {
-	    bu_vls_printf(gedp->ged_result_str, "%d", v->gv_s->gv_view_params.draw_el);
-	    return BRLCAD_OK;
-	}
-	if (BU_STR_EQUAL("tw", argv[0])) {
-	    bu_vls_printf(gedp->ged_result_str, "%d", v->gv_s->gv_view_params.draw_tw);
-	    return BRLCAD_OK;
-	}
-	if (BU_STR_EQUAL("fps", argv[0])) {
-	    bu_vls_printf(gedp->ged_result_str, "%d", v->gv_s->gv_view_params.draw_fps);
-	    return BRLCAD_OK;
-	}
-	if (BU_STR_EQUAL("font_size", argv[0])) {
-	    bu_vls_printf(gedp->ged_result_str, "%d", v->gv_s->gv_view_params.font_size);
-	    return BRLCAD_OK;
-	}
-	bu_vls_printf(gedp->ged_result_str, "input %s is invalid\n", argv[0]);
+    if (BU_STR_EQUAL(argv[1], "color"))
+	return fp_color(gedp, params->color, argc - 2, argv + 2);
+    if (argc > 3) {
+	bu_vls_printf(gedp->ged_result_str, "Usage: %s\n", usage);
 	return BRLCAD_ERROR;
     }
-
-    if (argc > 1) {
-	if (BU_STR_EQUAL("color", argv[0])) {
-	    argc--; argv++;
-	    struct bu_color c;
-	    struct bu_vls msg = BU_VLS_INIT_ZERO;
-	    if (bu_opt_color(&msg, argc, argv, &c) == -1) {
-		bu_vls_printf(gedp->ged_result_str, "invalid color specification\n");
-	    }
-	    int *cls = (int *)(v->gv_s->gv_view_params.color);
-	    bu_color_to_rgb_ints(&c, &cls[0], &cls[1], &cls[2]);
+    if (BU_STR_EQUAL(argv[1], "font_size")) {
+	if (argc == 2) {
+	    bu_vls_printf(gedp->ged_result_str, "%d", params->font_size);
 	    return BRLCAD_OK;
 	}
-	if (BU_STR_EQUAL("size", argv[0]))  {
-	    if (BU_STR_EQUAL("0", argv[0])) {
-		v->gv_s->gv_view_params.draw_size = 0;
-	    } else {
-		v->gv_s->gv_view_params.draw_size = 1;
-	    }
-	    return BRLCAD_OK;
+	int size = 0;
+	if (!BU_STR_EQUAL(argv[2], "auto") &&
+		(bu_opt_int(NULL, 1, argv + 2, &size) != 1 || size < 0)) {
+	    bu_vls_printf(gedp->ged_result_str, "font size must be auto or a nonnegative integer\n");
+	    return BRLCAD_ERROR;
 	}
-	if (BU_STR_EQUAL("center", argv[0]))  {
-	    if (BU_STR_EQUAL("0", argv[0])) {
-		v->gv_s->gv_view_params.draw_center = 0;
-	    } else {
-		v->gv_s->gv_view_params.draw_center = 1;
-	    }
-	    return BRLCAD_OK;
-	}
-	if (BU_STR_EQUAL("az", argv[0]))  {
-	    if (BU_STR_EQUAL("0", argv[0])) {
-		v->gv_s->gv_view_params.draw_az = 0;
-	    } else {
-		v->gv_s->gv_view_params.draw_az = 1;
-	    }
-	    return BRLCAD_OK;
-	}
-	if (BU_STR_EQUAL("el", argv[0]))  {
-	    if (BU_STR_EQUAL("0", argv[0])) {
-		v->gv_s->gv_view_params.draw_el = 0;
-	    } else {
-		v->gv_s->gv_view_params.draw_el = 1;
-	    }
-	    return BRLCAD_OK;
-	}
-	if (BU_STR_EQUAL("tw", argv[0]))  {
-	    if (BU_STR_EQUAL("0", argv[0])) {
-		v->gv_s->gv_view_params.draw_tw = 0;
-	    } else {
-		v->gv_s->gv_view_params.draw_tw = 1;
-	    }
-	    return BRLCAD_OK;
-	}
-	if (BU_STR_EQUAL("fps", argv[0]))  {
-	    if (BU_STR_EQUAL("0", argv[0])) {
-		v->gv_s->gv_view_params.draw_fps = 0;
-	    } else {
-		v->gv_s->gv_view_params.draw_fps = 1;
-	    }
-	    return BRLCAD_OK;
-	}
-	if (BU_STR_EQUAL("font_size", argv[0])) {
-	    argc--; argv++;
-	    int fsize = 0;
-	    struct bu_vls msg = BU_VLS_INIT_ZERO;
-	    if (!BU_STR_EQUAL(argv[0], "auto") &&
-		(bu_opt_int(&msg, argc, argv, &fsize) != 1 || fsize < 0)) {
-		bu_vls_printf(gedp->ged_result_str, "font size must be auto or a nonnegative integer\n");
-		bu_vls_free(&msg);
-		return BRLCAD_ERROR;
-	    }
-	    bu_vls_free(&msg);
-	    v->gv_s->gv_view_params.font_size = fsize;
-	    return BRLCAD_OK;
-	}
-	bu_vls_printf(gedp->ged_result_str, "unknown subcommand %s\n", argv[0]);
-	return BRLCAD_ERROR;
+	params->font_size = size;
+	return BRLCAD_OK;
     }
-
-    bu_vls_printf(gedp->ged_result_str, "invalid command\n");
-
-    return BRLCAD_OK;
+    const struct { const char *name; int *flag; } fields[] = {
+	{"size", &params->draw_size}, {"center", &params->draw_center},
+	{"az", &params->draw_az}, {"el", &params->draw_el},
+	{"tw", &params->draw_tw}, {"fps", &params->draw_fps}
+    };
+    for (size_t i = 0; i < sizeof(fields)/sizeof(fields[0]); ++i) {
+	if (!BU_STR_EQUAL(fields[i].name, argv[1]))
+	    continue;
+	if (argc == 3)
+	    return fp_toggle(gedp, fields[i].flag, argv[2]);
+	bu_vls_printf(gedp->ged_result_str, "%d", *fields[i].flag);
+	return BRLCAD_OK;
+    }
+    if (argc == 2)
+	return fp_toggle(gedp, &params->draw, argv[1]);
+    bu_vls_printf(gedp->ged_result_str, "unknown subcommand %s\n", argv[1]);
+    return BRLCAD_ERROR;
 }
 
 const struct bu_cmdtab _fp_cmds[] = {
@@ -399,10 +213,8 @@ int
 ged_faceplate_core(struct ged *gedp, int argc, const char *argv[])
 {
     int help = 0;
-    struct _ged_fp_info gd;
+    struct _ged_fp_info gd = {0};
     gd.gedp = gedp;
-    gd.cmds = _fp_cmds;
-    gd.verbosity = 0;
 
     // Sanity
     if (UNLIKELY(!gedp || !argc || !argv)) {
@@ -420,8 +232,6 @@ ged_faceplate_core(struct ged *gedp, int argc, const char *argv[])
     BU_OPT(d[0], "h", "help",    "",  NULL,               &help,         "Print help");
     BU_OPT(d[1], "v", "verbose", "",  &bu_opt_incr_long,  &gd.verbosity, "Verbose output");
     BU_OPT_NULL(d[2]);
-
-    gd.gopts = d;
 
     int ac = bu_opt_parse_leading(NULL, argc, argv, d);
     if (ac < 0)
@@ -448,8 +258,16 @@ ged_faceplate_core(struct ged *gedp, int argc, const char *argv[])
 	return BRLCAD_ERROR;
     }
 
+    if (ged_camera_faceplate(gedp, &gd.state, GED_FACEPLATE_READ) != BRLCAD_OK)
+	return BRLCAD_ERROR;
+    /* Compare the same storage before and after parsing. Queries and
+     * unchanged values must not request another presentation. */
+    struct ged_faceplate before;
+    memcpy(&before, &gd.state, sizeof(before));
     int ret;
     if (bu_cmd(_fp_cmds, ac, argv, 0, (void *)&gd, &ret) == BRLCAD_OK) {
+	if (ret == BRLCAD_OK && memcmp(&before, &gd.state, sizeof(before)))
+	    return ged_camera_faceplate(gedp, &gd.state, GED_FACEPLATE_WRITE);
 	return ret;
     } else {
 	bu_vls_printf(gedp->ged_result_str, "subcommand %s not defined", argv[0]);

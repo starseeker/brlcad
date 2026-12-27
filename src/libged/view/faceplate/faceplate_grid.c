@@ -40,7 +40,7 @@
 #include "./faceplate.h"
 
 struct _ged_fp_grid_info {
-    struct _ged_view_info *gd;
+    struct _ged_fp_info *gd;
     struct bv_grid_state *g;
 };
 
@@ -49,11 +49,11 @@ _fp_grid_cmd_draw(void *bs, int argc, const char **argv)
 {
 
     struct _ged_fp_grid_info *ginfo = (struct _ged_fp_grid_info *)bs;
-    struct _ged_view_info *gd = ginfo->gd;
+    struct _ged_fp_info *gd = ginfo->gd;
     struct ged *gedp = gd->gedp;
     const char *usage_string = "view faceplate grid draw [0|1]";
     const char *purpose_string = "enable/disable grid drawing";
-    if (_view_cmd_msgs((void *)gd, argc, argv, usage_string, purpose_string))
+    if (_fp_cmd_msgs((void *)gd, argc, argv, usage_string, purpose_string))
 	return BRLCAD_OK;
 
     argc--; argv++;
@@ -89,11 +89,11 @@ _fp_grid_cmd_snap(void *bs, int argc, const char **argv)
 {
 
     struct _ged_fp_grid_info *ginfo = (struct _ged_fp_grid_info *)bs;
-    struct _ged_view_info *gd = ginfo->gd;
+    struct _ged_fp_info *gd = ginfo->gd;
     struct ged *gedp = gd->gedp;
     const char *usage_string = "view faceplate grid snap [0|1]";
     const char *purpose_string = "enable/disable grid snapping";
-    if (_view_cmd_msgs((void *)gd, argc, argv, usage_string, purpose_string))
+    if (_fp_cmd_msgs((void *)gd, argc, argv, usage_string, purpose_string))
 	return BRLCAD_OK;
 
     argc--; argv++;
@@ -128,11 +128,11 @@ int
 _fp_grid_cmd_anchor(void *bs, int argc, const char **argv)
 {
     struct _ged_fp_grid_info *ginfo = (struct _ged_fp_grid_info *)bs;
-    struct _ged_view_info *gd = ginfo->gd;
+    struct _ged_fp_info *gd = ginfo->gd;
     struct ged *gedp = gd->gedp;
     const char *usage_string = "view faceplate grid anchor [# # #]";
     const char *purpose_string = "adjust grid size";
-    if (_view_cmd_msgs((void *)gd, argc, argv, usage_string, purpose_string))
+    if (_fp_cmd_msgs((void *)gd, argc, argv, usage_string, purpose_string))
 	return BRLCAD_OK;
 
     argc--; argv++;
@@ -167,11 +167,11 @@ _fp_grid_cmd_res_h(void *bs, int argc, const char **argv)
 {
 
     struct _ged_fp_grid_info *ginfo = (struct _ged_fp_grid_info *)bs;
-    struct _ged_view_info *gd = ginfo->gd;
+    struct _ged_fp_info *gd = ginfo->gd;
     struct ged *gedp = gd->gedp;
     const char *usage_string = "view faceplate grid res_ [#]";
     const char *purpose_string = "adjust grid line width";
-    if (_view_cmd_msgs((void *)gd, argc, argv, usage_string, purpose_string))
+    if (_fp_cmd_msgs((void *)gd, argc, argv, usage_string, purpose_string))
 	return BRLCAD_OK;
 
     argc--; argv++;
@@ -210,11 +210,11 @@ _fp_grid_cmd_res_v(void *bs, int argc, const char **argv)
 {
 
     struct _ged_fp_grid_info *ginfo = (struct _ged_fp_grid_info *)bs;
-    struct _ged_view_info *gd = ginfo->gd;
+    struct _ged_fp_info *gd = ginfo->gd;
     struct ged *gedp = gd->gedp;
     const char *usage_string = "view faceplate grid res_ [#]";
     const char *purpose_string = "adjust grid line width";
-    if (_view_cmd_msgs((void *)gd, argc, argv, usage_string, purpose_string))
+    if (_fp_cmd_msgs((void *)gd, argc, argv, usage_string, purpose_string))
 	return BRLCAD_OK;
 
     argc--; argv++;
@@ -253,11 +253,11 @@ _fp_grid_cmd_res_major_h(void *bs, int argc, const char **argv)
 {
 
     struct _ged_fp_grid_info *ginfo = (struct _ged_fp_grid_info *)bs;
-    struct _ged_view_info *gd = ginfo->gd;
+    struct _ged_fp_info *gd = ginfo->gd;
     struct ged *gedp = gd->gedp;
     const char *usage_string = "view faceplate grid res_ [#]";
     const char *purpose_string = "adjust grid line width";
-    if (_view_cmd_msgs((void *)gd, argc, argv, usage_string, purpose_string))
+    if (_fp_cmd_msgs((void *)gd, argc, argv, usage_string, purpose_string))
 	return BRLCAD_OK;
 
     argc--; argv++;
@@ -296,11 +296,11 @@ _fp_grid_cmd_res_major_v(void *bs, int argc, const char **argv)
 {
 
     struct _ged_fp_grid_info *ginfo = (struct _ged_fp_grid_info *)bs;
-    struct _ged_view_info *gd = ginfo->gd;
+    struct _ged_fp_info *gd = ginfo->gd;
     struct ged *gedp = gd->gedp;
     const char *usage_string = "view faceplate grid res_major_v [#]";
     const char *purpose_string = "adjust grid line width";
-    if (_view_cmd_msgs((void *)gd, argc, argv, usage_string, purpose_string))
+    if (_fp_cmd_msgs((void *)gd, argc, argv, usage_string, purpose_string))
 	return BRLCAD_OK;
 
     argc--; argv++;
@@ -339,11 +339,11 @@ _fp_grid_cmd_color(void *bs, int argc, const char **argv)
 {
 
     struct _ged_fp_grid_info *ginfo = (struct _ged_fp_grid_info *)bs;
-    struct _ged_view_info *gd = ginfo->gd;
+    struct _ged_fp_info *gd = ginfo->gd;
     struct ged *gedp = gd->gedp;
     const char *usage_string = "view faceplate [model|view]_grid color [r/g/b]";
     const char *purpose_string = "get/set color of grid";
-    if (_view_cmd_msgs((void *)gd, argc, argv, usage_string, purpose_string))
+    if (_fp_cmd_msgs((void *)gd, argc, argv, usage_string, purpose_string))
 	return BRLCAD_OK;
 
     argc--; argv++;
@@ -391,13 +391,12 @@ int
 _fp_cmd_grid(void *bs, int argc, const char **argv)
 {
     int help = 0;
-    struct _ged_view_info *gd = (struct _ged_view_info *)bs;
+    struct _ged_fp_info *gd = (struct _ged_fp_info *)bs;
     struct ged *gedp = gd->gedp;
-    struct bview *v = gedp->ged_gvp;
 
     const char *usage_string = "view faceplate grid subcmd [args]";
     const char *purpose_string = "manipulate faceplate grid overlay";
-    if (_view_cmd_msgs(bs, argc, argv, usage_string, purpose_string))
+    if (_fp_cmd_msgs(bs, argc, argv, usage_string, purpose_string))
 	return BRLCAD_OK;
 
     if (!gedp->ged_gvp) {
@@ -410,11 +409,11 @@ _fp_cmd_grid(void *bs, int argc, const char **argv)
 
     if (argc == 1) {
 	if (BU_STR_EQUAL("1", argv[0])) {
-	    v->gv_s->gv_grid.draw = 1;
+	    gd->state.grid.draw = 1;
 	    return BRLCAD_OK;
 	}
 	if (BU_STR_EQUAL("0", argv[0])) {
-	    v->gv_s->gv_grid.draw = 0;
+	    gd->state.grid.draw = 0;
 	    return BRLCAD_OK;
 	}
     }
@@ -424,8 +423,6 @@ _fp_cmd_grid(void *bs, int argc, const char **argv)
     BU_OPT(d[0], "h", "help",  "",  NULL,  &help,      "Print help");
     BU_OPT_NULL(d[1]);
 
-    gd->gopts = d;
-
     argc = bu_opt_parse_leading(NULL, argc, argv, d);
     if (argc < 0)
 	return BRLCAD_ERROR;
@@ -433,7 +430,7 @@ _fp_cmd_grid(void *bs, int argc, const char **argv)
 
     struct _ged_fp_grid_info ginfo;
     ginfo.gd = gd;
-    ginfo.g = &v->gv_s->gv_grid;
+    ginfo.g = &gd->state.grid;
 
     return _ged_subcmd_exec(gedp, d, _fp_grid_cmds, "view faceplate grid", "[options] subcommand [args]", (void *)&ginfo, argc, argv, help, cmd_pos);
 }

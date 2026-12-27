@@ -46,7 +46,7 @@ class GedSceneBackend {
 		size_t, enum ged_scene_draw_mode) = 0;
 	virtual unsigned int supported_style_flags() const { return 0; }
 	virtual bool camera(ged_view_context *, ged_camera &, unsigned int) = 0;
-	virtual bool rectangle(ged_view_context *, bv_interactive_rect_state &, ged_rect_op) = 0;
+	virtual bool faceplate(ged_view_context *, ged_faceplate &, ged_faceplate_op) = 0;
 	virtual bool knobs(ged_view_context *, ged_knob_request &) = 0;
 	virtual bool bounds(ged_view_context *, point_t, point_t) = 0;
 	/* Null bounds request a fit to the current drawing. */

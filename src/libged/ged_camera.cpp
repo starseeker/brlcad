@@ -214,28 +214,39 @@ ged_camera_knobs(struct ged *gedp, struct ged_knob_request *req)
 }
 
 static bool
-classic_rect(struct bview *v, bv_interactive_rect_state &rect, ged_rect_op op)
+classic_faceplate(struct bview *v, ged_faceplate &fp, ged_faceplate_op op)
 {
-    if (!v->gv_s)
+    auto *settings = v->gv_s;
+    if (!settings)
 	return false;
-    if (op == GED_RECT_READ)
-	rect = v->gv_s->gv_rect;
-    else
-	v->gv_s->gv_rect = rect;
+    auto transfer = [op](auto &state, auto &value) {
+	if (op == GED_FACEPLATE_READ)
+	    value = state;
+	else
+	    state = value;
+    };
+    transfer(settings->gv_center_dot, fp.center_dot);
+    transfer(settings->gv_view_scale, fp.scale_overlay);
+    transfer(settings->gv_view_params, fp.params);
+    transfer(settings->gv_grid, fp.grid);
+    transfer(settings->gv_model_axes, fp.model_axes);
+    transfer(settings->gv_view_axes, fp.view_axes);
+    transfer(settings->gv_rect, fp.interactive_rect);
+    transfer(settings->gv_fb_mode, fp.framebuffer_mode);
     return true;
 }
 
 bool
-DbiState::rectangle(ged_view_context *view, bv_interactive_rect_state &rect, ged_rect_op op)
+DbiState::faceplate(ged_view_context *view, ged_faceplate &fp, ged_faceplate_op op)
 {
-    return classic_rect(view, rect, op);
+    return classic_faceplate(view, fp, op);
 }
 
 int
-ged_camera_rect(struct ged *gedp, struct bv_interactive_rect_state *rect, enum ged_rect_op op)
+ged_camera_faceplate(struct ged *gedp, struct ged_faceplate *fp, enum ged_faceplate_op op)
 {
     GED_CHECK_VIEW(gedp, BRLCAD_ERROR);
     return with_camera(gedp, [&](GedSceneBackend *renderer, struct bview *view) {
-	return renderer ? renderer->rectangle(view, *rect, op) : classic_rect(view, *rect, op);
+	return renderer ? renderer->faceplate(view, *fp, op) : classic_faceplate(view, *fp, op);
     });
 }

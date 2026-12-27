@@ -27,15 +27,16 @@
 #define GED_FACEPLATE_H
 
 #include "common.h"
+#include "../../ged_camera.h"
 
 __BEGIN_DECLS
 struct _ged_fp_info {
     struct ged *gedp;
     long verbosity;
-    const struct bu_cmdtab *cmds;
-    struct bu_opt_desc *gopts;
+    struct ged_faceplate state;
 };
 
+extern int _fp_cmd_msgs(void *, int, const char **, const char *, const char *);
 extern int _fp_cmd_model_axes(void *bs, int argc, const char **argv);
 extern int _fp_cmd_view_axes(void *bs, int argc, const char **argv);
 extern int _fp_cmd_grid(void *bs, int argc, const char **argv);

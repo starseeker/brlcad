@@ -52,10 +52,21 @@ enum ged_camera_field {
 
 GED_EXPORT int ged_camera_exec(struct ged *, struct ged_camera *, unsigned int fields);
 
-/* Only the rectangle values cross the command boundary. The renderer
- * retains the interactive state for its own view. */
-enum ged_rect_op { GED_RECT_READ, GED_RECT_WRITE };
-GED_EXPORT int ged_camera_rect(struct ged *, struct bv_interactive_rect_state *, enum ged_rect_op);
+/* Command-local values. The selected renderer owns the persistent
+ * settings and receives a write only after successful parsing. */
+struct ged_faceplate {
+    struct bv_other_state center_dot;
+    struct bv_other_state scale_overlay;
+    struct bv_params_state params;
+    struct bv_grid_state grid;
+    struct bv_axes model_axes;
+    struct bv_axes view_axes;
+    struct bv_interactive_rect_state interactive_rect;
+    int framebuffer_mode;
+};
+
+enum ged_faceplate_op { GED_FACEPLATE_READ, GED_FACEPLATE_WRITE };
+GED_EXPORT int ged_camera_faceplate(struct ged *, struct ged_faceplate *, enum ged_faceplate_op);
 
 enum ged_knob_op { GED_KNOB_SET, GED_KNOB_RESET, GED_KNOB_CALIBRATE };
 

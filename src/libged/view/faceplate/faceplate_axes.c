@@ -40,7 +40,7 @@
 #include "./faceplate.h"
 
 struct _ged_fp_axes_info {
-    struct _ged_view_info *gd;
+    struct _ged_fp_info *gd;
     struct bv_axes *a;
 };
 
@@ -48,11 +48,11 @@ int
 _fp_axes_cmd_size(void *bs, int argc, const char **argv)
 {
     struct _ged_fp_axes_info *ainfo = (struct _ged_fp_axes_info *)bs;
-    struct _ged_view_info *gd = ainfo->gd;
+    struct _ged_fp_info *gd = ainfo->gd;
     struct ged *gedp = gd->gedp;
     const char *usage_string = "view faceplate [model|view]_axes size [#]";
     const char *purpose_string = "adjust axes size";
-    if (_view_cmd_msgs((void *)gd, argc, argv, usage_string, purpose_string))
+    if (_fp_cmd_msgs((void *)gd, argc, argv, usage_string, purpose_string))
 	return BRLCAD_OK;
 
     argc--; argv++;
@@ -86,11 +86,11 @@ _fp_axes_cmd_linewidth(void *bs, int argc, const char **argv)
 {
 
     struct _ged_fp_axes_info *ainfo = (struct _ged_fp_axes_info *)bs;
-    struct _ged_view_info *gd = ainfo->gd;
+    struct _ged_fp_info *gd = ainfo->gd;
     struct ged *gedp = gd->gedp;
     const char *usage_string = "view faceplate [model|view]_axes linewidth [#]";
     const char *purpose_string = "adjust axes line width";
-    if (_view_cmd_msgs((void *)gd, argc, argv, usage_string, purpose_string))
+    if (_fp_cmd_msgs((void *)gd, argc, argv, usage_string, purpose_string))
 	return BRLCAD_OK;
 
     argc--; argv++;
@@ -129,11 +129,11 @@ _fp_axes_cmd_pos_only(void *bs, int argc, const char **argv)
 {
 
     struct _ged_fp_axes_info *ainfo = (struct _ged_fp_axes_info *)bs;
-    struct _ged_view_info *gd = ainfo->gd;
+    struct _ged_fp_info *gd = ainfo->gd;
     struct ged *gedp = gd->gedp;
     const char *usage_string = "view faceplate [model|view]_axes pos_only [0|1]";
     const char *purpose_string = "enable/disable axes decorations";
-    if (_view_cmd_msgs((void *)gd, argc, argv, usage_string, purpose_string))
+    if (_fp_cmd_msgs((void *)gd, argc, argv, usage_string, purpose_string))
 	return BRLCAD_OK;
 
     argc--; argv++;
@@ -170,11 +170,11 @@ _fp_axes_cmd_fp_axes_color(void *bs, int argc, const char **argv)
 {
 
     struct _ged_fp_axes_info *ainfo = (struct _ged_fp_axes_info *)bs;
-    struct _ged_view_info *gd = ainfo->gd;
+    struct _ged_fp_info *gd = ainfo->gd;
     struct ged *gedp = gd->gedp;
     const char *usage_string = "view faceplate [model|view]_axes color [r/g/b]";
     const char *purpose_string = "get/set color of axes";
-    if (_view_cmd_msgs((void *)gd, argc, argv, usage_string, purpose_string))
+    if (_fp_cmd_msgs((void *)gd, argc, argv, usage_string, purpose_string))
 	return BRLCAD_OK;
 
     argc--; argv++;
@@ -211,11 +211,11 @@ _fp_axes_cmd_label(void *bs, int argc, const char **argv)
 {
 
     struct _ged_fp_axes_info *ainfo = (struct _ged_fp_axes_info *)bs;
-    struct _ged_view_info *gd = ainfo->gd;
+    struct _ged_fp_info *gd = ainfo->gd;
     struct ged *gedp = gd->gedp;
     const char *usage_string = "view faceplate [model|view]_axes label [0|1]";
     const char *purpose_string = "enable/disable text labels for axes";
-    if (_view_cmd_msgs((void *)gd, argc, argv, usage_string, purpose_string))
+    if (_fp_cmd_msgs((void *)gd, argc, argv, usage_string, purpose_string))
 	return BRLCAD_OK;
 
     argc--; argv++;
@@ -251,11 +251,11 @@ _fp_axes_cmd_label_color(void *bs, int argc, const char **argv)
 {
 
     struct _ged_fp_axes_info *ainfo = (struct _ged_fp_axes_info *)bs;
-    struct _ged_view_info *gd = ainfo->gd;
+    struct _ged_fp_info *gd = ainfo->gd;
     struct ged *gedp = gd->gedp;
     const char *usage_string = "view faceplate [model|view]_axes label_color [r/g/b]";
     const char *purpose_string = "get/set color of text labels for axes";
-    if (_view_cmd_msgs((void *)gd, argc, argv, usage_string, purpose_string))
+    if (_fp_cmd_msgs((void *)gd, argc, argv, usage_string, purpose_string))
 	return BRLCAD_OK;
 
     argc--; argv++;
@@ -293,11 +293,11 @@ _fp_axes_cmd_triple_color(void *bs, int argc, const char **argv)
 {
 
     struct _ged_fp_axes_info *ainfo = (struct _ged_fp_axes_info *)bs;
-    struct _ged_view_info *gd = ainfo->gd;
+    struct _ged_fp_info *gd = ainfo->gd;
     struct ged *gedp = gd->gedp;
     const char *usage_string = "view faceplate [model|view]_axes triple_color [0|1]";
     const char *purpose_string = "enable/disable tri-color mode for axes coloring";
-    if (_view_cmd_msgs((void *)gd, argc, argv, usage_string, purpose_string))
+    if (_fp_cmd_msgs((void *)gd, argc, argv, usage_string, purpose_string))
 	return BRLCAD_OK;
 
     argc--; argv++;
@@ -333,11 +333,11 @@ _fp_axes_cmd_tick(void *bs, int argc, const char **argv)
 {
 
     struct _ged_fp_axes_info *ainfo = (struct _ged_fp_axes_info *)bs;
-    struct _ged_view_info *gd = ainfo->gd;
+    struct _ged_fp_info *gd = ainfo->gd;
     struct ged *gedp = gd->gedp;
     const char *usage_string = "view faceplate [model|view]_axes tick [0|1]";
     const char *purpose_string = "enable/disable axes tick drawing";
-    if (_view_cmd_msgs((void *)gd, argc, argv, usage_string, purpose_string))
+    if (_fp_cmd_msgs((void *)gd, argc, argv, usage_string, purpose_string))
 	return BRLCAD_OK;
 
     argc--; argv++;
@@ -373,11 +373,11 @@ _fp_axes_cmd_tick_length(void *bs, int argc, const char **argv)
 {
 
     struct _ged_fp_axes_info *ainfo = (struct _ged_fp_axes_info *)bs;
-    struct _ged_view_info *gd = ainfo->gd;
+    struct _ged_fp_info *gd = ainfo->gd;
     struct ged *gedp = gd->gedp;
     const char *usage_string = "view faceplate [model|view]_axes tick_length [#]";
     const char *purpose_string = "get/set tick length";
-    if (_view_cmd_msgs((void *)gd, argc, argv, usage_string, purpose_string))
+    if (_fp_cmd_msgs((void *)gd, argc, argv, usage_string, purpose_string))
 	return BRLCAD_OK;
 
     argc--; argv++;
@@ -416,11 +416,11 @@ _fp_axes_cmd_tick_major_length(void *bs, int argc, const char **argv)
 {
 
     struct _ged_fp_axes_info *ainfo = (struct _ged_fp_axes_info *)bs;
-    struct _ged_view_info *gd = ainfo->gd;
+    struct _ged_fp_info *gd = ainfo->gd;
     struct ged *gedp = gd->gedp;
     const char *usage_string = "view faceplate [model|view]_axes tick_major_length [#]";
     const char *purpose_string = "get/set tick major length";
-    if (_view_cmd_msgs((void *)gd, argc, argv, usage_string, purpose_string))
+    if (_fp_cmd_msgs((void *)gd, argc, argv, usage_string, purpose_string))
 	return BRLCAD_OK;
 
     argc--; argv++;
@@ -459,11 +459,11 @@ _fp_axes_cmd_tick_interval(void *bs, int argc, const char **argv)
 {
 
     struct _ged_fp_axes_info *ainfo = (struct _ged_fp_axes_info *)bs;
-    struct _ged_view_info *gd = ainfo->gd;
+    struct _ged_fp_info *gd = ainfo->gd;
     struct ged *gedp = gd->gedp;
     const char *usage_string = "view faceplate [model|view]_axes tick_interval [#]";
     const char *purpose_string = "get/set tick interval";
-    if (_view_cmd_msgs((void *)gd, argc, argv, usage_string, purpose_string))
+    if (_fp_cmd_msgs((void *)gd, argc, argv, usage_string, purpose_string))
 	return BRLCAD_OK;
 
     argc--; argv++;
@@ -497,11 +497,11 @@ _fp_axes_cmd_ticks_per_major(void *bs, int argc, const char **argv)
 {
 
     struct _ged_fp_axes_info *ainfo = (struct _ged_fp_axes_info *)bs;
-    struct _ged_view_info *gd = ainfo->gd;
+    struct _ged_fp_info *gd = ainfo->gd;
     struct ged *gedp = gd->gedp;
     const char *usage_string = "view faceplate [model|view]_axes ticks_per_major [#]";
     const char *purpose_string = "get/set ticks per major";
-    if (_view_cmd_msgs((void *)gd, argc, argv, usage_string, purpose_string))
+    if (_fp_cmd_msgs((void *)gd, argc, argv, usage_string, purpose_string))
 	return BRLCAD_OK;
 
     argc--; argv++;
@@ -540,11 +540,11 @@ _fp_axes_cmd_tick_threshold(void *bs, int argc, const char **argv)
 {
 
     struct _ged_fp_axes_info *ainfo = (struct _ged_fp_axes_info *)bs;
-    struct _ged_view_info *gd = ainfo->gd;
+    struct _ged_fp_info *gd = ainfo->gd;
     struct ged *gedp = gd->gedp;
     const char *usage_string = "view faceplate [model|view]_axes tick_threshold [#]";
     const char *purpose_string = "get/set tick threshold";
-    if (_view_cmd_msgs((void *)gd, argc, argv, usage_string, purpose_string))
+    if (_fp_cmd_msgs((void *)gd, argc, argv, usage_string, purpose_string))
 	return BRLCAD_OK;
 
     argc--; argv++;
@@ -583,11 +583,11 @@ _fp_axes_cmd_tick_color(void *bs, int argc, const char **argv)
 {
 
     struct _ged_fp_axes_info *ainfo = (struct _ged_fp_axes_info *)bs;
-    struct _ged_view_info *gd = ainfo->gd;
+    struct _ged_fp_info *gd = ainfo->gd;
     struct ged *gedp = gd->gedp;
     const char *usage_string = "view faceplate [model|view]_axes tick_color [r/g/b]";
     const char *purpose_string = "get/set color of ticks";
-    if (_view_cmd_msgs((void *)gd, argc, argv, usage_string, purpose_string))
+    if (_fp_cmd_msgs((void *)gd, argc, argv, usage_string, purpose_string))
 	return BRLCAD_OK;
 
     argc--; argv++;
@@ -625,11 +625,11 @@ _fp_axes_cmd_tick_major_color(void *bs, int argc, const char **argv)
 {
 
     struct _ged_fp_axes_info *ainfo = (struct _ged_fp_axes_info *)bs;
-    struct _ged_view_info *gd = ainfo->gd;
+    struct _ged_fp_info *gd = ainfo->gd;
     struct ged *gedp = gd->gedp;
     const char *usage_string = "view faceplate [model|view]_axes tick_major_color [r/g/b]";
     const char *purpose_string = "get/set tick_major_color";
-    if (_view_cmd_msgs((void *)gd, argc, argv, usage_string, purpose_string))
+    if (_fp_cmd_msgs((void *)gd, argc, argv, usage_string, purpose_string))
 	return BRLCAD_OK;
 
     argc--; argv++;
@@ -680,17 +680,16 @@ const struct bu_cmdtab _fp_axes_cmds[] = {
     { (char *)NULL,      NULL}
 };
 
-int
-_fp_cmd_model_axes(void *bs, int argc, const char **argv)
+static int
+fp_axes(void *bs, int argc, const char **argv, struct bv_axes *axes, const char *command)
 {
     int help = 0;
-    struct _ged_view_info *gd = (struct _ged_view_info *)bs;
+    struct _ged_fp_info *gd = (struct _ged_fp_info *)bs;
     struct ged *gedp = gd->gedp;
-    struct bview *v = gedp->ged_gvp;
 
-    const char *usage_string = "view faceplate model_axes subcmd [args]";
+    const char *usage_string = "view faceplate [model|view]_axes subcmd [args]";
     const char *purpose_string = "manipulate view axes";
-    if (_view_cmd_msgs(bs, argc, argv, usage_string, purpose_string))
+    if (_fp_cmd_msgs(bs, argc, argv, usage_string, purpose_string))
 	return BRLCAD_OK;
 
     if (!gedp->ged_gvp) {
@@ -703,11 +702,11 @@ _fp_cmd_model_axes(void *bs, int argc, const char **argv)
 
     if (argc == 1) {
 	if (BU_STR_EQUAL("1", argv[0])) {
-	    v->gv_s->gv_model_axes.draw = 1;
+	    axes->draw = 1;
 	    return BRLCAD_OK;
 	}
 	if (BU_STR_EQUAL("0", argv[0])) {
-	    v->gv_s->gv_model_axes.draw = 0;
+	    axes->draw = 0;
 	    return BRLCAD_OK;
 	}
     }
@@ -717,8 +716,6 @@ _fp_cmd_model_axes(void *bs, int argc, const char **argv)
     BU_OPT(d[0], "h", "help",  "",  NULL,  &help,      "Print help");
     BU_OPT_NULL(d[1]);
 
-    gd->gopts = d;
-
     argc = bu_opt_parse_leading(NULL, argc, argv, d);
     if (argc < 0)
 	return BRLCAD_ERROR;
@@ -726,61 +723,23 @@ _fp_cmd_model_axes(void *bs, int argc, const char **argv)
 
     struct _ged_fp_axes_info ainfo;
     ainfo.gd = gd;
-    ainfo.a = &v->gv_s->gv_model_axes;
+    ainfo.a = axes;
 
-    return _ged_subcmd_exec(gedp, d, _fp_axes_cmds, "view faceplate model_axes", "[options] subcommand [args]", (void *)&ainfo, argc, argv, help, cmd_pos);
+    return _ged_subcmd_exec(gedp, d, _fp_axes_cmds, command, "[options] subcommand [args]", (void *)&ainfo, argc, argv, help, cmd_pos);
+}
+
+int
+_fp_cmd_model_axes(void *bs, int argc, const char **argv)
+{
+    struct _ged_fp_info *gd = (struct _ged_fp_info *)bs;
+    return fp_axes(bs, argc, argv, &gd->state.model_axes, "view faceplate model_axes");
 }
 
 int
 _fp_cmd_view_axes(void *bs, int argc, const char **argv)
 {
-    int help = 0;
-    struct _ged_view_info *gd = (struct _ged_view_info *)bs;
-    struct ged *gedp = gd->gedp;
-    struct bview *v = gedp->ged_gvp;
-
-    const char *usage_string = "view faceplate view_axes subcmd [args]";
-    const char *purpose_string = "manipulate view axes";
-    if (_view_cmd_msgs(bs, argc, argv, usage_string, purpose_string))
-	return BRLCAD_OK;
-
-    if (!gedp->ged_gvp) {
-	bu_vls_printf(gedp->ged_result_str, ": no view current in GED");
-	return BRLCAD_ERROR;
-    }
-
-
-    // We know we're the axes command - start processing args
-    argc--; argv++;
-
-    if (argc == 1) {
-	if (BU_STR_EQUAL("1", argv[0])) {
-	    v->gv_s->gv_view_axes.draw = 1;
-	    return BRLCAD_OK;
-	}
-	if (BU_STR_EQUAL("0", argv[0])) {
-	    v->gv_s->gv_view_axes.draw = 0;
-	    return BRLCAD_OK;
-	}
-    }
-
-    // See if we have any high level options set
-    struct bu_opt_desc d[2];
-    BU_OPT(d[0], "h", "help",  "",  NULL,  &help,      "Print help");
-    BU_OPT_NULL(d[1]);
-
-    gd->gopts = d;
-
-    argc = bu_opt_parse_leading(NULL, argc, argv, d);
-    if (argc < 0)
-	return BRLCAD_ERROR;
-    int cmd_pos = (argc > 0 && bu_cmd_valid(_fp_axes_cmds, argv[0]) == BRLCAD_OK) ? 0 : -1;
-
-    struct _ged_fp_axes_info ainfo;
-    ainfo.gd = gd;
-    ainfo.a = &v->gv_s->gv_view_axes;
-
-    return _ged_subcmd_exec(gedp, d, _fp_axes_cmds, "view faceplate view_axes", "[options] subcommand [args]", (void *)&ainfo, argc, argv, help, cmd_pos);
+    struct _ged_fp_info *gd = (struct _ged_fp_info *)bs;
+    return fp_axes(bs, argc, argv, &gd->state.view_axes, "view faceplate view_axes");
 }
 
 /*

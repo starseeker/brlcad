@@ -130,6 +130,70 @@ copy_rectangle(Dest &dst, const Source &src)
     dst.aspect = src.aspect;
 }
 
+template <typename Dest, typename Source>
+static void
+copy_axes(Dest &dst, const Source &src)
+{
+    dst.draw = src.draw;
+    VMOVE(dst.axes_pos, src.axes_pos);
+    dst.axes_size = src.axes_size;
+    dst.line_width = src.line_width;
+    VMOVE(dst.axes_color, src.axes_color);
+    dst.pos_only = src.pos_only;
+    dst.label_flag = src.label_flag;
+    VMOVE(dst.label_color, src.label_color);
+    dst.triple_color = src.triple_color;
+    dst.tick_enabled = src.tick_enabled;
+    dst.tick_length = src.tick_length;
+    dst.tick_major_length = src.tick_major_length;
+    dst.tick_interval = src.tick_interval;
+    dst.ticks_per_major = src.ticks_per_major;
+    dst.tick_threshold = src.tick_threshold;
+    VMOVE(dst.tick_color, src.tick_color);
+    VMOVE(dst.tick_major_color, src.tick_major_color);
+}
+
+template <typename Dest, typename Source>
+static void
+copy_indicator(Dest &dst, const Source &src)
+{
+    dst.gos_draw = src.gos_draw;
+    VMOVE(dst.gos_line_color, src.gos_line_color);
+    VMOVE(dst.gos_text_color, src.gos_text_color);
+    dst.gos_font_size = src.gos_font_size;
+}
+
+template <typename Dest, typename Source>
+static void
+copy_faceplate(Dest &dst, const Source &src)
+{
+    dst.framebuffer_mode = src.framebuffer_mode;
+    dst.grid.rc = src.grid.rc;
+    dst.grid.draw = src.grid.draw;
+    dst.grid.adaptive = src.grid.adaptive;
+    dst.grid.snap = src.grid.snap;
+    VMOVE(dst.grid.anchor, src.grid.anchor);
+    dst.grid.res_h = src.grid.res_h;
+    dst.grid.res_v = src.grid.res_v;
+    dst.grid.res_major_h = src.grid.res_major_h;
+    dst.grid.res_major_v = src.grid.res_major_v;
+    VMOVE(dst.grid.color, src.grid.color);
+    dst.params.draw = src.params.draw;
+    dst.params.draw_size = src.params.draw_size;
+    dst.params.draw_center = src.params.draw_center;
+    dst.params.draw_az = src.params.draw_az;
+    dst.params.draw_el = src.params.draw_el;
+    dst.params.draw_tw = src.params.draw_tw;
+    dst.params.draw_fps = src.params.draw_fps;
+    VMOVE(dst.params.color, src.params.color);
+    dst.params.font_size = src.params.font_size;
+    copy_axes(dst.view_axes, src.view_axes);
+    copy_axes(dst.model_axes, src.model_axes);
+    copy_indicator(dst.center_dot, src.center_dot);
+    copy_indicator(dst.scale_overlay, src.scale_overlay);
+    copy_rectangle(dst.interactive_rect, src.interactive_rect);
+}
+
 /* The GED view is only a scope and lifetime token. Cameras and modeled
  * geometry are owned entirely by libbvs and libBObol. */
 struct View {
@@ -456,21 +520,22 @@ class ObolScene final : public GedSceneBackend {
 	    return slot && slot->camera(cam, fields);
 	}
 
-	bool rectangle(ged_view_context *view, bv_interactive_rect_state &rect, ged_rect_op op) override
+	bool faceplate(ged_view_context *view, ged_faceplate &fp, ged_faceplate_op op) override
 	{
 	    auto *slot = bind(view);
 	    if (!slot)
 		return false;
 	    auto *v = bvs_context_view(slot->context.get());
-	    bvs_interactive_rect_state state;
-	    if (op == GED_RECT_READ) {
-		if (!bvs_interactive_rect_state_get(&state, v))
-		    return false;
-		copy_rectangle(rect, state);
-		return true;
+	    if (!v)
+		return false;
+	    if (op == GED_FACEPLATE_READ) {
+		copy_faceplate(fp, *v);
+	    } else {
+		copy_faceplate(*v, fp);
+		bvs_view_frame_revision_bump(v);
+		slot->controller.requestPresentationRender("ged-faceplate");
 	    }
-	    copy_rectangle(state, rect);
-	    return bvs_interactive_rect_state_set(v, &state) != 0;
+	    return true;
 	}
 
 	bool knobs(ged_view_context *view, ged_knob_request &req) override
