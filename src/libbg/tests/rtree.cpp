@@ -56,6 +56,30 @@ main(int, const char **argv)
     if (found != 9 || hit_count != 9)
 	return 2;
 
+    // One tree has split and the other still fits in a single node.
+    RTree<std::size_t, double, 3> small;
+    small.Insert(rmin, rmax, 0);
+    small.Insert(rmin, rmax, 1);
+    std::set<std::pair<std::size_t, std::size_t>> expected;
+    const std::size_t count = hit_count * small.Count();
+    if (tree.Overlaps(small, &expected) != count || expected.size() != count)
+	return 3;
+
+    std::vector<std::pair<std::size_t, std::size_t>> pairs;
+    if (small.Overlaps(tree, pairs, 0.0) != count || pairs.size() != count)
+	return 4;
+    for (const auto &pair : pairs)
+	if (!expected.erase({pair.second, pair.first}))
+	    return 5;
+
+    const double gap = 4.0;
+    const double corner[3] = {rmax[0] + gap, rmax[1], rmax[2]};
+    RTree<std::size_t, double, 3> distant;
+    distant.Insert(corner, corner, 0);
+    pairs.clear();
+    if (tree.Overlaps(distant, pairs, gap / 2) || !pairs.empty() ||
+	tree.Overlaps(distant, pairs, gap) != hit_count || pairs.size() != hit_count)
+	return 6;
     return 0;
 }
 

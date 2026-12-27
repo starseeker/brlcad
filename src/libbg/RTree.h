@@ -32,6 +32,7 @@
 #include <type_traits>
 #include <cmath>
 #include <set>
+#include <vector>
 #include "vmath.h"
 #include "bu/color.h"
 #include "bg/plot3.h"
@@ -137,6 +138,10 @@ public:
 
     // Find the overlapping leaves between this rtree and another rtree, returning the pairs in result.
     size_t Overlaps(RTree &other, std::set<std::pair<DataType, DataType>> *result);
+
+    /// Append each overlapping leaf pair, including gaps within tolerance.
+    size_t Overlaps(RTree &other, std::vector<std::pair<DataType, DataType>> &pairs,
+	    ElementType tolerance);
 
     /// Remove all entries from tree
     void RemoveAll();
@@ -416,7 +421,7 @@ protected:
     bool RemoveRectRec(Rect* a_rect, const DataType& a_id, Node* a_node, ListNode** a_listNode);
     ListNode* AllocListNode();
     void FreeListNode(ListNode* a_listNode);
-    bool Overlap(Rect* a_rectA, Rect* a_rectB) const;
+    bool Overlap(Rect* a_rectA, Rect* a_rectB, ElementType tolerance = ElementType(0)) const;
     bool Intersect(Rect* a_rect, Ray* a_ray) const;
     void ReInsert(Node* a_node, ListNode** a_listNode);
     bool Search(Node* a_node, Rect* a_rect, int& a_foundCount, std::function<bool(const DataType&, void *)> callback, void *a_context) const;
@@ -428,8 +433,8 @@ protected:
     bool LoadRec(Node* a_node, RTFileStream& a_stream);
     void CopyRec(Node* current, Node* other);
 
-    size_t CheckNodes(Node *a_nodeA, Node *a_nodeB, std::set<DataType> *a_result, std::set<DataType> *b_result);
-    size_t CheckNodes(Node *a_nodeA, Node *a_nodeB, std::set<std::pair<DataType, DataType>> *result);
+    template<typename Emit>
+    size_t CheckNodes(Node *a, Node *b, ElementType tolerance, const Emit &emit);
 
     size_t IsectNode(Node *a_node, Ray *a_ray, std::set<DataType> *result);
 
@@ -1528,13 +1533,13 @@ bool RTREE_QUAL::RemoveRectRec(Rect* a_rect, const DataType& a_id, Node* a_node,
 
 // Decide whether two rectangles overlap.
 RTREE_TEMPLATE
-bool RTREE_QUAL::Overlap(Rect* a_rectA, Rect* a_rectB) const
+bool RTREE_QUAL::Overlap(Rect* a_rectA, Rect* a_rectB, ElementType tolerance) const
 {
     RTreeAssert(a_rectA && a_rectB);
 
     for (int index = 0; index < kNumDimensions; ++index) {
-	if (a_rectA->m_min[index] > a_rectB->m_max[index] ||
-	    a_rectB->m_min[index] > a_rectA->m_max[index]) {
+	if (a_rectA->m_min[index] > a_rectB->m_max[index] + tolerance ||
+	    a_rectB->m_min[index] > a_rectA->m_max[index] + tolerance) {
 	    return false;
 	}
     }
@@ -1608,72 +1613,74 @@ bool RTREE_QUAL::Search(Node* a_node, Rect* a_rect, int& a_foundCount, std::func
 }
 
 RTREE_TEMPLATE
-size_t RTREE_QUAL::CheckNodes(Node *a_nodeA, Node *a_nodeB, std::set<DataType> *a_result, std::set<DataType> *b_result)
+template<typename Emit>
+size_t RTREE_QUAL::CheckNodes(Node *a, Node *b, ElementType tolerance, const Emit &emit)
 {
-    size_t ocnt = 0;
-    for (int index = 0; index < a_nodeA->m_count; ++index) {
-	for (int index2 = 0; index2 < a_nodeB->m_count; ++index2) {
-	    if (Overlap(&(a_nodeA->m_branch[index].m_rect), &(a_nodeB->m_branch[index2].m_rect))) {
-		if (a_nodeA->m_level > 0) {
-		    if (a_nodeB->m_level > 0) {
-			ocnt += CheckNodes(a_nodeA->m_branch[index].m_child, a_nodeB->m_branch[index2].m_child, a_result, b_result);
-		    } else {
-			ocnt += CheckNodes(a_nodeA->m_branch[index].m_child, a_nodeB, a_result, b_result);
-		    }
-		} else if (a_nodeB->m_level > 0) {
-		    ocnt += CheckNodes(a_nodeA, a_nodeB->m_branch[index2].m_child, a_result, b_result);
-		} else {
-		    a_result->insert(a_nodeA->m_branch[index].m_data);
-		    b_result->insert(a_nodeB->m_branch[index2].m_data);
-		    ocnt++;
-		}
+    if (!a || !b || !a->m_count || !b->m_count)
+	return 0;
+
+    size_t count = 0;
+    // Visit a shallower leaf node just once per overlapping subtree.
+    // Descending once per matching leaf entry repeats the entire scan.
+    if (a->IsLeaf() != b->IsLeaf()) {
+	Node *parent = a->IsLeaf() ? b : a;
+	Rect cover = NodeCover(a->IsLeaf() ? a : b);
+	for (int i = 0; i < parent->m_count; ++i) {
+	    Branch &branch = parent->m_branch[i];
+	    if (Overlap(&cover, &branch.m_rect, tolerance))
+		count += a->IsLeaf() ? CheckNodes(a, branch.m_child, tolerance, emit)
+		    : CheckNodes(branch.m_child, b, tolerance, emit);
+	}
+	return count;
+    }
+
+    for (int i = 0; i < a->m_count; ++i) {
+	Branch &left = a->m_branch[i];
+	for (int j = 0; j < b->m_count; ++j) {
+	    Branch &right = b->m_branch[j];
+	    if (!Overlap(&left.m_rect, &right.m_rect, tolerance))
+		continue;
+	    if (a->IsLeaf()) {
+		emit(left.m_data, right.m_data);
+		++count;
+	    } else {
+		count += CheckNodes(left.m_child, right.m_child, tolerance, emit);
 	    }
 	}
     }
-    return ocnt;
+    return count;
 }
 
-// Loosely based on the idea from the openNURBS code to search two R-trees for all pairs elements whose bounding boxes overlap.
 RTREE_TEMPLATE
 size_t RTREE_QUAL::Overlaps(RTree &other, std::set<DataType> *a_result, std::set<DataType> *b_result)
 {
-    if (!m_root || !other.m_root) return 0;
-    size_t ovlp_cnt = CheckNodes(m_root, other.m_root, a_result, b_result);
-    return ovlp_cnt;
+    if (!a_result || !b_result)
+	return 0;
+    return CheckNodes(m_root, other.m_root, ElementType(0), [=](const DataType &a, const DataType &b) {
+	a_result->insert(a);
+	b_result->insert(b);
+    });
 }
 
-RTREE_TEMPLATE
-size_t RTREE_QUAL::CheckNodes(Node *a_nodeA, Node *a_nodeB, std::set<std::pair<DataType, DataType>> *result)
-{
-    size_t ocnt = 0;
-    for (int index = 0; index < a_nodeA->m_count; ++index) {
-	for (int index2 = 0; index2 < a_nodeB->m_count; ++index2) {
-	    if (Overlap(&(a_nodeA->m_branch[index].m_rect), &(a_nodeB->m_branch[index2].m_rect))) {
-		if (a_nodeA->m_level > 0) {
-		    if (a_nodeB->m_level > 0) {
-			ocnt += CheckNodes(a_nodeA->m_branch[index].m_child, a_nodeB->m_branch[index2].m_child, result);
-		    } else {
-			ocnt += CheckNodes(a_nodeA->m_branch[index].m_child, a_nodeB, result);
-		    }
-		} else if (a_nodeB->m_level > 0) {
-		    ocnt += CheckNodes(a_nodeA, a_nodeB->m_branch[index2].m_child, result);
-		} else {
-		    result->insert(std::pair<DataType, DataType>(a_nodeA->m_branch[index].m_data, a_nodeB->m_branch[index2].m_data));
-		    ocnt++;
-		}
-	    }
-	}
-    }
-    return ocnt;
-}
-
-// Loosely based on the idea from the openNURBS code to search two R-trees for all pairs elements whose bounding boxes overlap.
 RTREE_TEMPLATE
 size_t RTREE_QUAL::Overlaps(RTree &other, std::set<std::pair<DataType, DataType>> *result)
 {
-    if (!m_root || !other.m_root) return 0;
-    size_t ovlp_cnt = CheckNodes(m_root, other.m_root, result);
-    return ovlp_cnt;
+    if (!result)
+	return 0;
+    return CheckNodes(m_root, other.m_root, ElementType(0), [result](const DataType &a, const DataType &b) {
+	result->emplace(a, b);
+    });
+}
+
+RTREE_TEMPLATE
+size_t RTREE_QUAL::Overlaps(RTree &other, std::vector<std::pair<DataType, DataType>> &pairs,
+	ElementType tolerance)
+{
+    if (tolerance < ElementType(0))
+	tolerance = ElementType(0);
+    return CheckNodes(m_root, other.m_root, tolerance, [&pairs](const DataType &a, const DataType &b) {
+	pairs.emplace_back(a, b);
+    });
 }
 
 
