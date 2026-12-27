@@ -116,13 +116,15 @@ check_arb(void)
     intern.idb_type = ID_ARB8;
     intern.idb_meth = &OBJ[ID_ARB8];
     intern.idb_ptr = &arb;
-    if (rt_obj_indexed_face_set(&set, &intern, &ttol, &tol) != BRLCAD_OK ||
+    if (!rt_obj_has_indexed_face_set(&intern) ||
+	rt_obj_indexed_face_set(&set, &intern, &ttol, &tol) != BRLCAD_OK ||
 	!face_set_closed_volume(&set, &volume) || fabs(volume - 1.0) > 1.0e-9) {
 	rt_primitive_indexed_face_set_free(&set);
 	return 0;
     }
     intern.idb_meth = &OBJ[ID_ELL];
-    if (rt_obj_indexed_face_set(&set, &intern, &ttol, &tol) != -4 ||
+    if (rt_obj_has_indexed_face_set(&intern) ||
+	rt_obj_indexed_face_set(&set, &intern, &ttol, &tol) != -4 ||
 	set.geometry_revision != 1 || !set.points) {
 	rt_primitive_indexed_face_set_free(&set);
 	return 0;

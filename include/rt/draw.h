@@ -34,8 +34,23 @@ struct bg_tess_tol;
 struct bn_tol;
 struct bvs_view_info;
 struct rt_db_internal;
+union tree;
 
 __BEGIN_DECLS
+
+/**
+ * Visit database leaves in tree order with their effective drawing Boolean
+ * operation.  Complemented leaves are reported as OP_SUBTRACT; nested
+ * subtraction restores positive leaves to OP_UNION.  The input tree is not
+ * modified, and matrix storage is borrowed for the duration of the callback.
+ */
+typedef void (*rt_tree_draw_leaf_func_t)(const char *name,
+	const matp_t matrix, int bool_op, void *data);
+RT_EXPORT extern void rt_tree_draw_leaves(const union tree *tp, int bool_op,
+	int complemented, rt_tree_draw_leaf_func_t leaf, void *data);
+
+/** Whether this internal has a native indexed mesh provider. */
+RT_EXPORT extern int rt_obj_has_indexed_face_set(struct rt_db_internal *ip);
 
 /**
  * Faces are runs of point indices terminated by -1. When present, normals

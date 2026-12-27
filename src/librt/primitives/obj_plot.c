@@ -141,6 +141,13 @@ rt_primitive_indexed_face_set_free(struct rt_primitive_indexed_face_set *set)
 }
 
 
+int
+rt_obj_has_indexed_face_set(struct rt_db_internal *ip)
+{
+    return !rt_draw_validate(ip) && rt_draw_table[ip->idb_minor_type].indexed_face_set;
+}
+
+
 static int
 rt_draw_publish_mesh(struct rt_primitive_indexed_face_set *out,
 	struct rt_primitive_indexed_face_set *mesh, const struct rt_db_internal *ip)
