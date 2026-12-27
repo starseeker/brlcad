@@ -13,7 +13,9 @@
 
 #include <cstdio>
 
+#include <QMouseEvent>
 #include <QTest>
+#include <QWheelEvent>
 #ifdef BRLCAD_OPENGL
 #  include <QOpenGLWidget>
 #endif
@@ -50,6 +52,67 @@ visible_geometry(QgView *display)
 	    if (frame.pixel(x, y) != background)
 		return true;
     return false;
+}
+
+static bool
+check_navigation(QgView *display, struct bvs_view *view)
+{
+    auto *canvas = display->findChild<QgViewCanvas *>();
+    CHECK(canvas);
+    const QPoint start = canvas->rect().center();
+    const QPoint end = start + QPoint(2 * QApplication::startDragDistance(), 0);
+    const QPoint global = canvas->mapToGlobal(end);
+
+    auto drag = [&](Qt::KeyboardModifiers modifiers) {
+	QTest::mousePress(canvas, Qt::LeftButton, modifiers, start);
+	QMouseEvent move(QEvent::MouseMove, end, global, Qt::NoButton, Qt::LeftButton, modifiers);
+	QApplication::sendEvent(canvas, &move);
+	QTest::mouseRelease(canvas, Qt::LeftButton, modifiers, end);
+    };
+
+    const auto initial = bvs_view_frame_revision_get(view);
+    display->disableDefaultKeyBindings();
+    display->disableDefaultMouseBindings();
+    QTest::keyClick(canvas, Qt::Key_F);
+    drag(Qt::ControlModifier);
+    display->enableDefaultKeyBindings();
+    display->enableDefaultMouseBindings();
+    CHECK(bvs_view_frame_revision_get(view) == initial);
+
+    // A release far from the press must not turn a missed drag into a zoom.
+    QTest::mousePress(canvas, Qt::LeftButton, Qt::NoModifier, start);
+    QTest::mouseRelease(canvas, Qt::LeftButton, Qt::NoModifier, end);
+    const double scale = bvs_view_scale_get(view);
+    CHECK(bvs_view_frame_revision_get(view) == initial);
+    vect_t before, after;
+    CHECK(bvs_view_aet_get(before, view));
+    drag(Qt::ControlModifier);
+    CHECK(bvs_view_aet_get(after, view) && !VNEAR_EQUAL(before, after, VUNITIZE_TOL));
+    CHECK(EQUAL(bvs_view_scale_get(view), scale));
+    CHECK(bvs_view_center_get(before, view));
+    drag(Qt::ShiftModifier);
+    CHECK(bvs_view_center_get(after, view) && !VNEAR_EQUAL(before, after, VUNITIZE_TOL));
+    CHECK(EQUAL(bvs_view_scale_get(view), scale));
+    drag(Qt::ControlModifier | Qt::ShiftModifier);
+    CHECK(!EQUAL(bvs_view_scale_get(view), scale));
+
+    auto scroll = [&](int detents) {
+	const QPoint delta(0, detents * QWheelEvent::DefaultDeltasPerStep);
+	QWheelEvent wheel(end, global, QPoint(), delta, Qt::NoButton, Qt::NoModifier,
+		Qt::NoScrollPhase, false);
+	QApplication::sendEvent(canvas, &wheel);
+    };
+    const double beforeWheel = bvs_view_scale_get(view);
+    scroll(1);
+    CHECK(bvs_view_scale_get(view) < beforeWheel);
+    scroll(-1);
+    CHECK(NEAR_EQUAL(bvs_view_scale_get(view), beforeWheel, VUNITIZE_TOL));
+
+    const QPoint pixel = (end * canvas->devicePixelRatioF());
+    CHECK(bvs_view_screen_to_model(before, view, pixel.x(), pixel.y()));
+    QTest::mouseClick(canvas, Qt::MiddleButton, Qt::NoModifier, end);
+    CHECK(bvs_view_center_get(after, view) && VNEAR_EQUAL(before, after, VUNITIZE_TOL));
+    return true;
 }
 
 static bool
@@ -144,6 +207,7 @@ exercise(QgEdApp &app, const char *path, bool expectGL)
     QTest::mouseClick(peerCanvas, Qt::LeftButton);
     CHECK(window->CurrentDisplay() == peer && gedp->ged_gvp == peer->view());
     CHECK(bvs_context_view(ged_obol_view_context(gedp, nullptr)) == peerView);
+    CHECK(check_navigation(peer, peerView));
     const auto peerScale = bvs_view_scale_get(peerView);
     CHECK(app.run_cmd(nullptr, 2, zoom) == BRLCAD_OK);
     CHECK(EQUAL(bvs_view_scale_get(peerView), 0.5 * peerScale));

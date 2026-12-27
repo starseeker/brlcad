@@ -55,19 +55,33 @@ qtProvider()
 // BObolInputEvent uses zero-based button indices. Qt uses bit flags.
 enum ButtonIndex { Left = 0, Middle = 1, Right = 2 };
 
-unsigned int
-modifiers(Qt::KeyboardModifiers keys)
+int
+buttonIndex(Qt::MouseButton button)
 {
-    unsigned int flags = BOBOL_INPUT_MOD_NONE;
+    switch (button) {
+	case Qt::LeftButton: return Left;
+	case Qt::MiddleButton: return Middle;
+	case Qt::RightButton: return Right;
+	default: return BOBOL_INPUT_ANY;
+    }
+}
+
+BObolInputEvent
+inputEvent(BObolInputEventType type, const QInputEvent *event)
+{
+    BObolInputEvent input;
+    input.type = type;
+    input.timestamp = event->timestamp();
+    const auto keys = event->modifiers();
     if (keys & Qt::ShiftModifier)
-	flags |= BOBOL_INPUT_MOD_SHIFT;
+	input.modifiers |= BOBOL_INPUT_MOD_SHIFT;
     if (keys & Qt::ControlModifier)
-	flags |= BOBOL_INPUT_MOD_CONTROL;
+	input.modifiers |= BOBOL_INPUT_MOD_CONTROL;
     if (keys & Qt::AltModifier)
-	flags |= BOBOL_INPUT_MOD_ALT;
+	input.modifiers |= BOBOL_INPUT_MOD_ALT;
     if (keys & Qt::MetaModifier)
-	flags |= BOBOL_INPUT_MOD_META;
-    return flags;
+	input.modifiers |= BOBOL_INPUT_MOD_META;
+    return input;
 }
 
 class ObolCanvas final : public QgViewCanvas {
@@ -136,6 +150,8 @@ class ObolCanvas final : public QgViewCanvas {
 	    }, this);
 	    connect(session, &QgSession::db_replaced, this, [this]() {
 		attached = false;
+		pressed = Qt::NoButton;
+		dragged = false;
 		frame = {};
 #ifdef BRLCAD_OPENGL
 		if (surface)
@@ -237,82 +253,89 @@ class ObolCanvas final : public QgViewCanvas {
 	void keyPressEvent(QKeyEvent *event) override
 	{
 	    if (current && defaultKeys) {
-		BObolInputEvent key;
-		key.type = BOBOL_INPUT_KEY_PRESS;
+		auto key = inputEvent(BOBOL_INPUT_KEY_PRESS, event);
 		key.key = event->key();
-		key.modifiers = modifiers(event->modifiers());
-		if (input.dispatch(&key) > 0) {
-		    cameraChanged();
+		if (dispatch(key))
 		    return;
-		}
 	    }
 	    QWidget::keyPressEvent(event);
 	}
 
 	void mousePressEvent(QMouseEvent *event) override
 	{
-	    if (!defaultMouse)
-		return QWidget::mousePressEvent(event);
-	    previous = press = position(event);
-	    dragged = false;
+	    cancelGesture();
+	    if (defaultMouse && event->buttons() == event->button()) {
+		pressed = event->button();
+		auto down = pointerEvent(BOBOL_INPUT_POINTER_PRESS, event);
+		previous = press = QPoint(down.x, down.y);
+		dispatch(down);
+	    }
 	    // Let the quad widget select this view before the first drag.
 	    event->ignore();
 	}
 
 	void mouseMoveEvent(QMouseEvent *event) override
 	{
-	    if (!current || !defaultMouse || !(event->buttons() & Qt::LeftButton))
+	    if (!current || !defaultMouse || pressed != Qt::LeftButton ||
+		    event->buttons() != Qt::LeftButton)
 		return QWidget::mouseMoveEvent(event);
-	    const QPoint p = position(event);
-	    dragged |= (p - press).manhattanLength() >= QApplication::startDragDistance() * devicePixelRatioF();
-	    if (!dragged)
-		return;
-	    BObolInputEvent move;
-	    move.type = BOBOL_INPUT_POINTER_MOTION;
+	    auto move = pointerEvent(BOBOL_INPUT_POINTER_MOTION, event);
+	    if (!dragged) {
+		if (!pastThreshold(move))
+		    return;
+		dragged = true;
+		if (auto *controller = ged_obol_view_controller(gedp, &scope))
+		    controller->beginLodInteraction();
+	    }
 	    move.button = Left;
-	    move.dx = p.x() - previous.x();
-	    move.dy = p.y() - previous.y();
-	    move.modifiers = modifiers(event->modifiers());
-	    previous = p;
-	    if (input.dispatch(&move) > 0)
-		cameraChanged();
+	    move.dx = move.x - previous.x();
+	    move.dy = move.y - previous.y();
+	    previous = QPoint(move.x, move.y);
+	    dispatch(move);
 	}
 
 	void mouseReleaseEvent(QMouseEvent *event) override
 	{
-	    if (!current || !defaultMouse || dragged || event->buttons() != Qt::NoButton)
-		return QWidget::mouseReleaseEvent(event);
-	    BObolInputEvent release;
-	    release.type = BOBOL_INPUT_POINTER_RELEASE;
-	    switch (event->button()) {
-		case Qt::LeftButton: release.button = Left; break;
-		case Qt::MiddleButton: release.button = Middle; break;
-		case Qt::RightButton: release.button = Right; break;
-		default: return;
+	    const bool click = current && defaultMouse && !dragged &&
+		pressed == event->button() && event->buttons() == Qt::NoButton;
+	    cancelGesture();
+	    if (click) {
+		auto up = pointerEvent(BOBOL_INPUT_POINTER_RELEASE, event);
+		// Some platforms coalesce all motion between press and release.
+		if (!pastThreshold(up) && dispatch(up))
+		    return;
 	    }
-	    const QPoint p = position(event);
-	    release.x = p.x();
-	    release.y = p.y();
-	    release.modifiers = modifiers(event->modifiers());
-	    if (input.dispatch(&release) > 0)
-		cameraChanged();
+	    QWidget::mouseReleaseEvent(event);
+	}
+
+	void focusOutEvent(QFocusEvent *event) override
+	{
+	    cancelGesture();
+	    QWidget::focusOutEvent(event);
 	}
 
 	void wheelEvent(QWheelEvent *event) override
 	{
-	    if (!current || !defaultMouse || !event->angleDelta().y())
-		return QWidget::wheelEvent(event);
-	    BObolInputEvent wheel;
-	    wheel.type = BOBOL_INPUT_WHEEL;
-	    wheel.wheelDelta = event->angleDelta().y();
-	    if (input.dispatch(&wheel) > 0)
-		cameraChanged();
+	    if (current && defaultMouse && event->angleDelta().y()) {
+		auto wheel = inputEvent(BOBOL_INPUT_WHEEL, event);
+		wheel.wheelDelta = event->angleDelta().y();
+		if (dispatch(wheel))
+		    return;
+	    }
+	    QWidget::wheelEvent(event);
 	}
 
     private:
 	struct ged *gedp;
 	SoDB::ContextManager *manager;
 	QImage frame;
+	BObolInputContext input;
+	vect_t orientation = VINIT_ZERO;
+	QPoint press;
+	QPoint previous;
+	Qt::MouseButton pressed = Qt::NoButton;
+	bool dragged = false;
+	bool attached = false;
 
 	BObolViewController *prepare()
 	{
@@ -322,20 +345,41 @@ class ObolCanvas final : public QgViewCanvas {
 	    return controller;
 	}
 
-	BObolInputContext input;
-	vect_t orientation = VINIT_ZERO;
-	QPoint press;
-	QPoint previous;
-	bool dragged = false;
-	bool attached = false;
-
-	QPoint position(const QMouseEvent *event) const
+	void cancelGesture()
 	{
+	    if (dragged) {
+		if (auto *controller = ged_obol_view_controller(gedp, &scope))
+		    controller->endLodInteraction();
+	    }
+	    pressed = Qt::NoButton;
+	    dragged = false;
+	}
+
+	bool pastThreshold(const BObolInputEvent &event) const
+	{
+	    const auto delta = QPoint(event.x, event.y) - press;
+	    return delta.manhattanLength() >= QApplication::startDragDistance() * devicePixelRatioF();
+	}
+
+	BObolInputEvent pointerEvent(BObolInputEventType type, const QMouseEvent *event)
+	{
+	    auto result = inputEvent(type, event);
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
-	    return (event->localPos() * devicePixelRatioF()).toPoint();
+	    const auto position = event->localPos();
 #else
-	    return (event->position() * devicePixelRatioF()).toPoint();
+	    const auto position = event->position();
 #endif
+	    const QPoint pixels = (position * devicePixelRatioF()).toPoint();
+	    result.x = pixels.x();
+	    result.y = pixels.y();
+	    result.button = buttonIndex(event->button());
+	    for (auto button : {Qt::LeftButton, Qt::MiddleButton, Qt::RightButton}) {
+		if (event->buttons() & button)
+		    result.buttons |= 1u << buttonIndex(button);
+	    }
+	    if (auto *view = camera())
+		bvs_mouse_state_set(view, result.x, result.y);
+	    return result;
 	}
 
 	// GED releases both borrowed objects on closedb. Resolve them again
@@ -376,10 +420,13 @@ class ObolCanvas final : public QgViewCanvas {
 	    return context ? bvs_context_view(context) : nullptr;
 	}
 
-	void cameraChanged()
+	bool dispatch(const BObolInputEvent &event)
 	{
+	    if (input.dispatch(&event) != BOBOL_INPUT_RESULT_HANDLED)
+		return false;
 	    requestUpdate();
 	    emit changed();
+	    return true;
 	}
 
 	int apply(BObolInputAction action, const BObolInputEvent &event)
@@ -408,6 +455,9 @@ class ObolCanvas final : public QgViewCanvas {
 		    return bvs_view_scale_set(view, scale / clickZoom);
 		return 0;
 	    }
+
+	    if (event.type != BOBOL_INPUT_POINTER_MOTION)
+		return BOBOL_INPUT_RESULT_UNHANDLED;
 
 	    unsigned long long flags = BVS_ADJUST_SCALE;
 	    if (action == BOBOL_ACTION_VIEW_ROTATE || (action == BOBOL_ACTION_VIEW_ADJUST && mouseMode == BV_ROT))
