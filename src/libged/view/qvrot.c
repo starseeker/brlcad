@@ -29,28 +29,8 @@
 #include <ctype.h>
 #include <string.h>
 
+#include "../ged_camera.h"
 #include "../ged_private.h"
-
-
-/*
- * Apply the "joystick" delta rotation to the viewing direction,
- * where the delta is specified in terms of the *viewing* axes.
- * Rotation is performed about the view center, for now.
- * Angles are in radians.
- */
-static void
-usejoy(struct ged *gedp, double xangle, double yangle, double zangle)
-{
-    mat_t newrot;		/* NEW rot matrix, from joystick */
-
-    /* NORMAL CASE.
-     * Apply delta viewing rotation for non-edited parts.
-     * The view rotates around the VIEW CENTER.
-     */
-    MAT_IDN(newrot);
-    bn_mat_angles_rad(newrot, xangle, yangle, zangle);
-    bn_mat_mul2(newrot, gedp->ged_gvp->gv_rotation);
-}
 
 
 int
@@ -124,11 +104,12 @@ ged_qvrot_core(struct ged *gedp, int argc, const char *argv[])
 
     el = atan2(dz, sqrt(dx * dx + dy * dy));
 
-    bn_mat_angles(gedp->ged_gvp->gv_rotation, 270.0 + el * RAD2DEG, 0.0, 270.0 - az * RAD2DEG);
-    usejoy(gedp, 0.0, 0.0, theta*DEG2RAD);
-    bv_update(gedp->ged_gvp);
-
-    return BRLCAD_OK;
+    struct ged_camera cam;
+    mat_t twist;
+    bn_mat_angles(cam.rotation, 270.0 + el * RAD2DEG, 0.0, 270.0 - az * RAD2DEG);
+    bn_mat_angles_rad(twist, 0.0, 0.0, theta * DEG2RAD);
+    bn_mat_mul2(twist, cam.rotation);
+    return ged_camera_exec(gedp, &cam, GED_CAMERA_ROTATION);
 }
 
 

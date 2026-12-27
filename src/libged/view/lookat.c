@@ -29,6 +29,7 @@
 #include <ctype.h>
 #include <string.h>
 
+#include "../ged_camera.h"
 #include "../ged_private.h"
 
 
@@ -38,7 +39,6 @@ ged_lookat_core(struct ged *gedp, int argc, const char *argv[])
     point_t look;
     point_t eye;
     point_t tmp;
-    point_t new_center;
     vect_t dir;
     fastf_t new_az, new_el;
     double scan[3];
@@ -89,22 +89,20 @@ ged_lookat_core(struct ged *gedp, int argc, const char *argv[])
 
     VSCALE(look, look, lbval);
 
+    struct ged_camera cam;
+    if (ged_camera_exec(gedp, &cam, GED_CAMERA_READ) != BRLCAD_OK)
+	return BRLCAD_ERROR;
     VSET(tmp, 0.0, 0.0, 1.0);
-    MAT4X3PNT(eye, gedp->ged_gvp->gv_view2model, tmp);
+    MAT4X3PNT(eye, cam.view2model, tmp);
 
     VSUB2(dir, eye, look);
     VUNITIZE(dir);
     bn_ae_vec(&new_az, &new_el, dir);
 
-    VSET(gedp->ged_gvp->gv_aet, new_az, new_el, gedp->ged_gvp->gv_aet[Z]);
-    bv_mat_aet(gedp->ged_gvp);
-
-    VJOIN1(new_center, eye, -gedp->ged_gvp->gv_scale, dir);
-    MAT_DELTAS_VEC_NEG(gedp->ged_gvp->gv_center, new_center);
-
-    bv_update(gedp->ged_gvp);
-
-    return BRLCAD_OK;
+    cam.aet[X] = new_az;
+    cam.aet[Y] = new_el;
+    VJOIN1(cam.center, eye, -cam.scale, dir);
+    return ged_camera_exec(gedp, &cam, GED_CAMERA_AET | GED_CAMERA_CENTER);
 }
 
 /*

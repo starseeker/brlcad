@@ -30,6 +30,7 @@
 #include <ctype.h>
 #include <string.h>
 
+#include "../ged_camera.h"
 #include "../ged_private.h"
 
 
@@ -37,8 +38,6 @@ int
 ged_align_core(struct ged *gedp, int argc, const char *argv[])
 {
     point_t align;
-    point_t eye;
-    point_t center;
     vect_t dir;
     fastf_t new_az, new_el;
     int inverse = 0;
@@ -100,41 +99,23 @@ ged_align_core(struct ged *gedp, int argc, const char *argv[])
     double scale = (gedp->dbip) ? gedp->dbip->dbi_local2base : 1.0;
     VSCALE(align, align, scale);
 
-    // get center as point
-    point_t tmp = {0.0, 0.0, 0.0};
-    MAT4X3PNT(center, gedp->ged_gvp->gv_center, tmp);
-    VSCALE(center, center, -1.0);
-
-    // calculate eye / center / align_pt distances
-    vect_t xlate = {0.0, 0.0, 1.0};
-    MAT4X3PNT(eye, gedp->ged_gvp->gv_view2model, xlate);
-    VSCALE(eye, eye, scale);
-    double dist_eye_center = DIST_PNT_PNT(center, eye);
-    double dist_alignpt_center = DIST_PNT_PNT(align, center);
-    double dist = dist_eye_center - dist_alignpt_center;
+    struct ged_camera cam;
+    if (ged_camera_exec(gedp, &cam, GED_CAMERA_READ) != BRLCAD_OK)
+	return BRLCAD_ERROR;
 
     // find direction vector. either center->align_pt or align_pt->center
     if (inverse) {
-	VSUB2(dir, center, align);
+	VSUB2(dir, cam.center, align);
     } else {
-	VSUB2(dir, align, center);
+	VSUB2(dir, align, cam.center);
     }
     VUNITIZE(dir);
     bn_ae_vec(&new_az, &new_el, dir);
 
-    // update view ae using direction
-    VSET(gedp->ged_gvp->gv_aet, new_az, new_el, gedp->ged_gvp->gv_aet[Z]);
-    bv_mat_aet(gedp->ged_gvp);
-
-    // update eye
-    point_t new_eye;
-    VJOIN1(new_eye, align, -dist, dir);	// new_eye = align_pt - dist * dir
-    MAT_DELTAS_VEC_NEG(gedp->ged_gvp->gv_view2model, new_eye);
-
-    // done. update the view
-    bv_update(gedp->ged_gvp);
-
-    return BRLCAD_OK;
+    /* Rotation about the existing center determines the new eye. */
+    cam.aet[X] = new_az;
+    cam.aet[Y] = new_el;
+    return ged_camera_exec(gedp, &cam, GED_CAMERA_AET);
 }
 
 /*

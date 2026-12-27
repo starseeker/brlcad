@@ -28,6 +28,7 @@
 #include <stdlib.h>
 #include <ctype.h>
 #include <string.h>
+#include "../ged_camera.h"
 #include "../ged_private.h"
 #include "./ged_view.h"
 
@@ -46,11 +47,15 @@ ged_ypr_core(struct ged *gedp, int argc, const char *argv[])
     /* initialize result */
     bu_vls_trunc(gedp->ged_result_str, 0);
 
+    struct ged_camera cam;
+    if (ged_camera_exec(gedp, &cam, GED_CAMERA_READ) != BRLCAD_OK)
+	return BRLCAD_ERROR;
+
     /* return Viewrot as yaw, pitch and roll */
     if (argc == 1) {
 	point_t pt = VINIT_ZERO;
 
-	bn_mat_trn(mat, gedp->ged_gvp->gv_rotation);
+	bn_mat_trn(mat, cam.rotation);
 	anim_v_unpermute(mat);
 
 	if (anim_mat2ypr(mat, pt) == 2) {
@@ -84,10 +89,8 @@ ged_ypr_core(struct ged *gedp, int argc, const char *argv[])
 
     anim_dy_p_r2mat(mat, V3ARGS(ypr));
     anim_v_permute(mat);
-    bn_mat_trn(gedp->ged_gvp->gv_rotation, mat);
-    bv_update(gedp->ged_gvp);
-
-    return BRLCAD_OK;
+    bn_mat_trn(cam.rotation, mat);
+    return ged_camera_exec(gedp, &cam, GED_CAMERA_ROTATION);
 }
 
 

@@ -29,6 +29,7 @@
 #include <ctype.h>
 #include <string.h>
 
+#include "../ged_camera.h"
 #include "../ged_private.h"
 #include "./ged_view.h"
 
@@ -46,9 +47,13 @@ ged_quat_core(struct ged *gedp, int argc, const char *argv[])
     /* initialize result */
     bu_vls_trunc(gedp->ged_result_str, 0);
 
+    struct ged_camera cam;
+    if (ged_camera_exec(gedp, &cam, GED_CAMERA_READ) != BRLCAD_OK)
+	return BRLCAD_ERROR;
+
     /* return Viewrot as a quaternion */
     if (argc == 1) {
-	quat_mat2quat(quat, gedp->ged_gvp->gv_rotation);
+	quat_mat2quat(quat, cam.rotation);
 	bu_vls_printf(gedp->ged_result_str, "%.12g %.12g %.12g %.12g", V4ARGS(quat));
 	return BRLCAD_OK;
     }
@@ -70,10 +75,8 @@ ged_quat_core(struct ged *gedp, int argc, const char *argv[])
     }
     HMOVE(quat, scan);
 
-    quat_quat2mat(gedp->ged_gvp->gv_rotation, quat);
-    bv_update(gedp->ged_gvp);
-
-    return BRLCAD_OK;
+    quat_quat2mat(cam.rotation, quat);
+    return ged_camera_exec(gedp, &cam, GED_CAMERA_ROTATION);
 }
 
 

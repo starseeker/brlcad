@@ -604,44 +604,39 @@ _view_cmd_height(void *ds, int argc, const char **argv)
     return BRLCAD_OK;
 }
 
+typedef int (*view_core_func_t)(struct ged *, int, const char **);
+
 int
 _view_cmd_print(struct ged *gedp, int argc, const char **argv)
 {
-    // ae
-    ged_aet_core(gedp, argc, argv);
-    char* ae = bu_vls_strdup(gedp->ged_result_str);
+    static const struct {
+	view_core_func_t query;
+	const char *format;
+    } parameters[] = {
+	{ged_aet_core, "    ae: %s\n"},
+	{ged_viewdir_core, "    dir: <%s>\n"},
+	{ged_center_core, "    center: (%s)\n"},
+	{ged_eye_core, "    eye: (%s)\n"},
+	{ged_size_core, "    size: %s\n"}
+    };
+    if (argc != 1) {
+	bu_vls_sprintf(gedp->ged_result_str, "Usage: print");
+	return BRLCAD_ERROR;
+    }
 
-    // dir
-    ged_viewdir_core(gedp, argc, argv);
-    char* dir = bu_vls_strdup(gedp->ged_result_str);
-
-    // center
-    ged_center_core(gedp, argc, argv);
-    char* center = bu_vls_strdup(gedp->ged_result_str);
-
-    // eye
-    ged_eye_core(gedp, argc, argv);
-    char* eye = bu_vls_strdup(gedp->ged_result_str);
-
-    // size
-    ged_size_core(gedp, argc, argv);
-    char* size = bu_vls_strdup(gedp->ged_result_str);
-
-    // print
-    bu_vls_trunc(gedp->ged_result_str, 0);
-    bu_vls_printf(gedp->ged_result_str, "    ae: %s\n    dir: <%s>\n    center: (%s)\n    eye: (%s)\n    size: %s\n", ae, dir, center, eye, size);
-
-    // cleanup
-    bu_free(ae, "ae str free");
-    bu_free(dir, "dir str free");
-    bu_free(center, "center str free");
-    bu_free(eye, "eye str free");
-    bu_free(size, "size str free");
-
+    struct bu_vls result = BU_VLS_INIT_ZERO;
+    for (size_t i = 0; i < sizeof(parameters) / sizeof(parameters[0]); ++i) {
+	int ret = parameters[i].query(gedp, argc, argv);
+	if (ret != BRLCAD_OK) {
+	    bu_vls_free(&result);
+	    return ret;
+	}
+	bu_vls_printf(&result, parameters[i].format, bu_vls_cstr(gedp->ged_result_str));
+    }
+    bu_vls_strcpy(gedp->ged_result_str, bu_vls_cstr(&result));
+    bu_vls_free(&result);
     return BRLCAD_OK;
 }
-
-typedef int (*view_core_func_t)(struct ged *, int, const char **);
 
 static int
 _view_cmd_core(void *bs, int argc, const char **argv, view_core_func_t func)
