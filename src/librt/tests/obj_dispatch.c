@@ -126,6 +126,67 @@ done:
 }
 
 
+static int
+check_polygon_plots(void)
+{
+    fastf_t vertices[] = {0, 0, 0, 1, 0, 0, 0, 1, 0};
+    int indices[] = {0, 1, 2};
+    struct rt_pg_face_internal face = {3, vertices, NULL};
+    struct rt_pg_internal pg = {RT_PG_INTERNAL_MAGIC, 1, &face, 3};
+    struct rt_bot_internal bot = {0};
+    struct rt_db_internal intern = RT_DB_INTERNAL_INIT_ZERO;
+    struct bg_tess_tol ttol = BG_TESS_TOL_INIT_TOL;
+    struct bn_tol tol = BN_TOL_INIT_TOL;
+    struct bu_list vhead, pool;
+    struct bg_vlist *vp;
+    size_t uv_count = 0;
+    int have_uvs = 0;
+    int failed = 1;
+
+    bot.magic = RT_BOT_INTERNAL_MAGIC;
+    bot.num_faces = bot.num_face_uvs = 1;
+    bot.faces = bot.face_uvs = indices;
+    bot.num_vertices = bot.num_uvs = face.npts;
+    bot.vertices = bot.uvs = vertices;
+    bot.bot_flags = RT_BOT_HAS_TEXTURE_UVS;
+    intern.idb_major_type = DB5_MAJORTYPE_BRLCAD;
+    intern.idb_type = ID_BOT;
+    intern.idb_ptr = &bot;
+    intern.idb_meth = &OBJ[ID_BOT];
+    BU_LIST_INIT(&pool);
+    BU_LIST_INIT(&vhead);
+
+    if (rt_obj_plot_poly_vlist(&vhead, &pool, &intern, &ttol, &tol, &have_uvs) || !have_uvs)
+	goto done;
+    for (BU_LIST_FOR(vp, bg_vlist, &vhead)) {
+	for (size_t i = 0; i < vp->nused; i++) {
+	    if (vp->cmd[i] != BG_VLIST_TRI_UV)
+		continue;
+	    if (uv_count >= bot.num_uvs || !VEQUAL(vp->pt[i], &vertices[uv_count * 3]))
+		goto done;
+	    uv_count++;
+	}
+    }
+    if (uv_count != face.npts)
+	goto done;
+
+    vp = BU_LIST_FIRST(bg_vlist, &vhead);
+    BG_FREE_VLIST(&pool, &vhead);
+    intern.idb_type = ID_POLY;
+    intern.idb_ptr = &pg;
+    intern.idb_meth = &OBJ[ID_POLY];
+    if (rt_obj_plot_poly_vlist(&vhead, &pool, &intern, &ttol, &tol, &have_uvs) ||
+	    have_uvs || BU_LIST_FIRST(bg_vlist, &vhead) != vp ||
+	    vp->cmd[0] != BG_VLIST_POLY_START || !BU_LIST_IS_EMPTY(&rt_vlfree))
+	goto done;
+    failed = 0;
+done:
+    bg_vlist_cleanup(&vhead);
+    bg_vlist_cleanup(&pool);
+    return failed;
+}
+
+
 int
 main(int UNUSED(argc), const char **argv)
 {
@@ -150,9 +211,10 @@ main(int UNUSED(argc), const char **argv)
     if (rt_obj_tess(&region, NULL, &intern, NULL, NULL) != -4 || region ||
 	rt_obj_plot(&vhead, &intern, NULL, NULL) != -4 ||
 	rt_obj_plot_vlist(&vhead, &pool, &intern, &ttol, &tol, NULL) != -4 ||
+	rt_obj_plot_poly_vlist(&vhead, &pool, &intern, &ttol, &tol, NULL) != -4 ||
 	!BU_LIST_IS_EMPTY(&vhead))
 	return 2;
 
     bu_avs_free(&intern.idb_avs);
-    return check_nested_plot() || check_bot_plot();
+    return check_nested_plot() || check_bot_plot() || check_polygon_plots();
 }

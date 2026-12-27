@@ -544,7 +544,16 @@ rt_pg_plot_vlist(struct bu_list *vhead, struct bu_list *vlfree,
  * Convert to vlist, draw as polygons.
  */
 int
-rt_pg_plot_poly(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_tess_tol *UNUSED(ttol), const struct bn_tol *UNUSED(tol))
+rt_pg_plot_poly(struct bu_list *vhead, struct rt_db_internal *ip,
+	const struct bg_tess_tol *ttol, const struct bn_tol *tol)
+{
+    return rt_pg_plot_poly_vlist(vhead, &rt_vlfree, ip, ttol, tol, NULL);
+}
+
+int
+rt_pg_plot_poly_vlist(struct bu_list *vhead, struct bu_list *vlfree,
+	struct rt_db_internal *ip, const struct bg_tess_tol *UNUSED(ttol),
+	const struct bn_tol *UNUSED(tol), int *UNUSED(have_uvs))
 {
     size_t i;
     size_t p;	/* current polygon number */
@@ -552,7 +561,6 @@ rt_pg_plot_poly(struct bu_list *vhead, struct rt_db_internal *ip, const struct b
 
     BU_CK_LIST_HEAD(vhead);
     RT_CK_DB_INTERNAL(ip);
-    struct bu_list *vlfree = &rt_vlfree;
     pgp = (struct rt_pg_internal *)ip->idb_ptr;
     RT_PG_CK_MAGIC(pgp);
 
@@ -567,13 +575,13 @@ rt_pg_plot_poly(struct bu_list *vhead, struct rt_db_internal *ip, const struct b
 	VSUB2(bb, &pp->verts[3*(0)], &pp->verts[3*(2)]);
 	VCROSS(norm, aa, bb);
 	VUNITIZE(norm);
-	BV_ADD_VLIST(vlfree, vhead, norm, BV_VLIST_POLY_START);
+	BG_ADD_VLIST(vlfree, vhead, norm, BG_VLIST_POLY_START);
 
-	BV_ADD_VLIST(vlfree, vhead, &pp->verts[3*(pp->npts-1)], BV_VLIST_POLY_MOVE);
+	BG_ADD_VLIST(vlfree, vhead, &pp->verts[3*(pp->npts-1)], BG_VLIST_POLY_MOVE);
 	for (i=0; i < pp->npts-1; i++) {
-	    BV_ADD_VLIST(vlfree, vhead, &pp->verts[3*i], BV_VLIST_POLY_DRAW);
+	    BG_ADD_VLIST(vlfree, vhead, &pp->verts[3*i], BG_VLIST_POLY_DRAW);
 	}
-	BV_ADD_VLIST(vlfree, vhead, &pp->verts[3*(pp->npts-1)], BV_VLIST_POLY_END);
+	BG_ADD_VLIST(vlfree, vhead, &pp->verts[3*(pp->npts-1)], BG_VLIST_POLY_END);
     }
     return 0;		/* OK */
 }

@@ -55,6 +55,19 @@ same_wire_report(const struct rt_brep_draw_report &first,
 	first.hit_point_limit == second.hit_point_limit;
 }
 
+static void
+collect_plot(wire_output *output, struct bu_list *vhead)
+{
+    const struct bg_vlist *vlist;
+    for (BU_LIST_FOR(vlist, bg_vlist, vhead)) {
+	for (size_t i = 0; i < vlist->nused; i++) {
+	    output->commands.push_back(vlist->cmd[i]);
+	    output->points.insert(output->points.end(), vlist->pt[i],
+		vlist->pt[i] + 3);
+	}
+    }
+}
+
 static int
 run_wire(wire_output *output, struct rt_db_internal *intern, size_t workers,
 	size_t max_points, size_t max_working_bytes = 0)
@@ -72,14 +85,7 @@ run_wire(wire_output *output, struct rt_db_internal *intern, size_t workers,
 
     int ret = rt_brep_plot_ex(&vhead, intern, &ttol, &tol, NULL, &options,
 	&output->report);
-    const struct bg_vlist *vlist;
-    for (BU_LIST_FOR(vlist, bg_vlist, &vhead)) {
-	for (size_t i = 0; i < vlist->nused; i++) {
-	    output->commands.push_back(vlist->cmd[i]);
-	    output->points.insert(output->points.end(), vlist->pt[i],
-		vlist->pt[i] + 3);
-	}
-    }
+    collect_plot(output, &vhead);
     BG_FREE_VLIST(&rt_vlfree, &vhead);
     return ret;
 }
@@ -93,15 +99,20 @@ run_shaded(wire_output *output, struct directory *dp,
     struct bg_tess_tol ttol = BG_TESS_TOL_INIT_TOL;
     struct bn_tol tol = BN_TOL_INIT_TOL;
     int ret = rt_brep_plot_poly(&vhead, dp, intern, &ttol, &tol, NULL);
-    const struct bg_vlist *vlist;
-    for (BU_LIST_FOR(vlist, bg_vlist, &vhead)) {
-	for (size_t i = 0; i < vlist->nused; i++) {
-	    output->commands.push_back(vlist->cmd[i]);
-	    output->points.insert(output->points.end(), vlist->pt[i],
-		vlist->pt[i] + 3);
-	}
-    }
+    collect_plot(output, &vhead);
     BG_FREE_VLIST(&rt_vlfree, &vhead);
+    if (ret)
+	return ret;
+
+    struct bu_list pool;
+    BU_LIST_INIT(&pool);
+    wire_output plotted;
+    ret = rt_obj_plot_poly_vlist(&vhead, &pool, intern, &ttol, &tol, NULL);
+    collect_plot(&plotted, &vhead);
+    bg_vlist_cleanup(&vhead);
+    bg_vlist_cleanup(&pool);
+    if (plotted.commands != output->commands || plotted.points != output->points)
+	return BRLCAD_ERROR;
     return ret;
 }
 

@@ -32,49 +32,50 @@
 struct rt_draw_functab {
     rt_plot_vlist_t *plot;
     rt_adaptive_plot_vlist_t *adaptive_plot;
+    rt_plot_poly_vlist_t *plot_poly;
 };
 
 static const struct rt_draw_functab rt_draw_table[ID_MAXIMUM + 1] = {
-    [ID_TOR] = {rt_tor_plot_vlist, rt_tor_adaptive_plot_vlist},
-    [ID_TGC] = {rt_tgc_plot_vlist, rt_tgc_adaptive_plot_vlist},
-    [ID_ELL] = {rt_ell_plot_vlist, rt_ell_adaptive_plot_vlist},
-    [ID_ARB8] = {rt_arb_plot_vlist, NULL},
-    [ID_ARS] = {rt_ars_plot_vlist, NULL},
-    [ID_HALF] = {rt_hlf_plot_vlist, NULL},
-    [ID_REC] = {rt_tgc_plot_vlist, rt_tgc_adaptive_plot_vlist},
-    [ID_POLY] = {rt_pg_plot_vlist, NULL},
-    [ID_BSPLINE] = {rt_nurb_plot_vlist, NULL},
-    [ID_SPH] = {rt_ell_plot_vlist, rt_ell_adaptive_plot_vlist},
-    [ID_NMG] = {rt_nmg_plot_vlist, NULL},
-    [ID_EBM] = {rt_ebm_plot_vlist, NULL},
-    [ID_VOL] = {rt_vol_plot_vlist, NULL},
-    [ID_ARBN] = {rt_arbn_plot_vlist, NULL},
-    [ID_PIPE] = {rt_pipe_plot_vlist, rt_pipe_adaptive_plot_vlist},
-    [ID_PARTICLE] = {rt_part_plot_vlist, NULL},
-    [ID_RPC] = {rt_rpc_plot_vlist, rt_rpc_adaptive_plot_vlist},
-    [ID_RHC] = {rt_rhc_plot_vlist, rt_rhc_adaptive_plot_vlist},
-    [ID_EPA] = {rt_epa_plot_vlist, rt_epa_adaptive_plot_vlist},
-    [ID_EHY] = {rt_ehy_plot_vlist, rt_ehy_adaptive_plot_vlist},
-    [ID_ETO] = {rt_eto_plot_vlist, rt_eto_adaptive_plot_vlist},
-    [ID_GRIP] = {rt_grp_plot_vlist, NULL},
-    [ID_JOINT] = {rt_joint_plot_vlist, NULL},
-    [ID_HF] = {rt_hf_plot_vlist, NULL},
-    [ID_DSP] = {rt_dsp_plot_vlist, NULL},
-    [ID_SKETCH] = {rt_sketch_plot_vlist, NULL},
-    [ID_EXTRUDE] = {rt_extrude_plot_vlist, NULL},
-    [ID_SUBMODEL] = {rt_submodel_plot_vlist, NULL},
-    [ID_CLINE] = {rt_cline_plot_vlist, NULL},
-    [ID_BOT] = {rt_bot_plot_vlist, rt_bot_adaptive_plot_vlist},
-    [ID_SUPERELL] = {rt_superell_plot_vlist, NULL},
-    [ID_METABALL] = {rt_metaball_plot_vlist, NULL},
-    [ID_BREP] = {rt_brep_plot_vlist, rt_brep_adaptive_plot_vlist},
-    [ID_HYP] = {rt_hyp_plot_vlist, NULL},
-    [ID_REVOLVE] = {rt_revolve_plot_vlist, NULL},
-    [ID_PNTS] = {rt_pnts_plot_vlist, NULL},
-    [ID_ANNOT] = {rt_annot_plot_vlist, NULL},
-    [ID_HRT] = {rt_hrt_plot_vlist, NULL},
-    [ID_DATUM] = {rt_datum_plot_vlist, NULL},
-    [ID_SCRIPT] = {rt_script_plot_vlist, NULL},
+    [ID_TOR] = {rt_tor_plot_vlist, rt_tor_adaptive_plot_vlist, NULL},
+    [ID_TGC] = {rt_tgc_plot_vlist, rt_tgc_adaptive_plot_vlist, NULL},
+    [ID_ELL] = {rt_ell_plot_vlist, rt_ell_adaptive_plot_vlist, NULL},
+    [ID_ARB8] = {rt_arb_plot_vlist, NULL, NULL},
+    [ID_ARS] = {rt_ars_plot_vlist, NULL, NULL},
+    [ID_HALF] = {rt_hlf_plot_vlist, NULL, NULL},
+    [ID_REC] = {rt_tgc_plot_vlist, rt_tgc_adaptive_plot_vlist, NULL},
+    [ID_POLY] = {rt_pg_plot_vlist, NULL, rt_pg_plot_poly_vlist},
+    [ID_BSPLINE] = {rt_nurb_plot_vlist, NULL, NULL},
+    [ID_SPH] = {rt_ell_plot_vlist, rt_ell_adaptive_plot_vlist, NULL},
+    [ID_NMG] = {rt_nmg_plot_vlist, NULL, NULL},
+    [ID_EBM] = {rt_ebm_plot_vlist, NULL, NULL},
+    [ID_VOL] = {rt_vol_plot_vlist, NULL, NULL},
+    [ID_ARBN] = {rt_arbn_plot_vlist, NULL, NULL},
+    [ID_PIPE] = {rt_pipe_plot_vlist, rt_pipe_adaptive_plot_vlist, NULL},
+    [ID_PARTICLE] = {rt_part_plot_vlist, NULL, NULL},
+    [ID_RPC] = {rt_rpc_plot_vlist, rt_rpc_adaptive_plot_vlist, NULL},
+    [ID_RHC] = {rt_rhc_plot_vlist, rt_rhc_adaptive_plot_vlist, NULL},
+    [ID_EPA] = {rt_epa_plot_vlist, rt_epa_adaptive_plot_vlist, NULL},
+    [ID_EHY] = {rt_ehy_plot_vlist, rt_ehy_adaptive_plot_vlist, NULL},
+    [ID_ETO] = {rt_eto_plot_vlist, rt_eto_adaptive_plot_vlist, NULL},
+    [ID_GRIP] = {rt_grp_plot_vlist, NULL, NULL},
+    [ID_JOINT] = {rt_joint_plot_vlist, NULL, NULL},
+    [ID_HF] = {rt_hf_plot_vlist, NULL, NULL},
+    [ID_DSP] = {rt_dsp_plot_vlist, NULL, NULL},
+    [ID_SKETCH] = {rt_sketch_plot_vlist, NULL, NULL},
+    [ID_EXTRUDE] = {rt_extrude_plot_vlist, NULL, NULL},
+    [ID_SUBMODEL] = {rt_submodel_plot_vlist, NULL, NULL},
+    [ID_CLINE] = {rt_cline_plot_vlist, NULL, NULL},
+    [ID_BOT] = {rt_bot_plot_vlist, rt_bot_adaptive_plot_vlist, rt_bot_plot_poly_vlist},
+    [ID_SUPERELL] = {rt_superell_plot_vlist, NULL, NULL},
+    [ID_METABALL] = {rt_metaball_plot_vlist, NULL, NULL},
+    [ID_BREP] = {rt_brep_plot_vlist, rt_brep_adaptive_plot_vlist, rt_brep_plot_poly_vlist},
+    [ID_HYP] = {rt_hyp_plot_vlist, NULL, NULL},
+    [ID_REVOLVE] = {rt_revolve_plot_vlist, NULL, NULL},
+    [ID_PNTS] = {rt_pnts_plot_vlist, NULL, NULL},
+    [ID_ANNOT] = {rt_annot_plot_vlist, NULL, NULL},
+    [ID_HRT] = {rt_hrt_plot_vlist, NULL, NULL},
+    [ID_DATUM] = {rt_datum_plot_vlist, NULL, NULL},
+    [ID_SCRIPT] = {rt_script_plot_vlist, NULL, NULL},
 };
 
 
@@ -140,6 +141,26 @@ rt_obj_adaptive_plot_vlist(struct bu_list *vhead, struct bu_list *vlfree,
     if (!ft->adaptive_plot)
 	return -4;
     return ft->adaptive_plot(vhead, vlfree, ip, tol, info, s_size);
+}
+
+
+int
+rt_obj_plot_poly_vlist(struct bu_list *vhead, struct bu_list *vlfree,
+	struct rt_db_internal *ip, const struct bg_tess_tol *ttol,
+	const struct bn_tol *tol, int *have_uvs)
+{
+    const struct rt_draw_functab *ft;
+    if (have_uvs)
+	*have_uvs = 0;
+    if (!ttol)
+	return -1;
+    BG_CK_TESS_TOL(ttol);
+    int ret = rt_draw_lookup(&ft, vhead, vlfree, ip, tol);
+    if (ret)
+	return ret;
+    if (!ft->plot_poly)
+	return -4;
+    return ft->plot_poly(vhead, vlfree, ip, ttol, tol, have_uvs);
 }
 
 

@@ -320,19 +320,20 @@ rt_bot_has_uvs(const struct rt_bot_internal *bot)
     return 1;
 }
 
-static int
-bot_plot_poly(struct bu_list *vhead, struct rt_db_internal *ip, bool texture)
+int
+rt_bot_plot_poly_vlist(struct bu_list *vhead, struct bu_list *vlfree,
+	struct rt_db_internal *ip, const struct bg_tess_tol *UNUSED(ttol),
+	const struct bn_tol *UNUSED(tol), int *have_uvs)
 {
     BU_CK_LIST_HEAD(vhead);
     RT_CK_DB_INTERNAL(ip);
-    struct bu_list *vlfree = &rt_vlfree;
     struct rt_bot_internal *bot_ip = (struct rt_bot_internal *)ip->idb_ptr;
     RT_BOT_CK_MAGIC(bot_ip);
 
     if (!bot_ip->num_vertices || !bot_ip->vertices || !bot_ip->num_faces || !bot_ip->faces)
 	return 0;
 
-    const bool have_uvs = texture && rt_bot_has_uvs(bot_ip);
+    const bool texture = have_uvs && rt_bot_has_uvs(bot_ip);
     const bool have_normals = (bot_ip->bot_flags & RT_BOT_HAS_SURFACE_NORMALS) &&
 	(bot_ip->bot_flags & RT_BOT_USE_NORMALS) && bot_ip->normals && bot_ip->face_normals;
     const bool clockwise = bot_ip->orientation == RT_BOT_CW;
@@ -354,7 +355,7 @@ bot_plot_poly(struct bu_list *vhead, struct rt_db_internal *ip, bool texture)
 	VSUB2(ac, vertices[0], vertices[2]);
 	VCROSS(norm, ab, ac);
 	VUNITIZE(norm);
-	BV_ADD_VLIST(vlfree, vhead, norm, BV_VLIST_TRI_START);
+	BG_ADD_VLIST(vlfree, vhead, norm, BG_VLIST_TRI_START);
 
 	for (j = 0; j < 3; j++) {
 	    size_t corner = i*3 + corners[j];
@@ -362,36 +363,39 @@ bot_plot_poly(struct bu_list *vhead, struct rt_db_internal *ip, bool texture)
 		int normal = bot_ip->face_normals[corner];
 		if (normal >= 0 && (size_t)normal < bot_ip->num_normals) {
 		    const fastf_t *n = &bot_ip->normals[(size_t)normal * 3];
-		    BV_ADD_VLIST(vlfree, vhead, n, BV_VLIST_TRI_VERTNORM);
+		    BG_ADD_VLIST(vlfree, vhead, n, BG_VLIST_TRI_VERTNORM);
 		} else {
-		    BV_ADD_VLIST(vlfree, vhead, norm, BV_VLIST_TRI_VERTNORM);
+		    BG_ADD_VLIST(vlfree, vhead, norm, BG_VLIST_TRI_VERTNORM);
 		}
 	    }
-	    if (have_uvs) {
+	    if (texture) {
+		*have_uvs = 1;
 		const fastf_t *uv = &bot_ip->uvs[(size_t)bot_ip->face_uvs[corner] * 3];
 		point_t coord = {uv[0], uv[1], 0};
-		BV_ADD_VLIST(vlfree, vhead, coord, BV_VLIST_TRI_UV);
+		BG_ADD_VLIST(vlfree, vhead, coord, BG_VLIST_TRI_UV);
 	    }
-	    int cmd = (j == 0) ? BV_VLIST_TRI_MOVE : BV_VLIST_TRI_DRAW;
-	    BV_ADD_VLIST(vlfree, vhead, vertices[j], cmd);
+	    int cmd = (j == 0) ? BG_VLIST_TRI_MOVE : BG_VLIST_TRI_DRAW;
+	    BG_ADD_VLIST(vlfree, vhead, vertices[j], cmd);
 	}
-	BV_ADD_VLIST(vlfree, vhead, vertices[0], BV_VLIST_TRI_END);
+	BG_ADD_VLIST(vlfree, vhead, vertices[0], BG_VLIST_TRI_END);
     }
 
-    return have_uvs;
+    return 0;
 }
 
 extern "C" int
-rt_bot_plot_poly(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_tess_tol *UNUSED(ttol), const struct bn_tol *UNUSED(tol))
+rt_bot_plot_poly(struct bu_list *vhead, struct rt_db_internal *ip,
+	const struct bg_tess_tol *ttol, const struct bn_tol *tol)
 {
-    bot_plot_poly(vhead, ip, false);
-    return 0;
+    return rt_bot_plot_poly_vlist(vhead, &rt_vlfree, ip, ttol, tol, NULL);
 }
 
 extern "C" int
 rt_bot_plot_poly_uv(struct bu_list *vhead, struct rt_db_internal *ip)
 {
-    return bot_plot_poly(vhead, ip, true);
+    int have_uvs = 0;
+    rt_bot_plot_poly_vlist(vhead, &rt_vlfree, ip, NULL, NULL, &have_uvs);
+    return have_uvs;
 }
 
 

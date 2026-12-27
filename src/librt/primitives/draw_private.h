@@ -96,6 +96,14 @@ extern rt_adaptive_plot_vlist_t rt_rpc_adaptive_plot_vlist;
 extern rt_adaptive_plot_vlist_t rt_tgc_adaptive_plot_vlist;
 extern rt_adaptive_plot_vlist_t rt_tor_adaptive_plot_vlist;
 
+typedef int rt_plot_poly_vlist_t(struct bu_list *vhead, struct bu_list *vlfree,
+	struct rt_db_internal *ip, const struct bg_tess_tol *ttol,
+	const struct bn_tol *tol, int *have_uvs);
+
+extern rt_plot_poly_vlist_t rt_bot_plot_poly_vlist;
+extern rt_plot_poly_vlist_t rt_brep_plot_poly_vlist;
+extern rt_plot_poly_vlist_t rt_pg_plot_poly_vlist;
+
 __END_DECLS
 
 #endif /* LIBRT_DRAW_PRIVATE_H */

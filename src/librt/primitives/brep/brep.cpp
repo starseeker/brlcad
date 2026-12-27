@@ -3939,7 +3939,14 @@ int rt_brep_plot_poly(struct bu_list *vhead, const struct directory *dp, struct 
     if (!vhead || dp == RT_DIR_NULL || !ip || !ttol || !tol)
 	return -1;
 
-    struct bu_list *vlfree = &rt_vlfree;
+    return rt_brep_plot_poly_vlist(vhead, &rt_vlfree, ip, ttol, tol, NULL);
+}
+
+int
+rt_brep_plot_poly_vlist(struct bu_list *vhead, struct bu_list *vlfree,
+	struct rt_db_internal *ip, const struct bg_tess_tol *ttol,
+	const struct bn_tol *tol, int *UNUSED(have_uvs))
+{
     struct rt_brep_internal* bi;
 
     BU_CK_LIST_HEAD(vhead);
@@ -3975,14 +3982,14 @@ int rt_brep_plot_poly(struct bu_list *vhead, const struct directory *dp, struct 
     for (int triangle = 0; triangle < face_count; triangle++) {
 	const int *indices = &faces[triangle * 3];
 	const vect_t *triangle_normals = &normals[triangle * 3];
-	BV_ADD_VLIST(vlfree, vhead, triangle_normals[0], BV_VLIST_TRI_START);
+	BG_ADD_VLIST(vlfree, vhead, triangle_normals[0], BG_VLIST_TRI_START);
 	for (int corner = 0; corner < 3; corner++) {
-	    BV_ADD_VLIST(vlfree, vhead, triangle_normals[corner],
-		BV_VLIST_TRI_VERTNORM);
-	    BV_ADD_VLIST(vlfree, vhead, points[indices[corner]],
-		corner ? BV_VLIST_TRI_DRAW : BV_VLIST_TRI_MOVE);
+	    BG_ADD_VLIST(vlfree, vhead, triangle_normals[corner],
+		BG_VLIST_TRI_VERTNORM);
+	    BG_ADD_VLIST(vlfree, vhead, points[indices[corner]],
+		corner ? BG_VLIST_TRI_DRAW : BG_VLIST_TRI_MOVE);
 	}
-	BV_ADD_VLIST(vlfree, vhead, points[indices[0]], BV_VLIST_TRI_END);
+	BG_ADD_VLIST(vlfree, vhead, points[indices[0]], BG_VLIST_TRI_END);
     }
 
     bu_free(faces, "B-Rep plot faces");

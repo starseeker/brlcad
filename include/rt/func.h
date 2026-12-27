@@ -138,6 +138,17 @@ RT_EXPORT extern int rt_obj_adaptive_plot_vlist(struct bu_list *vhead, struct bu
 	struct rt_db_internal *ip, const struct bn_tol *tol,
 	const struct bvs_view_info *info, fastf_t s_size);
 
+/**
+ * Append a shaded polygon plot using the tolerances and list ownership
+ * rules of rt_obj_plot_vlist. Pass a non-NULL have_uvs to request texture
+ * coordinates. The output flag is set if UV commands were emitted.
+ * Returns zero on success, -4 for unsupported methods or another
+ * negative value on error.
+ */
+RT_EXPORT extern int rt_obj_plot_poly_vlist(struct bu_list *vhead, struct bu_list *vlfree,
+	struct rt_db_internal *ip, const struct bg_tess_tol *ttol,
+	const struct bn_tol *tol, int *have_uvs);
+
 
 /**
  * shoot an array of rays at a set of homogeneous objects.
