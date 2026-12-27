@@ -28,6 +28,8 @@
 
 #include "common.h"
 
+#include "../draw_private.h"
+
 #include <stdlib.h>
 #include <stdio.h>
 #include <ctype.h>
@@ -2369,19 +2371,24 @@ rt_pipe_adaptive_plot(struct bu_list *vhead, struct rt_db_internal *ip, const st
 
 
 C_DECL int
-rt_pipe_plot(
-    struct bu_list *vhead,
-    struct rt_db_internal *ip,
-    const struct bg_tess_tol *UNUSED(ttol),
-    const struct bn_tol *UNUSED(tol),
-    const struct bview *UNUSED(info))
+rt_pipe_plot(struct bu_list *vhead, struct rt_db_internal *ip,
+	const struct bg_tess_tol *ttol, const struct bn_tol *tol,
+	const struct bview *UNUSED(info))
+{
+    return rt_pipe_plot_vlist(vhead, &rt_vlfree, ip, ttol, tol, NULL);
+}
+
+
+int
+rt_pipe_plot_vlist(struct bu_list *vhead, struct bu_list *vlfree,
+	struct rt_db_internal *ip, const struct bg_tess_tol *UNUSED(ttol),
+	const struct bn_tol *UNUSED(tol), const struct bvs_view_info *UNUSED(info))
 {
     struct rt_pipe_internal *pip;
     struct pipe_segment *cur_seg;
 
     BU_CK_LIST_HEAD(vhead);
     RT_CK_DB_INTERNAL(ip);
-    struct bu_list *vlfree = &rt_vlfree;
     pip = (struct rt_pipe_internal *)ip->idb_ptr;
     RT_PIPE_CK_MAGIC(pip);
 

@@ -28,6 +28,8 @@
 
 #include "common.h"
 
+#include "../draw_private.h"
+
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
@@ -967,7 +969,18 @@ curve_to_vlist(struct bu_list *vlfree, struct bu_list *vhead, const struct bg_te
 
 
 C_DECL int
-rt_sketch_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_tess_tol *ttol, const struct bn_tol *UNUSED(tol), const struct bview *UNUSED(info))
+rt_sketch_plot(struct bu_list *vhead, struct rt_db_internal *ip,
+	const struct bg_tess_tol *ttol, const struct bn_tol *tol,
+	const struct bview *UNUSED(info))
+{
+    return rt_sketch_plot_vlist(vhead, &rt_vlfree, ip, ttol, tol, NULL);
+}
+
+
+int
+rt_sketch_plot_vlist(struct bu_list *vhead, struct bu_list *vlfree,
+	struct rt_db_internal *ip, const struct bg_tess_tol *ttol,
+	const struct bn_tol *UNUSED(tol), const struct bvs_view_info *UNUSED(info))
 {
     struct rt_sketch_internal *sketch_ip;
     int ret;
@@ -977,7 +990,6 @@ rt_sketch_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg
     RT_CK_DB_INTERNAL(ip);
     sketch_ip = (struct rt_sketch_internal *)ip->idb_ptr;
     RT_SKETCH_CK_MAGIC(sketch_ip);
-    struct bu_list *vlfree = &rt_vlfree;
 
     ret=curve_to_vlist(vlfree, vhead, ttol, sketch_ip->V, sketch_ip->u_vec, sketch_ip->v_vec, sketch_ip, &sketch_ip->curve);
     if (ret) {

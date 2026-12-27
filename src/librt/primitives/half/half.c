@@ -39,6 +39,8 @@
 
 #include "common.h"
 
+#include "../draw_private.h"
+
 #include <stddef.h>
 #include <math.h>
 #include "bio.h"
@@ -391,7 +393,18 @@ rt_hlf_free(struct soltab *stp)
  * the plane, with the outward normal drawn shorter.
  */
 C_DECL int
-rt_hlf_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_tess_tol *UNUSED(ttol), const struct bn_tol *UNUSED(tol), const struct bview *UNUSED(info))
+rt_hlf_plot(struct bu_list *vhead, struct rt_db_internal *ip,
+	const struct bg_tess_tol *ttol, const struct bn_tol *tol,
+	const struct bview *UNUSED(info))
+{
+    return rt_hlf_plot_vlist(vhead, &rt_vlfree, ip, ttol, tol, NULL);
+}
+
+
+int
+rt_hlf_plot_vlist(struct bu_list *vhead, struct bu_list *vlfree,
+	struct rt_db_internal *ip, const struct bg_tess_tol *UNUSED(ttol),
+	const struct bn_tol *UNUSED(tol), const struct bvs_view_info *UNUSED(info))
 {
     struct rt_half_internal *hip;
     vect_t cent;		/* some point on the plane */
@@ -402,7 +415,6 @@ rt_hlf_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_te
 
     BU_CK_LIST_HEAD(vhead);
     RT_CK_DB_INTERNAL(ip);
-    struct bu_list *vlfree = &rt_vlfree;
     hip = (struct rt_half_internal *)ip->idb_ptr;
     RT_HALF_CK_MAGIC(hip);
 
@@ -424,19 +436,19 @@ rt_hlf_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_te
     VADD2(y_1, cent, ybase);
     VSUB2(y_2, cent, ybase);
 
-    BV_ADD_VLIST(vlfree, vhead, x_1, BV_VLIST_LINE_MOVE);	/* the cross */
-    BV_ADD_VLIST(vlfree, vhead, x_2, BV_VLIST_LINE_DRAW);
-    BV_ADD_VLIST(vlfree, vhead, y_1, BV_VLIST_LINE_MOVE);
-    BV_ADD_VLIST(vlfree, vhead, y_2, BV_VLIST_LINE_DRAW);
-    BV_ADD_VLIST(vlfree, vhead, x_2, BV_VLIST_LINE_DRAW);	/* the box */
-    BV_ADD_VLIST(vlfree, vhead, y_1, BV_VLIST_LINE_DRAW);
-    BV_ADD_VLIST(vlfree, vhead, x_1, BV_VLIST_LINE_DRAW);
-    BV_ADD_VLIST(vlfree, vhead, y_2, BV_VLIST_LINE_DRAW);
+    BG_ADD_VLIST(vlfree, vhead, x_1, BG_VLIST_LINE_MOVE);	/* the cross */
+    BG_ADD_VLIST(vlfree, vhead, x_2, BG_VLIST_LINE_DRAW);
+    BG_ADD_VLIST(vlfree, vhead, y_1, BG_VLIST_LINE_MOVE);
+    BG_ADD_VLIST(vlfree, vhead, y_2, BG_VLIST_LINE_DRAW);
+    BG_ADD_VLIST(vlfree, vhead, x_2, BG_VLIST_LINE_DRAW);	/* the box */
+    BG_ADD_VLIST(vlfree, vhead, y_1, BG_VLIST_LINE_DRAW);
+    BG_ADD_VLIST(vlfree, vhead, x_1, BG_VLIST_LINE_DRAW);
+    BG_ADD_VLIST(vlfree, vhead, y_2, BG_VLIST_LINE_DRAW);
 
     VSCALE(tip, hip->eqn, 500);
     VADD2(tip, cent, tip);
-    BV_ADD_VLIST(vlfree, vhead, cent, BV_VLIST_LINE_MOVE);
-    BV_ADD_VLIST(vlfree, vhead, tip, BV_VLIST_LINE_DRAW);
+    BG_ADD_VLIST(vlfree, vhead, cent, BG_VLIST_LINE_MOVE);
+    BG_ADD_VLIST(vlfree, vhead, tip, BG_VLIST_LINE_DRAW);
     return 0;
 }
 

@@ -27,6 +27,8 @@
 
 #include "common.h"
 
+#include "../draw_private.h"
+
 #include <stdlib.h>
 #include <stdio.h>
 #include <float.h>
@@ -2303,25 +2305,35 @@ rt_extrude_free(struct soltab *stp)
 
 
 C_DECL int
-rt_extrude_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_tess_tol *ttol, const struct bn_tol *UNUSED(tol), const struct bview *UNUSED(info))
+rt_extrude_plot(struct bu_list *vhead, struct rt_db_internal *ip,
+	const struct bg_tess_tol *ttol, const struct bn_tol *tol,
+	const struct bview *UNUSED(info))
+{
+    return rt_extrude_plot_vlist(vhead, &rt_vlfree, ip, ttol, tol, NULL);
+}
+
+
+int
+rt_extrude_plot_vlist(struct bu_list *vhead, struct bu_list *vlfree,
+	struct rt_db_internal *ip, const struct bg_tess_tol *ttol,
+	const struct bn_tol *UNUSED(tol), const struct bvs_view_info *UNUSED(info))
 {
     struct rt_extrude_internal *extrude_ip;
     struct rt_curve *crv = NULL;
     struct rt_sketch_internal *sketch_ip;
     point_t end_of_h;
     size_t i1, i2, nused1, nused2;
-    struct bv_vlist *vp1, *vp2, *vp2_start;
+    struct bg_vlist *vp1, *vp2, *vp2_start;
 
     BU_CK_LIST_HEAD(vhead);
     RT_CK_DB_INTERNAL(ip);
-    struct bu_list *vlfree = &rt_vlfree;
     extrude_ip = (struct rt_extrude_internal *)ip->idb_ptr;
     RT_EXTRUDE_CK_MAGIC(extrude_ip);
 
     if (!extrude_ip->skt) {
 	bu_log("ERROR: no sketch to extrude!\n");
-	BV_ADD_VLIST(vlfree, vhead, extrude_ip->V, BV_VLIST_LINE_MOVE);
-	BV_ADD_VLIST(vlfree, vhead, extrude_ip->V, BV_VLIST_LINE_DRAW);
+	BG_ADD_VLIST(vlfree, vhead, extrude_ip->V, BG_VLIST_LINE_MOVE);
+	BG_ADD_VLIST(vlfree, vhead, extrude_ip->V, BG_VLIST_LINE_DRAW);
 	return 0;
     }
 
@@ -2337,13 +2349,13 @@ rt_extrude_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct b
 	} else {
 	    bu_log("Unnamed sketch is empty, nothing to draw\n");
 	}
-	BV_ADD_VLIST(vlfree, vhead, extrude_ip->V, BV_VLIST_LINE_MOVE);
-	BV_ADD_VLIST(vlfree, vhead, extrude_ip->V, BV_VLIST_LINE_DRAW);
+	BG_ADD_VLIST(vlfree, vhead, extrude_ip->V, BG_VLIST_LINE_MOVE);
+	BG_ADD_VLIST(vlfree, vhead, extrude_ip->V, BG_VLIST_LINE_DRAW);
 	return 0;
     }
 
     /* plot bottom curve */
-    vp1 = BU_LIST_LAST(bv_vlist, vhead);
+    vp1 = BU_LIST_LAST(bg_vlist, vhead);
     nused1 = vp1->nused;
     if (curve_to_vlist(vlfree, vhead, ttol, extrude_ip->V, extrude_ip->u_vec, extrude_ip->v_vec, sketch_ip, crv)) {
 	bu_log("ERROR: sketch (%s) references non-existent vertices!\n",
@@ -2353,7 +2365,7 @@ rt_extrude_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct b
 
     /* plot top curve */
     VADD2(end_of_h, extrude_ip->V, extrude_ip->h);
-    vp2 = BU_LIST_LAST(bv_vlist, vhead);
+    vp2 = BU_LIST_LAST(bg_vlist, vhead);
     nused2 = vp2->nused;
     curve_to_vlist(vlfree, vhead, ttol, end_of_h, extrude_ip->u_vec, extrude_ip->v_vec, sketch_ip, crv);
 
@@ -2362,27 +2374,27 @@ rt_extrude_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct b
     i1 = nused1;
     if (i1 >= vp1->nused) {
 	i1 = 0;
-	vp1 = BU_LIST_NEXT(bv_vlist, &vp1->l);
+	vp1 = BU_LIST_NEXT(bg_vlist, &vp1->l);
     }
     i2 = nused2;
     if (i2 >= vp2->nused) {
 	i2 = 0;
-	vp2 = BU_LIST_NEXT(bv_vlist, &vp2->l);
+	vp2 = BU_LIST_NEXT(bg_vlist, &vp2->l);
 	nused2--;
     }
 
-    while (vp1 != vp2_start || (i1 < BV_VLIST_CHUNK && i2 < BV_VLIST_CHUNK && i1 != nused2)) {
-	BV_ADD_VLIST(vlfree, vhead, vp1->pt[i1], BV_VLIST_LINE_MOVE);
-	BV_ADD_VLIST(vlfree, vhead, vp2->pt[i2], BV_VLIST_LINE_DRAW);
+    while (vp1 != vp2_start || (i1 < BG_VLIST_CHUNK && i2 < BG_VLIST_CHUNK && i1 != nused2)) {
+	BG_ADD_VLIST(vlfree, vhead, vp1->pt[i1], BG_VLIST_LINE_MOVE);
+	BG_ADD_VLIST(vlfree, vhead, vp2->pt[i2], BG_VLIST_LINE_DRAW);
 	i1++;
 	if (i1 >= vp1->nused) {
 	    i1 = 0;
-	    vp1 = BU_LIST_NEXT(bv_vlist, &vp1->l);
+	    vp1 = BU_LIST_NEXT(bg_vlist, &vp1->l);
 	}
 	i2++;
 	if (i2 >= vp2->nused) {
 	    i2 = 0;
-	    vp2 = BU_LIST_NEXT(bv_vlist, &vp2->l);
+	    vp2 = BU_LIST_NEXT(bg_vlist, &vp2->l);
 	}
     }
 

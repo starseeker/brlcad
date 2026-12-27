@@ -27,6 +27,8 @@
 
 #include "common.h"
 
+#include "../draw_private.h"
+
 #include <stdlib.h>
 #include <errno.h>
 #include <stdint.h>
@@ -818,12 +820,22 @@ rt_ars_prep(struct soltab *stp, struct rt_db_internal *ip, struct rt_i *rtip)
 
 
 C_DECL int
-rt_ars_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_tess_tol *UNUSED(ttol), const struct bn_tol *UNUSED(tol), const struct bview *UNUSED(info))
+rt_ars_plot(struct bu_list *vhead, struct rt_db_internal *ip,
+	const struct bg_tess_tol *ttol, const struct bn_tol *tol,
+	const struct bview *UNUSED(info))
+{
+    return rt_ars_plot_vlist(vhead, &rt_vlfree, ip, ttol, tol, NULL);
+}
+
+
+int
+rt_ars_plot_vlist(struct bu_list *vhead, struct bu_list *vlfree,
+	struct rt_db_internal *ip, const struct bg_tess_tol *UNUSED(ttol),
+	const struct bn_tol *UNUSED(tol), const struct bvs_view_info *UNUSED(info))
 {
     register size_t i;
     register size_t j;
     struct rt_ars_internal *arip;
-    struct bu_list *vlfree = &rt_vlfree;
 
     BU_CK_LIST_HEAD(vhead);
     RT_CK_DB_INTERNAL(ip);
@@ -838,17 +850,17 @@ rt_ars_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_te
 	register fastf_t *v1;
 
 	v1 = arip->curves[i];
-	BV_ADD_VLIST(vlfree, vhead, v1, BV_VLIST_LINE_MOVE);
+	BG_ADD_VLIST(vlfree, vhead, v1, BG_VLIST_LINE_MOVE);
 	v1 += ELEMENTS_PER_VECT;
 	for (j = 1; j <= arip->pts_per_curve; j++, v1 += ELEMENTS_PER_VECT)
-	    BV_ADD_VLIST(vlfree, vhead, v1, BV_VLIST_LINE_DRAW);
+	    BG_ADD_VLIST(vlfree, vhead, v1, BG_VLIST_LINE_DRAW);
     }
 
     /* Connect the Ith points on each curve, to make a mesh.  */
     for (i = 0; i < arip->pts_per_curve; i++) {
-	BV_ADD_VLIST(vlfree, vhead, &arip->curves[0][i*ELEMENTS_PER_VECT], BV_VLIST_LINE_MOVE);
+	BG_ADD_VLIST(vlfree, vhead, &arip->curves[0][i*ELEMENTS_PER_VECT], BG_VLIST_LINE_MOVE);
 	for (j = 1; j < arip->ncurves; j++)
-	    BV_ADD_VLIST(vlfree, vhead, &arip->curves[j][i*ELEMENTS_PER_VECT], BV_VLIST_LINE_DRAW);
+	    BG_ADD_VLIST(vlfree, vhead, &arip->curves[j][i*ELEMENTS_PER_VECT], BG_VLIST_LINE_DRAW);
     }
 
     return 0;

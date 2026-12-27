@@ -27,6 +27,8 @@
 
 #include "common.h"
 
+#include "../draw_private.h"
+
 #include <stddef.h>
 #include <string.h>
 #include <math.h>
@@ -1286,7 +1288,18 @@ rt_eto_adaptive_plot(struct bu_list *vhead, struct rt_db_internal *ip, const str
  * eto_rd Semiminor axis length (scalar) of eto cross section
  */
 C_DECL int
-rt_eto_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_tess_tol *ttol, const struct bn_tol *UNUSED(tol), const struct bview *UNUSED(info))
+rt_eto_plot(struct bu_list *vhead, struct rt_db_internal *ip,
+	const struct bg_tess_tol *ttol, const struct bn_tol *tol,
+	const struct bview *UNUSED(info))
+{
+    return rt_eto_plot_vlist(vhead, &rt_vlfree, ip, ttol, tol, NULL);
+}
+
+
+int
+rt_eto_plot_vlist(struct bu_list *vhead, struct bu_list *vlfree,
+	struct rt_db_internal *ip, const struct bg_tess_tol *ttol,
+	const struct bn_tol *UNUSED(tol), const struct bvs_view_info *UNUSED(info))
 {
     fastf_t a, b;	/* axis lengths of ellipse */
     fastf_t ang, ch, cv, dh, dv, cos_phi, sin_phi, ntol, dtol, theta;
@@ -1300,7 +1313,6 @@ rt_eto_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_te
     BU_CK_LIST_HEAD(vhead);
     RT_CK_DB_INTERNAL(ip);
 
-    struct bu_list *vlfree = &rt_vlfree;
     tip = (struct rt_eto_internal *)ip->idb_ptr;
     if (!eto_is_valid(tip)) {
 	return -1;
@@ -1395,16 +1407,16 @@ rt_eto_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_te
 
     /* draw ellipses */
     for (i = 0; i < nells; i++) {
-	BV_ADD_VLIST(vlfree, vhead, ETO_PTA(i, npts-1), BV_VLIST_LINE_MOVE);
+	BG_ADD_VLIST(vlfree, vhead, ETO_PTA(i, npts-1), BG_VLIST_LINE_MOVE);
 	for (j = 0; j < npts; j++)
-	    BV_ADD_VLIST(vlfree, vhead, ETO_PTA(i, j), BV_VLIST_LINE_DRAW);
+	    BG_ADD_VLIST(vlfree, vhead, ETO_PTA(i, j), BG_VLIST_LINE_DRAW);
     }
 
     /* draw connecting circles */
     for (i = 0; i < npts; i++) {
-	BV_ADD_VLIST(vlfree, vhead, ETO_PTA(nells-1, i), BV_VLIST_LINE_MOVE);
+	BG_ADD_VLIST(vlfree, vhead, ETO_PTA(nells-1, i), BG_VLIST_LINE_MOVE);
 	for (j = 0; j < nells; j++)
-	    BV_ADD_VLIST(vlfree, vhead, ETO_PTA(j, i), BV_VLIST_LINE_DRAW);
+	    BG_ADD_VLIST(vlfree, vhead, ETO_PTA(j, i), BG_VLIST_LINE_DRAW);
     }
 
     bu_free((char *)eto_ells, "ells[]");

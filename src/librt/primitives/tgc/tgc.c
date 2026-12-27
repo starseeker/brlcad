@@ -31,6 +31,8 @@
 
 #include "common.h"
 
+#include "../draw_private.h"
+
 #include <float.h>
 #include <stddef.h>
 #include <string.h>
@@ -4068,7 +4070,18 @@ rt_tgc_adaptive_plot(struct bu_list *vhead, struct rt_db_internal *ip, const str
 
 
 C_DECL int
-rt_tgc_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_tess_tol *UNUSED(ttol), const struct bn_tol *UNUSED(tol), const struct bview *UNUSED(info))
+rt_tgc_plot(struct bu_list *vhead, struct rt_db_internal *ip,
+	const struct bg_tess_tol *ttol, const struct bn_tol *tol,
+	const struct bview *UNUSED(info))
+{
+    return rt_tgc_plot_vlist(vhead, &rt_vlfree, ip, ttol, tol, NULL);
+}
+
+
+int
+rt_tgc_plot_vlist(struct bu_list *vhead, struct bu_list *vlfree,
+	struct rt_db_internal *ip, const struct bg_tess_tol *UNUSED(ttol),
+	const struct bn_tol *UNUSED(tol), const struct bvs_view_info *UNUSED(info))
 {
     struct rt_tgc_internal *tip;
     register int i;
@@ -4078,7 +4091,6 @@ rt_tgc_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_te
 
     BU_CK_LIST_HEAD(vhead);
     RT_CK_DB_INTERNAL(ip);
-    struct bu_list *vlfree = &rt_vlfree;
     tip = (struct rt_tgc_internal *)ip->idb_ptr;
     RT_TGC_CK_MAGIC(tip);
 
@@ -4087,21 +4099,21 @@ rt_tgc_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_te
     rt_ell_16pnts(top, work, tip->c, tip->d);
 
     /* Draw the top */
-    BV_ADD_VLIST(vlfree, vhead, &top[15*ELEMENTS_PER_VECT], BV_VLIST_LINE_MOVE);
+    BG_ADD_VLIST(vlfree, vhead, &top[15*ELEMENTS_PER_VECT], BG_VLIST_LINE_MOVE);
     for (i=0; i<16; i++) {
-	BV_ADD_VLIST(vlfree, vhead, &top[i*ELEMENTS_PER_VECT], BV_VLIST_LINE_DRAW);
+	BG_ADD_VLIST(vlfree, vhead, &top[i*ELEMENTS_PER_VECT], BG_VLIST_LINE_DRAW);
     }
 
     /* Draw the bottom */
-    BV_ADD_VLIST(vlfree, vhead, &bottom[15*ELEMENTS_PER_VECT], BV_VLIST_LINE_MOVE);
+    BG_ADD_VLIST(vlfree, vhead, &bottom[15*ELEMENTS_PER_VECT], BG_VLIST_LINE_MOVE);
     for (i=0; i<16; i++) {
-	BV_ADD_VLIST(vlfree, vhead, &bottom[i*ELEMENTS_PER_VECT], BV_VLIST_LINE_DRAW);
+	BG_ADD_VLIST(vlfree, vhead, &bottom[i*ELEMENTS_PER_VECT], BG_VLIST_LINE_DRAW);
     }
 
     /* Draw connections */
     for (i=0; i<16; i += 4) {
-	BV_ADD_VLIST(vlfree, vhead, &top[i*ELEMENTS_PER_VECT], BV_VLIST_LINE_MOVE);
-	BV_ADD_VLIST(vlfree, vhead, &bottom[i*ELEMENTS_PER_VECT], BV_VLIST_LINE_DRAW);
+	BG_ADD_VLIST(vlfree, vhead, &top[i*ELEMENTS_PER_VECT], BG_VLIST_LINE_MOVE);
+	BG_ADD_VLIST(vlfree, vhead, &bottom[i*ELEMENTS_PER_VECT], BG_VLIST_LINE_DRAW);
     }
     return 0;
 }

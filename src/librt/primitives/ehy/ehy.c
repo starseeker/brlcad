@@ -149,6 +149,8 @@
 
 #include "common.h"
 
+#include "../draw_private.h"
+
 #include <stddef.h>
 #include <string.h>
 #include <math.h>
@@ -1087,9 +1089,19 @@ rt_ehy_adaptive_plot(struct bu_list *vhead, struct rt_db_internal *ip, const str
 
 
 C_DECL int
-rt_ehy_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_tess_tol *ttol, const struct bn_tol *UNUSED(tol), const struct bview *UNUSED(info))
+rt_ehy_plot(struct bu_list *vhead, struct rt_db_internal *ip,
+	const struct bg_tess_tol *ttol, const struct bn_tol *tol,
+	const struct bview *UNUSED(info))
 {
-    struct bu_list *vlfree = &rt_vlfree;
+    return rt_ehy_plot_vlist(vhead, &rt_vlfree, ip, ttol, tol, NULL);
+}
+
+
+int
+rt_ehy_plot_vlist(struct bu_list *vhead, struct bu_list *vlfree,
+	struct rt_db_internal *ip, const struct bg_tess_tol *ttol,
+	const struct bn_tol *UNUSED(tol), const struct bvs_view_info *UNUSED(info))
+{
     fastf_t c, dtol, mag_h, ntol, r1, r2;
     fastf_t min_abs;
     fastf_t **ellipses;
@@ -1294,13 +1306,13 @@ rt_ehy_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_te
     }
 
     /* Draw the top ellipse */
-    BV_ADD_VLIST(vlfree, vhead,
+    BG_ADD_VLIST(vlfree, vhead,
 		 &ellipses[nell-1][(nseg-1)*ELEMENTS_PER_VECT],
-		 BV_VLIST_LINE_MOVE);
+		 BG_VLIST_LINE_MOVE);
     for (i = 0; i < nseg; i++) {
-	BV_ADD_VLIST(vlfree, vhead,
+	BG_ADD_VLIST(vlfree, vhead,
 		     &ellipses[nell-1][i*ELEMENTS_PER_VECT],
-		     BV_VLIST_LINE_DRAW);
+		     BG_VLIST_LINE_DRAW);
     }
 
     /* connect ellipses */
@@ -1314,13 +1326,13 @@ rt_ehy_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_te
 	    nseg /= 2;	/* # segs in 'bottom' ellipse */
 
 	/* Draw the current ellipse */
-	BV_ADD_VLIST(vlfree, vhead,
+	BG_ADD_VLIST(vlfree, vhead,
 		     &ellipses[bottom][(nseg-1)*ELEMENTS_PER_VECT],
-		     BV_VLIST_LINE_MOVE);
+		     BG_VLIST_LINE_MOVE);
 	for (j = 0; j < nseg; j++) {
-	    BV_ADD_VLIST(vlfree, vhead,
+	    BG_ADD_VLIST(vlfree, vhead,
 			 &ellipses[bottom][j*ELEMENTS_PER_VECT],
-			 BV_VLIST_LINE_DRAW);
+			 BG_VLIST_LINE_DRAW);
 	}
 
 	/* make connections between ellipses */
@@ -1329,22 +1341,22 @@ rt_ehy_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_te
 		jj = j + j;	/* top ellipse index */
 	    else
 		jj = j;
-	    BV_ADD_VLIST(vlfree, vhead,
+	    BG_ADD_VLIST(vlfree, vhead,
 			 &ellipses[bottom][j*ELEMENTS_PER_VECT],
-			 BV_VLIST_LINE_MOVE);
-	    BV_ADD_VLIST(vlfree, vhead,
+			 BG_VLIST_LINE_MOVE);
+	    BG_ADD_VLIST(vlfree, vhead,
 			 &ellipses[top][jj*ELEMENTS_PER_VECT],
-			 BV_VLIST_LINE_DRAW);
+			 BG_VLIST_LINE_DRAW);
 	}
     }
 
     VADD2(Work, xip->ehy_V, xip->ehy_H);
     for (i = 0; i < nseg; i++) {
 	/* Draw connector */
-	BV_ADD_VLIST(vlfree, vhead, Work, BV_VLIST_LINE_MOVE);
-	BV_ADD_VLIST(vlfree, vhead,
+	BG_ADD_VLIST(vlfree, vhead, Work, BG_VLIST_LINE_MOVE);
+	BG_ADD_VLIST(vlfree, vhead,
 		     &ellipses[0][i*ELEMENTS_PER_VECT],
-		     BV_VLIST_LINE_DRAW);
+		     BG_VLIST_LINE_DRAW);
     }
 
     /* free mem */

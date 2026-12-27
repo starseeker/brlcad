@@ -25,6 +25,8 @@
 
 #include "common.h"
 
+#include "../draw_private.h"
+
 /* system headers */
 #include <math.h>
 #include <string.h>
@@ -57,10 +59,6 @@ struct pnts_specific {
     fastf_t *radii;		/* [count] sphere radii */
 };
 
-
-__BEGIN_DECLS
-extern int rt_ell_plot(struct bu_list *, struct rt_db_internal *, const struct bg_tess_tol *, const struct bn_tol *, const struct bview *);
-__END_DECLS
 
 static unsigned char *
 pnts_pack_double(unsigned char *buf, unsigned char *data, unsigned int count)
@@ -794,7 +792,18 @@ rt_pnts_print(register const struct soltab *stp)
  * Plot pnts collection as axes or spheres.
  */
 C_DECL int
-rt_pnts_plot(struct bu_list *vhead, struct rt_db_internal *internal, const struct bg_tess_tol *ttol, const struct bn_tol *tol, const struct bview *UNUSED(info))
+rt_pnts_plot(struct bu_list *vhead, struct rt_db_internal *ip,
+	const struct bg_tess_tol *ttol, const struct bn_tol *tol,
+	const struct bview *UNUSED(info))
+{
+    return rt_pnts_plot_vlist(vhead, &rt_vlfree, ip, ttol, tol, NULL);
+}
+
+
+int
+rt_pnts_plot_vlist(struct bu_list *vhead, struct bu_list *vlfree,
+	struct rt_db_internal *internal, const struct bg_tess_tol *ttol,
+	const struct bn_tol *tol, const struct bvs_view_info *UNUSED(info))
 {
     struct rt_pnts_internal *pnts;
     struct bu_list *head;
@@ -807,7 +816,6 @@ rt_pnts_plot(struct bu_list *vhead, struct rt_db_internal *internal, const struc
     BU_CK_LIST_HEAD(vhead);
     RT_CK_DB_INTERNAL(internal);
 
-    struct bu_list *vlfree = &rt_vlfree;
     pnts = (struct rt_pnts_internal *)internal->idb_ptr;
     RT_PNTS_CK_MAGIC(pnts);
 
@@ -821,8 +829,10 @@ rt_pnts_plot(struct bu_list *vhead, struct rt_db_internal *internal, const struc
 
     if (scale > 0) {
 	/* set local database */
-	db.idb_magic = RT_DB_INTERNAL_MAGIC;
-	db.idb_major_type = ID_ELL;
+	RT_DB_INTERNAL_INIT(&db);
+	db.idb_major_type = DB5_MAJORTYPE_BRLCAD;
+	db.idb_type = ID_ELL;
+	db.idb_meth = &OBJ[ID_ELL];
 	db.idb_ptr = &ell;
 
 	/* set local ell for the pnts collection */
@@ -835,7 +845,9 @@ rt_pnts_plot(struct bu_list *vhead, struct rt_db_internal *internal, const struc
 	/* give rt_ell_plot a sphere representation of each point */
 	for (BU_LIST_FOR(point, pnt, head)) {
 	    VMOVE(ell.v, point->v);
-	    rt_ell_plot(vhead, &db, ttol, tol, NULL);
+	    int ret = rt_ell_plot_vlist(vhead, vlfree, &db, ttol, tol, NULL);
+	    if (ret)
+		return ret;
 	}
     } else {
 	double vCoord, hCoord;
@@ -845,20 +857,20 @@ rt_pnts_plot(struct bu_list *vhead, struct rt_db_internal *internal, const struc
 	    /* draw first horizontal segment for this point */
 	    VSET(a, point->v[X] - hCoord, point->v[Y], point->v[Z]);
 	    VSET(b, point->v[X] + hCoord, point->v[Y], point->v[Z]);
-	    BV_ADD_VLIST(vlfree, vhead, a, BV_VLIST_LINE_MOVE);
-	    BV_ADD_VLIST(vlfree, vhead, b, BV_VLIST_LINE_DRAW);
+	    BG_ADD_VLIST(vlfree, vhead, a, BG_VLIST_LINE_MOVE);
+	    BG_ADD_VLIST(vlfree, vhead, b, BG_VLIST_LINE_DRAW);
 
 	    /* draw perpendicular horizontal segment */
 	    VSET(a, point->v[X], point->v[Y] - hCoord, point->v[Z]);
 	    VSET(b, point->v[X], point->v[Y] + hCoord, point->v[Z]);
-	    BV_ADD_VLIST(vlfree, vhead, a, BV_VLIST_LINE_MOVE);
-	    BV_ADD_VLIST(vlfree, vhead, b, BV_VLIST_LINE_DRAW);
+	    BG_ADD_VLIST(vlfree, vhead, a, BG_VLIST_LINE_MOVE);
+	    BG_ADD_VLIST(vlfree, vhead, b, BG_VLIST_LINE_DRAW);
 
 	    /* draw vertical segment */
 	    VSET(a, point->v[X], point->v[Y], point->v[Z] - vCoord);
 	    VSET(b, point->v[X], point->v[Y], point->v[Z] + vCoord);
-	    BV_ADD_VLIST(vlfree, vhead, a, BV_VLIST_LINE_MOVE);
-	    BV_ADD_VLIST(vlfree, vhead, b, BV_VLIST_LINE_DRAW);
+	    BG_ADD_VLIST(vlfree, vhead, a, BG_VLIST_LINE_MOVE);
+	    BG_ADD_VLIST(vlfree, vhead, b, BG_VLIST_LINE_DRAW);
 	}
     }
 

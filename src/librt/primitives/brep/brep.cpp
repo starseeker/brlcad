@@ -28,6 +28,8 @@
 
 #include "common.h"
 
+#include "../draw_private.h"
+
 #include <cstdint>
 #include <limits>
 #include <vector>
@@ -2426,10 +2428,9 @@ rt_brep_draw_options_default(struct rt_brep_draw_options *options)
  * edge-only wireframes are the default.
  *
  */
-int
-rt_brep_plot_ex(struct bu_list *vhead, struct rt_db_internal *ip,
+static int
+brep_plot_vlist_ex(struct bu_list *vhead, struct bu_list *vlfree, struct rt_db_internal *ip,
 	const struct bg_tess_tol *ttol, const struct bn_tol *tol,
-	const struct bview *UNUSED(info),
 	const struct rt_brep_draw_options *user_options,
 	struct rt_brep_draw_report *report)
 {
@@ -2442,7 +2443,6 @@ rt_brep_plot_ex(struct bu_list *vhead, struct rt_db_internal *ip,
 
     BU_CK_LIST_HEAD(vhead);
     RT_CK_DB_INTERNAL(ip);
-    struct bu_list *vlfree = &rt_vlfree;
     struct rt_brep_internal *bi = (struct rt_brep_internal *)ip->idb_ptr;
     RT_BREP_CK_MAGIC(bi);
 
@@ -2573,8 +2573,8 @@ rt_brep_plot_ex(struct bu_list *vhead, struct rt_db_internal *ip,
 		point_index++) {
 	    point_t point;
 	    VMOVE(point, result.points[point_index]);
-	    BV_ADD_VLIST(vlfree, vhead, point,
-		point_index ? BV_VLIST_LINE_DRAW : BV_VLIST_LINE_MOVE);
+	    BG_ADD_VLIST(vlfree, vhead, point,
+		point_index ? BG_VLIST_LINE_DRAW : BG_VLIST_LINE_MOVE);
 	    output_points++;
 	}
 	std::vector<ON_3dPoint>().swap(result.points);
@@ -2657,7 +2657,7 @@ rt_brep_plot_ex(struct bu_list *vhead, struct rt_db_internal *ip,
 		continue;
 	    }
 	} catch (...) {
-	    BV_FREE_VLIST(vlfree, &face_vhead);
+	    BG_FREE_VLIST(vlfree, &face_vhead);
 	    surface_cue_status[(size_t)face_index] =
 		RT_BREP_DRAW_ITEM_FAILED;
 	    continue;
@@ -2667,14 +2667,14 @@ rt_brep_plot_ex(struct bu_list *vhead, struct rt_db_internal *ip,
 	const size_t cue_bytes = cue_points * (sizeof(point_t) + sizeof(int));
 	if (output_points + cue_points > options.max_points) {
 	    hit_point_limit = true;
-	    BV_FREE_VLIST(vlfree, &face_vhead);
+	    BG_FREE_VLIST(vlfree, &face_vhead);
 	    surface_cue_status[(size_t)face_index] =
 		RT_BREP_DRAW_ITEM_FAILED;
 	    break;
 	}
 	if (result_bytes + cue_bytes > options.max_result_bytes) {
 	    hit_memory_limit = true;
-	    BV_FREE_VLIST(vlfree, &face_vhead);
+	    BG_FREE_VLIST(vlfree, &face_vhead);
 	    surface_cue_status[(size_t)face_index] =
 		RT_BREP_DRAW_ITEM_FAILED;
 	    break;
@@ -2734,14 +2734,34 @@ rt_brep_plot_ex(struct bu_list *vhead, struct rt_db_internal *ip,
 
 
 int
+rt_brep_plot_ex(struct bu_list *vhead, struct rt_db_internal *ip,
+	const struct bg_tess_tol *ttol, const struct bn_tol *tol,
+	const struct bview *UNUSED(info),
+	const struct rt_brep_draw_options *user_options,
+	struct rt_brep_draw_report *report)
+{
+    return brep_plot_vlist_ex(vhead, &rt_vlfree, ip, ttol, tol, user_options, report);
+}
+
+
+int
 rt_brep_plot(struct bu_list *vhead, struct rt_db_internal *ip,
 	const struct bg_tess_tol *ttol, const struct bn_tol *tol,
-	const struct bview *info)
+	const struct bview *UNUSED(info))
+{
+    return rt_brep_plot_vlist(vhead, &rt_vlfree, ip, ttol, tol, NULL);
+}
+
+
+int
+rt_brep_plot_vlist(struct bu_list *vhead, struct bu_list *vlfree,
+	struct rt_db_internal *ip, const struct bg_tess_tol *ttol,
+	const struct bn_tol *tol, const struct bvs_view_info *UNUSED(info))
 {
     struct rt_brep_draw_options options;
     struct rt_brep_draw_report report;
     rt_brep_draw_options_default(&options);
-    int ret = rt_brep_plot_ex(vhead, ip, ttol, tol, info, &options,
+    int ret = brep_plot_vlist_ex(vhead, vlfree, ip, ttol, tol, &options,
 	&report);
     return (ret == RT_BREP_DRAW_OK || ret == RT_BREP_DRAW_PARTIAL ||
 	(ret == RT_BREP_DRAW_LIMIT && report.output_points > 0)) ? 0 : -1;

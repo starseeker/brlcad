@@ -27,6 +27,8 @@
 
 #include "common.h"
 
+#include "../draw_private.h"
+
 #include <stdlib.h>
 #include <stddef.h>
 #include <math.h>
@@ -529,7 +531,18 @@ rt_cline_free(register struct soltab *stp)
 
 
 C_DECL int
-rt_cline_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_tess_tol *UNUSED(ttol), const struct bn_tol *UNUSED(tol), const struct bview *UNUSED(info))
+rt_cline_plot(struct bu_list *vhead, struct rt_db_internal *ip,
+	const struct bg_tess_tol *ttol, const struct bn_tol *tol,
+	const struct bview *UNUSED(info))
+{
+    return rt_cline_plot_vlist(vhead, &rt_vlfree, ip, ttol, tol, NULL);
+}
+
+
+int
+rt_cline_plot_vlist(struct bu_list *vhead, struct bu_list *vlfree,
+	struct rt_db_internal *ip, const struct bg_tess_tol *UNUSED(ttol),
+	const struct bn_tol *UNUSED(tol), const struct bvs_view_info *UNUSED(info))
 {
     struct rt_cline_internal *cline_ip;
     fastf_t top[16*3];
@@ -542,7 +555,6 @@ rt_cline_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_
 
     BU_CK_LIST_HEAD(vhead);
     RT_CK_DB_INTERNAL(ip);
-    struct bu_list *vlfree = &rt_vlfree;
     cline_ip = (struct rt_cline_internal *)ip->idb_ptr;
     RT_CLINE_CK_MAGIC(cline_ip);
 
@@ -557,21 +569,21 @@ rt_cline_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_
     rt_ell_16pnts(top, top_pt, a, b);
 
     /* Draw the top */
-    BV_ADD_VLIST(vlfree, vhead, &top[15*ELEMENTS_PER_VECT], BV_VLIST_LINE_MOVE);
+    BG_ADD_VLIST(vlfree, vhead, &top[15*ELEMENTS_PER_VECT], BG_VLIST_LINE_MOVE);
     for (i = 0; i < 16; i++) {
-	BV_ADD_VLIST(vlfree, vhead, &top[i*ELEMENTS_PER_VECT], BV_VLIST_LINE_DRAW);
+	BG_ADD_VLIST(vlfree, vhead, &top[i*ELEMENTS_PER_VECT], BG_VLIST_LINE_DRAW);
     }
 
     /* Draw the bottom */
-    BV_ADD_VLIST(vlfree, vhead, &bottom[15*ELEMENTS_PER_VECT], BV_VLIST_LINE_MOVE);
+    BG_ADD_VLIST(vlfree, vhead, &bottom[15*ELEMENTS_PER_VECT], BG_VLIST_LINE_MOVE);
     for (i = 0; i < 16; i++) {
-	BV_ADD_VLIST(vlfree, vhead, &bottom[i*ELEMENTS_PER_VECT], BV_VLIST_LINE_DRAW);
+	BG_ADD_VLIST(vlfree, vhead, &bottom[i*ELEMENTS_PER_VECT], BG_VLIST_LINE_DRAW);
     }
 
     /* Draw connections */
     for (i = 0; i < 16; i += 4) {
-	BV_ADD_VLIST(vlfree, vhead, &top[i*ELEMENTS_PER_VECT], BV_VLIST_LINE_MOVE);
-	BV_ADD_VLIST(vlfree, vhead, &bottom[i*ELEMENTS_PER_VECT], BV_VLIST_LINE_DRAW);
+	BG_ADD_VLIST(vlfree, vhead, &top[i*ELEMENTS_PER_VECT], BG_VLIST_LINE_MOVE);
+	BG_ADD_VLIST(vlfree, vhead, &bottom[i*ELEMENTS_PER_VECT], BG_VLIST_LINE_DRAW);
     }
 
     if (cline_ip->thickness > 0.0 && cline_ip->thickness < cline_ip->radius) {
@@ -586,21 +598,21 @@ rt_cline_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_
 	rt_ell_16pnts(top, top_pt, a, b);
 
 	/* Draw the top */
-	BV_ADD_VLIST(vlfree, vhead, &top[15*ELEMENTS_PER_VECT], BV_VLIST_LINE_MOVE);
+	BG_ADD_VLIST(vlfree, vhead, &top[15*ELEMENTS_PER_VECT], BG_VLIST_LINE_MOVE);
 	for (i = 0; i < 16; i++) {
-	    BV_ADD_VLIST(vlfree, vhead, &top[i*ELEMENTS_PER_VECT], BV_VLIST_LINE_DRAW);
+	    BG_ADD_VLIST(vlfree, vhead, &top[i*ELEMENTS_PER_VECT], BG_VLIST_LINE_DRAW);
 	}
 
 	/* Draw the bottom */
-	BV_ADD_VLIST(vlfree, vhead, &bottom[15*ELEMENTS_PER_VECT], BV_VLIST_LINE_MOVE);
+	BG_ADD_VLIST(vlfree, vhead, &bottom[15*ELEMENTS_PER_VECT], BG_VLIST_LINE_MOVE);
 	for (i = 0; i < 16; i++) {
-	    BV_ADD_VLIST(vlfree, vhead, &bottom[i*ELEMENTS_PER_VECT], BV_VLIST_LINE_DRAW);
+	    BG_ADD_VLIST(vlfree, vhead, &bottom[i*ELEMENTS_PER_VECT], BG_VLIST_LINE_DRAW);
 	}
 
 	/* Draw connections */
 	for (i = 0; i < 16; i += 4) {
-	    BV_ADD_VLIST(vlfree, vhead, &top[i*ELEMENTS_PER_VECT], BV_VLIST_LINE_MOVE);
-	    BV_ADD_VLIST(vlfree, vhead, &bottom[i*ELEMENTS_PER_VECT], BV_VLIST_LINE_DRAW);
+	    BG_ADD_VLIST(vlfree, vhead, &top[i*ELEMENTS_PER_VECT], BG_VLIST_LINE_MOVE);
+	    BG_ADD_VLIST(vlfree, vhead, &bottom[i*ELEMENTS_PER_VECT], BG_VLIST_LINE_DRAW);
 	}
 
     }

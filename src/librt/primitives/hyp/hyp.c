@@ -33,6 +33,8 @@
 
 #include "common.h"
 
+#include "../draw_private.h"
+
 /* system headers */
 #include <stdio.h>
 #include <math.h>
@@ -783,7 +785,18 @@ rt_hyp_free(struct soltab *stp)
 
 
 C_DECL int
-rt_hyp_plot(struct bu_list *vhead, struct rt_db_internal *incoming, const struct bg_tess_tol *UNUSED(ttol), const struct bn_tol *UNUSED(tol), const struct bview *UNUSED(info))
+rt_hyp_plot(struct bu_list *vhead, struct rt_db_internal *ip,
+	const struct bg_tess_tol *ttol, const struct bn_tol *tol,
+	const struct bview *UNUSED(info))
+{
+    return rt_hyp_plot_vlist(vhead, &rt_vlfree, ip, ttol, tol, NULL);
+}
+
+
+int
+rt_hyp_plot_vlist(struct bu_list *vhead, struct bu_list *vlfree,
+	struct rt_db_internal *incoming, const struct bg_tess_tol *UNUSED(ttol),
+	const struct bn_tol *UNUSED(tol), const struct bvs_view_info *UNUSED(info))
 {
     int i, j;		/* loop indices */
     struct rt_hyp_internal *hyp_in;
@@ -800,7 +813,6 @@ rt_hyp_plot(struct bu_list *vhead, struct rt_db_internal *incoming, const struct
 
     BU_CK_LIST_HEAD(vhead);
     RT_CK_DB_INTERNAL(incoming);
-    struct bu_list *vlfree = &rt_vlfree;
     hyp_in = (struct rt_hyp_internal *)incoming->idb_ptr;
     RT_HYP_CK_MAGIC(hyp_in);
 
@@ -859,9 +871,9 @@ rt_hyp_plot(struct bu_list *vhead, struct rt_db_internal *incoming, const struct
 	VADD4(ell[15], hyp->hyp_V, heightAxis[i], majorAxis[1], minorAxis[4]);
 
 	/* draw ellipse */
-	BV_ADD_VLIST(vlfree, vhead, ell[15], BV_VLIST_LINE_MOVE);
+	BG_ADD_VLIST(vlfree, vhead, ell[15], BG_VLIST_LINE_MOVE);
 	for (j = 0; j < 16; j++) {
-	    BV_ADD_VLIST(vlfree, vhead, ell[j], BV_VLIST_LINE_DRAW);
+	    BG_ADD_VLIST(vlfree, vhead, ell[j], BG_VLIST_LINE_DRAW);
 	}
 
 	/* add ellipse's points to ribs */
@@ -872,9 +884,9 @@ rt_hyp_plot(struct bu_list *vhead, struct rt_db_internal *incoming, const struct
 
     /* draw ribs */
     for (i = 0; i < 16; i++) {
-	BV_ADD_VLIST(vlfree, vhead, ribs[i][0], BV_VLIST_LINE_MOVE);
+	BG_ADD_VLIST(vlfree, vhead, ribs[i][0], BG_VLIST_LINE_MOVE);
 	for (j = 1; j < 7; j++) {
-	    BV_ADD_VLIST(vlfree, vhead, ribs[i][j], BV_VLIST_LINE_DRAW);
+	    BG_ADD_VLIST(vlfree, vhead, ribs[i][j], BG_VLIST_LINE_DRAW);
 	}
 
     }

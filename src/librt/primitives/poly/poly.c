@@ -29,6 +29,8 @@
 
 #include "common.h"
 
+#include "../draw_private.h"
+
 #include <math.h>
 #include "bio.h"
 
@@ -501,7 +503,18 @@ rt_pg_uv(struct application *ap, struct soltab *stp, struct hit *hitp, struct uv
 
 
 int
-rt_pg_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_tess_tol *UNUSED(ttol), const struct bn_tol *UNUSED(tol), const struct bview *UNUSED(info))
+rt_pg_plot(struct bu_list *vhead, struct rt_db_internal *ip,
+	const struct bg_tess_tol *ttol, const struct bn_tol *tol,
+	const struct bview *UNUSED(info))
+{
+    return rt_pg_plot_vlist(vhead, &rt_vlfree, ip, ttol, tol, NULL);
+}
+
+
+int
+rt_pg_plot_vlist(struct bu_list *vhead, struct bu_list *vlfree,
+	struct rt_db_internal *ip, const struct bg_tess_tol *UNUSED(ttol),
+	const struct bn_tol *UNUSED(tol), const struct bvs_view_info *UNUSED(info))
 {
     size_t i;
     size_t p;	/* current polygon number */
@@ -509,7 +522,6 @@ rt_pg_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_tes
 
     BU_CK_LIST_HEAD(vhead);
     RT_CK_DB_INTERNAL(ip);
-    struct bu_list *vlfree = &rt_vlfree;
     pgp = (struct rt_pg_internal *)ip->idb_ptr;
     RT_PG_CK_MAGIC(pgp);
 
@@ -517,11 +529,11 @@ rt_pg_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_tes
 	struct rt_pg_face_internal *pp;
 
 	pp = &pgp->poly[p];
-	BV_ADD_VLIST(vlfree, vhead, &pp->verts[3*(pp->npts-1)],
-		     BV_VLIST_LINE_MOVE);
+	BG_ADD_VLIST(vlfree, vhead, &pp->verts[3*(pp->npts-1)],
+		     BG_VLIST_LINE_MOVE);
 	for (i=0; i < pp->npts; i++) {
-	    BV_ADD_VLIST(vlfree, vhead, &pp->verts[3*i],
-			 BV_VLIST_LINE_DRAW);
+	    BG_ADD_VLIST(vlfree, vhead, &pp->verts[3*i],
+			 BG_VLIST_LINE_DRAW);
 	}
     }
     return 0;		/* OK */

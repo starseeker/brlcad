@@ -37,6 +37,8 @@
 
 #include "common.h"
 
+#include "../draw_private.h"
+
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
@@ -92,7 +94,6 @@ struct nurb_hit {
     extern void rt_brep_curve(struct curvature *cvp, struct hit *hitp, struct soltab *stp);
     extern void rt_brep_uv(struct application *ap, struct soltab *stp, struct hit *hitp, struct uvcoord *uvp);
     extern void rt_brep_free(struct soltab *stp);
-    extern int rt_brep_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_tess_tol *ttol, const struct bn_tol *tol, const struct bview *UNUSED(info));
 
 #endif /* CONVERT_TO_BREP */
 
@@ -571,7 +572,18 @@ rt_nurb_free(struct soltab *stp)
 
 
 int
-rt_nurb_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_tess_tol *ttol, const struct bn_tol *tol, const struct bview *UNUSED(info))
+rt_nurb_plot(struct bu_list *vhead, struct rt_db_internal *ip,
+	const struct bg_tess_tol *ttol, const struct bn_tol *tol,
+	const struct bview *UNUSED(info))
+{
+    return rt_nurb_plot_vlist(vhead, &rt_vlfree, ip, ttol, tol, NULL);
+}
+
+
+int
+rt_nurb_plot_vlist(struct bu_list *vhead, struct bu_list *vlfree,
+	struct rt_db_internal *ip, const struct bg_tess_tol *ttol,
+	const struct bn_tol *tol, const struct bvs_view_info *UNUSED(info))
 {
     struct rt_nurb_internal *sip;
 
@@ -581,7 +593,6 @@ rt_nurb_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_t
     RT_NURB_CK_MAGIC(sip);
 
 #ifdef OLD_WIREFRAME
-    struct bu_list *vlfree = &rt_vlfree;
     for (s=0; s < sip->nsrf; s++) {
 	struct face_g_snurb * n, *r, *c;
 	int coords;
@@ -651,10 +662,10 @@ rt_nurb_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_t
 
 	vp = c->ctl_points;
 	for (i = 0; i < c->s_size[0]; i++) {
-	    BV_ADD_VLIST(vlfree, vhead, vp, BV_VLIST_LINE_MOVE);
+	    BG_ADD_VLIST(vlfree, vhead, vp, BG_VLIST_LINE_MOVE);
 	    vp += coords;
 	    for (j = 1; j < c->s_size[1]; j++) {
-		BV_ADD_VLIST(vlfree, vhead, vp, BV_VLIST_LINE_DRAW);
+		BG_ADD_VLIST(vlfree, vhead, vp, BG_VLIST_LINE_DRAW);
 		vp += coords;
 	    }
 	}
@@ -664,9 +675,9 @@ rt_nurb_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_t
 
 	    stride = c->s_size[1] * coords;
 	    vp = &c->ctl_points[j * coords];
-	    BV_ADD_VLIST(vlfree, vhead, vp, BV_VLIST_LINE_MOVE);
+	    BG_ADD_VLIST(vlfree, vhead, vp, BG_VLIST_LINE_MOVE);
 	    for (i = 0; i < c->s_size[0]; i++) {
-		BV_ADD_VLIST(vlfree, vhead, vp, BV_VLIST_LINE_DRAW);
+		BG_ADD_VLIST(vlfree, vhead, vp, BG_VLIST_LINE_DRAW);
 		vp += stride;
 	    }
 	}
@@ -693,7 +704,9 @@ rt_nurb_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_t
     RT_DB_INTERNAL_INIT(&di);
     di.idb_ptr = (void *)&bi;
 
-    return rt_brep_plot(vhead, &di, ttol, tol, NULL);
+    int ret = rt_brep_plot_vlist(vhead, vlfree, &di, ttol, tol, NULL);
+    delete brep;
+    return ret;
 #else
     return 0;
 #endif /* CONVERT_TO_BREP */

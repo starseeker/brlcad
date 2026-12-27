@@ -111,6 +111,24 @@ RT_EXPORT extern int rt_obj_free(struct soltab *stp);
  */
 RT_EXPORT extern int rt_obj_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_tess_tol *ttol, const struct bn_tol *tol);
 
+struct bvs_view_info;
+
+/**
+ * Append a standard wireframe using only the caller's vlist storage.
+ * Initialize vhead and vlfree as distinct bu_list heads. Both are
+ * exclusively borrowed for the duration of the call. Recycle output
+ * with BG_FREE_VLIST and release unused chunks with bg_vlist_cleanup.
+ *
+ * Both tolerances are required. Pass NULL for info to omit view-based
+ * limits, or supply a snapshot from bvs/lod.h. Returns the primitive's
+ * plot result, or a negative value on invalid or unsupported input.
+ * On error the caller still owns any partially appended output.
+ */
+RT_EXPORT extern int rt_obj_plot_vlist(struct bu_list *vhead, struct bu_list *vlfree,
+	struct rt_db_internal *ip, const struct bg_tess_tol *ttol,
+	const struct bn_tol *tol, const struct bvs_view_info *info);
+
+
 /**
  * shoot an array of rays at a set of homogeneous objects.
  */

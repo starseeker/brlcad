@@ -161,6 +161,8 @@
 
 #include "common.h"
 
+#include "../draw_private.h"
+
 #include <stddef.h>
 #include <string.h>
 #include <math.h>
@@ -1213,7 +1215,18 @@ rt_rhc_adaptive_plot(struct bu_list *vhead, struct rt_db_internal *ip, const str
 
 
 C_DECL int
-rt_rhc_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_tess_tol *ttol, const struct bn_tol *UNUSED(tol), const struct bview *UNUSED(info))
+rt_rhc_plot(struct bu_list *vhead, struct rt_db_internal *ip,
+	const struct bg_tess_tol *ttol, const struct bn_tol *tol,
+	const struct bview *UNUSED(info))
+{
+    return rt_rhc_plot_vlist(vhead, &rt_vlfree, ip, ttol, tol, NULL);
+}
+
+
+int
+rt_rhc_plot_vlist(struct bu_list *vhead, struct bu_list *vlfree,
+	struct rt_db_internal *ip, const struct bg_tess_tol *ttol,
+	const struct bn_tol *UNUSED(tol), const struct bvs_view_info *UNUSED(info))
 {
     int i, n;
     fastf_t b, c, *back, *front, rh;
@@ -1227,7 +1240,6 @@ rt_rhc_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_te
     BU_CK_LIST_HEAD(vhead);
     RT_CK_DB_INTERNAL(ip);
 
-    struct bu_list *vlfree = &rt_vlfree;
     xip = (struct rt_rhc_internal *)ip->idb_ptr;
     if (!rhc_is_valid(xip)) {
 	return -2;
@@ -1306,24 +1318,24 @@ rt_rhc_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_te
     }
 
     /* Draw the front */
-    BV_ADD_VLIST(vlfree, vhead, &front[(n - 1)*ELEMENTS_PER_VECT],
-		 BV_VLIST_LINE_MOVE);
+    BG_ADD_VLIST(vlfree, vhead, &front[(n - 1)*ELEMENTS_PER_VECT],
+		 BG_VLIST_LINE_MOVE);
 
     for (i = 0; i < n; i++) {
-	BV_ADD_VLIST(vlfree, vhead, &front[i * ELEMENTS_PER_VECT], BV_VLIST_LINE_DRAW);
+	BG_ADD_VLIST(vlfree, vhead, &front[i * ELEMENTS_PER_VECT], BG_VLIST_LINE_DRAW);
     }
 
     /* Draw the back */
-    BV_ADD_VLIST(vlfree, vhead, &back[(n - 1)*ELEMENTS_PER_VECT], BV_VLIST_LINE_MOVE);
+    BG_ADD_VLIST(vlfree, vhead, &back[(n - 1)*ELEMENTS_PER_VECT], BG_VLIST_LINE_MOVE);
 
     for (i = 0; i < n; i++) {
-	BV_ADD_VLIST(vlfree, vhead, &back[i * ELEMENTS_PER_VECT], BV_VLIST_LINE_DRAW);
+	BG_ADD_VLIST(vlfree, vhead, &back[i * ELEMENTS_PER_VECT], BG_VLIST_LINE_DRAW);
     }
 
     /* Draw connections */
     for (i = 0; i < n; i++) {
-	BV_ADD_VLIST(vlfree, vhead, &front[i * ELEMENTS_PER_VECT], BV_VLIST_LINE_MOVE);
-	BV_ADD_VLIST(vlfree, vhead, &back[i * ELEMENTS_PER_VECT], BV_VLIST_LINE_DRAW);
+	BG_ADD_VLIST(vlfree, vhead, &front[i * ELEMENTS_PER_VECT], BG_VLIST_LINE_MOVE);
+	BG_ADD_VLIST(vlfree, vhead, &back[i * ELEMENTS_PER_VECT], BG_VLIST_LINE_DRAW);
     }
 
     /* free mem */

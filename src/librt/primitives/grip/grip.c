@@ -35,6 +35,8 @@
 
 #include "common.h"
 
+#include "../draw_private.h"
+
 #include <stddef.h>
 #include <math.h>
 #include "bio.h"
@@ -214,7 +216,18 @@ rt_grp_free(struct soltab *stp)
  *
  */
 C_DECL int
-rt_grp_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_tess_tol *UNUSED(ttol), const struct bn_tol *UNUSED(tol), const struct bview *UNUSED(info))
+rt_grp_plot(struct bu_list *vhead, struct rt_db_internal *ip,
+	const struct bg_tess_tol *ttol, const struct bn_tol *tol,
+	const struct bview *UNUSED(info))
+{
+    return rt_grp_plot_vlist(vhead, &rt_vlfree, ip, ttol, tol, NULL);
+}
+
+
+int
+rt_grp_plot_vlist(struct bu_list *vhead, struct bu_list *vlfree,
+	struct rt_db_internal *ip, const struct bg_tess_tol *UNUSED(ttol),
+	const struct bn_tol *UNUSED(tol), const struct bvs_view_info *UNUSED(info))
 {
     struct rt_grip_internal *gip;
     vect_t xbase, ybase;	/* perpendiculars to normal */
@@ -224,7 +237,6 @@ rt_grp_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_te
 
     BU_CK_LIST_HEAD(vhead);
     RT_CK_DB_INTERNAL(ip);
-    struct bu_list *vlfree = &rt_vlfree;
     gip = (struct rt_grip_internal *)ip->idb_ptr;
     RT_GRIP_CK_MAGIC(gip);
 
@@ -243,21 +255,21 @@ rt_grp_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_te
     VADD2(y_1, gip->center, ybase);
     VSUB2(y_2, gip->center, ybase);
 
-    BV_ADD_VLIST(vlfree, vhead, x_1, BV_VLIST_LINE_MOVE); /* the base */
-    BV_ADD_VLIST(vlfree, vhead, y_1, BV_VLIST_LINE_DRAW);
-    BV_ADD_VLIST(vlfree, vhead, x_2, BV_VLIST_LINE_DRAW);
-    BV_ADD_VLIST(vlfree, vhead, y_2, BV_VLIST_LINE_DRAW);
-    BV_ADD_VLIST(vlfree, vhead, x_1, BV_VLIST_LINE_DRAW);
+    BG_ADD_VLIST(vlfree, vhead, x_1, BG_VLIST_LINE_MOVE); /* the base */
+    BG_ADD_VLIST(vlfree, vhead, y_1, BG_VLIST_LINE_DRAW);
+    BG_ADD_VLIST(vlfree, vhead, x_2, BG_VLIST_LINE_DRAW);
+    BG_ADD_VLIST(vlfree, vhead, y_2, BG_VLIST_LINE_DRAW);
+    BG_ADD_VLIST(vlfree, vhead, x_1, BG_VLIST_LINE_DRAW);
 
     VSCALE(tip, gip->normal, gip->mag);
     VADD2(tip, gip->center, tip);
 
-    BV_ADD_VLIST(vlfree, vhead, x_1,  BV_VLIST_LINE_MOVE); /* the sides */
-    BV_ADD_VLIST(vlfree, vhead, tip, BV_VLIST_LINE_DRAW);
-    BV_ADD_VLIST(vlfree, vhead, x_2,  BV_VLIST_LINE_DRAW);
-    BV_ADD_VLIST(vlfree, vhead, y_1,  BV_VLIST_LINE_MOVE);
-    BV_ADD_VLIST(vlfree, vhead, tip, BV_VLIST_LINE_DRAW);
-    BV_ADD_VLIST(vlfree, vhead, y_2,  BV_VLIST_LINE_DRAW);
+    BG_ADD_VLIST(vlfree, vhead, x_1,  BG_VLIST_LINE_MOVE); /* the sides */
+    BG_ADD_VLIST(vlfree, vhead, tip, BG_VLIST_LINE_DRAW);
+    BG_ADD_VLIST(vlfree, vhead, x_2,  BG_VLIST_LINE_DRAW);
+    BG_ADD_VLIST(vlfree, vhead, y_1,  BG_VLIST_LINE_MOVE);
+    BG_ADD_VLIST(vlfree, vhead, tip, BG_VLIST_LINE_DRAW);
+    BG_ADD_VLIST(vlfree, vhead, y_2,  BG_VLIST_LINE_DRAW);
     return 0;
 }
 

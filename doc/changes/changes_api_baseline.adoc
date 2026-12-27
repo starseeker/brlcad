@@ -5428,6 +5428,7 @@ include/rt/func.h: RT_EXPORT extern int rt_obj_curve(struct curvature *cvp, stru
 include/rt/func.h: DEPRECATED RT_EXPORT extern int rt_obj_class(void);
 include/rt/func.h: RT_EXPORT extern int rt_obj_free(struct soltab *stp);
 include/rt/func.h: RT_EXPORT extern int rt_obj_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_tess_tol *ttol, const struct bn_tol *tol);
+include/rt/func.h: RT_EXPORT extern int rt_obj_plot_vlist(struct bu_list *vhead, struct bu_list *vlfree, struct rt_db_internal *ip, const struct bg_tess_tol *ttol, const struct bn_tol *tol, const struct bvs_view_info *info);
 include/rt/func.h: RT_EXPORT extern int rt_obj_vshot(struct soltab *stp[], struct xray *rp[], struct seg *segp, int n, struct application *ap);
 include/rt/func.h: RT_EXPORT extern int rt_obj_tess(struct nmgregion **r, struct model *m, struct rt_db_internal *ip, const struct bg_tess_tol *ttol, const struct bn_tol *tol);
 include/rt/func.h: RT_EXPORT extern int rt_obj_tnurb(struct nmgregion **r, struct model *m, struct rt_db_internal *ip, const struct bn_tol *tol);

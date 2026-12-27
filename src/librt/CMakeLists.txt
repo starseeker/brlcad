@@ -340,6 +340,7 @@ set(
   primitives/pnts/pnts_field.h
   prcomb.c
   primitives/canonicalize_private.h
+  primitives/draw_private.h
   primitives/bot/bot_edge.h
   primitives/bot/bot_openvdb.h
   primitives/bot/decimate_private.h

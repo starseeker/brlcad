@@ -31,6 +31,8 @@
 
 #include "common.h"
 
+#include "../draw_private.h"
+
 #include <stdio.h>
 #include <math.h>
 #include <string.h>
@@ -317,14 +319,24 @@ rt_datum_free(struct soltab *stp)
 
 
 C_DECL int
-rt_datum_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_tess_tol *UNUSED(ttol), const struct bn_tol *UNUSED(tol), const struct bview *UNUSED(info))
+rt_datum_plot(struct bu_list *vhead, struct rt_db_internal *ip,
+	const struct bg_tess_tol *ttol, const struct bn_tol *tol,
+	const struct bview *UNUSED(info))
+{
+    return rt_datum_plot_vlist(vhead, &rt_vlfree, ip, ttol, tol, NULL);
+}
+
+
+int
+rt_datum_plot_vlist(struct bu_list *vhead, struct bu_list *vlfree,
+	struct rt_db_internal *ip, const struct bg_tess_tol *UNUSED(ttol),
+	const struct bn_tol *UNUSED(tol), const struct bvs_view_info *UNUSED(info))
 {
     struct rt_datum_internal *datum_ip;
     point_t point_size = VINIT_ZERO;
 
     BU_CK_LIST_HEAD(vhead);
     RT_CK_DB_INTERNAL(ip);
-    struct bu_list *vlfree = &rt_vlfree;
     datum_ip = (struct rt_datum_internal *)ip->idb_ptr;
     RT_DATUM_CK_MAGIC(datum_ip);
 
@@ -332,7 +344,7 @@ rt_datum_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_
 
     /* make sure plotted points are an odd selectable number of pixels with a center pixel, 5x5 */
     point_size[X] = 5.0;
-    BV_ADD_VLIST(vlfree, vhead, point_size, BV_VLIST_POINT_SIZE);
+    BG_ADD_VLIST(vlfree, vhead, point_size, BG_VLIST_POINT_SIZE);
 
     while (datum_ip) {
 	rt_datum_type type = rt_datum_resolved_type(datum_ip);
@@ -341,13 +353,13 @@ rt_datum_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_
 	    const fastf_t *axes[3] = {datum_ip->xdir, datum_ip->ydir,
 		datum_ip->dir};
 	    size_t axis;
-	    BV_ADD_VLIST(vlfree, vhead, datum_ip->pnt, BV_VLIST_POINT_DRAW);
+	    BG_ADD_VLIST(vlfree, vhead, datum_ip->pnt, BG_VLIST_POINT_DRAW);
 	    for (axis = 0; axis < 3; ++axis) {
 		if (MAGNITUDE(axes[axis]) <= SMALL_FASTF)
 		    continue;
 		VADD2(tip, datum_ip->pnt, axes[axis]);
-		BV_ADD_VLIST(vlfree, vhead, datum_ip->pnt, BV_VLIST_LINE_MOVE);
-		BV_ADD_VLIST(vlfree, vhead, tip, BV_VLIST_LINE_DRAW);
+		BG_ADD_VLIST(vlfree, vhead, datum_ip->pnt, BG_VLIST_LINE_MOVE);
+		BG_ADD_VLIST(vlfree, vhead, tip, BG_VLIST_LINE_DRAW);
 	    }
 	} else if (type == RT_DATUM_PLANE || type == RT_DATUM_TARGET_AREA) {
 	    vect_t left, right, nleft, nright;
@@ -355,8 +367,8 @@ rt_datum_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_
 
 	    /* center and normal points */
 	    VADD2(tip, datum_ip->pnt, datum_ip->dir);
-	    BV_ADD_VLIST(vlfree, vhead, datum_ip->pnt, BV_VLIST_POINT_DRAW);
-	    BV_ADD_VLIST(vlfree, vhead, tip, BV_VLIST_POINT_DRAW);
+	    BG_ADD_VLIST(vlfree, vhead, datum_ip->pnt, BG_VLIST_POINT_DRAW);
+	    BG_ADD_VLIST(vlfree, vhead, tip, BG_VLIST_POINT_DRAW);
 
 	    if (MAGNITUDE(datum_ip->xdir) > SMALL_FASTF &&
 		    MAGNITUDE(datum_ip->ydir) > SMALL_FASTF) {
@@ -387,8 +399,8 @@ rt_datum_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_
 	    VREVERSE(nleft, left);
 
 	    /* line to normal point */
-	    BV_ADD_VLIST(vlfree, vhead, datum_ip->pnt, BV_VLIST_LINE_MOVE);
-	    BV_ADD_VLIST(vlfree, vhead, tip, BV_VLIST_LINE_DRAW);
+	    BG_ADD_VLIST(vlfree, vhead, datum_ip->pnt, BG_VLIST_LINE_MOVE);
+	    BG_ADD_VLIST(vlfree, vhead, tip, BG_VLIST_LINE_DRAW);
 
 	    /* draw the box */
 	    VADD3(ul, datum_ip->pnt, left, right);
@@ -396,11 +408,11 @@ rt_datum_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_
 	    VADD3(ur, datum_ip->pnt, left, nright);
 	    VADD3(lr, datum_ip->pnt, nleft, nright);
 
-	    BV_ADD_VLIST(vlfree, vhead, ul, BV_VLIST_LINE_MOVE);
-	    BV_ADD_VLIST(vlfree, vhead, ll, BV_VLIST_LINE_DRAW);
-	    BV_ADD_VLIST(vlfree, vhead, lr, BV_VLIST_LINE_DRAW);
-	    BV_ADD_VLIST(vlfree, vhead, ur, BV_VLIST_LINE_DRAW);
-	    BV_ADD_VLIST(vlfree, vhead, ul, BV_VLIST_LINE_DRAW);
+	    BG_ADD_VLIST(vlfree, vhead, ul, BG_VLIST_LINE_MOVE);
+	    BG_ADD_VLIST(vlfree, vhead, ll, BG_VLIST_LINE_DRAW);
+	    BG_ADD_VLIST(vlfree, vhead, lr, BG_VLIST_LINE_DRAW);
+	    BG_ADD_VLIST(vlfree, vhead, ur, BG_VLIST_LINE_DRAW);
+	    BG_ADD_VLIST(vlfree, vhead, ul, BG_VLIST_LINE_DRAW);
 
 	} else if (type == RT_DATUM_LINE || type == RT_DATUM_TARGET_LINE) {
 	    vect_t left, right, nleft, nright, dir;
@@ -422,8 +434,8 @@ rt_datum_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_
 	    /* draw main segment minus a smidgen for an arrowhead */
 	    VSCALE(line_seg, display_dir, 1.0 - arrowhead_percentage);
 	    VADD2(endpt, datum_ip->pnt, line_seg);
-	    BV_ADD_VLIST(vlfree, vhead, datum_ip->pnt, BV_VLIST_LINE_MOVE);
-	    BV_ADD_VLIST(vlfree, vhead, endpt, BV_VLIST_LINE_DRAW);
+	    BG_ADD_VLIST(vlfree, vhead, datum_ip->pnt, BG_VLIST_LINE_MOVE);
+	    BG_ADD_VLIST(vlfree, vhead, endpt, BG_VLIST_LINE_DRAW);
 
 	    /* calculate arrowhead points */
 	    VMOVE(dir, display_dir);
@@ -443,22 +455,22 @@ rt_datum_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_
 	    VJOIN2(lr, endpt, 1, nleft, 1, nright);
 
 	    /* draw arrowhead */
-	    BV_ADD_VLIST(vlfree, vhead, ul, BV_VLIST_LINE_MOVE);
-	    BV_ADD_VLIST(vlfree, vhead, tip, BV_VLIST_LINE_DRAW);
-	    BV_ADD_VLIST(vlfree, vhead, lr, BV_VLIST_LINE_DRAW);
-	    BV_ADD_VLIST(vlfree, vhead, ll, BV_VLIST_LINE_MOVE);
-	    BV_ADD_VLIST(vlfree, vhead, tip, BV_VLIST_LINE_DRAW);
-	    BV_ADD_VLIST(vlfree, vhead, ur, BV_VLIST_LINE_DRAW);
+	    BG_ADD_VLIST(vlfree, vhead, ul, BG_VLIST_LINE_MOVE);
+	    BG_ADD_VLIST(vlfree, vhead, tip, BG_VLIST_LINE_DRAW);
+	    BG_ADD_VLIST(vlfree, vhead, lr, BG_VLIST_LINE_DRAW);
+	    BG_ADD_VLIST(vlfree, vhead, ll, BG_VLIST_LINE_MOVE);
+	    BG_ADD_VLIST(vlfree, vhead, tip, BG_VLIST_LINE_DRAW);
+	    BG_ADD_VLIST(vlfree, vhead, ur, BG_VLIST_LINE_DRAW);
 
 
-	    BV_ADD_VLIST(vlfree, vhead, ul, BV_VLIST_LINE_MOVE);
-	    BV_ADD_VLIST(vlfree, vhead, ll, BV_VLIST_LINE_DRAW);
-	    BV_ADD_VLIST(vlfree, vhead, lr, BV_VLIST_LINE_DRAW);
-	    BV_ADD_VLIST(vlfree, vhead, ur, BV_VLIST_LINE_DRAW);
-	    BV_ADD_VLIST(vlfree, vhead, ul, BV_VLIST_LINE_DRAW);
+	    BG_ADD_VLIST(vlfree, vhead, ul, BG_VLIST_LINE_MOVE);
+	    BG_ADD_VLIST(vlfree, vhead, ll, BG_VLIST_LINE_DRAW);
+	    BG_ADD_VLIST(vlfree, vhead, lr, BG_VLIST_LINE_DRAW);
+	    BG_ADD_VLIST(vlfree, vhead, ur, BG_VLIST_LINE_DRAW);
+	    BG_ADD_VLIST(vlfree, vhead, ul, BG_VLIST_LINE_DRAW);
 
 	} else {
-	    BV_ADD_VLIST(vlfree, vhead, datum_ip->pnt, BV_VLIST_POINT_DRAW);
+	    BG_ADD_VLIST(vlfree, vhead, datum_ip->pnt, BG_VLIST_POINT_DRAW);
 	}
 	datum_ip = datum_ip->next;
     }

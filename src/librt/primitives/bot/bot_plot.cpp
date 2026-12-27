@@ -26,6 +26,8 @@
 
 #include "common.h"
 
+#include "../draw_private.h"
+
 #include <cmath>
 
 extern "C" {
@@ -255,29 +257,43 @@ rt_bot_adaptive_plot(struct bu_list *vhead, struct rt_db_internal *ip, const str
 // making the vlist copies... this duplication results in massive additional
 // memory usage for large BoTs.
 extern "C" int
-rt_bot_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_tess_tol *UNUSED(ttol), const struct bn_tol *UNUSED(tol), const struct bview *info)
+rt_bot_plot(struct bu_list *vhead, struct rt_db_internal *ip,
+	const struct bg_tess_tol *ttol, const struct bn_tol *tol,
+	const struct bview *info)
+{
+    struct bvs_view_info snapshot = BVS_VIEW_INFO_INIT;
+    if (info && info->gv_s)
+	snapshot.lod.bot_threshold = info->gv_s->bot_threshold;
+    return rt_bot_plot_vlist(vhead, &rt_vlfree, ip, ttol, tol, &snapshot);
+}
+
+
+int
+rt_bot_plot_vlist(struct bu_list *vhead, struct bu_list *vlfree,
+	struct rt_db_internal *ip, const struct bg_tess_tol *UNUSED(ttol),
+	const struct bn_tol *UNUSED(tol), const struct bvs_view_info *info)
 {
     struct rt_bot_internal *bot_ip;
     size_t i;
 
     BU_CK_LIST_HEAD(vhead);
     RT_CK_DB_INTERNAL(ip);
-    struct bu_list *vlfree = &rt_vlfree;
     bot_ip = (struct rt_bot_internal *)ip->idb_ptr;
     RT_BOT_CK_MAGIC(bot_ip);
 
     if (bot_ip->num_vertices <= 0 || !bot_ip->vertices || bot_ip->num_faces <= 0 || !bot_ip->faces)
 	return 0;
 
-    if (!info || !info->gv_s->bot_threshold || (info->gv_s->bot_threshold > bot_ip->num_faces)) {
+    const size_t threshold = bvs_view_lod_bot_threshold(info);
+    if (!threshold || threshold > bot_ip->num_faces) {
 	for (i = 0; i < bot_ip->num_faces; i++) {
 	    if (bot_ip->faces[i*3+2] < 0 || (size_t)bot_ip->faces[i*3+2] > bot_ip->num_vertices)
 		continue; /* sanity */
 
-	    BV_ADD_VLIST(vlfree, vhead, &bot_ip->vertices[bot_ip->faces[i*3+0]*3], BV_VLIST_LINE_MOVE);
-	    BV_ADD_VLIST(vlfree, vhead, &bot_ip->vertices[bot_ip->faces[i*3+1]*3], BV_VLIST_LINE_DRAW);
-	    BV_ADD_VLIST(vlfree, vhead, &bot_ip->vertices[bot_ip->faces[i*3+2]*3], BV_VLIST_LINE_DRAW);
-	    BV_ADD_VLIST(vlfree, vhead, &bot_ip->vertices[bot_ip->faces[i*3+0]*3], BV_VLIST_LINE_DRAW);
+	    BG_ADD_VLIST(vlfree, vhead, &bot_ip->vertices[bot_ip->faces[i*3+0]*3], BG_VLIST_LINE_MOVE);
+	    BG_ADD_VLIST(vlfree, vhead, &bot_ip->vertices[bot_ip->faces[i*3+1]*3], BG_VLIST_LINE_DRAW);
+	    BG_ADD_VLIST(vlfree, vhead, &bot_ip->vertices[bot_ip->faces[i*3+2]*3], BG_VLIST_LINE_DRAW);
+	    BG_ADD_VLIST(vlfree, vhead, &bot_ip->vertices[bot_ip->faces[i*3+0]*3], BG_VLIST_LINE_DRAW);
 	}
     } else {
 	/* too big - just draw the bbox */

@@ -269,6 +269,25 @@ test_libwdb_defaults(struct db_i *dbip)
     }
 
     failures += expect_submodel("mk_submodel default", &intern, bn_mat_identity);
+
+    /* The leaf callback must forward the submodel caller's pool. */
+    point_t center = VINIT_ZERO;
+    struct bu_list vhead, pool;
+    struct bg_tess_tol ttol = BG_TESS_TOL_INIT_TOL;
+    struct bn_tol tol = BN_TOL_INIT_TOL;
+    BU_LIST_INIT(&vhead);
+    BU_LIST_INIT(&pool);
+    BG_ADD_VLIST(&pool, &vhead, center, BG_VLIST_LINE_MOVE);
+    struct bg_vlist *chunk = BU_LIST_FIRST(bg_vlist, &vhead);
+    BG_FREE_VLIST(&pool, &vhead);
+    if (mk_sph(wdbp, "leaf.r", center, 1.0) < 0 ||
+	    rt_obj_plot_vlist(&vhead, &pool, &intern, &ttol, &tol, NULL) ||
+	    BU_LIST_IS_EMPTY(&vhead) || BU_LIST_FIRST(bg_vlist, &vhead) != chunk) {
+	bu_log("submodel wireframe did not use the supplied vlist pool\n");
+	failures++;
+    }
+    bg_vlist_cleanup(&vhead);
+    bg_vlist_cleanup(&pool);
     rt_db_free_internal(&intern);
     return failures;
 }

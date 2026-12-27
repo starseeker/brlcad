@@ -28,6 +28,8 @@
 
 #include "common.h"
 
+#include "../draw_private.h"
+
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
@@ -2462,7 +2464,18 @@ rt_revolve_free(struct soltab *stp)
 #define VVECT_INIT16 {VINIT_ZERO, VINIT_ZERO, VINIT_ZERO, VINIT_ZERO, VINIT_ZERO, VINIT_ZERO, VINIT_ZERO, VINIT_ZERO, VINIT_ZERO, VINIT_ZERO, VINIT_ZERO, VINIT_ZERO, VINIT_ZERO, VINIT_ZERO, VINIT_ZERO, VINIT_ZERO}
 
 C_DECL int
-rt_revolve_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_tess_tol *ttol, const struct bn_tol *UNUSED(tol), const struct bview *UNUSED(info))
+rt_revolve_plot(struct bu_list *vhead, struct rt_db_internal *ip,
+	const struct bg_tess_tol *ttol, const struct bn_tol *tol,
+	const struct bview *UNUSED(info))
+{
+    return rt_revolve_plot_vlist(vhead, &rt_vlfree, ip, ttol, tol, NULL);
+}
+
+
+int
+rt_revolve_plot_vlist(struct bu_list *vhead, struct bu_list *vlfree,
+	struct rt_db_internal *ip, const struct bg_tess_tol *ttol,
+	const struct bn_tol *UNUSED(tol), const struct bvs_view_info *UNUSED(info))
 {
     struct rt_revolve_internal *rip;
 
@@ -2479,7 +2492,6 @@ rt_revolve_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct b
 
     BU_CK_LIST_HEAD(vhead);
     RT_CK_DB_INTERNAL(ip);
-    struct bu_list *vlfree = &rt_vlfree;
     rip = (struct rt_revolve_internal *)ip->idb_ptr;
     RT_REVOLVE_CK_MAGIC(rip);
     if (!rip->skt)
@@ -2598,16 +2610,16 @@ rt_revolve_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct b
 	    VSCALE(cir[j], ucir[j], verts[i][X]);
 	    VADD3(ell[j], rip->v3d, cir[j], height);
 	}
-	BV_ADD_VLIST(vlfree, vhead, ell[0], BV_VLIST_LINE_MOVE);
+	BG_ADD_VLIST(vlfree, vhead, ell[0], BG_VLIST_LINE_MOVE);
 	for (j=1; j<narc; j++) {
-	    BV_ADD_VLIST(vlfree, vhead, ell[j], BV_VLIST_LINE_DRAW);
+	    BG_ADD_VLIST(vlfree, vhead, ell[j], BG_VLIST_LINE_DRAW);
 	}
 	if (narc < 16) {
 	    VSCALE(cir[narc], rEnd, verts[i][X]);
 	    VADD3(ell[narc], rip->v3d, cir[narc], height);
-	    BV_ADD_VLIST(vlfree, vhead, ell[narc], BV_VLIST_LINE_DRAW);
+	    BG_ADD_VLIST(vlfree, vhead, ell[narc], BG_VLIST_LINE_DRAW);
 	} else {
-	    BV_ADD_VLIST(vlfree, vhead, ell[0], BV_VLIST_LINE_DRAW);
+	    BG_ADD_VLIST(vlfree, vhead, ell[0], BG_VLIST_LINE_DRAW);
 	}
     }
 
@@ -2643,14 +2655,14 @@ rt_revolve_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct b
 		VJOIN1(add, rip->v3d, verts[endcount[j]][Y], rip->axis3d);
 		VJOIN1(add2, add, verts[endcount[j]][X], ucir[i]);
 		VJOIN1(add3, add, verts[endcount[j+1]][X], ucir[i]);
-		BV_ADD_VLIST(vlfree, vhead, add2, BV_VLIST_LINE_MOVE);
-		BV_ADD_VLIST(vlfree, vhead, add3, BV_VLIST_LINE_DRAW);
+		BG_ADD_VLIST(vlfree, vhead, add2, BG_VLIST_LINE_MOVE);
+		BG_ADD_VLIST(vlfree, vhead, add3, BG_VLIST_LINE_DRAW);
 		j++;
 	    } else {
 		VJOIN1(add, rip->v3d, verts[endcount[j]][Y], rip->axis3d);
 		VJOIN1(add2, add, verts[endcount[j]][X], ucir[i]);
-		BV_ADD_VLIST(vlfree, vhead, add, BV_VLIST_LINE_MOVE);
-		BV_ADD_VLIST(vlfree, vhead, add2, BV_VLIST_LINE_DRAW);
+		BG_ADD_VLIST(vlfree, vhead, add, BG_VLIST_LINE_MOVE);
+		BG_ADD_VLIST(vlfree, vhead, add2, BG_VLIST_LINE_DRAW);
 	    }
 	}
     }
@@ -2662,22 +2674,22 @@ rt_revolve_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct b
 		VJOIN1(add, rip->v3d, verts[endcount[j]][Y], rip->axis3d);
 		VJOIN1(add2, add, verts[endcount[j]][X], rEnd);
 		VJOIN1(add3, add, verts[endcount[j+1]][X], rEnd);
-		BV_ADD_VLIST(vlfree, vhead, add2, BV_VLIST_LINE_MOVE);
-		BV_ADD_VLIST(vlfree, vhead, add3, BV_VLIST_LINE_DRAW);
+		BG_ADD_VLIST(vlfree, vhead, add2, BG_VLIST_LINE_MOVE);
+		BG_ADD_VLIST(vlfree, vhead, add3, BG_VLIST_LINE_DRAW);
 		j++;
 	    } else {
 		VJOIN1(add, rip->v3d, verts[endcount[j]][Y], rip->axis3d);
 		VJOIN1(add2, add, verts[endcount[j]][X], rEnd);
-		BV_ADD_VLIST(vlfree, vhead, add, BV_VLIST_LINE_MOVE);
-		BV_ADD_VLIST(vlfree, vhead, add2, BV_VLIST_LINE_DRAW);
+		BG_ADD_VLIST(vlfree, vhead, add, BG_VLIST_LINE_MOVE);
+		BG_ADD_VLIST(vlfree, vhead, add2, BG_VLIST_LINE_DRAW);
 	    }
 	}
 	for (j=0; j<nadd; j+=2) {
 	    if (!ZERO(verts[endcount[j]][Y] - verts[endcount[j+1]][Y])) {
 		VJOIN1(add, rip->v3d, verts[endcount[j]][Y], rip->axis3d);
 		VJOIN1(add2, rip->v3d, verts[endcount[j+1]][Y], rip->axis3d);
-		BV_ADD_VLIST(vlfree, vhead, add, BV_VLIST_LINE_MOVE);
-		BV_ADD_VLIST(vlfree, vhead, add2, BV_VLIST_LINE_DRAW);
+		BG_ADD_VLIST(vlfree, vhead, add, BG_VLIST_LINE_MOVE);
+		BG_ADD_VLIST(vlfree, vhead, add2, BG_VLIST_LINE_DRAW);
 	    }
 	}
     }

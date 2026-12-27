@@ -33,6 +33,8 @@
 
 #include "common.h"
 
+#include "../draw_private.h"
+
 #include <ctype.h>
 #include <stddef.h>
 #include <math.h>
@@ -685,9 +687,11 @@ rt_submodel_free(struct soltab *stp)
 }
 
 
-struct goodies {
+struct submodel_plot_data {
     struct db_i *dbip;
     struct bu_list *vheadp;
+    struct bu_list *vlfree;
+    const struct bvs_view_info *info;
 };
 
 
@@ -696,22 +700,20 @@ struct goodies {
  * This routine should be generally exported for other uses.
  */
 static union tree *
-rt_submodel_wireframe_leaf(struct db_tree_state *tsp, const struct db_full_path *pathp, struct rt_db_internal *ip, void *UNUSED(client_data))
+rt_submodel_wireframe_leaf(struct db_tree_state *tsp, const struct db_full_path *pathp, struct rt_db_internal *ip, void *client_data)
 {
     union tree *curtree = NULL;
-    struct goodies *gp = NULL;
+    struct submodel_plot_data *data = (struct submodel_plot_data *)client_data;
     int ret = -1;
 
-    if (!tsp || !ip)
+    if (!tsp || !ip || !data)
 	return TREE_NULL;
 
     BG_CK_TESS_TOL(tsp->ts_ttol);
     BN_CK_TOL(tsp->ts_tol);
     RT_CK_DB_INTERNAL(ip);
 
-    gp = (struct goodies *)tsp->ts_m;	/* hack */
-    if (gp)
-	RT_CK_DBI(gp->dbip);
+    RT_CK_DBI(data->dbip);
 
     if (RT_G_DEBUG&RT_DEBUG_TREEWALK) {
 	char *sofar = db_path_to_string(pathp);
@@ -721,9 +723,8 @@ rt_submodel_wireframe_leaf(struct db_tree_state *tsp, const struct db_full_path 
 	bu_free((void *)sofar, "path string");
     }
 
-    if (gp && ip->idb_meth->ft_plot) {
-	ret = ip->idb_meth->ft_plot(gp->vheadp, ip, tsp->ts_ttol, tsp->ts_tol, NULL);
-    }
+    ret = rt_obj_plot_vlist(data->vheadp, data->vlfree, ip,
+	    tsp->ts_ttol, tsp->ts_tol, data->info);
     if (ret < 0) {
 	if (pathp && pathp->fp_len > 0)
 	    bu_log("rt_submodel_wireframe_leaf(%s): %s plot failure\n",
@@ -750,13 +751,24 @@ rt_submodel_wireframe_leaf(struct db_tree_state *tsp, const struct db_full_path 
  * which by definition, is all one color.
  */
 C_DECL int
-rt_submodel_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_tess_tol *ttol, const struct bn_tol *tol, const struct bview *UNUSED(info))
+rt_submodel_plot(struct bu_list *vhead, struct rt_db_internal *ip,
+	const struct bg_tess_tol *ttol, const struct bn_tol *tol,
+	const struct bview *UNUSED(info))
+{
+    return rt_submodel_plot_vlist(vhead, &rt_vlfree, ip, ttol, tol, NULL);
+}
+
+
+int
+rt_submodel_plot_vlist(struct bu_list *vhead, struct bu_list *vlfree,
+	struct rt_db_internal *ip, const struct bg_tess_tol *ttol,
+	const struct bn_tol *tol, const struct bvs_view_info *info)
 {
     struct rt_submodel_internal *sip;
     struct db_tree_state state;
     int ret;
     char *argv[2];
-    struct goodies good;
+    struct submodel_plot_data data;
     struct bu_vls resolved_path = BU_VLS_INIT_ZERO;
 
     BU_CK_LIST_HEAD(vhead);
@@ -764,29 +776,28 @@ rt_submodel_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct 
     sip = (struct rt_submodel_internal *)ip->idb_ptr;
     RT_SUBMODEL_CK_MAGIC(sip);
 
-    /* BU_LIST_INIT(vhead); */
-
     RT_DBTS_INIT(&state);
     state.ts_ttol = ttol;
     state.ts_tol = tol;
     MAT_COPY(state.ts_mat, sip->root2leaf);
 
-    state.ts_m = (struct model **)&good;	/* hack -- passthrough to rt_submodel_wireframe_leaf() */
-    good.vheadp = vhead;
+    data.vlfree = vlfree;
+    data.info = info;
+    data.vheadp = vhead;
 
     if (bu_vls_strlen(&sip->file) != 0) {
 	/* db_open will cache dbip's via bu_open_mapped_file() */
 	rt_submodel_resolve_path(&resolved_path, sip->dbip->dbi_filename, bu_vls_addr(&sip->file));
-	if ((good.dbip = db_open(bu_vls_addr(&resolved_path), DB_OPEN_READONLY)) == DBI_NULL) {
+	if ((data.dbip = db_open(bu_vls_addr(&resolved_path), DB_OPEN_READONLY)) == DBI_NULL) {
 	    bu_log("Cannot open geometry database file (%s) to store plot\n", bu_vls_addr(&resolved_path));
 	    bu_vls_free(&resolved_path);
 	    return -1;
 	}
-	if (!db_is_directory_non_empty(good.dbip)) {
+	if (!db_is_directory_non_empty(data.dbip)) {
 	    /* This is first open of this database, build directory */
-	    if (db_dirbuild(good.dbip) < 0) {
+	    if (db_dirbuild(data.dbip) < 0) {
 		bu_log("rt_submodel_plot() db_dirbuild() failure\n");
-		db_close(good.dbip);
+		db_close(data.dbip);
 		bu_vls_free(&resolved_path);
 		return -1;
 	    }
@@ -796,22 +807,22 @@ rt_submodel_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct 
 	 * (should the dbi be cloned?)
 	 */
 	RT_CK_DBI(sip->dbip);
-	good.dbip = (struct db_i *)sip->dbip;	/* un-const-cast */
+	data.dbip = (struct db_i *)sip->dbip;	/* un-const-cast */
     }
 
     argv[0] = bu_vls_addr(&sip->treetop);
     argv[1] = NULL;
-    ret = db_walk_tree(good.dbip, 1, (const char **)argv,
+    ret = db_walk_tree(data.dbip, 1, (const char **)argv,
 		       1,
 		       &state,
 		       0,			/* take all regions */
 		       NULL,			/* rt_submodel_wireframe_region_end */
 		       rt_submodel_wireframe_leaf,
-		       (void *)NULL);
+		       &data);
 
     if (ret < 0) bu_log("rt_submodel_plot() db_walk_tree(%s) failure\n", bu_vls_addr(&sip->treetop));
     if (bu_vls_strlen(&sip->file) != 0)
-	db_close(good.dbip);
+	db_close(data.dbip);
     bu_vls_free(&resolved_path);
     return ret;
 }
