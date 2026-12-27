@@ -394,9 +394,15 @@ rt_gen_obj_pnts(struct rt_pnts_internal *rpnts, fastf_t *avg_thickness, struct d
     int ind = 0;
     int count = 0;
     double avgt = 0.0;
-    struct rt_i *rtip = NULL;
     size_t ncpus = bu_avail_cpus();
-    struct rt_gen_worker_vars *state = (struct rt_gen_worker_vars *)bu_calloc(ncpus+1, sizeof(struct rt_gen_worker_vars ), "state");
+    if (!dbip || !obj || !tol || !ncpus)
+	return -1;
+
+    struct rt_i *rtip = rt_i_create(dbip);
+    if (!rtip)
+	return -1;
+
+    struct rt_gen_worker_vars *state = (struct rt_gen_worker_vars *)bu_calloc(ncpus+1, sizeof(struct rt_gen_worker_vars), "state");
     struct bu_ptbl **grid_pnts = NULL;
     struct bu_ptbl **rand_pnts = NULL;
     struct bu_ptbl **sobol_pnts = NULL;
@@ -404,11 +410,6 @@ rt_gen_obj_pnts(struct rt_pnts_internal *rpnts, fastf_t *avg_thickness, struct d
     int pntcnt_grid = 0;
     int pntcnt_rand = 0;
     int pntcnt_sobol = 0;
-
-    if (!dbip || !obj || !tol || ncpus == 0) {
-	ret = 0;
-	goto memfree;
-    }
 
     /* Only skip the grid if it's 1) not explicitly on and 2) we have another method */
     if (!(flags & RT_GEN_OBJ_PNTS_GRID)) {
@@ -418,8 +419,6 @@ rt_gen_obj_pnts(struct rt_pnts_internal *rpnts, fastf_t *avg_thickness, struct d
     }
 
     oldtime = bu_gettime();
-
-    rtip = rt_i_create(dbip);
 
     for (i = 0; i < ncpus+1; i++) {
 	/* standard */
@@ -448,8 +447,6 @@ rt_gen_obj_pnts(struct rt_pnts_internal *rpnts, fastf_t *avg_thickness, struct d
 	bu_log("Object to Point Set prep time: %.1f\n", (currtime - oldtime)/1.0e6);
     }
 
-    /* Regardless of whether or not we're shooting the grid, it is our
-     * guide for how many rays to fire */
     if (do_grid) {
 	fastf_t *rays = NULL;
 	grid_pnts = (struct bu_ptbl **)bu_calloc(ncpus+1, sizeof(struct bu_ptbl *), "local state");
@@ -468,9 +465,11 @@ rt_gen_obj_pnts(struct rt_pnts_internal *rpnts, fastf_t *avg_thickness, struct d
 	oldtime = bu_gettime();
 	bu_parallel(rt_gen_worker, ncpus, (void *)state);
 	currtime = bu_gettime();
-	for (i = 0; i < ncpus+1; i++) {
+	/* Grid workers borrow one buffer. Later sampling passes allocate
+	 * their own per-worker buffers. */
+	for (i = 0; i < ncpus+1; i++)
 	    state[i].rays = NULL;
-	}
+	bu_free(rays, "rays");
 	if (verbosity > 1) {
 	    bu_log("analyze time: %.1f\n", (currtime - oldtime)/1.0e6);
 	}
@@ -691,10 +690,11 @@ memfree:
     if (rand_pnts) bu_free(rand_pnts, "free state containers");
     if (sobol_pnts) bu_free(sobol_pnts, "free state containers");
 
-    for (i = 0; i < ncpus+1; i++) {
-	rt_clean_resource(rtip, &resp[i]);
-    }
+    /* Destroying the instance reinitializes registered resources for reuse.
+     * Release those final tables before discarding our worker array. */
     rt_i_destroy(rtip);
+    for (i = 0; i < ncpus+1; i++)
+	rt_clean_resource_basic(NULL, &resp[i]);
     bu_free(state, "free state containers");
     bu_free(resp, "free resources array");
     return ret;

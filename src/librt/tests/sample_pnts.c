@@ -181,7 +181,12 @@ main(int UNUSED(argc), char **argv)
     if (!dbip)
 	return 1;
 
-    if (make_test_geometry(dbip) < 0) {
+    struct bn_tol tol = BN_TOL_INIT_TOL;
+    if (rt_gen_obj_pnts(NULL, NULL, NULL, "mixed.r", &tol, RT_GEN_OBJ_PNTS_GRID, 0, 0, 0) != -1 ||
+	rt_gen_obj_pnts(NULL, NULL, dbip, NULL, &tol, RT_GEN_OBJ_PNTS_GRID, 0, 0, 0) != -1 ||
+	rt_gen_obj_pnts(NULL, NULL, dbip, "mixed.r", NULL, RT_GEN_OBJ_PNTS_GRID, 0, 0, 0) != -1) {
+	bu_log("Point sampling accepted an invalid input\n");
+    } else if (make_test_geometry(dbip) < 0) {
 	bu_log("Could not create point sampling test geometry\n");
     } else {
 	ret = check_mixed_normals(dbip, RT_GEN_OBJ_PNTS_GRID);
