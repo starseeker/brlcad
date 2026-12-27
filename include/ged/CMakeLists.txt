@@ -16,6 +16,8 @@ set(
 )
 brlcad_manage_files(ged_headers ${INCLUDE_DIR}/brlcad/ged REQUIRED libged)
 
+brlcad_manage_files("obol.h" ${INCLUDE_DIR}/brlcad/ged REQUIRED libgedobol)
+
 cmakefiles(CMakeLists.txt)
 
 # Local Variables:

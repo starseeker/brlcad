@@ -51,7 +51,7 @@
 #
 # Available components (case-sensitive, matching the short library name):
 #   bu bn bg bv bvs nmg brep rt wdb ged analyze gcv icv dm fft optical
-#   pkg render tclcad qtcad imgstream BObol
+#   pkg render tclcad qtcad imgstream BObol gedobol
 #
 # Special-purpose components:
 #   static  - request static imported targets (BRLCAD::<name>-static)
@@ -122,7 +122,8 @@ list(INSERT CMAKE_PREFIX_PATH 0 "${_brlcad_prefix}")
 include(CMakeFindDependencyMacro)
 
 find_dependency(Threads)
-if(@BRLCAD_HAVE_BOBOL@ AND (NOT BRLCAD_FIND_COMPONENTS OR "BObol" IN_LIST BRLCAD_FIND_COMPONENTS))
+if(@BRLCAD_HAVE_BOBOL@ AND (NOT BRLCAD_FIND_COMPONENTS OR
+    "BObol" IN_LIST BRLCAD_FIND_COMPONENTS OR "gedobol" IN_LIST BRLCAD_FIND_COMPONENTS))
   find_dependency(Obol 2.0 CONFIG)
 endif()
 
@@ -271,7 +272,7 @@ if(NOT TARGET BRLCAD::brlcad)
   set(_brlcad_all_libs)
   foreach(_lib
       bu bn bg bv bvs nmg brep rt wdb ged analyze gcv icv dm fft optical pkg render
-      tclcad qtcad imgstream BObol)
+      tclcad qtcad imgstream BObol gedobol)
     if(_brlcad_want_static AND TARGET BRLCAD::${_lib}-static)
       list(APPEND _brlcad_all_libs BRLCAD::${_lib}-static)
     elseif(TARGET BRLCAD::${_lib})
@@ -288,8 +289,9 @@ endif()
 # 8.  Component validation
 #
 # Known optional components and which build-time flag controls them.
-set(_brlcad_optional_components BObol tclcad qtcad step gdal dm-osmesa opencl)
+set(_brlcad_optional_components BObol gedobol tclcad qtcad step gdal dm-osmesa opencl)
 set(_brlcad_have_BObol    @BRLCAD_HAVE_BOBOL@)
+set(_brlcad_have_gedobol   @BRLCAD_HAVE_BOBOL@)
 set(_brlcad_have_tclcad   @BRLCAD_HAVE_TCL@)
 set(_brlcad_have_qtcad    @BRLCAD_HAVE_QT@)
 set(_brlcad_have_step     @BRLCAD_HAVE_STEP@)
@@ -355,7 +357,7 @@ set(BRLCAD_LIBRARIES BRLCAD::brlcad)
 
 foreach(_lib
     bu bn bg bv bvs nmg brep rt wdb ged analyze gcv icv dm fft optical pkg render
-    tclcad qtcad imgstream BObol)
+    tclcad qtcad imgstream BObol gedobol)
   string(TOUPPER "${_lib}" _LIB)
   set(_brlcad_compat_target)
   if(_brlcad_want_static AND TARGET BRLCAD::${_lib}-static)

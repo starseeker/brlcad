@@ -29,6 +29,7 @@ libBObol   - optional Obol scene graph and drawing library (BRLCAD_ENABLE_OBOL)
 libdm      - library for 3D display and 2D framebuffer management
 libfft     - library for fast Fourier transforms
 libged     - library for geometry editing commands, used by mged/archer
+libgedobol - optional Obol scene backend for GED (BRLCAD_ENABLE_OBOL)
 libgcv     - library for geometry conversion
 libicv     - library for image conversion
 libimgstream - image streaming for Obol display hosts (BRLCAD_ENABLE_OBOL)

@@ -3596,6 +3596,12 @@ include/ged/objects.h: #define GED_DB_GET_INTERNAL(_gedp, _intern, _dp, _mat, _r
 include/ged/objects.h: #define GED_DB_PUT_INTERNAL(_gedp, _dp, _intern, _resource, _flags) \
 include/ged/objects.h: #define GED_DB_GET_INTERN(_gedp, _intern, _dp, _mat, _flags) \
 include/ged/objects.h: #define GED_DB_PUT_INTERN(_gedp, _dp, _intern, _flags) \
+include/ged/obol.h: #  define GEDOBOL_EXPORT COMPILER_DLLEXPORT
+include/ged/obol.h: #  define GEDOBOL_EXPORT COMPILER_DLLIMPORT
+include/ged/obol.h: #  define GEDOBOL_EXPORT
+include/ged/obol.h: GEDOBOL_EXPORT int ged_obol_initialize(struct ged *gedp);
+include/ged/obol.h: GEDOBOL_EXPORT struct bvs_context *ged_obol_view_context( struct ged *gedp, ged_view_context *view);
+include/ged/obol.h: GEDOBOL_EXPORT BObolViewController *ged_obol_view_controller( struct ged *gedp, ged_view_context *view);
 include/ged/scene.h: GED_EXPORT void ged_scene_style_init(struct ged_scene_style *style);
 include/ged/scene.h: GED_EXPORT void ged_scene_realization_policy_init( struct ged_scene_realization_policy *policy);
 include/ged/scene.h: GED_EXPORT void ged_scene_draw_request_init( struct ged_scene_draw_request *request);
