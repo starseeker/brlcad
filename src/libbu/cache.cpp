@@ -566,12 +566,13 @@ bu_cache_keys(char ***keysv, struct bu_cache *c)
     if (!c || !keysv)
 	return 0;
 
-    struct bu_vls keystr = BU_VLS_INIT_ZERO;
     std::set<std::string> keys;
     MDB_val mdb_key, mdb_data;
     MDB_cursor *cursor;
 
     MDB_txn *txn = cache_get_read_txn(c, NULL);
+    if (!txn)
+	return 0;
     int rc = mdb_cursor_open(txn, c->i->dbi, &cursor);
     if (rc) {
 	mdb_txn_abort(txn);
@@ -584,13 +585,10 @@ bu_cache_keys(char ***keysv, struct bu_cache *c)
 	return 0;
     }
 
-    bu_vls_strncpy(&keystr, (const char *)mdb_key.mv_data, mdb_key.mv_size-1);
-    keys.insert(std::string(bu_vls_cstr(&keystr)));
-
-    while (!mdb_cursor_get(cursor, &mdb_key, &mdb_data, MDB_NEXT)) {
-	bu_vls_strncpy(&keystr, (const char *)mdb_key.mv_data, mdb_key.mv_size-1);
-	keys.insert(std::string(bu_vls_cstr(&keystr)));
-    }
+    /* Cache keys include the trailing NUL in the stored size. */
+    do {
+	keys.emplace(static_cast<const char *>(mdb_key.mv_data), mdb_key.mv_size - 1);
+    } while (!mdb_cursor_get(cursor, &mdb_key, &mdb_data, MDB_NEXT));
     mdb_cursor_close(cursor);
     mdb_txn_abort(txn);
 
