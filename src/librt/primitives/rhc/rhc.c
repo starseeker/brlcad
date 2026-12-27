@@ -1034,12 +1034,12 @@ rhc_plot_hyperbolic_curve(
     VMOVE(Bu, rhc->rhc_Bunit);
 
     VJOIN2(p, t, rscale * pts->p[Y], Ru, -pts->p[Z], Bu);
-    BV_ADD_VLIST(vlfree, vhead, p, BV_VLIST_LINE_MOVE);
+    BG_ADD_VLIST(vlfree, vhead, p, BG_VLIST_LINE_MOVE);
 
     node = pts->next;
     while (node != NULL) {
 	VJOIN2(p, t, rscale * node->p[Y], Ru, -node->p[Z], Bu);
-	BV_ADD_VLIST(vlfree, vhead, p, BV_VLIST_LINE_DRAW);
+	BG_ADD_VLIST(vlfree, vhead, p, BG_VLIST_LINE_DRAW);
 
 	node = node->next;
     }
@@ -1110,17 +1110,17 @@ rhc_plot_curve_connections(
 
 	/* connect faces on one side of the curve */
 	VJOIN2(p, rhc->rhc_V, z, Zu, -y, Yu);
-	BV_ADD_VLIST(vlfree, vhead, p, BV_VLIST_LINE_MOVE);
+	BG_ADD_VLIST(vlfree, vhead, p, BG_VLIST_LINE_MOVE);
 
 	VADD2(p, p, rhc->rhc_H);
-	BV_ADD_VLIST(vlfree, vhead, p, BV_VLIST_LINE_DRAW);
+	BG_ADD_VLIST(vlfree, vhead, p, BG_VLIST_LINE_DRAW);
 
 	/* connect the faces on the other side */
 	VJOIN2(p, rhc->rhc_V, z, Zu, y, Yu);
-	BV_ADD_VLIST(vlfree, vhead, p, BV_VLIST_LINE_MOVE);
+	BG_ADD_VLIST(vlfree, vhead, p, BG_VLIST_LINE_MOVE);
 
 	VADD2(p, p, rhc->rhc_H);
-	BV_ADD_VLIST(vlfree, vhead, p, BV_VLIST_LINE_DRAW);
+	BG_ADD_VLIST(vlfree, vhead, p, BG_VLIST_LINE_DRAW);
     }
 }
 

@@ -909,14 +909,14 @@ epa_plot_parabola(
 
     z = pts->p[Z];
     VJOIN2(p, epa_V, epa_parabola_y(r, mag_H, -z), Ru, -z, Hu);
-    BV_ADD_VLIST(vlfree, vhead, p, BV_VLIST_LINE_MOVE);
+    BG_ADD_VLIST(vlfree, vhead, p, BG_VLIST_LINE_MOVE);
 
     node = pts->next;
     while (node != NULL) {
 	z = node->p[Z];
 	VJOIN2(p, epa_V, epa_parabola_y(r, mag_H, -z), Ru, -z, Hu);
 
-	BV_ADD_VLIST(vlfree, vhead, p, BV_VLIST_LINE_DRAW);
+	BG_ADD_VLIST(vlfree, vhead, p, BG_VLIST_LINE_DRAW);
 
 	node = node->next;
     }

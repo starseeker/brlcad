@@ -1303,21 +1303,21 @@ rt_vol_plate(point_t a, point_t b, point_t c, point_t d, register mat_t mat, str
 
     VELMUL(s, vip->cellsize, a);
     MAT4X3PNT(arot, mat, s);
-    BV_ADD_VLIST(vlfree, vhead, arot, BV_VLIST_LINE_MOVE);
+    BG_ADD_VLIST(vlfree, vhead, arot, BG_VLIST_LINE_MOVE);
 
     VELMUL(s, vip->cellsize, b);
     MAT4X3PNT(prot, mat, s);
-    BV_ADD_VLIST(vlfree, vhead, prot, BV_VLIST_LINE_DRAW);
+    BG_ADD_VLIST(vlfree, vhead, prot, BG_VLIST_LINE_DRAW);
 
     VELMUL(s, vip->cellsize, c);
     MAT4X3PNT(prot, mat, s);
-    BV_ADD_VLIST(vlfree, vhead, prot, BV_VLIST_LINE_DRAW);
+    BG_ADD_VLIST(vlfree, vhead, prot, BG_VLIST_LINE_DRAW);
 
     VELMUL(s, vip->cellsize, d);
     MAT4X3PNT(prot, mat, s);
-    BV_ADD_VLIST(vlfree, vhead, prot, BV_VLIST_LINE_DRAW);
+    BG_ADD_VLIST(vlfree, vhead, prot, BG_VLIST_LINE_DRAW);
 
-    BV_ADD_VLIST(vlfree, vhead, arot, BV_VLIST_LINE_DRAW);
+    BG_ADD_VLIST(vlfree, vhead, arot, BG_VLIST_LINE_DRAW);
 }
 
 

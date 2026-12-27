@@ -227,10 +227,10 @@ rt_bot_adaptive_plot_vlist(struct bu_list *vhead, struct bu_list *vlfree,
 /* TODO - duplicated from brep_debug.cpp - probably should refactor into proper
  * internal API (maybe even libbn, if that makes sense) ... */
 #define BOT_BBOX_ARB_FACE(valp, a, b, c, d)             \
-    BV_ADD_VLIST(vlfree, vhead, valp[a], BV_VLIST_LINE_MOVE);   \
-    BV_ADD_VLIST(vlfree, vhead, valp[b], BV_VLIST_LINE_DRAW);   \
-    BV_ADD_VLIST(vlfree, vhead, valp[c], BV_VLIST_LINE_DRAW);   \
-    BV_ADD_VLIST(vlfree, vhead, valp[d], BV_VLIST_LINE_DRAW);
+    BG_ADD_VLIST(vlfree, vhead, valp[a], BG_VLIST_LINE_MOVE);   \
+    BG_ADD_VLIST(vlfree, vhead, valp[b], BG_VLIST_LINE_DRAW);   \
+    BG_ADD_VLIST(vlfree, vhead, valp[c], BG_VLIST_LINE_DRAW);   \
+    BG_ADD_VLIST(vlfree, vhead, valp[d], BG_VLIST_LINE_DRAW);
 
 #define BOT_BB_PLOT_VLIST(_min, _max) {             \
     fastf_t pt[8][3];                       \

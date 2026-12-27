@@ -1361,21 +1361,21 @@ rt_ebm_plate(int x_1, int y_1, int x_2, int y_2, double t, register fastf_t *mat
     BU_CK_LIST_HEAD(vhead);
     VSET(s, x_1, y_1, 0.0);
     MAT4X3PNT(srot, mat, s);
-    BV_ADD_VLIST(vlfree, vhead, srot, BV_VLIST_LINE_MOVE);
+    BG_ADD_VLIST(vlfree, vhead, srot, BG_VLIST_LINE_MOVE);
 
     VSET(p, x_1, y_1, t);
     MAT4X3PNT(prot, mat, p);
-    BV_ADD_VLIST(vlfree, vhead, prot, BV_VLIST_LINE_DRAW);
+    BG_ADD_VLIST(vlfree, vhead, prot, BG_VLIST_LINE_DRAW);
 
     VSET(p, x_2, y_2, t);
     MAT4X3PNT(prot, mat, p);
-    BV_ADD_VLIST(vlfree, vhead, prot, BV_VLIST_LINE_DRAW);
+    BG_ADD_VLIST(vlfree, vhead, prot, BG_VLIST_LINE_DRAW);
 
     p[Z] = 0;
     MAT4X3PNT(prot, mat, p);
-    BV_ADD_VLIST(vlfree, vhead, prot, BV_VLIST_LINE_DRAW);
+    BG_ADD_VLIST(vlfree, vhead, prot, BG_VLIST_LINE_DRAW);
 
-    BV_ADD_VLIST(vlfree, vhead, srot, BV_VLIST_LINE_DRAW);
+    BG_ADD_VLIST(vlfree, vhead, srot, BG_VLIST_LINE_DRAW);
 }
 
 

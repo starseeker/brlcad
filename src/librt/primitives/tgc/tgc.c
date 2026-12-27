@@ -3879,8 +3879,8 @@ draw_lines_between_rec_ellipses(
 				ellipse1.axis_a, ellipse1.axis_b, i * radian_step);
 	VADD2(ellipse2_point, ellipse1_point, h);
 
-	BV_ADD_VLIST(vlfree, vhead, ellipse1_point, BV_VLIST_LINE_MOVE);
-	BV_ADD_VLIST(vlfree, vhead, ellipse2_point, BV_VLIST_LINE_DRAW);
+	BG_ADD_VLIST(vlfree, vhead, ellipse1_point, BG_VLIST_LINE_MOVE);
+	BG_ADD_VLIST(vlfree, vhead, ellipse2_point, BG_VLIST_LINE_DRAW);
     }
 }
 
@@ -3903,8 +3903,8 @@ draw_lines_between_ellipses(
 	ellipse_point_at_radian(ellipse2_point, ellipse2.center,
 				ellipse2.axis_a, ellipse2.axis_b, i * radian_step);
 
-	BV_ADD_VLIST(vlfree, vhead, ellipse1_point, BV_VLIST_LINE_MOVE);
-	BV_ADD_VLIST(vlfree, vhead, ellipse2_point, BV_VLIST_LINE_DRAW);
+	BG_ADD_VLIST(vlfree, vhead, ellipse1_point, BG_VLIST_LINE_MOVE);
+	BG_ADD_VLIST(vlfree, vhead, ellipse2_point, BG_VLIST_LINE_DRAW);
     }
 }
 

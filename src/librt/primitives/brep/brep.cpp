@@ -1675,8 +1675,8 @@ plotisoUCheckForTrim(struct bu_list *vlfree, struct bu_list *vhead, const Surfac
 		    }
 		    VMOVE(pt2, p);
 
-		    BV_ADD_VLIST(vlfree, vhead, pt1, BV_VLIST_LINE_MOVE);
-		    BV_ADD_VLIST(vlfree, vhead, pt2, BV_VLIST_LINE_DRAW);
+		    BG_ADD_VLIST(vlfree, vhead, pt1, BG_VLIST_LINE_MOVE);
+		    BG_ADD_VLIST(vlfree, vhead, pt2, BG_VLIST_LINE_DRAW);
 		}
 	    }
 	}
@@ -1759,8 +1759,8 @@ plotisoVCheckForTrim(struct bu_list *vlfree, struct bu_list *vhead, const Surfac
 		    }
 		    VMOVE(pt2, p);
 
-		    BV_ADD_VLIST(vlfree, vhead, pt1, BV_VLIST_LINE_MOVE);
-		    BV_ADD_VLIST(vlfree, vhead, pt2, BV_VLIST_LINE_DRAW);
+		    BG_ADD_VLIST(vlfree, vhead, pt1, BG_VLIST_LINE_MOVE);
+		    BG_ADD_VLIST(vlfree, vhead, pt2, BG_VLIST_LINE_DRAW);
 		}
 	    }
 	}
@@ -1788,8 +1788,8 @@ plotisoU(struct bu_list *vlfree, struct bu_list *vhead, SurfaceTree* st, fastf_t
 	}
 	//bu_log("p1 2d - %f, %f 3d - %f, %f, %f\n", pt.x, y+deltay, p.x, p.y, p.z);
 	VMOVE(pt2, p);
-	BV_ADD_VLIST(vlfree, vhead, pt1, BV_VLIST_LINE_MOVE);
-	BV_ADD_VLIST(vlfree, vhead, pt2, BV_VLIST_LINE_DRAW);
+	BG_ADD_VLIST(vlfree, vhead, pt1, BG_VLIST_LINE_MOVE);
+	BG_ADD_VLIST(vlfree, vhead, pt2, BG_VLIST_LINE_DRAW);
     }
 }
 
@@ -1813,8 +1813,8 @@ plotisoV(struct bu_list *vlfree, struct bu_list *vhead, SurfaceTree* st, fastf_t
 	}
 	//bu_log("p1 2d - %f, %f 3d - %f, %f, %f\n", pt.x, y+deltay, p.x, p.y, p.z);
 	VMOVE(pt2, p);
-	BV_ADD_VLIST(vlfree, vhead, pt1, BV_VLIST_LINE_MOVE);
-	BV_ADD_VLIST(vlfree, vhead, pt2, BV_VLIST_LINE_DRAW);
+	BG_ADD_VLIST(vlfree, vhead, pt1, BG_VLIST_LINE_MOVE);
+	BG_ADD_VLIST(vlfree, vhead, pt2, BG_VLIST_LINE_DRAW);
     }
 }
 
@@ -2344,8 +2344,8 @@ static size_t
 brep_wire_vlist_points(const struct bu_list *head)
 {
     size_t count = 0;
-    const struct bv_vlist *vlist;
-    for (BU_LIST_FOR(vlist, bv_vlist, head))
+    const struct bg_vlist *vlist;
+    for (BU_LIST_FOR(vlist, bg_vlist, head))
 	count += vlist->nused;
     return count;
 }

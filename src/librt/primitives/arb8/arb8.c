@@ -2009,10 +2009,10 @@ rt_arb_free(register struct soltab *stp)
 
 
 #define ARB_FACE(vlist_vlfree, vlist_head, arb_pts, a, b, c, d) \
-    BV_ADD_VLIST(vlist_vlfree, vlist_head, arb_pts[a], BV_VLIST_LINE_MOVE); \
-    BV_ADD_VLIST(vlist_vlfree, vlist_head, arb_pts[b], BV_VLIST_LINE_DRAW); \
-    BV_ADD_VLIST(vlist_vlfree, vlist_head, arb_pts[c], BV_VLIST_LINE_DRAW); \
-    BV_ADD_VLIST(vlist_vlfree, vlist_head, arb_pts[d], BV_VLIST_LINE_DRAW);
+    BG_ADD_VLIST(vlist_vlfree, vlist_head, arb_pts[a], BG_VLIST_LINE_MOVE); \
+    BG_ADD_VLIST(vlist_vlfree, vlist_head, arb_pts[b], BG_VLIST_LINE_DRAW); \
+    BG_ADD_VLIST(vlist_vlfree, vlist_head, arb_pts[c], BG_VLIST_LINE_DRAW); \
+    BG_ADD_VLIST(vlist_vlfree, vlist_head, arb_pts[d], BG_VLIST_LINE_DRAW);
 
 /**
  * Plot an ARB by tracing out four "U" shaped contours This draws each

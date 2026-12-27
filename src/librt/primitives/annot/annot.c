@@ -246,12 +246,12 @@ ant_label_dimensions(const struct txt_seg *tsg, hpoint_t ref_pt,
     VSET(bmin, INFINITY, INFINITY, INFINITY);
     VSET(bmax, -INFINITY, -INFINITY, -INFINITY);
 
-    bv_vlist_2string(&vhead, vlfree, tsg->label.vls_str, ref_pt[0], ref_pt[1], tsg->txt_size, tsg->txt_rot_angle);
-    bv_vlist_bbox(&vhead, &bmin, &bmax, NULL, NULL);
+    bg_vlist_2string(&vhead, vlfree, tsg->label.vls_str, ref_pt[0], ref_pt[1], tsg->txt_size, tsg->txt_rot_angle);
+    bg_vlist_bbox(&vhead, &bmin, &bmax, NULL, NULL);
 
     *length = bmax[0] - ref_pt[0];
     *height = bmax[1] - ref_pt[1];
-    BV_FREE_VLIST(vlfree, &vhead);
+    BG_FREE_VLIST(vlfree, &vhead);
 }
 
 
@@ -821,7 +821,7 @@ annot_local_point(struct bu_list *vlfree, struct bu_list *vhead,
     point_t point;
 
     VSET(point, x, y, 0.0);
-    BV_ADD_VLIST(vlfree, vhead, point, command);
+    BG_ADD_VLIST(vlfree, vhead, point, command);
     if (x < bmin[X]) bmin[X] = x;
     if (y < bmin[Y]) bmin[Y] = y;
     if (x > bmax[X]) bmax[X] = x;
@@ -844,7 +844,7 @@ annot_quadratic(struct bu_list *vlfree, struct bu_list *vhead,
 	    t*t*end[X];
 	fastf_t y = mt*mt*start[Y] + 2.0*mt*t*control[Y] +
 	    t*t*end[Y];
-	annot_local_point(vlfree, vhead, x, y, BV_VLIST_LINE_DRAW,
+	annot_local_point(vlfree, vhead, x, y, BG_VLIST_LINE_DRAW,
 	    bmin, bmax);
     }
 }
@@ -866,7 +866,7 @@ annot_cubic(struct bu_list *vlfree, struct bu_list *vhead,
 	    3.0*mt*t*t*control2[X] + t*t*t*end[X];
 	fastf_t y = mt*mt*mt*start[Y] + 3.0*mt*mt*t*control1[Y] +
 	    3.0*mt*t*t*control2[Y] + t*t*t*end[Y];
-	annot_local_point(vlfree, vhead, x, y, BV_VLIST_LINE_DRAW,
+	annot_local_point(vlfree, vhead, x, y, BG_VLIST_LINE_DRAW,
 	    bmin, bmax);
     }
 }
@@ -879,7 +879,7 @@ annot_font_text(struct bu_list *vlfree, struct bu_list *vhead,
 {
     struct bu_mapped_file *mapped;
     struct bu_list local;
-    struct bv_vlist *vp;
+    struct bg_vlist *vp;
     stt_fontinfo font;
     const unsigned char *cursor;
     const unsigned char *end;
@@ -969,11 +969,11 @@ annot_font_text(struct bu_list *vlfree, struct bu_list *vhead,
 		    case STT_vmove:
 			V2MOVE(current, target);
 			annot_local_point(vlfree, &local, current[X], current[Y],
-			    BV_VLIST_LINE_MOVE, bmin, bmax);
+			    BG_VLIST_LINE_MOVE, bmin, bmax);
 			break;
 		    case STT_vline:
 			annot_local_point(vlfree, &local, target[X], target[Y],
-			    BV_VLIST_LINE_DRAW, bmin, bmax);
+			    BG_VLIST_LINE_DRAW, bmin, bmax);
 			V2MOVE(current, target);
 			break;
 		    case STT_vcurve:
@@ -1021,9 +1021,9 @@ annot_font_text(struct bu_list *vlfree, struct bu_list *vhead,
 	    levels[level_count++] = bmin[Y] + 0.45 * (bmax[Y] - bmin[Y]);
 	for (size_t i = 0; i < level_count; ++i) {
 	    VSET(decoration, bmin[X], levels[i], 0.0);
-	    BV_ADD_VLIST(vlfree, &local, decoration, BV_VLIST_LINE_MOVE);
+	    BG_ADD_VLIST(vlfree, &local, decoration, BG_VLIST_LINE_MOVE);
 	    VSET(decoration, bmax[X], levels[i], 0.0);
-	    BV_ADD_VLIST(vlfree, &local, decoration, BV_VLIST_LINE_DRAW);
+	    BG_ADD_VLIST(vlfree, &local, decoration, BG_VLIST_LINE_DRAW);
 	}
     }
 
@@ -1060,7 +1060,7 @@ annot_font_text(struct bu_list *vlfree, struct bu_list *vhead,
 
     cosine = cos(tsg->txt_rot_angle * DEG2RAD);
     sine = sin(tsg->txt_rot_angle * DEG2RAD);
-    for (BU_LIST_FOR(vp, bv_vlist, &local)) {
+    for (BU_LIST_FOR(vp, bg_vlist, &local)) {
 	size_t i;
 	for (i = 0; i < vp->nused; ++i) {
 	    point2d_t uv;
@@ -1075,11 +1075,11 @@ annot_font_text(struct bu_list *vlfree, struct bu_list *vhead,
 	    V2SET(uv, annot_ip->verts[tsg->ref_pt][X] + mx,
 		annot_ip->verts[tsg->ref_pt][Y] + my);
 	    annot_map_2d(point, base, uv, annot_ip);
-	    BV_ADD_VLIST(vlfree, vhead, point, vp->cmd[i]);
+	    BG_ADD_VLIST(vlfree, vhead, point, vp->cmd[i]);
 	}
     }
 
-    BV_FREE_VLIST(vlfree, &local);
+    BG_FREE_VLIST(vlfree, &local);
     bu_close_mapped_file(mapped);
     return 1;
 }
@@ -1136,11 +1136,11 @@ annot_fill_vlist(struct bu_list *vlfree, struct bu_list *vhead,
 	annot_map_2d(p0, base, annot_ip->verts[faces[3*i]], annot_ip);
 	annot_map_2d(p1, base, annot_ip->verts[faces[3*i + 1]], annot_ip);
 	annot_map_2d(p2, base, annot_ip->verts[faces[3*i + 2]], annot_ip);
-	BV_ADD_VLIST(vlfree, vhead, normal, BV_VLIST_POLY_START);
-	BV_ADD_VLIST(vlfree, vhead, p2, BV_VLIST_POLY_MOVE);
-	BV_ADD_VLIST(vlfree, vhead, p0, BV_VLIST_POLY_DRAW);
-	BV_ADD_VLIST(vlfree, vhead, p1, BV_VLIST_POLY_DRAW);
-	BV_ADD_VLIST(vlfree, vhead, p2, BV_VLIST_POLY_END);
+	BG_ADD_VLIST(vlfree, vhead, normal, BG_VLIST_POLY_START);
+	BG_ADD_VLIST(vlfree, vhead, p2, BG_VLIST_POLY_MOVE);
+	BG_ADD_VLIST(vlfree, vhead, p0, BG_VLIST_POLY_DRAW);
+	BG_ADD_VLIST(vlfree, vhead, p1, BG_VLIST_POLY_DRAW);
+	BG_ADD_VLIST(vlfree, vhead, p2, BG_VLIST_POLY_END);
     }
     bu_free(faces, "annotation fill faces");
     return 0;
@@ -1181,9 +1181,9 @@ seg_to_vlist(struct bu_list *vlfree, struct bu_list *vhead, const struct bg_tess
 		break;
 	    }
 	    annot_map_2d(pt, V, annot_ip->verts[lsg->start], annot_ip);
-	    BV_ADD_VLIST(vlfree, vhead, pt, BV_VLIST_LINE_MOVE);
+	    BG_ADD_VLIST(vlfree, vhead, pt, BG_VLIST_LINE_MOVE);
 	    annot_map_2d(pt, V, annot_ip->verts[lsg->end], annot_ip);
-	    BV_ADD_VLIST(vlfree, vhead, pt, BV_VLIST_LINE_DRAW);
+	    BG_ADD_VLIST(vlfree, vhead, pt, BG_VLIST_LINE_DRAW);
 	    break;
 	case ANN_TSEG_MAGIC:
 	    tsg = (struct txt_seg *)lng;
@@ -1218,10 +1218,10 @@ seg_to_vlist(struct bu_list *vlfree, struct bu_list *vhead, const struct bg_tess
 		    basis[10] = normal[Z];
 		    bn_mat_angles(rotation, 0.0, 0.0, tsg->txt_rot_angle);
 		    bn_mat_mul(text_mat, basis, rotation);
-		    bv_vlist_3string(vhead, vlfree, tsg->label.vls_str, pt,
+		    bg_vlist_3string(vhead, vlfree, tsg->label.vls_str, pt,
 			text_mat, tsg->txt_size);
 		} else {
-		    bv_vlist_2string(vhead, vlfree, tsg->label.vls_str,
+		    bg_vlist_2string(vhead, vlfree, tsg->label.vls_str,
 			pt[0], pt[1], tsg->txt_size, tsg->txt_rot_angle);
 		}
 	    }
@@ -1300,16 +1300,16 @@ seg_to_vlist(struct bu_list *vlfree, struct bu_list *vhead, const struct bg_tess
 		    oldu = 1.0;
 		    oldv = 0.0;
 		    VJOIN2(start_pt, center, oldu, semi_a, oldv, semi_b);
-		    BV_ADD_VLIST(vlfree, vhead, start_pt, BV_VLIST_LINE_MOVE);
+		    BG_ADD_VLIST(vlfree, vhead, start_pt, BG_VLIST_LINE_MOVE);
 		    for (i=1; i<nsegs; i++) {
 			newu = oldu * cosdel - oldv * sindel;
 			newv = oldu * sindel + oldv * cosdel;
 			VJOIN2(pt, center, newu, semi_a, newv, semi_b);
-			BV_ADD_VLIST(vlfree, vhead, pt, BV_VLIST_LINE_DRAW);
+			BG_ADD_VLIST(vlfree, vhead, pt, BG_VLIST_LINE_DRAW);
 			oldu = newu;
 			oldv = newv;
 		    }
-		    BV_ADD_VLIST(vlfree, vhead, start_pt, BV_VLIST_LINE_DRAW);
+		    BG_ADD_VLIST(vlfree, vhead, start_pt, BG_VLIST_LINE_DRAW);
 		    break;
 		}
 
@@ -1367,13 +1367,13 @@ seg_to_vlist(struct bu_list *vlfree, struct bu_list *vhead, const struct bg_tess
 		annot_map_2d(start_pt, V, start2d, annot_ip);
 		oldu = (start2d[0] - center2d[0]);
 		oldv = (start2d[1] - center2d[1]);
-		BV_ADD_VLIST(vlfree, vhead, start_pt, BV_VLIST_LINE_MOVE);
+		BG_ADD_VLIST(vlfree, vhead, start_pt, BG_VLIST_LINE_MOVE);
 		for (i=0; i<nsegs; i++) {
 		    newu = oldu * cosdel - oldv * sindel;
 		    newv = oldu * sindel + oldv * cosdel;
 		    V2SET(new_uv, newu, newv);
 		    annot_map_2d(pt, center, new_uv, annot_ip);
-		    BV_ADD_VLIST(vlfree, vhead, pt, BV_VLIST_LINE_DRAW);
+		    BG_ADD_VLIST(vlfree, vhead, pt, BG_VLIST_LINE_DRAW);
 		    oldu = newu;
 		    oldv = newv;
 		}
@@ -1402,14 +1402,14 @@ seg_to_vlist(struct bu_list *vlfree, struct bu_list *vhead, const struct bg_tess
 			inv_weight = 1.0/nsg->weights[0];
 			VSCALE(start_pt, start_pt, inv_weight);
 		    }
-		    BV_ADD_VLIST(vlfree, vhead, start_pt, BV_VLIST_LINE_MOVE);
+		    BG_ADD_VLIST(vlfree, vhead, start_pt, BG_VLIST_LINE_MOVE);
 		    for (i=1; i<nsg->c_size; i++) {
 			annot_map_2d(pt, V, annot_ip->verts[nsg->ctl_points[i]], annot_ip);
 			if (RT_NURB_IS_PT_RATIONAL(nsg->pt_type)) {
 			    inv_weight = 1.0/nsg->weights[i];
 			    VSCALE(pt, pt, inv_weight);
 			}
-			BV_ADD_VLIST(vlfree, vhead, pt, BV_VLIST_LINE_DRAW);
+			BG_ADD_VLIST(vlfree, vhead, pt, BG_VLIST_LINE_DRAW);
 		    }
 		    break;
 		}
@@ -1484,9 +1484,9 @@ seg_to_vlist(struct bu_list *vlfree, struct bu_list *vhead, const struct bg_tess
 			    pt[j] /= pt[coords-1];
 		    }
 		    if (i == 0)
-			BV_ADD_VLIST(vlfree, vhead, pt, BV_VLIST_LINE_MOVE);
+			BG_ADD_VLIST(vlfree, vhead, pt, BG_VLIST_LINE_MOVE);
 		    else
-			BV_ADD_VLIST(vlfree, vhead, pt, BV_VLIST_LINE_DRAW);
+			BG_ADD_VLIST(vlfree, vhead, pt, BG_VLIST_LINE_DRAW);
 		}
 		bu_free((char *)eg.ctl_points, "eg.ctl_points");
 		break;
@@ -1514,10 +1514,10 @@ seg_to_vlist(struct bu_list *vlfree, struct bu_list *vhead, const struct bg_tess
 	    if (bsg->degree == 1) {
 		/* straight line */
 		annot_map_2d(start_pt, V, annot_ip->verts[bsg->ctl_points[0]], annot_ip);
-		BV_ADD_VLIST(vlfree, vhead, start_pt, BV_VLIST_LINE_MOVE);
+		BG_ADD_VLIST(vlfree, vhead, start_pt, BG_VLIST_LINE_MOVE);
 		for (i=1; i<=bsg->degree; i++) {
 		    annot_map_2d(pt, V, annot_ip->verts[bsg->ctl_points[i]], annot_ip);
-		    BV_ADD_VLIST(vlfree, vhead, pt, BV_VLIST_LINE_DRAW);
+		    BG_ADD_VLIST(vlfree, vhead, pt, BG_VLIST_LINE_DRAW);
 		}
 		break;
 	    }
@@ -1572,13 +1572,13 @@ seg_to_vlist(struct bu_list *vlfree, struct bu_list *vhead, const struct bg_tess
 	    /* plot the results */
 	    bz = BU_LIST_FIRST(bezier_2d_list, &bezier_hd->l);
 	    annot_map_2d(pt, V, bz->ctl[0], annot_ip);
-	    BV_ADD_VLIST(vlfree, vhead, pt, BV_VLIST_LINE_MOVE);
+	    BG_ADD_VLIST(vlfree, vhead, pt, BG_VLIST_LINE_MOVE);
 
 	    while (BU_LIST_WHILE(bz, bezier_2d_list, &(bezier_hd->l))) {
 		BU_LIST_DEQUEUE(&bz->l);
 		for (i=1; i<=bsg->degree; i++) {
 		    annot_map_2d(pt, V, bz->ctl[i], annot_ip);
-		    BV_ADD_VLIST(vlfree, vhead, pt, BV_VLIST_LINE_DRAW);
+		    BG_ADD_VLIST(vlfree, vhead, pt, BG_VLIST_LINE_DRAW);
 		}
 		bu_free((char *)bz->ctl, "g_annot.c: bz->ctl");
 		bu_free((char *)bz, "g_annot.c: bz");
@@ -1630,7 +1630,7 @@ ant_to_vlist(struct bu_list *vlfree, struct bu_list *vhead, const struct bg_tess
     if (annot_ip->flags & RT_ANNOT_MODEL_SPACE)
 	VMOVE(base, annot_ip->V);
     else
-	BV_VLIST_SET_DISP_MAT(vlfree, vhead, annot_ip->V);
+	BG_VLIST_SET_DISP_MAT(vlfree, vhead, annot_ip->V);
 
     /* Filled areas, in particular OpenNURBS-style text masks and STEP
      * blanking boxes, are backgrounds.  Emit them before strokes and text
@@ -1663,17 +1663,17 @@ ant_to_vlist(struct bu_list *vlfree, struct bu_list *vhead, const struct bg_tess
 		}
 	    }
 	    if (custom_width)
-		BV_VLIST_SET_LINE_WIDTH(vlfree, vhead, width);
+		BG_VLIST_SET_LINE_WIDTH(vlfree, vhead, width);
 	    ret += seg_to_vlist(vlfree, vhead, ttol, base, annot_ip,
 		ant->segments[seg_no], annot_ip->styles ?
 		&annot_ip->styles[seg_no] : NULL);
 	    if (custom_width)
-		BV_VLIST_SET_LINE_WIDTH(vlfree, vhead, 1.0);
+		BG_VLIST_SET_LINE_WIDTH(vlfree, vhead, 1.0);
 	}
     }
 
     if (!(annot_ip->flags & RT_ANNOT_MODEL_SPACE))
-	BV_VLIST_SET_MODEL_MAT(vlfree, vhead);
+	BG_VLIST_SET_MODEL_MAT(vlfree, vhead);
 
     (void)V;
 
@@ -1989,7 +1989,7 @@ annot_segment_mesh(struct annot_mesh *mesh,
 {
     struct bu_list vhead;
     struct bu_list vlfree;
-    struct bv_vlist *vp;
+    struct bg_vlist *vp;
     const struct rt_annot_seg_style *style = annot_ip->styles ?
 	&annot_ip->styles[segment] : NULL;
     uint32_t magic = *(uint32_t *)annot_ip->ant.segments[segment];
@@ -2018,16 +2018,16 @@ annot_segment_mesh(struct annot_mesh *mesh,
     if (ret)
 	goto cleanup;
 
-    for (BU_LIST_FOR(vp, bv_vlist, &vhead)) {
+    for (BU_LIST_FOR(vp, bg_vlist, &vhead)) {
 	size_t i;
 	for (i = 0; i < vp->nused; ++i) {
 	    switch (vp->cmd[i]) {
-		case BV_VLIST_LINE_MOVE:
+		case BG_VLIST_LINE_MOVE:
 		    VMOVE(line_start, vp->pt[i]);
 		    have_line_start = 1;
 		    path_distance = 0.0;
 		    break;
-		case BV_VLIST_LINE_DRAW:
+		case BG_VLIST_LINE_DRAW:
 		    if (have_line_start && annot_mesh_add_stroke(mesh,
 			    line_start, vp->pt[i], normal, width, pattern,
 			    &path_distance, tol)) {
@@ -2037,20 +2037,20 @@ annot_segment_mesh(struct annot_mesh *mesh,
 		    VMOVE(line_start, vp->pt[i]);
 		    have_line_start = 1;
 		    break;
-		case BV_VLIST_POLY_MOVE:
-		case BV_VLIST_TRI_MOVE:
+		case BG_VLIST_POLY_MOVE:
+		case BG_VLIST_TRI_MOVE:
 		    VMOVE(polygon[0], vp->pt[i]);
 		    polygon_count = 1;
 		    break;
-		case BV_VLIST_POLY_DRAW:
-		case BV_VLIST_TRI_DRAW:
+		case BG_VLIST_POLY_DRAW:
+		case BG_VLIST_TRI_DRAW:
 		    if (polygon_count < 3) {
 			VMOVE(polygon[polygon_count], vp->pt[i]);
 			polygon_count++;
 		    }
 		    break;
-		case BV_VLIST_POLY_END:
-		case BV_VLIST_TRI_END:
+		case BG_VLIST_POLY_END:
+		case BG_VLIST_TRI_END:
 		    if (polygon_count == 3 && annot_mesh_add_triangle(mesh,
 			    polygon[0], polygon[1], polygon[2], normal,
 			    base_width, tol)) {
@@ -2066,8 +2066,8 @@ annot_segment_mesh(struct annot_mesh *mesh,
     }
 
 cleanup:
-    BV_FREE_VLIST(&vlfree, &vhead);
-    bv_vlist_cleanup(&vlfree);
+    BG_FREE_VLIST(&vlfree, &vhead);
+    bg_vlist_cleanup(&vlfree);
     return ret;
 }
 
