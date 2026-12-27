@@ -49,6 +49,35 @@ DbiState::color(const char *path, struct bu_color *out)
 }
 
 bool
+DbiState::bounds(ged_view_context *view, point_t lo, point_t hi)
+{
+    VSETALL(lo, INFINITY);
+    VSETALL(hi, -INFINITY);
+    auto include = [&](const struct bv_scene_obj *obj) {
+	point_t corner;
+	VSETALL(corner, obj->s_size);
+	point_t lower, upper;
+	VSUB2(lower, obj->s_center, corner);
+	VADD2(upper, obj->s_center, corner);
+	VMIN(lo, lower);
+	VMAX(hi, upper);
+    };
+    for (int flags : {BV_DB_OBJS, BV_DB_OBJS | BV_LOCAL_OBJS}) {
+	auto *objects = bv_view_objs(view, flags);
+	if (!objects)
+	    continue;
+	for (size_t i = 0; i < BU_PTBL_LEN(objects); ++i) {
+	    auto *obj = (struct bv_scene_obj *)BU_PTBL_GET(objects, i);
+	    if (!BU_PTBL_LEN(&obj->children))
+		include(obj);
+	    for (size_t j = 0; j < BU_PTBL_LEN(&obj->children); ++j)
+		include((struct bv_scene_obj *)BU_PTBL_GET(&obj->children, j));
+	}
+    }
+    return lo[X] <= hi[X];
+}
+
+bool
 DbiState::autoview(ged_view_context *view, double factor, bool all, const point_t lo, const point_t hi)
 {
     if (lo && hi)

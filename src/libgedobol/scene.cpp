@@ -24,6 +24,7 @@
 
 #include "bu/vls.h"
 #include "bvs/context.h"
+#include "bvs/navigation.h"
 #include "bvs/view.h"
 #include "ged.h"
 #include "ged/database.h"
@@ -115,25 +116,11 @@ struct View {
 	bvs_context_create(), bvs_context_destroy};
     BObolViewController controller;
 
-    bool camera(ged_camera &cam, unsigned int fields)
+    // Publish one frame for a compound command. Restore the camera and
+    // knob baselines together if any step or controller preparation fails.
+    template <typename Apply>
+    bool edit_camera(bvs_view *v, Apply apply)
     {
-	auto *v = bvs_context_view(context.get());
-	if (!v)
-	    return false;
-	if (fields == GED_CAMERA_READ) {
-	    cam.size = bvs_view_size_get(v);
-	    cam.scale = bvs_view_scale_get(v);
-	    cam.perspective = bvs_view_perspective_get(v);
-	    cam.rotate_about = bvs_view_rotate_about_get(v);
-	    cam.coord = bvs_view_coord_get(v);
-	    return bvs_view_center_get(cam.center, v) && bvs_view_aet_get(cam.aet, v) &&
-		bvs_view_rotation_get(cam.rotation, v) && bvs_view_model2view_get(cam.model2view, v) &&
-		bvs_view_view2model_get(cam.view2model, v) && bvs_view_keypoint_get(cam.keypoint, v) &&
-		bvs_view_pmat_get(cam.projection, v);
-	}
-
-	// A camera command may change both orientation and center. Publish
-	// one frame, restoring the view if controller preparation fails.
 	struct CameraEdit {
 	    bvs_view *view;
 	    bvs_view previous;
@@ -151,18 +138,96 @@ struct View {
 	    }
 	} edit(v);
 
-	if (((fields & GED_CAMERA_KEYPOINT) && !bvs_view_keypoint_set(v, cam.keypoint)) ||
-	    ((fields & GED_CAMERA_ROTATE_ABOUT) && !bvs_view_rotate_about_set(v, cam.rotate_about)) ||
-	    ((fields & GED_CAMERA_CENTER) && !bvs_view_center_set(v, cam.center)) ||
-	    ((fields & GED_CAMERA_ROTATION) && !bvs_view_rotation_set(v, cam.rotation)) ||
-	    ((fields & GED_CAMERA_AET) && !bvs_view_aet_set(v, cam.aet)) ||
-	    ((fields & GED_CAMERA_SIZE) && !bvs_view_size_set(v, cam.size)) ||
-	    ((fields & GED_CAMERA_PERSPECTIVE) && (!bvs_view_perspective_set(v, cam.perspective) ||
-		!bvs_view_pmat_set(v, cam.projection))))
+	if (!apply())
 	    return false;
-
 	edit.committed = controller.syncCameraFromViewContext(context.get());
 	return edit.committed;
+    }
+
+    bool camera(ged_camera &cam, unsigned int fields)
+    {
+	auto *v = bvs_context_view(context.get());
+	if (!v)
+	    return false;
+	if (fields == GED_CAMERA_READ) {
+	    cam.size = bvs_view_size_get(v);
+	    cam.scale = bvs_view_scale_get(v);
+	    cam.perspective = bvs_view_perspective_get(v);
+	    cam.zclip = bvs_view_zclip_get(v);
+	    cam.rotate_about = bvs_view_rotate_about_get(v);
+	    cam.coord = bvs_view_coord_get(v);
+	    return bvs_view_center_get(cam.center, v) && bvs_view_aet_get(cam.aet, v) &&
+		bvs_view_rotation_get(cam.rotation, v) && bvs_view_model2view_get(cam.model2view, v) &&
+		bvs_view_view2model_get(cam.view2model, v) && bvs_view_keypoint_get(cam.keypoint, v) &&
+		bvs_view_eye_pos_get(cam.eye_pos, v) && bvs_view_pmat_get(cam.projection, v);
+	}
+
+	return edit_camera(v, [&]() {
+	    if ((fields & GED_CAMERA_KEYPOINT) && !bvs_view_keypoint_set(v, cam.keypoint))
+		return false;
+	    if ((fields & GED_CAMERA_ROTATE_ABOUT) && !bvs_view_rotate_about_set(v, cam.rotate_about))
+		return false;
+	    if ((fields & GED_CAMERA_CENTER) && !bvs_view_center_set(v, cam.center))
+		return false;
+	    if ((fields & GED_CAMERA_ROTATION) && !bvs_view_rotation_set(v, cam.rotation))
+		return false;
+	    if ((fields & GED_CAMERA_AET) && !bvs_view_aet_set(v, cam.aet))
+		return false;
+	    if ((fields & GED_CAMERA_SIZE) && !bvs_view_size_set(v, cam.size))
+		return false;
+	    if ((fields & GED_CAMERA_EYE_POS) && !bvs_view_eye_pos_set(v, cam.eye_pos))
+		return false;
+	    if ((fields & GED_CAMERA_PERSPECTIVE) && !bvs_view_perspective_set(v, cam.perspective))
+		return false;
+	    if (fields & (GED_CAMERA_PROJECTION | GED_CAMERA_PERSPECTIVE | GED_CAMERA_EYE_POS))
+		return bvs_view_pmat_set(v, cam.projection) != 0;
+	    return true;
+	});
+    }
+
+    bool knobs(ged_knob_request &req)
+    {
+	auto *v = bvs_context_view(context.get());
+	if (!v)
+	    return false;
+	if (!req.count) {
+	    bvs_knob_values values;
+	    if (!bvs_knob_values_get(&values, v))
+		return false;
+	    VMOVE(req.rotation, values.rate_rotation);
+	    VMOVE(req.translation, values.rate_translation);
+	    req.scale = values.rate_scale;
+	    VMOVE(req.absolute_rotation, values.absolute_rotation);
+	    VMOVE(req.absolute_translation, values.absolute_translation);
+	    req.absolute_scale = values.absolute_scale;
+	    return true;
+	}
+
+	return edit_camera(v, [&]() {
+	    if (!bvs_view_unit_conversion_set(v, req.local2base, req.base2local))
+		return false;
+	    vect_t rot = VINIT_ZERO, tra = VINIT_ZERO;
+	    int rotate = 0, translate = 0;
+	    for (size_t i = 0; i < req.count; ++i) {
+		const auto &change = req.changes[i];
+		if (change.op == GED_KNOB_RESET) {
+		    if (!bvs_knobs_reset(&v->knobs, BVS_KNOBS_RATE))
+			return false;
+		} else if (change.op == GED_KNOB_CALIBRATE) {
+		    if (!bvs_knobs_calibrate(v))
+			return false;
+		} else if (bvs_knobs_cmd_process(&rot, &rotate, &tra, &translate, v, change.name,
+			change.value, req.origin, req.model, req.increment) != BRLCAD_OK) {
+		    return false;
+		}
+	    }
+	    if (translate && !bvs_knobs_translate(v, tra, req.model))
+		return false;
+	    if (rotate && !bvs_knobs_rotate(v, rot, req.origin, req.model ? 'm' : 'v',
+		    nullptr, req.origin == 'k' ? v->keypoint : nullptr))
+		return false;
+	    return bvs_knobs_update_rate_flags(v) != 0;
+	});
     }
 
     bool fit(const point_t lo, const point_t hi, double scale)
@@ -368,6 +433,23 @@ class ObolScene final : public GedSceneBackend {
 	{
 	    auto *slot = bind(view);
 	    return slot && slot->camera(cam, fields);
+	}
+
+	bool knobs(ged_view_context *view, ged_knob_request &req) override
+	{
+	    auto *slot = bind(view);
+	    return slot && slot->knobs(req);
+	}
+
+	bool bounds(ged_view_context *view, point_t lo, point_t hi) override
+	{
+	    auto *group = find_scope(view);
+	    SbBox3f box;
+	    if (!group || !group->scene.getDatabaseSourceBounds(box, TRUE) || box.isEmpty())
+		return false;
+	    VMOVE(lo, box.getMin());
+	    VMOVE(hi, box.getMax());
+	    return true;
 	}
 
 	bool autoview(ged_view_context *view, double scale, bool, const point_t lo, const point_t hi) override

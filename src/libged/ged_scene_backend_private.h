@@ -20,6 +20,7 @@
 #include "ged/scene_types.h"
 
 struct ged_camera;
+struct ged_knob_request;
 
 struct ged_db_change_batch {
     uint64_t revision = 0;
@@ -46,6 +47,8 @@ class GedSceneBackend {
 		size_t, enum ged_scene_draw_mode) = 0;
 	virtual unsigned int supported_style_flags() const { return 0; }
 	virtual bool camera(ged_view_context *, ged_camera &, unsigned int) = 0;
+	virtual bool knobs(ged_view_context *, ged_knob_request &) = 0;
+	virtual bool bounds(ged_view_context *, point_t, point_t) = 0;
 	/* Null bounds request a fit to the current drawing. */
 	virtual bool autoview(ged_view_context *, double, bool, const point_t, const point_t) = 0;
 	virtual int draw(const struct ged_scene_draw_request &) = 0;

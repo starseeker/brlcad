@@ -30,6 +30,8 @@ struct ged_camera {
     fastf_t scale;
     fastf_t perspective;
     mat_t projection;
+    point_t eye_pos;
+    int zclip;
     point_t keypoint;
     char rotate_about;
     char coord;
@@ -43,10 +45,40 @@ enum ged_camera_field {
     GED_CAMERA_SIZE = 1 << 3,
     GED_CAMERA_PERSPECTIVE = 1 << 4,
     GED_CAMERA_KEYPOINT = 1 << 5,
-    GED_CAMERA_ROTATE_ABOUT = 1 << 6
+    GED_CAMERA_ROTATE_ABOUT = 1 << 6,
+    GED_CAMERA_PROJECTION = 1 << 7,
+    GED_CAMERA_EYE_POS = 1 << 8
 };
 
 GED_EXPORT int ged_camera_exec(struct ged *, struct ged_camera *, unsigned int fields);
+
+enum ged_knob_op { GED_KNOB_SET, GED_KNOB_RESET, GED_KNOB_CALIBRATE };
+
+struct ged_knob_change {
+    enum ged_knob_op op;
+    const char *name;
+    fastf_t value;
+};
+
+/* A zero-length request reads the current values. The backend owns all
+ * persistent rates, pivot state and calibration baselines. */
+struct ged_knob_request {
+    struct ged_knob_change *changes;
+    size_t count;
+    char origin;
+    int model;
+    int increment;
+    fastf_t local2base;
+    fastf_t base2local;
+    vect_t rotation;
+    vect_t translation;
+    fastf_t scale;
+    vect_t absolute_rotation;
+    vect_t absolute_translation;
+    fastf_t absolute_scale;
+};
+
+GED_EXPORT int ged_camera_knobs(struct ged *, struct ged_knob_request *);
 
 /* bn_decode_vect only stores a complete triple. Both ae and slew also
  * accept a grouped pair, with the omitted third component set to zero. */

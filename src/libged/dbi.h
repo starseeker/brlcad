@@ -233,6 +233,8 @@ class DbiState final : public GedSceneBackend {
 	    return GED_SCENE_STYLE_SOLID_LINES_ONLY | GED_SCENE_STYLE_NON_SUBTRACT_ONLY;
 	}
 	bool camera(ged_view_context *, ged_camera &, unsigned int) override;
+	bool knobs(ged_view_context *, ged_knob_request &) override;
+	bool bounds(ged_view_context *, point_t, point_t) override;
 	bool autoview(ged_view_context *, double, bool, const point_t, const point_t) override;
 	int draw(const struct ged_scene_draw_request &) override;
 	int erase(const struct ged_scene_erase_request &) override;
