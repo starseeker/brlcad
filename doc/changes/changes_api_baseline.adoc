@@ -5421,6 +5421,13 @@ include/rt/edit.h: RT_EXPORT extern void rt_constraint_edit_violation_free(struc
 include/rt/edit.h: RT_EXPORT extern void rt_constraint_edit_result_init(struct rt_constraint_edit_result *r);
 include/rt/edit.h: RT_EXPORT extern void rt_constraint_edit_result_clear(struct rt_constraint_edit_result *r);
 include/rt/edit.h: RT_EXPORT extern void rt_constraint_edit_result_free(struct rt_constraint_edit_result *r);
+include/rt/eval_wireframe.h: #define RT_EVAL_WIREFRAME_F_DEFAULT 0x00000000u
+include/rt/eval_wireframe.h: #define RT_EVAL_WIREFRAME_F_BIGE 0x00000001u
+include/rt/eval_wireframe.h: #define RT_EVAL_WIREFRAME_F_BOOLWEAVE 0x00000002u
+include/rt/eval_wireframe.h: #define RT_EVAL_WIREFRAME_F_PROFILE 0x00010000u
+include/rt/eval_wireframe.h: #define RT_EVAL_WIREFRAME_F_METHOD_MASK \
+include/rt/eval_wireframe.h: #define RT_EVAL_WIREFRAME_OPTS_INIT {RT_EVAL_WIREFRAME_F_DEFAULT}
+include/rt/eval_wireframe.h: RT_EXPORT extern int rt_eval_wireframe(struct bu_list *vhead, struct bu_list *vlfree, struct db_i *dbip, const char *path, const struct bn_tol *tol, const struct bg_tess_tol *ttol, const struct rt_eval_wireframe_opts *opts);
 include/rt/func.h: RT_EXPORT extern int rt_obj_prep(struct soltab *stp, struct rt_db_internal *ip, struct rt_i *rtip);
 include/rt/func.h: RT_EXPORT extern int rt_obj_shot(struct soltab *stp, struct xray *rp, struct application *ap, struct seg *seghead);
 include/rt/func.h: RT_EXPORT extern int rt_obj_piece_shot(struct rt_piecestate *psp, struct rt_piecelist *plp, double dist_corr, struct xray *rp, struct application *ap, struct seg *seghead);

@@ -25,6 +25,7 @@ set(
   display_bounds.h
   dspline.h
   edit.h
+  eval_wireframe.h
   field.h
   func.h
   functab.h

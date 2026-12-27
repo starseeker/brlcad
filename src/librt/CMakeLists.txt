@@ -140,6 +140,7 @@ set(
   display_bounds.cpp
   dspline.c
   edit.cpp
+  eval_wireframe.cpp
   field.c
   fortray.c
   globals.c
@@ -500,6 +501,7 @@ brlcad_addlib(librt "${LIBRT_SOURCES}" "${RT_INCLUDE_DIRS}" "${RT_LOCAL_INCLUDE_
   #   subdirectory unsafe to batch.
   UNITY_BUILD_SKIP
     display_bounds.cpp
+    eval_wireframe.cpp
     rt_init.cpp
     search.cpp
     search_old.cpp
