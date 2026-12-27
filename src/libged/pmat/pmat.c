@@ -29,6 +29,7 @@
 #include <ctype.h>
 #include <string.h>
 
+#include "../ged_camera.h"
 #include "../ged_private.h"
 
 
@@ -44,19 +45,21 @@ ged_pmat_core(struct ged *gedp, int argc, const char *argv[])
     /* initialize result */
     bu_vls_trunc(gedp->ged_result_str, 0);
 
+    struct ged_camera cam;
+    if (ged_camera_exec(gedp, &cam, GED_CAMERA_READ) != BRLCAD_OK)
+	return BRLCAD_ERROR;
+
     /* get the perspective matrix */
     if (argc == 1) {
-	bn_encode_mat(gedp->ged_result_str, gedp->ged_gvp->gv_pmat, 1);
+	bn_encode_mat(gedp->ged_result_str, cam.projection, 1);
 	return BRLCAD_OK;
     } else if (argc == 2) {
 	/* set perspective matrix */
 	if (bn_decode_mat(pmat, argv[1]) != 16)
 	    return BRLCAD_ERROR;
 
-	MAT_COPY(gedp->ged_gvp->gv_pmat, pmat);
-	bv_update(gedp->ged_gvp);
-
-	return BRLCAD_OK;
+	MAT_COPY(cam.projection, pmat);
+	return ged_camera_exec(gedp, &cam, GED_CAMERA_PROJECTION);
     }
 
     bu_vls_printf(gedp->ged_result_str, "Usage: %s", argv[0]);

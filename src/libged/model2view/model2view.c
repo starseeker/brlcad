@@ -24,6 +24,7 @@
 #include <ctype.h>
 #include <string.h>
 
+#include "../ged_camera.h"
 #include "../ged_private.h"
 
 
@@ -46,9 +47,13 @@ ged_model2view_core(struct ged *gedp, int argc, const char *argv[])
     /* initialize result */
     bu_vls_trunc(gedp->ged_result_str, 0);
 
+    struct ged_camera cam;
+    if (ged_camera_exec(gedp, &cam, GED_CAMERA_READ) != BRLCAD_OK)
+	return BRLCAD_ERROR;
+
     /* get the model2view matrix */
     if (argc == 1) {
-	bn_encode_mat(gedp->ged_result_str, gedp->ged_gvp->gv_model2view, 1);
+	bn_encode_mat(gedp->ged_result_str, cam.model2view, 1);
 	return BRLCAD_OK;
     }
 
@@ -61,7 +66,7 @@ ged_model2view_core(struct ged *gedp, int argc, const char *argv[])
 	return BRLCAD_ERROR;
     }
 
-    MAT4X3PNT(view_pt, gedp->ged_gvp->gv_model2view, model_pt);
+    MAT4X3PNT(view_pt, cam.model2view, model_pt);
     bn_encode_vect(gedp->ged_result_str, view_pt, 1);
 
     return BRLCAD_OK;

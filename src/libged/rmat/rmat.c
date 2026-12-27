@@ -29,6 +29,7 @@
 #include <ctype.h>
 #include <string.h>
 
+#include "../ged_camera.h"
 #include "../ged_private.h"
 
 
@@ -44,19 +45,21 @@ ged_rmat_core(struct ged *gedp, int argc, const char *argv[])
     /* initialize result */
     bu_vls_trunc(gedp->ged_result_str, 0);
 
+    struct ged_camera cam;
+    if (ged_camera_exec(gedp, &cam, GED_CAMERA_READ) != BRLCAD_OK)
+	return BRLCAD_ERROR;
+
     /* get the rotation matrix */
     if (argc == 1) {
-	bn_encode_mat(gedp->ged_result_str, gedp->ged_gvp->gv_rotation, 1);
+	bn_encode_mat(gedp->ged_result_str, cam.rotation, 1);
 	return BRLCAD_OK;
     } else if (argc == 2) {
 	/* set rotation matrix */
 	if (bn_decode_mat(rotation, argv[1]) != 16)
 	    return BRLCAD_ERROR;
 
-	MAT_COPY(gedp->ged_gvp->gv_rotation, rotation);
-	bv_update(gedp->ged_gvp);
-
-	return BRLCAD_OK;
+	MAT_COPY(cam.rotation, rotation);
+	return ged_camera_exec(gedp, &cam, GED_CAMERA_ROTATION);
     }
 
     bu_vls_printf(gedp->ged_result_str, "Usage: %s", argv[0]);

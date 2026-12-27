@@ -29,6 +29,7 @@
 #include <ctype.h>
 #include <string.h>
 
+#include "../ged_camera.h"
 #include "../ged_private.h"
 
 
@@ -46,9 +47,13 @@ ged_eye_pos_core(struct ged *gedp, int argc, const char *argv[])
     /* initialize result */
     bu_vls_trunc(gedp->ged_result_str, 0);
 
+    struct ged_camera cam;
+    if (ged_camera_exec(gedp, &cam, GED_CAMERA_READ) != BRLCAD_OK)
+	return BRLCAD_ERROR;
+
     /* get eye position */
     if (argc == 1) {
-	VSCALE(eye_pos, gedp->ged_gvp->gv_eye_pos, sval);
+	VSCALE(eye_pos, cam.eye_pos, sval);
 	bn_encode_vect(gedp->ged_result_str, eye_pos, 1);
 	return BRLCAD_OK;
     }
@@ -83,14 +88,9 @@ ged_eye_pos_core(struct ged *gedp, int argc, const char *argv[])
 	VMOVE(eye_pos, scan);
     }
 
-    VSCALE(gedp->ged_gvp->gv_eye_pos, eye_pos, sval);
+    VSCALE(cam.eye_pos, eye_pos, sval);
 
-    /* update perspective matrix */
-    mike_persp_mat(gedp->ged_gvp->gv_pmat, gedp->ged_gvp->gv_eye_pos);
-
-    bv_update(gedp->ged_gvp);
-
-    return BRLCAD_OK;
+    return ged_camera_exec(gedp, &cam, GED_CAMERA_EYE_POS);
 }
 
 #include "../include/plugin.h"

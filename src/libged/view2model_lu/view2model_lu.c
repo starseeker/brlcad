@@ -29,6 +29,7 @@
 #include <ctype.h>
 #include <string.h>
 
+#include "../ged_camera.h"
 #include "../ged_private.h"
 
 
@@ -49,6 +50,10 @@ ged_view2model_lu_core(struct ged *gedp, int argc, const char *argv[])
     /* initialize result */
     bu_vls_trunc(gedp->ged_result_str, 0);
 
+    struct ged_camera cam;
+    if (ged_camera_exec(gedp, &cam, GED_CAMERA_READ) != BRLCAD_OK)
+	return BRLCAD_ERROR;
+
     if (argc != 4)
 	goto bad;
 
@@ -59,9 +64,9 @@ ged_view2model_lu_core(struct ged *gedp, int argc, const char *argv[])
     /* convert from double to fastf_t */
     VMOVE(view_pt, scan);
 
-    sf = 1.0 / (gedp->ged_gvp->gv_scale * b2lval);
+    sf = 1.0 / (cam.scale * b2lval);
     VSCALE(view_pt, view_pt, sf);
-    MAT4X3PNT(model_pt, gedp->ged_gvp->gv_view2model, view_pt);
+    MAT4X3PNT(model_pt, cam.view2model, view_pt);
     VSCALE(model_pt, model_pt, gedp->dbip->dbi_base2local);
 
     bn_encode_vect(gedp->ged_result_str, model_pt, 1);

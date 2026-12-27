@@ -29,6 +29,7 @@
 #include <ctype.h>
 #include <string.h>
 
+#include "../ged_camera.h"
 #include "../ged_private.h"
 
 
@@ -45,6 +46,10 @@ ged_rot_point_core(struct ged *gedp, int argc, const char *argv[])
 
     /* initialize result */
     bu_vls_trunc(gedp->ged_result_str, 0);
+
+    struct ged_camera cam;
+    if (ged_camera_exec(gedp, &cam, GED_CAMERA_READ) != BRLCAD_OK)
+	return BRLCAD_ERROR;
 
     /* must be wanting help */
     if (argc == 1) {
@@ -85,7 +90,7 @@ ged_rot_point_core(struct ged *gedp, int argc, const char *argv[])
     }
 
     /* Rotate the incoming point */
-    bn_mat_inv(invRot, gedp->ged_gvp->gv_rotation);
+    bn_mat_inv(invRot, cam.rotation);
     MAT4X3PNT(rpoint, invRot, point);
     bn_encode_vect(gedp->ged_result_str, rpoint, 1);
 

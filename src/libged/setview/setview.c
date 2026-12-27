@@ -29,6 +29,7 @@
 #include <ctype.h>
 #include <string.h>
 
+#include "../ged_camera.h"
 #include "../ged_private.h"
 
 
@@ -84,10 +85,9 @@ ged_setview_core(struct ged *gedp, int argc, const char *argv[])
 	VMOVE(rvec, scan);
     }
 
-    bn_mat_angles(gedp->ged_gvp->gv_rotation, rvec[X], rvec[Y], rvec[Z]);
-    bv_update(gedp->ged_gvp);
-
-    return BRLCAD_OK;
+    struct ged_camera cam;
+    bn_mat_angles(cam.rotation, rvec[X], rvec[Y], rvec[Z]);
+    return ged_camera_exec(gedp, &cam, GED_CAMERA_ROTATION);
 }
 
 

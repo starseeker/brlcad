@@ -29,6 +29,7 @@
 #include <ctype.h>
 #include <string.h>
 
+#include "../ged_camera.h"
 #include "../ged_private.h"
 
 
@@ -76,10 +77,9 @@ ged_orient_core(struct ged *gedp, int argc, const char *argv[])
 	}
     }
 
-    quat_quat2mat(gedp->ged_gvp->gv_rotation, quat);
-    bv_update(gedp->ged_gvp);
-
-    return BRLCAD_OK;
+    struct ged_camera cam;
+    quat_quat2mat(cam.rotation, quat);
+    return ged_camera_exec(gedp, &cam, GED_CAMERA_ROTATION);
 }
 
 #include "../include/plugin.h"
