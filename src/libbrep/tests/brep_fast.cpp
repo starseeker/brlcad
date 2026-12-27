@@ -16,7 +16,7 @@
 
 #include "brep/cdt.h"
 #include "cdt/test_api.h"
-#include "bv/vlist.h"
+#include "bg/vlist.h"
 #include "raytrace.h"
 #include "rt/geom.h"
 #include "rt/primitives/brep.h"
@@ -72,15 +72,15 @@ run_wire(wire_output *output, struct rt_db_internal *intern, size_t workers,
 
     int ret = rt_brep_plot_ex(&vhead, intern, &ttol, &tol, NULL, &options,
 	&output->report);
-    const struct bv_vlist *vlist;
-    for (BU_LIST_FOR(vlist, bv_vlist, &vhead)) {
+    const struct bg_vlist *vlist;
+    for (BU_LIST_FOR(vlist, bg_vlist, &vhead)) {
 	for (size_t i = 0; i < vlist->nused; i++) {
 	    output->commands.push_back(vlist->cmd[i]);
 	    output->points.insert(output->points.end(), vlist->pt[i],
 		vlist->pt[i] + 3);
 	}
     }
-    BV_FREE_VLIST(&rt_vlfree, &vhead);
+    BG_FREE_VLIST(&rt_vlfree, &vhead);
     return ret;
 }
 
@@ -93,15 +93,15 @@ run_shaded(wire_output *output, struct directory *dp,
     struct bg_tess_tol ttol = BG_TESS_TOL_INIT_TOL;
     struct bn_tol tol = BN_TOL_INIT_TOL;
     int ret = rt_brep_plot_poly(&vhead, dp, intern, &ttol, &tol, NULL);
-    const struct bv_vlist *vlist;
-    for (BU_LIST_FOR(vlist, bv_vlist, &vhead)) {
+    const struct bg_vlist *vlist;
+    for (BU_LIST_FOR(vlist, bg_vlist, &vhead)) {
 	for (size_t i = 0; i < vlist->nused; i++) {
 	    output->commands.push_back(vlist->cmd[i]);
 	    output->points.insert(output->points.end(), vlist->pt[i],
 		vlist->pt[i] + 3);
 	}
     }
-    BV_FREE_VLIST(&rt_vlfree, &vhead);
+    BG_FREE_VLIST(&rt_vlfree, &vhead);
     return ret;
 }
 
@@ -381,21 +381,21 @@ main(int argc, const char **argv)
 	    triangle++) {
 	const int *indices = &serial.faces[triangle * 3];
 	const fastf_t *triangle_normals = &serial.normals[triangle * 9];
-	expected_commands.push_back(BV_VLIST_TRI_START);
+	expected_commands.push_back(BG_VLIST_TRI_START);
 	expected_shaded_points.insert(expected_shaded_points.end(),
 	    triangle_normals, triangle_normals + 3);
 	for (int corner = 0; corner < 3; corner++) {
-	    expected_commands.push_back(BV_VLIST_TRI_VERTNORM);
+	    expected_commands.push_back(BG_VLIST_TRI_VERTNORM);
 	    expected_shaded_points.insert(expected_shaded_points.end(),
 		triangle_normals + corner * 3,
 		triangle_normals + corner * 3 + 3);
-	    expected_commands.push_back(corner ? BV_VLIST_TRI_DRAW :
-		BV_VLIST_TRI_MOVE);
+	    expected_commands.push_back(corner ? BG_VLIST_TRI_DRAW :
+		BG_VLIST_TRI_MOVE);
 	    const fastf_t *point = &serial.points[(size_t)indices[corner] * 3];
 	    expected_shaded_points.insert(expected_shaded_points.end(),
 		point, point + 3);
 	}
-	expected_commands.push_back(BV_VLIST_TRI_END);
+	expected_commands.push_back(BG_VLIST_TRI_END);
 	const fastf_t *first_point = &serial.points[(size_t)indices[0] * 3];
 	expected_shaded_points.insert(expected_shaded_points.end(),
 	    first_point, first_point + 3);

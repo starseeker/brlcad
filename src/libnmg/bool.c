@@ -40,7 +40,7 @@
 
 #include "vmath.h"
 #include "bu/malloc.h"
-#include "bv/plot3.h"
+#include "bg/plot3.h"
 #include "nmg.h"
 
 

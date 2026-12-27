@@ -49,8 +49,8 @@
 #include "vmath.h"
 #include "bu/interrupt.h"
 #include "bu/malloc.h"
-#include "bv/plot3.h"
-#include "bv/vlist.h"
+#include "bg/plot3.h"
+#include "bg/vlist.h"
 #include "nmg.h"
 
 #define US_DELAY 10 /* Additional delay between frames */
@@ -81,8 +81,8 @@ nmg_vu_to_vlist(struct bu_list *vhead, const struct vertexuse *vu, struct bu_lis
     if (vg) {
 	/* Only thing in this shell is a point */
 	NMG_CK_VERTEX_G(vg);
-	BV_ADD_VLIST(vlfree, vhead, vg->coord, BV_VLIST_LINE_MOVE);
-	BV_ADD_VLIST(vlfree, vhead, vg->coord, BV_VLIST_LINE_DRAW);
+	BG_ADD_VLIST(vlfree, vhead, vg->coord, BG_VLIST_LINE_MOVE);
+	BG_ADD_VLIST(vlfree, vhead, vg->coord, BG_VLIST_LINE_DRAW);
     }
 }
 
@@ -125,14 +125,14 @@ nmg_eu_to_vlist(struct bu_list *vhead, const struct bu_list *eu_hd, struct bu_li
 	NMG_CK_VERTEX_G(vg);
 	NMG_CK_VERTEX_G(vgmate);
 
-	BV_ADD_VLIST(vlfree, vhead, vg->coord, BV_VLIST_LINE_MOVE);
-	BV_ADD_VLIST(vlfree, vhead, vgmate->coord, BV_VLIST_LINE_DRAW);
+	BG_ADD_VLIST(vlfree, vhead, vg->coord, BG_VLIST_LINE_MOVE);
+	BG_ADD_VLIST(vlfree, vhead, vgmate->coord, BG_VLIST_LINE_DRAW);
     }
 }
 
 
 /**
- * Plot a single loopuse into a bv_vlist chain headed by vhead.
+ * Plot a single loopuse into a bg_vlist chain headed by vhead.
  *
  * Needs to be able to handle both linear edges and cnurb edges.
  */
@@ -187,17 +187,17 @@ nmg_lu_to_vlist(struct bu_list *vhead, const struct loopuse *lu, int poly_marker
 	if (isfirst) {
 	    if (poly_markers & NMG_VLIST_STYLE_POLYGON) {
 		/* Insert a "start polygon, normal" marker */
-		BV_ADD_VLIST(vlfree, vhead, normal, BV_VLIST_POLY_START);
+		BG_ADD_VLIST(vlfree, vhead, normal, BG_VLIST_POLY_START);
 		if (poly_markers & NMG_VLIST_STYLE_USE_VU_NORMALS
 		    && vu->a.magic_p) {
-		    BV_ADD_VLIST(vlfree, vhead,
+		    BG_ADD_VLIST(vlfree, vhead,
 				 vu->a.plane_p->N,
-				 BV_VLIST_POLY_VERTNORM);
+				 BG_VLIST_POLY_VERTNORM);
 		}
-		BV_ADD_VLIST(vlfree, vhead, vg->coord, BV_VLIST_POLY_MOVE);
+		BG_ADD_VLIST(vlfree, vhead, vg->coord, BG_VLIST_POLY_MOVE);
 	    } else {
 		/* move */
-		BV_ADD_VLIST(vlfree, vhead, vg->coord, BV_VLIST_LINE_MOVE);
+		BG_ADD_VLIST(vlfree, vhead, vg->coord, BG_VLIST_LINE_MOVE);
 	    }
 	    isfirst = 0;
 	    first_vg = vg;
@@ -206,14 +206,14 @@ nmg_lu_to_vlist(struct bu_list *vhead, const struct loopuse *lu, int poly_marker
 	    if (poly_markers & NMG_VLIST_STYLE_POLYGON) {
 		if (poly_markers & NMG_VLIST_STYLE_USE_VU_NORMALS
 		    && vu->a.magic_p) {
-		    BV_ADD_VLIST(vlfree, vhead,
+		    BG_ADD_VLIST(vlfree, vhead,
 				 vu->a.plane_p->N,
-				 BV_VLIST_POLY_VERTNORM);
+				 BG_VLIST_POLY_VERTNORM);
 		}
-		BV_ADD_VLIST(vlfree, vhead, vg->coord, BV_VLIST_POLY_DRAW);
+		BG_ADD_VLIST(vlfree, vhead, vg->coord, BG_VLIST_POLY_DRAW);
 	    } else {
 		/* Draw */
-		BV_ADD_VLIST(vlfree, vhead, vg->coord, BV_VLIST_LINE_DRAW);
+		BG_ADD_VLIST(vlfree, vhead, vg->coord, BG_VLIST_LINE_DRAW);
 	    }
 	}
 
@@ -226,7 +226,7 @@ nmg_lu_to_vlist(struct bu_list *vhead, const struct loopuse *lu, int poly_marker
 	/* XXX only use poly markers when face is planar, not snurb */
 	nmg_cnurb_to_vlist(vhead, eu, 10,
 			   (poly_markers & NMG_VLIST_STYLE_POLYGON) ?
-			   BV_VLIST_POLY_DRAW : BV_VLIST_LINE_DRAW, vlfree);
+			   BG_VLIST_POLY_DRAW : BG_VLIST_LINE_DRAW, vlfree);
     }
 
     /* Draw back to the first vertex used */
@@ -235,14 +235,14 @@ nmg_lu_to_vlist(struct bu_list *vhead, const struct loopuse *lu, int poly_marker
 	    /* Draw, end polygon */
 	    if (poly_markers & NMG_VLIST_STYLE_USE_VU_NORMALS
 		&& first_vu->a.magic_p) {
-		BV_ADD_VLIST(vlfree, vhead,
+		BG_ADD_VLIST(vlfree, vhead,
 			     first_vu->a.plane_p->N,
-			     BV_VLIST_POLY_VERTNORM);
+			     BG_VLIST_POLY_VERTNORM);
 	    }
-	    BV_ADD_VLIST(vlfree, vhead, first_vg->coord, BV_VLIST_POLY_END);
+	    BG_ADD_VLIST(vlfree, vhead, first_vg->coord, BG_VLIST_POLY_END);
 	} else {
 	    /* Draw */
-	    BV_ADD_VLIST(vlfree, vhead, first_vg->coord, BV_VLIST_LINE_DRAW);
+	    BG_ADD_VLIST(vlfree, vhead, first_vg->coord, BG_VLIST_LINE_DRAW);
 	}
     }
     if ((poly_markers  & NMG_VLIST_STYLE_VISUALIZE_NORMALS) && npoints > 2) {
@@ -268,9 +268,9 @@ nmg_lu_to_vlist(struct bu_list *vhead, const struct loopuse *lu, int poly_marker
 	if (fp) {
 	    if (*fp->g.magic_p != NMG_FACE_G_SNURB_MAGIC) {
 		/* snurb normals are plotted in nmg_snurb_fu_to_vlist() */
-		BV_ADD_VLIST(vlfree, vhead, centroid, BV_VLIST_LINE_MOVE);
+		BG_ADD_VLIST(vlfree, vhead, centroid, BG_VLIST_LINE_MOVE);
 		VJOIN1(tip, centroid, f, normal);
-		BV_ADD_VLIST(vlfree, vhead, tip, BV_VLIST_LINE_DRAW);
+		BG_ADD_VLIST(vlfree, vhead, tip, BG_VLIST_LINE_DRAW);
 	    }
 	}
 
@@ -285,9 +285,9 @@ nmg_lu_to_vlist(struct bu_list *vhead, const struct loopuse *lu, int poly_marker
 	    vg = v->vg_p;
 	    if (!vg) continue;
 	    NMG_CK_VERTEX_G(vg);
-	    BV_ADD_VLIST(vlfree, vhead, vg->coord, BV_VLIST_LINE_MOVE);
+	    BG_ADD_VLIST(vlfree, vhead, vg->coord, BG_VLIST_LINE_MOVE);
 	    VJOIN1(tip, vg->coord, f, vua->N);
-	    BV_ADD_VLIST(vlfree, vhead, tip, BV_VLIST_LINE_DRAW);
+	    BG_ADD_VLIST(vlfree, vhead, tip, BG_VLIST_LINE_DRAW);
 	}
     }
 }
@@ -328,9 +328,9 @@ nmg_snurb_fu_to_vlist(struct bu_list *vhead, const struct faceuse *fu, int poly_
 	VSUB2(tocent, corner, mid_srf);
 	f = MAGNITUDE(tocent) * 0.5;
 
-	BV_ADD_VLIST(vlfree, vhead, mid_srf, BV_VLIST_LINE_MOVE);
+	BG_ADD_VLIST(vlfree, vhead, mid_srf, BG_VLIST_LINE_MOVE);
 	VJOIN1(tip, mid_srf, f, fu_norm);
-	BV_ADD_VLIST(vlfree, vhead, tip, BV_VLIST_LINE_DRAW);
+	BG_ADD_VLIST(vlfree, vhead, tip, BG_VLIST_LINE_DRAW);
     }
 }
 
@@ -709,11 +709,11 @@ nmg_pl_eu(FILE *fp, const struct edgeuse *eu, long *b, int red, int green, int b
 void
 nmg_pl_lu(FILE *fp, const struct loopuse *lu, long *b, int red, int green, int blue, struct bu_list *vlfree)
 {
-    struct bv_vlblock *vbp = bv_vlblock_init(vlfree, 32);
+    struct bg_vlblock *vbp = bg_vlblock_init(vlfree, 32);
 
     nmg_vlblock_lu(vbp, lu, b, red, green, blue, 0, vlfree);
-    bv_plot_vlblock(fp, vbp);
-    bv_vlblock_free(vbp);
+    bg_plot_vlblock(fp, vbp);
+    bg_vlblock_free(vbp);
 }
 
 
@@ -721,19 +721,19 @@ void
 nmg_pl_fu(FILE *fp, const struct faceuse *fu, long *b, int red, int green, int blue, struct bu_list *vlfree)
 {
     struct loopuse *lu;
-    struct bv_vlblock *vbp;
+    struct bg_vlblock *vbp;
 
     NMG_CK_FACEUSE(fu);
     NMG_INDEX_RETURN_IF_SET_ELSE_SET(b, fu->index);
 
-    vbp = bv_vlblock_init(vlfree, 32);
+    vbp = bg_vlblock_init(vlfree, 32);
 
     for (BU_LIST_FOR(lu, loopuse, &fu->lu_hd)) {
 	nmg_vlblock_lu(vbp, lu, b, red, green, blue, 1, vlfree);
     }
 
-    bv_plot_vlblock(fp, vbp);
-    bv_vlblock_free(vbp);
+    bg_plot_vlblock(fp, vbp);
+    bg_vlblock_free(vbp);
 }
 
 
@@ -744,44 +744,44 @@ nmg_pl_fu(FILE *fp, const struct faceuse *fu, long *b, int red, int green, int b
 void
 nmg_pl_s(FILE *fp, const struct shell *s, struct bu_list *vlfree)
 {
-    struct bv_vlblock *vbp = bv_vlblock_init(vlfree, 32);
+    struct bg_vlblock *vbp = bg_vlblock_init(vlfree, 32);
 
     nmg_vlblock_s(vbp, s, 0, vlfree);
-    bv_plot_vlblock(fp, vbp);
-    bv_vlblock_free(vbp);
+    bg_plot_vlblock(fp, vbp);
+    bg_vlblock_free(vbp);
 }
 
 
 void
 nmg_pl_shell(FILE *fp, const struct shell *s, int fancy, struct bu_list *vlfree)
 {
-    struct bv_vlblock *vbp = bv_vlblock_init(vlfree, 32);
+    struct bg_vlblock *vbp = bg_vlblock_init(vlfree, 32);
 
     nmg_vlblock_s(vbp, s, fancy, vlfree);
-    bv_plot_vlblock(fp, vbp);
-    bv_vlblock_free(vbp);
+    bg_plot_vlblock(fp, vbp);
+    bg_vlblock_free(vbp);
 }
 
 
 void
 nmg_pl_r(FILE *fp, const struct nmgregion *r, struct bu_list *vlfree)
 {
-    struct bv_vlblock *vbp = bv_vlblock_init(vlfree, 32);
+    struct bg_vlblock *vbp = bg_vlblock_init(vlfree, 32);
 
     nmg_vlblock_r(vbp, r, 0, vlfree);
-    bv_plot_vlblock(fp, vbp);
-    bv_vlblock_free(vbp);
+    bg_plot_vlblock(fp, vbp);
+    bg_vlblock_free(vbp);
 }
 
 
 void
 nmg_pl_m(FILE *fp, const struct model *m, struct bu_list *vlfree)
 {
-    struct bv_vlblock *vbp = bv_vlblock_init(vlfree, 32);
+    struct bg_vlblock *vbp = bg_vlblock_init(vlfree, 32);
 
     nmg_vlblock_m(vbp, m, 0, vlfree);
-    bv_plot_vlblock(fp, vbp);
-    bv_vlblock_free(vbp);
+    bg_plot_vlblock(fp, vbp);
+    bg_vlblock_free(vbp);
 }
 
 
@@ -794,33 +794,33 @@ nmg_pl_m(FILE *fp, const struct model *m, struct bu_list *vlfree)
  ************************************************************************/
 
 void
-nmg_vlblock_v(struct bv_vlblock *vbp, const struct vertex *v, long *tab, struct bu_list *vlfree)
+nmg_vlblock_v(struct bg_vlblock *vbp, const struct vertex *v, long *tab, struct bu_list *vlfree)
 {
     pointp_t p;
     struct bu_list *vh;
 
-    BV_CK_VLBLOCK(vbp);
+    BG_CK_VLBLOCK(vbp);
     NMG_CK_VERTEX(v);
     NMG_INDEX_RETURN_IF_SET_ELSE_SET(tab, v->index);
 
     NMG_CK_VERTEX_G(v->vg_p);
     p = v->vg_p->coord;
 
-    vh = bv_vlblock_find(vbp, 255, 255, 255);
-    BV_ADD_VLIST(vlfree, vh, p, BV_VLIST_LINE_MOVE);
-    BV_ADD_VLIST(vlfree, vh, p, BV_VLIST_LINE_DRAW);
+    vh = bg_vlblock_find(vbp, 255, 255, 255);
+    BG_ADD_VLIST(vlfree, vh, p, BG_VLIST_LINE_MOVE);
+    BG_ADD_VLIST(vlfree, vh, p, BG_VLIST_LINE_DRAW);
 }
 
 
 void
-nmg_vlblock_e(struct bv_vlblock *vbp, const struct edge *e, long *tab, int red, int green, int blue, struct bu_list *vlfree)
+nmg_vlblock_e(struct bg_vlblock *vbp, const struct edge *e, long *tab, int red, int green, int blue, struct bu_list *vlfree)
 {
     pointp_t p0, p1;
     point_t end0, end1;
     vect_t v;
     struct bu_list *vh;
 
-    BV_CK_VLBLOCK(vbp);
+    BG_CK_VLBLOCK(vbp);
     NMG_CK_EDGE(e);
     NMG_INDEX_RETURN_IF_SET_ELSE_SET(tab, e->index);
 
@@ -843,9 +843,9 @@ nmg_vlblock_e(struct bv_vlblock *vbp, const struct edge *e, long *tab, int red, 
     VADD2(end0, p0, v);
     VSUB2(end1, p1, v);
 
-    vh = bv_vlblock_find(vbp, red, green, blue);
-    BV_ADD_VLIST(vlfree, vh, end0, BV_VLIST_LINE_MOVE);
-    BV_ADD_VLIST(vlfree, vh, end1, BV_VLIST_LINE_DRAW);
+    vh = bg_vlblock_find(vbp, red, green, blue);
+    BG_ADD_VLIST(vlfree, vh, end0, BG_VLIST_LINE_MOVE);
+    BG_ADD_VLIST(vlfree, vh, end1, BG_VLIST_LINE_DRAW);
 
     nmg_vlblock_v(vbp, e->eu_p->vu_p->v_p, tab, vlfree);
     nmg_vlblock_v(vbp, e->eu_p->eumate_p->vu_p->v_p, tab, vlfree);
@@ -853,7 +853,7 @@ nmg_vlblock_e(struct bv_vlblock *vbp, const struct edge *e, long *tab, int red, 
 
 
 void
-nmg_vlblock_eu(struct bv_vlblock *vbp, const struct edgeuse *eu, long *tab, int red, int green, int blue, int fancy, struct bu_list *vlfree)
+nmg_vlblock_eu(struct bg_vlblock *vbp, const struct edgeuse *eu, long *tab, int red, int green, int blue, int fancy, struct bu_list *vlfree)
 {
     point_t base = VINIT_ZERO;
     point_t next_base = VINIT_ZERO;
@@ -861,7 +861,7 @@ nmg_vlblock_eu(struct bv_vlblock *vbp, const struct edgeuse *eu, long *tab, int 
     point_t tip = VINIT_ZERO;
     struct bu_list *vh = NULL;
 
-    BV_CK_VLBLOCK(vbp);
+    BG_CK_VLBLOCK(vbp);
     NMG_CK_EDGEUSE(eu);
     NMG_INDEX_RETURN_IF_SET_ELSE_SET(tab, eu->index);
 
@@ -934,9 +934,9 @@ nmg_vlblock_eu(struct bv_vlblock *vbp, const struct edgeuse *eu, long *tab, int 
 	/* draw the portion from the vertexuse to just beyond the
 	 * midway point to represent the edgeuse
 	 */
-	vh = bv_vlblock_find(vbp, red, green, blue);
-	BV_ADD_VLIST(vlfree, vh, base, BV_VLIST_LINE_MOVE);
-	BV_ADD_VLIST(vlfree, vh, tip, BV_VLIST_LINE_DRAW);
+	vh = bg_vlblock_find(vbp, red, green, blue);
+	BG_ADD_VLIST(vlfree, vh, base, BG_VLIST_LINE_MOVE);
+	BG_ADD_VLIST(vlfree, vh, tip, BG_VLIST_LINE_DRAW);
 
 	/* draw a line from the tip of the edgeuse part to a point
 	 * behind the tip of the radial edgeuse.  This provides 2
@@ -946,9 +946,9 @@ nmg_vlblock_eu(struct bv_vlblock *vbp, const struct edgeuse *eu, long *tab, int 
 	 * edgeuse
 	 */
 	nmg_eu_radial(eu, radial_tip);
-	vh = bv_vlblock_find(vbp, red, green-20, blue);
-	BV_ADD_VLIST(vlfree, vh, tip, BV_VLIST_LINE_MOVE);
-	BV_ADD_VLIST(vlfree, vh, radial_tip, BV_VLIST_LINE_DRAW);
+	vh = bg_vlblock_find(vbp, red, green-20, blue);
+	BG_ADD_VLIST(vlfree, vh, tip, BG_VLIST_LINE_MOVE);
+	BG_ADD_VLIST(vlfree, vh, radial_tip, BG_VLIST_LINE_DRAW);
 
 	/* we draw a line from the tip of the edgeuse line to the
 	 * vertexuse/start of the next edgeuse in the loop.  This
@@ -960,9 +960,9 @@ nmg_vlblock_eu(struct bv_vlblock *vbp, const struct edgeuse *eu, long *tab, int 
 	red *= 0.5;
 	green *= 0.5;
 	blue *= 0.5;
-	vh = bv_vlblock_find(vbp, red, green, blue);
-	BV_ADD_VLIST(vlfree, vh, tip, BV_VLIST_LINE_MOVE);
-	BV_ADD_VLIST(vlfree, vh, next_base, BV_VLIST_LINE_DRAW);
+	vh = bg_vlblock_find(vbp, red, green, blue);
+	BG_ADD_VLIST(vlfree, vh, tip, BG_VLIST_LINE_MOVE);
+	BG_ADD_VLIST(vlfree, vh, next_base, BG_VLIST_LINE_DRAW);
     }
 }
 
@@ -992,15 +992,15 @@ nmg_vlblock_euleft(struct bu_list *vh, const struct edgeuse *eu, const point_t c
     fan_len = len * 0.2;
     VJOIN1(tip, center, fan_len, left);
 
-    BV_ADD_VLIST(vlfree, vh, center, BV_VLIST_LINE_MOVE);
-    BV_ADD_VLIST(vlfree, vh, tip, BV_VLIST_LINE_DRAW);
+    BG_ADD_VLIST(vlfree, vh, center, BG_VLIST_LINE_MOVE);
+    BG_ADD_VLIST(vlfree, vh, tip, BG_VLIST_LINE_DRAW);
 
     ang = bg_angle_measure(left, xvec, yvec) * RAD2DEG;
     sprintf(str, "%g", ang);
 
     /* char_scale is based on length of eu */
     char_scale = len * 0.05;
-    bv_vlist_3string(vh, vlfree, str, tip, mat, char_scale);
+    bg_vlist_3string(vh, vlfree, str, tip, mat, char_scale);
 }
 
 
@@ -1014,7 +1014,7 @@ nmg_vlblock_euleft(struct bu_list *vh, const struct edgeuse *eu, const point_t c
  * cross-referenced to this display.
  */
 void
-nmg_vlblock_around_eu(struct bv_vlblock *vbp, const struct edgeuse *arg_eu, long *tab, int fancy, struct bu_list *vlfree, const struct bn_tol *tol)
+nmg_vlblock_around_eu(struct bg_vlblock *vbp, const struct edgeuse *arg_eu, long *tab, int fancy, struct bu_list *vlfree, const struct bn_tol *tol)
 {
     const struct edgeuse *orig_eu;
     register const struct edgeuse *eu;
@@ -1024,7 +1024,7 @@ nmg_vlblock_around_eu(struct bv_vlblock *vbp, const struct edgeuse *arg_eu, long
     struct bu_list *vh;
     fastf_t len;
 
-    BV_CK_VLBLOCK(vbp);
+    BG_CK_VLBLOCK(vbp);
     NMG_CK_EDGEUSE(arg_eu);
     BN_CK_TOL(tol);
 
@@ -1058,7 +1058,7 @@ nmg_vlblock_around_eu(struct bv_vlblock *vbp, const struct edgeuse *arg_eu, long
 		   arg_eu->eumate_p->vu_p->v_p->vg_p->coord, 0.5);
 
 	/* Yellow, for now */
-	vh = bv_vlblock_find(vbp, 255, 200, 0);
+	vh = bg_vlblock_find(vbp, 255, 200, 0);
     } else {
 	vh = (struct bu_list *)NULL;
 	len = 1;
@@ -1080,13 +1080,13 @@ nmg_vlblock_around_eu(struct bv_vlblock *vbp, const struct edgeuse *arg_eu, long
 
 
 void
-nmg_vlblock_lu(struct bv_vlblock *vbp, const struct loopuse *lu, long *tab, int red, int green, int blue, int fancy, struct bu_list *vlfree)
+nmg_vlblock_lu(struct bg_vlblock *vbp, const struct loopuse *lu, long *tab, int red, int green, int blue, int fancy, struct bu_list *vlfree)
 {
     struct edgeuse *eu;
     uint32_t magic1;
     struct vertexuse *vu;
 
-    BV_CK_VLBLOCK(vbp);
+    BG_CK_VLBLOCK(vbp);
     NMG_CK_LOOPUSE(lu);
     NMG_INDEX_RETURN_IF_SET_ELSE_SET(tab, lu->index);
 
@@ -1105,11 +1105,11 @@ nmg_vlblock_lu(struct bv_vlblock *vbp, const struct loopuse *lu, long *tab, int 
 
 
 void
-nmg_vlblock_fu(struct bv_vlblock *vbp, const struct faceuse *fu, long *tab, int fancy, struct bu_list *vlfree)
+nmg_vlblock_fu(struct bg_vlblock *vbp, const struct faceuse *fu, long *tab, int fancy, struct bu_list *vlfree)
 {
     struct loopuse *lu;
 
-    BV_CK_VLBLOCK(vbp);
+    BG_CK_VLBLOCK(vbp);
     NMG_CK_FACEUSE(fu);
     NMG_INDEX_RETURN_IF_SET_ELSE_SET(tab, fu->index);
 
@@ -1126,7 +1126,7 @@ nmg_vlblock_fu(struct bv_vlblock *vbp, const struct faceuse *fu, long *tab, int 
 
 
 void
-nmg_vlblock_s(struct bv_vlblock *vbp, const struct shell *s, int fancy, struct bu_list *vlfree)
+nmg_vlblock_s(struct bg_vlblock *vbp, const struct shell *s, int fancy, struct bu_list *vlfree)
 {
     struct faceuse *fu;
     struct loopuse *lu;
@@ -1134,7 +1134,7 @@ nmg_vlblock_s(struct bv_vlblock *vbp, const struct shell *s, int fancy, struct b
     struct model *m;
     long *tab;
 
-    BV_CK_VLBLOCK(vbp);
+    BG_CK_VLBLOCK(vbp);
     NMG_CK_SHELL(s);
     NMG_CK_REGION(s->r_p);
     m = s->r_p->m_p;
@@ -1178,11 +1178,11 @@ nmg_vlblock_s(struct bv_vlblock *vbp, const struct shell *s, int fancy, struct b
 
 
 void
-nmg_vlblock_r(struct bv_vlblock *vbp, const struct nmgregion *r, int fancy, struct bu_list *vlfree)
+nmg_vlblock_r(struct bg_vlblock *vbp, const struct nmgregion *r, int fancy, struct bu_list *vlfree)
 {
     struct shell *s;
 
-    BV_CK_VLBLOCK(vbp);
+    BG_CK_VLBLOCK(vbp);
     NMG_CK_REGION(r);
 
     for (BU_LIST_FOR(s, shell, &r->s_hd)) {
@@ -1192,11 +1192,11 @@ nmg_vlblock_r(struct bv_vlblock *vbp, const struct nmgregion *r, int fancy, stru
 
 
 void
-nmg_vlblock_m(struct bv_vlblock *vbp, const struct model *m, int fancy, struct bu_list *vlfree)
+nmg_vlblock_m(struct bg_vlblock *vbp, const struct model *m, int fancy, struct bu_list *vlfree)
 {
     struct nmgregion *r;
 
-    BV_CK_VLBLOCK(vbp);
+    BG_CK_VLBLOCK(vbp);
     NMG_CK_MODEL(m);
 
     for (BU_LIST_FOR(r, nmgregion, &m->r_hd)) {
@@ -1216,7 +1216,7 @@ nmg_vlblock_m(struct bv_vlblock *vbp, const struct model *m, int fancy, struct b
  * around this edge.
  */
 void
-nmg_pl_edges_in_2_shells(struct bv_vlblock *vbp, long *b, const struct edgeuse *eu, int fancy, struct bu_list *vlfree, const struct bn_tol *tol)
+nmg_pl_edges_in_2_shells(struct bg_vlblock *vbp, long *b, const struct edgeuse *eu, int fancy, struct bu_list *vlfree, const struct bn_tol *tol)
 {
     const struct edgeuse *eur;
     const struct shell *s;
@@ -1256,7 +1256,7 @@ nmg_pl_isect(const char *filename, const struct shell *s, struct bu_list *vlfree
     long *b;
     FILE *fp;
     uint32_t magic1;
-    struct bv_vlblock *vbp;
+    struct bg_vlblock *vbp;
 
     NMG_CK_SHELL(s);
     BN_CK_TOL(tol);
@@ -1270,7 +1270,7 @@ nmg_pl_isect(const char *filename, const struct shell *s, struct bu_list *vlfree
     b = (long *)bu_calloc(s->r_p->m_p->maxindex+1, sizeof(long),
 			  "nmg_pl_isect flags[]");
 
-    vbp = bv_vlblock_init(vlfree, 32);
+    vbp = bg_vlblock_init(vlfree, 32);
 
     bu_log("overlay %s\n", filename);
     if (s->sa_p) {
@@ -1295,8 +1295,8 @@ nmg_pl_isect(const char *filename, const struct shell *s, struct bu_list *vlfree
 	}
     }
 
-    bv_plot_vlblock(fp, vbp);
-    bv_vlblock_free(vbp);
+    bg_plot_vlblock(fp, vbp);
+    bg_vlblock_free(vbp);
 
     bu_free((char *)b, "nmg_pl_isect flags[]");
 
@@ -1316,7 +1316,7 @@ nmg_pl_comb_fu(int num1, int num2, const struct faceuse *fu1, struct bu_list *vl
     int do_anim = 0;
     struct model *m;
     long *tab;
-    struct bv_vlblock *vbp;
+    struct bg_vlblock *vbp;
 
     if (nmg_debug & NMG_DEBUG_PLOTEM &&
 	nmg_debug & NMG_DEBUG_FCUT) do_plot = 1;
@@ -1330,7 +1330,7 @@ nmg_pl_comb_fu(int num1, int num2, const struct faceuse *fu1, struct bu_list *vl
     tab = (long *)bu_calloc(m->maxindex+1, sizeof(long),
 			    "nmg_pl_comb_fu tab[]");
 
-    vbp = bv_vlblock_init(vlfree, 32);
+    vbp = bg_vlblock_init(vlfree, 32);
 
     nmg_vlblock_fu(vbp, fu1, tab, 3, vlfree);
 
@@ -1343,7 +1343,7 @@ nmg_pl_comb_fu(int num1, int num2, const struct faceuse *fu1, struct bu_list *vl
 	}
 	bu_log("overlay %s\n", name);
 
-	bv_plot_vlblock(fp, vbp);
+	bg_plot_vlblock(fp, vbp);
 
 	(void)fclose(fp);
     }
@@ -1351,8 +1351,8 @@ nmg_pl_comb_fu(int num1, int num2, const struct faceuse *fu1, struct bu_list *vl
     if (do_anim) {
 	if (nmg_vlblock_anim_upcall) {
 	    /* need to cast nmg_vlblock_anim_upcall pointer for actual use as a function */
-	    void (*cfp)(struct bv_vlblock *, int, int);
-	    cfp = (void (*)(struct bv_vlblock *, int, int))nmg_vlblock_anim_upcall;
+	    void (*cfp)(struct bg_vlblock *, int, int);
+	    cfp = (void (*)(struct bg_vlblock *, int, int))nmg_vlblock_anim_upcall;
 	    cfp(vbp,
 		(nmg_debug&NMG_DEBUG_PL_SLOW) ? US_DELAY : 0,
 		0);
@@ -1360,7 +1360,7 @@ nmg_pl_comb_fu(int num1, int num2, const struct faceuse *fu1, struct bu_list *vl
 	    bu_log("null nmg_vlblock_anim_upcall, no animation\n");
 	}
     }
-    bv_vlblock_free(vbp);
+    bg_vlblock_free(vbp);
     bu_free((char *)tab, "nmg_pl_comb_fu tab[]");
 }
 
@@ -1379,7 +1379,7 @@ nmg_pl_2fu(const char *str, const struct faceuse *fu1, const struct faceuse *fu2
     struct model *m;
     long *tab;
     static int num = 1;
-    struct bv_vlblock *vbp;
+    struct bg_vlblock *vbp;
 
     if ((nmg_debug & (NMG_DEBUG_PLOTEM|NMG_DEBUG_PL_ANIM)) == 0) return;
 
@@ -1390,7 +1390,7 @@ nmg_pl_2fu(const char *str, const struct faceuse *fu1, const struct faceuse *fu2
 			    "nmg_pl_comb_fu tab[]");
 
     /* Create the vlblock */
-    vbp = bv_vlblock_init(vlfree, 32);
+    vbp = bg_vlblock_init(vlfree, 32);
 
     nmg_vlblock_fu(vbp, fu1, tab, 3, vlfree);
     if (show_mates)
@@ -1408,7 +1408,7 @@ nmg_pl_2fu(const char *str, const struct faceuse *fu1, const struct faceuse *fu2
 	    perror(name);
 	    return;
 	}
-	bv_plot_vlblock(fp, vbp);
+	bg_plot_vlblock(fp, vbp);
 	(void)fclose(fp);
     }
 
@@ -1416,15 +1416,15 @@ nmg_pl_2fu(const char *str, const struct faceuse *fu1, const struct faceuse *fu2
 	/* Cause animation of boolean operation as it proceeds! */
 	if (nmg_vlblock_anim_upcall) {
 	    /* need to cast nmg_vlblock_anim_upcall pointer for actual use as a function */
-	    void (*cfp)(struct bv_vlblock *, int, int);
-	    cfp = (void (*)(struct bv_vlblock *, int, int))nmg_vlblock_anim_upcall;
+	    void (*cfp)(struct bg_vlblock *, int, int);
+	    cfp = (void (*)(struct bg_vlblock *, int, int))nmg_vlblock_anim_upcall;
 	    cfp(vbp,
 		(nmg_debug&NMG_DEBUG_PL_SLOW) ? US_DELAY : 0,
 		0);
 	}
     }
 
-    bv_vlblock_free(vbp);
+    bg_vlblock_free(vbp);
     bu_free((char *)tab, "nmg_pl_2fu tab[]");
 }
 
@@ -1463,7 +1463,7 @@ static unsigned char broken_colors[][3] = {
 	    broken_color = 4;}
 
 static void
-show_broken_vu(struct bv_vlblock *vbp, const struct vertexuse *vu, struct bu_list *vlfree)
+show_broken_vu(struct bg_vlblock *vbp, const struct vertexuse *vu, struct bu_list *vlfree)
 {
     pointp_t p;
     struct bu_list *vh;
@@ -1484,40 +1484,40 @@ show_broken_vu(struct bv_vlblock *vbp, const struct vertexuse *vu, struct bu_lis
     if (broken_color == 4) {
 	PICK_BROKEN_COLOR(vu);
     }
-    vh = bv_vlblock_find(vbp,
+    vh = bg_vlblock_find(vbp,
 			 broken_colors[broken_color][0], broken_colors[broken_color][1], broken_colors[broken_color][2]);
 
-    BV_ADD_VLIST(vlfree, vh, p, BV_VLIST_LINE_MOVE);
-    BV_ADD_VLIST(vlfree, vh, p, BV_VLIST_LINE_DRAW);
+    BG_ADD_VLIST(vlfree, vh, p, BG_VLIST_LINE_MOVE);
+    BG_ADD_VLIST(vlfree, vh, p, BG_VLIST_LINE_DRAW);
 
 
     VMOVE(pt, p);
     pt[0] += 0.05;
-    BV_ADD_VLIST(vlfree, vh, pt, BV_VLIST_LINE_MOVE);
+    BG_ADD_VLIST(vlfree, vh, pt, BG_VLIST_LINE_MOVE);
     VMOVE(pt, p);
     pt[0] -= 0.05;
-    BV_ADD_VLIST(vlfree, vh, pt, BV_VLIST_LINE_DRAW);
+    BG_ADD_VLIST(vlfree, vh, pt, BG_VLIST_LINE_DRAW);
 
     VMOVE(pt, p);
     pt[1] += 0.05;
-    BV_ADD_VLIST(vlfree, vh, pt, BV_VLIST_LINE_MOVE);
+    BG_ADD_VLIST(vlfree, vh, pt, BG_VLIST_LINE_MOVE);
     VMOVE(pt, p);
     pt[1] -= 0.05;
-    BV_ADD_VLIST(vlfree, vh, pt, BV_VLIST_LINE_DRAW);
+    BG_ADD_VLIST(vlfree, vh, pt, BG_VLIST_LINE_DRAW);
 
     VMOVE(pt, p);
     pt[2] += 0.05;
-    BV_ADD_VLIST(vlfree, vh, pt, BV_VLIST_LINE_MOVE);
+    BG_ADD_VLIST(vlfree, vh, pt, BG_VLIST_LINE_MOVE);
     VMOVE(pt, p);
     pt[2] -= 0.05;
-    BV_ADD_VLIST(vlfree, vh, pt, BV_VLIST_LINE_DRAW);
+    BG_ADD_VLIST(vlfree, vh, pt, BG_VLIST_LINE_DRAW);
 
-    BV_ADD_VLIST(vlfree, vh, p, BV_VLIST_LINE_MOVE);
+    BG_ADD_VLIST(vlfree, vh, p, BG_VLIST_LINE_MOVE);
 }
 
 
 static void
-show_broken_e(struct bv_vlblock *vbp, const struct edgeuse *eu, struct bu_list *vlfree)
+show_broken_e(struct bg_vlblock *vbp, const struct edgeuse *eu, struct bu_list *vlfree)
 {
     pointp_t p0, p1;
     point_t end0, end1;
@@ -1550,11 +1550,11 @@ show_broken_e(struct bv_vlblock *vbp, const struct edgeuse *eu, struct bu_list *
 	PICK_BROKEN_COLOR(eu);
     }
 
-    vh = bv_vlblock_find(vbp,
+    vh = bg_vlblock_find(vbp,
 			 broken_colors[broken_color][0], broken_colors[broken_color][1], broken_colors[broken_color][2]);
 
-    BV_ADD_VLIST(vlfree, vh, end0, BV_VLIST_LINE_MOVE);
-    BV_ADD_VLIST(vlfree, vh, end1, BV_VLIST_LINE_DRAW);
+    BG_ADD_VLIST(vlfree, vh, end0, BG_VLIST_LINE_MOVE);
+    BG_ADD_VLIST(vlfree, vh, end1, BG_VLIST_LINE_DRAW);
 
     show_broken_vu(vbp, eu->vu_p, vlfree);
     show_broken_vu(vbp, eu->eumate_p->vu_p, vlfree);
@@ -1563,7 +1563,7 @@ show_broken_e(struct bv_vlblock *vbp, const struct edgeuse *eu, struct bu_list *
 
 
 static void
-show_broken_eu(struct bv_vlblock *vbp, const struct edgeuse *eu, int fancy, struct bu_list *vlfree)
+show_broken_eu(struct bg_vlblock *vbp, const struct edgeuse *eu, int fancy, struct bu_list *vlfree)
 {
     struct bu_list *vh;
     int red, green, blue;
@@ -1595,26 +1595,26 @@ show_broken_eu(struct bv_vlblock *vbp, const struct edgeuse *eu, int fancy, stru
 	else
 	    red = green = blue = 255;
 
-	vh = bv_vlblock_find(vbp, red, green, blue);
-	BV_ADD_VLIST(vlfree, vh, base, BV_VLIST_LINE_MOVE);
-	BV_ADD_VLIST(vlfree, vh, tip, BV_VLIST_LINE_DRAW);
+	vh = bg_vlblock_find(vbp, red, green, blue);
+	BG_ADD_VLIST(vlfree, vh, base, BG_VLIST_LINE_MOVE);
+	BG_ADD_VLIST(vlfree, vh, tip, BG_VLIST_LINE_DRAW);
 
 	nmg_eu_radial(eu, radial_tip);
-	vh = bv_vlblock_find(vbp, red, green-20, blue);
-	BV_ADD_VLIST(vlfree, vh, tip, BV_VLIST_LINE_MOVE);
-	BV_ADD_VLIST(vlfree, vh, radial_tip, BV_VLIST_LINE_DRAW);
+	vh = bg_vlblock_find(vbp, red, green-20, blue);
+	BG_ADD_VLIST(vlfree, vh, tip, BG_VLIST_LINE_MOVE);
+	BG_ADD_VLIST(vlfree, vh, radial_tip, BG_VLIST_LINE_DRAW);
 
 	nmg_eu_next_base(eu, next_base);
-	vh = bv_vlblock_find(vbp, 0, 100, 0);
-	BV_ADD_VLIST(vlfree, vh, tip, BV_VLIST_LINE_MOVE);
-	BV_ADD_VLIST(vlfree, vh, next_base, BV_VLIST_LINE_DRAW);
+	vh = bg_vlblock_find(vbp, 0, 100, 0);
+	BG_ADD_VLIST(vlfree, vh, tip, BG_VLIST_LINE_MOVE);
+	BG_ADD_VLIST(vlfree, vh, next_base, BG_VLIST_LINE_DRAW);
     }
 
 }
 
 
 static void
-show_broken_lu(struct bv_vlblock *vbp, const struct loopuse *lu, int fancy, struct bu_list *vlfree)
+show_broken_lu(struct bg_vlblock *vbp, const struct loopuse *lu, int fancy, struct bu_list *vlfree)
 {
     register struct edgeuse *eu;
     struct bu_list *vh;
@@ -1638,7 +1638,7 @@ show_broken_lu(struct bv_vlblock *vbp, const struct loopuse *lu, int fancy, stru
     /* Faces are not classified, only loops */
     /* This can obscure the edge/vertex info */
     PICK_BROKEN_COLOR(lu->l_p);
-    vh = bv_vlblock_find(vbp,
+    vh = bg_vlblock_find(vbp,
 			 broken_colors[broken_color][0], broken_colors[broken_color][1], broken_colors[broken_color][2]);
 
     if (*lu->up.magic_p == NMG_FACEUSE_MAGIC) {
@@ -1661,7 +1661,7 @@ show_broken_lu(struct bv_vlblock *vbp, const struct loopuse *lu, int fancy, stru
 
 
 static void
-show_broken_fu(struct bv_vlblock *vbp, const struct faceuse *fu, int fancy, struct bu_list *vlfree)
+show_broken_fu(struct bg_vlblock *vbp, const struct faceuse *fu, int fancy, struct bu_list *vlfree)
 {
     register struct loopuse *lu;
 
@@ -1673,7 +1673,7 @@ show_broken_fu(struct bv_vlblock *vbp, const struct faceuse *fu, int fancy, stru
 
 
 static void
-show_broken_s(struct bv_vlblock *vbp, const struct shell *s, int fancy, struct bu_list *vlfree)
+show_broken_s(struct bg_vlblock *vbp, const struct shell *s, int fancy, struct bu_list *vlfree)
 {
     struct faceuse *fu;
     struct loopuse *lu;
@@ -1690,7 +1690,7 @@ show_broken_s(struct bv_vlblock *vbp, const struct shell *s, int fancy, struct b
 	show_broken_vu(vbp, s->vu_p, vlfree);
 }
 static void
-show_broken_r(struct bv_vlblock *vbp, const struct nmgregion *r, int fancy, struct bu_list *vlfree)
+show_broken_r(struct bg_vlblock *vbp, const struct nmgregion *r, int fancy, struct bu_list *vlfree)
 {
     register struct shell *s;
 
@@ -1701,7 +1701,7 @@ show_broken_r(struct bv_vlblock *vbp, const struct nmgregion *r, int fancy, stru
 
 
 static void
-show_broken_m(struct bv_vlblock *vbp, const struct model *m, int fancy, struct bu_list *vlfree)
+show_broken_m(struct bg_vlblock *vbp, const struct model *m, int fancy, struct bu_list *vlfree)
 {
     register struct nmgregion *r;
 
@@ -1727,7 +1727,7 @@ nmg_plot_sigstepalong(int UNUSED(i))
 void
 nmg_show_broken_classifier_stuff(uint32_t *p, char **classlist, int all_new, int fancy, const char *a_string, struct bu_list *vlfree)
 {
-    static struct bv_vlblock *vbp = (struct bv_vlblock *)NULL;
+    static struct bg_vlblock *vbp = (struct bg_vlblock *)NULL;
     struct model *m;
 
 /* printf("showing broken stuff\n"); */
@@ -1737,11 +1737,11 @@ nmg_show_broken_classifier_stuff(uint32_t *p, char **classlist, int all_new, int
     nmg_class_nothing_broken = 0;
 
     if (!vbp)
-	vbp = bv_vlblock_init(vlfree, 32);
+	vbp = bg_vlblock_init(vlfree, 32);
     else if (all_new) {
-	bv_vlblock_free(vbp);
-	vbp = (struct bv_vlblock *)NULL;
-	vbp = bv_vlblock_init(vlfree, 32);
+	bg_vlblock_free(vbp);
+	vbp = (struct bg_vlblock *)NULL;
+	vbp = bg_vlblock_init(vlfree, 32);
     }
 
     m = nmg_find_model(p);
@@ -1808,8 +1808,8 @@ nmg_show_broken_classifier_stuff(uint32_t *p, char **classlist, int all_new, int
 	void (*cur_sigint)(int);
 
 	/* need to cast nmg_vlblock_anim_upcall pointer for actual use as a function */
-	void (*cfp)(struct bv_vlblock *, int, int);
-	cfp = (void (*)(struct bv_vlblock *, int, int))nmg_vlblock_anim_upcall;
+	void (*cfp)(struct bg_vlblock *, int, int);
+	cfp = (void (*)(struct bg_vlblock *, int, int))nmg_vlblock_anim_upcall;
 
 	if (!a_string) {
 	    cfp(vbp,
@@ -1839,13 +1839,13 @@ nmg_show_broken_classifier_stuff(uint32_t *p, char **classlist, int all_new, int
 	sprintf(buf, "cbroke%d.plot3", num++);
 	fp = fopen(buf, "wb");
 	if (fp) {
-	    bv_plot_vlblock(fp, vbp);
+	    bg_plot_vlblock(fp, vbp);
 	    fclose(fp);
 	    bu_log("overlay %s for %s\n", buf, a_string);
 	}
 
-	bv_vlblock_free(vbp);
-	vbp = (struct bv_vlblock *)NULL;
+	bg_vlblock_free(vbp);
+	vbp = (struct bg_vlblock *)NULL;
 	bu_free((char *)broken_tab, "broken_tab");
 	broken_tab = (long *)NULL;
 	broken_tab_len = 0;
@@ -1859,7 +1859,7 @@ nmg_face_plot(const struct faceuse *fu, struct bu_list *vlfree)
     FILE *fp;
     char name[32];
     struct model *m;
-    struct bv_vlblock *vbp;
+    struct bg_vlblock *vbp;
     long *tab;
     int fancy;
     static int num = 1;
@@ -1875,7 +1875,7 @@ nmg_face_plot(const struct faceuse *fu, struct bu_list *vlfree)
     tab = (long *)bu_calloc(m->maxindex+1, sizeof(long),
 			    "nmg_face_plot tab[]");
 
-    vbp = bv_vlblock_init(vlfree, 32);
+    vbp = bg_vlblock_init(vlfree, 32);
 
     fancy = 3;	/* show both types of edgeuses */
     nmg_vlblock_fu(vbp, fu, tab, fancy, vlfree);
@@ -1888,7 +1888,7 @@ nmg_face_plot(const struct faceuse *fu, struct bu_list *vlfree)
 	    perror(name);
 	    return;
 	}
-	bv_plot_vlblock(fp, vbp);
+	bg_plot_vlblock(fp, vbp);
 	(void)fclose(fp);
     }
 
@@ -1897,8 +1897,8 @@ nmg_face_plot(const struct faceuse *fu, struct bu_list *vlfree)
 	if (nmg_vlblock_anim_upcall) {
 	    /* if requested, delay 3/4 second */
 	    /* need to cast nmg_vlblock_anim_upcall pointer for actual use as a function */
-	    void (*cfp)(struct bv_vlblock *, int, int);
-	    cfp = (void (*)(struct bv_vlblock *, int, int))nmg_vlblock_anim_upcall;
+	    void (*cfp)(struct bg_vlblock *, int, int);
+	    cfp = (void (*)(struct bg_vlblock *, int, int))nmg_vlblock_anim_upcall;
 	    cfp(vbp,
 		(nmg_debug&NMG_DEBUG_PL_SLOW) ? 750000 : 0,
 		0);
@@ -1906,7 +1906,7 @@ nmg_face_plot(const struct faceuse *fu, struct bu_list *vlfree)
 	    bu_log("null nmg_vlblock_anim_upcall, no animation\n");
 	}
     }
-    bv_vlblock_free(vbp);
+    bg_vlblock_free(vbp);
     bu_free((char *)tab, "nmg_face_plot tab[]");
 
 }
@@ -1919,7 +1919,7 @@ void
 nmg_2face_plot(const struct faceuse *fu1, const struct faceuse *fu2, struct bu_list *vlfree)
 {
     struct model *m;
-    struct bv_vlblock *vbp;
+    struct bg_vlblock *vbp;
     long *tab;
     int fancy;
 
@@ -1935,7 +1935,7 @@ nmg_2face_plot(const struct faceuse *fu1, const struct faceuse *fu2, struct bu_l
     tab = (long *)bu_calloc(m->maxindex+1, sizeof(long),
 			    "nmg_2face_plot tab[]");
 
-    vbp = bv_vlblock_init(vlfree, 32);
+    vbp = bg_vlblock_init(vlfree, 32);
 
     fancy = 3;	/* show both types of edgeuses */
     nmg_vlblock_fu(vbp, fu1, tab, fancy, vlfree);
@@ -1945,15 +1945,15 @@ nmg_2face_plot(const struct faceuse *fu1, const struct faceuse *fu2, struct bu_l
     if (nmg_vlblock_anim_upcall) {
 	/* if requested, delay 3/4 second */
 	/* need to cast nmg_vlblock_anim_upcall pointer for actual use as a function */
-	void (*cfp)(struct bv_vlblock *, int, int);
-	cfp = (void (*)(struct bv_vlblock *, int, int))nmg_vlblock_anim_upcall;
+	void (*cfp)(struct bg_vlblock *, int, int);
+	cfp = (void (*)(struct bg_vlblock *, int, int))nmg_vlblock_anim_upcall;
 	cfp(vbp,
 	    (nmg_debug&NMG_DEBUG_PL_SLOW) ? 750000 : 0,
 	    0);
     } else {
 	bu_log("null nmg_vlblock_anim_upcall, no animation\n");
     }
-    bv_vlblock_free(vbp);
+    bg_vlblock_free(vbp);
     bu_free((char *)tab, "nmg_2face_plot tab[]");
 
 }
@@ -2108,7 +2108,7 @@ nmg_plot_lu_around_eu(const char *prefix, const struct edgeuse *eu, struct bu_li
     char file[256];
     static int num = 0;
     struct model *m;
-    struct bv_vlblock *vbp;
+    struct bg_vlblock *vbp;
     long *tab;
     const struct edgeuse *eur;
     FILE *fp;
@@ -2128,7 +2128,7 @@ nmg_plot_lu_around_eu(const char *prefix, const struct edgeuse *eu, struct bu_li
     NMG_CK_MODEL(m);
     tab = (long *)bu_calloc(m->maxindex, sizeof(long), "bit vec");
 
-    vbp = bv_vlblock_init(vlfree, 32);
+    vbp = bg_vlblock_init(vlfree, 32);
 
     /* Draw all the left vectors, and a fancy edgeuse plot */
     nmg_vlblock_around_eu(vbp, eu, tab, 3, vlfree, tol);
@@ -2144,9 +2144,9 @@ nmg_plot_lu_around_eu(const char *prefix, const struct edgeuse *eu, struct bu_li
 	eur = eur->radial_p->eumate_p;
     } while (eur != eu);
 
-    bv_plot_vlblock(fp, vbp);
+    bg_plot_vlblock(fp, vbp);
     (void)fclose(fp);
-    bv_vlblock_free(vbp);
+    bg_vlblock_free(vbp);
     bu_free((char *)tab, "bit vec");
 }
 
@@ -2206,10 +2206,10 @@ nmg_snurb_to_vlist(struct bu_list *vhead, const struct face_g_snurb *fg, int n_i
 
     vp = c->ctl_points;
     for (i = 0; i < c->s_size[0]; i++) {
-	BV_ADD_VLIST(vlfree, vhead, vp, BV_VLIST_LINE_MOVE);
+	BG_ADD_VLIST(vlfree, vhead, vp, BG_VLIST_LINE_MOVE);
 	vp += coords;
 	for (j = 1; j < c->s_size[1]; j++) {
-	    BV_ADD_VLIST(vlfree, vhead, vp, BV_VLIST_LINE_DRAW);
+	    BG_ADD_VLIST(vlfree, vhead, vp, BG_VLIST_LINE_DRAW);
 	    vp += coords;
 	}
     }
@@ -2219,10 +2219,10 @@ nmg_snurb_to_vlist(struct bu_list *vhead, const struct face_g_snurb *fg, int n_i
 
 	stride = c->s_size[1] * coords;
 	vp = &c->ctl_points[j * coords];
-	BV_ADD_VLIST(vlfree, vhead, vp, BV_VLIST_LINE_MOVE);
+	BG_ADD_VLIST(vlfree, vhead, vp, BG_VLIST_LINE_MOVE);
 	vp += stride;
 	for (i = 1; i < c->s_size[0]; i++) {
-	    BV_ADD_VLIST(vlfree, vhead, vp, BV_VLIST_LINE_DRAW);
+	    BG_ADD_VLIST(vlfree, vhead, vp, BG_VLIST_LINE_DRAW);
 	    vp += stride;
 	}
     }
@@ -2252,7 +2252,7 @@ nmg_snurb_to_vlist(struct bu_list *vhead, const struct face_g_snurb *fg, int n_i
 void
 nmg_cnurb_to_vlist(struct bu_list *vhead, const struct edgeuse *eu, int n_interior, int cmd, struct bu_list *vlfree)
 /* typ. 10 */
-/* BV_VLIST_LINE_DRAW, etc. */
+/* BG_VLIST_LINE_DRAW, etc. */
 {
     const struct edge_g_cnurb *eg;
     const struct faceuse *fu;
@@ -2312,7 +2312,7 @@ nmg_cnurb_to_vlist(struct bu_list *vhead, const struct edgeuse *eu, int n_interi
 	vp = c->ctl_points;
 	/* Omit first and last points */
 	for (i = 1; i < c->c_size-1; i++) {
-	    BV_ADD_VLIST(vlfree, vhead, vp, cmd);
+	    BG_ADD_VLIST(vlfree, vhead, vp, cmd);
 	    vp += coords;
 	}
     } else {
@@ -2356,7 +2356,7 @@ nmg_cnurb_to_vlist(struct bu_list *vhead, const struct edgeuse *eu, int n_interi
 		VSCALE(final, final, inv_homo);
 	    }
 
-	    BV_ADD_VLIST(vlfree, vhead, final, cmd);
+	    BG_ADD_VLIST(vlfree, vhead, final, cmd);
 	    vp += coords;
 	}
     }

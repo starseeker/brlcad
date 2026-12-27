@@ -31,7 +31,7 @@
 
 #include "common.h"
 
-#include "bv/vlist.h"
+#include "bg/vlist.h"
 #include "bn/tol.h"
 #include "bg/defines.h"
 #include "bg/trimesh.h"
@@ -421,7 +421,7 @@ ON_Brep_CDT_Face_Diagnostic(struct brep_cdt_diagnostic *diagnostic,
  */
 extern BREP_EXPORT int
 ON_Brep_CDT_VList(
-    struct bv_vlblock *vbp,
+    struct bg_vlblock *vbp,
     struct bu_list *vlfree,
     struct bu_color *c,
     int mode,
@@ -469,7 +469,7 @@ extern BREP_EXPORT int
 brep_facecdt_plot(struct bu_vls *vls, const char *solid_name,
 	const struct bg_tess_tol *ttol, const struct bn_tol *tol,
 	const ON_Brep *brep, struct bu_list *p_vhead,
-	struct bv_vlblock *vbp, struct bu_list *vlfree,
+	struct bg_vlblock *vbp, struct bu_list *vlfree,
       	int index, int plottype, int num_points);
 
 /* Routine to capture the triangles from the fast CDT process

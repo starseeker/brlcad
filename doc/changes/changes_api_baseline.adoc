@@ -970,11 +970,11 @@ include/brep/cdt.h: extern BREP_EXPORT int ON_Brep_CDT_Status(struct ON_Brep_CDT
 include/brep/cdt.h: extern BREP_EXPORT int ON_Brep_CDT_Diagnostic(struct brep_cdt_diagnostic *diagnostic, const struct ON_Brep_CDT_State *s);
 include/brep/cdt.h: extern BREP_EXPORT int ON_Brep_CDT_Failed_Faces(int *faces, int capacity, const struct ON_Brep_CDT_State *s);
 include/brep/cdt.h: extern BREP_EXPORT int ON_Brep_CDT_Face_Diagnostic(struct brep_cdt_diagnostic *diagnostic, int face_index, const struct ON_Brep_CDT_State *s);
-include/brep/cdt.h: extern BREP_EXPORT int ON_Brep_CDT_VList( struct bv_vlblock *vbp, struct bu_list *vlfree, struct bu_color *c, int mode, struct ON_Brep_CDT_State *s);
+include/brep/cdt.h: extern BREP_EXPORT int ON_Brep_CDT_VList( struct bg_vlblock *vbp, struct bu_list *vlfree, struct bu_color *c, int mode, struct ON_Brep_CDT_State *s);
 include/brep/cdt.h: extern BREP_EXPORT int ON_Brep_CDT_Ovlp_Resolve(struct ON_Brep_CDT_State **s_a, int s_cnt, double lthreshold, int timeout);
 include/brep/cdt.h: extern BREP_EXPORT int ON_Brep_CDT_UnResolvable_Ovlps(std::vector<struct ON_Brep_CDT_State *> *ovlps, struct ON_Brep_CDT_State *s);
 include/brep/cdt.h: extern BREP_EXPORT int ON_Brep_CDT_Mesh( int **faces, int *fcnt, fastf_t **vertices, int *vcnt, int **face_normals, int *fn_cnt, fastf_t **normals, int *ncnt, struct ON_Brep_CDT_State *s, int exp_face_cnt, int *exp_faces );
-include/brep/cdt.h: extern BREP_EXPORT int brep_facecdt_plot(struct bu_vls *vls, const char *solid_name, const struct bg_tess_tol *ttol, const struct bn_tol *tol, const ON_Brep *brep, struct bu_list *p_vhead, struct bv_vlblock *vbp, struct bu_list *vlfree, int index, int plottype, int num_points);
+include/brep/cdt.h: extern BREP_EXPORT int brep_facecdt_plot(struct bu_vls *vls, const char *solid_name, const struct bg_tess_tol *ttol, const struct bn_tol *tol, const ON_Brep *brep, struct bu_list *p_vhead, struct bg_vlblock *vbp, struct bu_list *vlfree, int index, int plottype, int num_points);
 include/brep/cdt.h: extern BREP_EXPORT int brep_cdt_fast(int **faces, int *face_cnt, vect_t **pnt_norms, point_t **pnts, int *pntcnt, const ON_Brep *brep, int index, const struct bg_tess_tol *ttol, const struct bn_tol *tol);
 include/brep/cdt.h: #define BREP_CDT_FAST_FACE_COMPLETED 0
 include/brep/cdt.h: #define BREP_CDT_FAST_FACE_FAILED 1
@@ -3914,17 +3914,17 @@ include/nmg/plot.h: NMG_EXPORT extern void nmg_pl_fu(FILE *fp, const struct face
 include/nmg/plot.h: NMG_EXPORT extern void nmg_pl_s(FILE *fp, const struct shell *s, struct bu_list *vlfree);
 include/nmg/plot.h: NMG_EXPORT extern void nmg_pl_r(FILE *fp, const struct nmgregion *r, struct bu_list *vlfree);
 include/nmg/plot.h: NMG_EXPORT extern void nmg_pl_m(FILE *fp, const struct model *m, struct bu_list *vlfree);
-include/nmg/plot.h: NMG_EXPORT extern void nmg_vlblock_v(struct bv_vlblock *vbp, const struct vertex *v, long *tab, struct bu_list *vlfree);
-include/nmg/plot.h: NMG_EXPORT extern void nmg_vlblock_e(struct bv_vlblock *vbp, const struct edge *e, long *tab, int red, int green, int blue, struct bu_list *vlfree);
-include/nmg/plot.h: NMG_EXPORT extern void nmg_vlblock_eu(struct bv_vlblock *vbp, const struct edgeuse *eu, long *tab, int red, int green, int blue, int fancy, struct bu_list *vlfree);
+include/nmg/plot.h: NMG_EXPORT extern void nmg_vlblock_v(struct bg_vlblock *vbp, const struct vertex *v, long *tab, struct bu_list *vlfree);
+include/nmg/plot.h: NMG_EXPORT extern void nmg_vlblock_e(struct bg_vlblock *vbp, const struct edge *e, long *tab, int red, int green, int blue, struct bu_list *vlfree);
+include/nmg/plot.h: NMG_EXPORT extern void nmg_vlblock_eu(struct bg_vlblock *vbp, const struct edgeuse *eu, long *tab, int red, int green, int blue, int fancy, struct bu_list *vlfree);
 include/nmg/plot.h: NMG_EXPORT extern void nmg_vlblock_euleft(struct bu_list *vh, const struct edgeuse *eu, const point_t center, const mat_t mat, const vect_t xvec, const vect_t yvec, double len, struct bu_list *vlfree, const struct bn_tol *tol);
-include/nmg/plot.h: NMG_EXPORT extern void nmg_vlblock_around_eu(struct bv_vlblock *vbp, const struct edgeuse *arg_eu, long *tab, int fancy, struct bu_list *vlfree, const struct bn_tol *tol);
-include/nmg/plot.h: NMG_EXPORT extern void nmg_vlblock_lu(struct bv_vlblock *vbp, const struct loopuse *lu, long *tab, int red, int green, int blue, int fancy, struct bu_list *vlfree);
-include/nmg/plot.h: NMG_EXPORT extern void nmg_vlblock_fu(struct bv_vlblock *vbp, const struct faceuse *fu, long *tab, int fancy, struct bu_list *vlfree);
-include/nmg/plot.h: NMG_EXPORT extern void nmg_vlblock_s(struct bv_vlblock *vbp, const struct shell *s, int fancy, struct bu_list *vlfree);
-include/nmg/plot.h: NMG_EXPORT extern void nmg_vlblock_r(struct bv_vlblock *vbp, const struct nmgregion *r, int fancy, struct bu_list *vlfree);
-include/nmg/plot.h: NMG_EXPORT extern void nmg_vlblock_m(struct bv_vlblock *vbp, const struct model *m, int fancy, struct bu_list *vlfree);
-include/nmg/plot.h: NMG_EXPORT extern void nmg_pl_edges_in_2_shells(struct bv_vlblock *vbp, long *b, const struct edgeuse *eu, int fancy, struct bu_list *vlfree, const struct bn_tol *tol);
+include/nmg/plot.h: NMG_EXPORT extern void nmg_vlblock_around_eu(struct bg_vlblock *vbp, const struct edgeuse *arg_eu, long *tab, int fancy, struct bu_list *vlfree, const struct bn_tol *tol);
+include/nmg/plot.h: NMG_EXPORT extern void nmg_vlblock_lu(struct bg_vlblock *vbp, const struct loopuse *lu, long *tab, int red, int green, int blue, int fancy, struct bu_list *vlfree);
+include/nmg/plot.h: NMG_EXPORT extern void nmg_vlblock_fu(struct bg_vlblock *vbp, const struct faceuse *fu, long *tab, int fancy, struct bu_list *vlfree);
+include/nmg/plot.h: NMG_EXPORT extern void nmg_vlblock_s(struct bg_vlblock *vbp, const struct shell *s, int fancy, struct bu_list *vlfree);
+include/nmg/plot.h: NMG_EXPORT extern void nmg_vlblock_r(struct bg_vlblock *vbp, const struct nmgregion *r, int fancy, struct bu_list *vlfree);
+include/nmg/plot.h: NMG_EXPORT extern void nmg_vlblock_m(struct bg_vlblock *vbp, const struct model *m, int fancy, struct bu_list *vlfree);
+include/nmg/plot.h: NMG_EXPORT extern void nmg_pl_edges_in_2_shells(struct bg_vlblock *vbp, long *b, const struct edgeuse *eu, int fancy, struct bu_list *vlfree, const struct bn_tol *tol);
 include/nmg/plot.h: NMG_EXPORT extern void nmg_pl_isect(const char *filename, const struct shell *s, struct bu_list *vlfree, const struct bn_tol *tol);
 include/nmg/plot.h: NMG_EXPORT extern void nmg_pl_comb_fu(int num1, int num2, const struct faceuse *fu1, struct bu_list *vlfree);
 include/nmg/plot.h: NMG_EXPORT extern void nmg_pl_2fu(const char *str, const struct faceuse *fu1, const struct faceuse *fu2, int show_mates, struct bu_list *vlfree);
