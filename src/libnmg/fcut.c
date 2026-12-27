@@ -2733,6 +2733,7 @@ nmg_fcut_face(struct nmg_ray_state *rs, struct bu_list *UNUSED(vlfree))
 		vu1 = lcut->vu1;
 		vu2 = lcut->vu2;
 		lu1 = lcut->lu;
+		bu_free(lcut, "loop cut");
 
 		new_lu = nmg_cut_loop(vu1, vu2, vlfree);
 		new_eu1 = BU_LIST_LAST(edgeuse, &new_lu->down_hd);

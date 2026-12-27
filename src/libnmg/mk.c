@@ -1185,11 +1185,6 @@ nmg_kfu(struct faceuse *fu1)
 	bu_log("nmg_kfu(fu1=%p) fu2=%p ret=%d\n", (void *)fu1, (void *)fu2, ret);
     }
 
-    // TODO - I don't think we can free these yet?  bu_list iterations
-    // may still be in progress...
-    //FREE_FACEUSE(fu1);
-    //FREE_FACEUSE(fu2);
-
     return ret;
 }
 
@@ -1468,8 +1463,12 @@ nmg_ks(struct shell *s)
 
     struct faceuse *fu;
     while (BU_LIST_WHILE(fu, faceuse, &s->fu_hd)) {
-	BU_LIST_DEQUEUE(&(fu->l));
+	/* Shell teardown drains the head, so no iterator needs either
+	 * detached use after nmg_kfu removes the pair. */
+	struct faceuse *mate = fu->fumate_p;
 	(void)nmg_kfu(fu);
+	FREE_FACEUSE(mate);
+	FREE_FACEUSE(fu);
     }
     bu_list_free(&(s->fu_hd));
 

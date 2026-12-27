@@ -178,6 +178,24 @@ test_nmg_msv(void)
     return result;
 }
 
+static int
+test_shared_face_edge(void)
+{
+    struct model *m = nmg_mmr();
+    struct shell *s = nmg_msv(BU_LIST_FIRST(nmgregion, &m->r_hd));
+    struct vertex *a = NULL, *b = NULL, *c = NULL, *d = NULL;
+    struct vertex **first[] = {&a, &b, &c};
+    struct vertex **second[] = {&b, &a, &d};
+    struct faceuse *left = nmg_cmface(s, first, 3);
+    struct faceuse *right = nmg_cmface(s, second, 3);
+    struct edgeuse *ab = nmg_find_eu_in_face(a, b, left, NULL, 0);
+    struct edgeuse *ba = nmg_find_eu_in_face(b, a, right, NULL, 0);
+    int shared = ab && ba && ab->e_p == ba->e_p;
+
+    nmg_km(m);
+    return shared;
+}
+
 int
 main(int argc, char **argv)
 {
@@ -205,6 +223,9 @@ main(int argc, char **argv)
     if (test_nmg_msv() < 0) {
 	bu_exit(1, "Test for nmg_msv failed!\n");
     }
+
+    if (!test_shared_face_edge())
+	bu_exit(1, "Adjacent faces did not share their common edge\n");
 
     bu_log("All unit tests succeeded.\n");
     return 0;

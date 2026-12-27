@@ -1141,6 +1141,10 @@ nmg_edge_fuse(const uint32_t *magic_p, struct bu_list *vlfree, const struct bn_t
 	    if (NMG_ARE_EUS_ADJACENT(eu1, eu2)) {
 		count++;
 		nmg_radial_join_eu(eu1, eu2, tol);
+		/* The table holds edgeuses, so no later iteration needs
+		 * the source edge retired by the completed radial join. */
+		if (!e2->magic && e2->eu_p == (struct edgeuse *)e2)
+		    FREE_EDGE(e2);
 		edgeuse_vert_list[j][0] = (size_t)NULL; /* mark as fused */
 	    }
 	}
