@@ -60,7 +60,7 @@ rt_arbn_brep(ON_Brep **b, const struct rt_db_internal *ip, const struct bn_tol *
     tmp_internal->idb_ptr = (void *)arbn_nmg;
     rt_nmg_brep(b, tmp_internal, tol);
 
-    FREE_MODEL(arbn_nmg);
+    nmg_km(arbn_nmg);
     bu_free(tmp_internal, "free temporary rt_db_internal");
 }
 

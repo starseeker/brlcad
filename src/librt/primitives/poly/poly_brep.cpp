@@ -58,7 +58,7 @@ rt_pg_brep(ON_Brep **b, const struct rt_db_internal *ip, const struct bn_tol *to
     tmp_internal->idb_ptr = (void *)polym;
     rt_nmg_brep(b, tmp_internal, tol);
 
-    FREE_MODEL(polym);
+    nmg_km(polym);
     bu_free(tmp_internal, "free temporary rt_db_internal");
 }
 

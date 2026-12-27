@@ -25,6 +25,8 @@
 
 #include "common.h"
 
+#include <vector>
+
 #include "raytrace.h"
 #include "rt/geom.h"
 #include "wdb.h"
@@ -62,7 +64,7 @@ nmg_brep_face(ON_Brep **b, const struct faceuse *fu, const struct bn_tol *tol, l
     vect_t u_axis, v_axis;
     point_t obr_center;
     point_t *points_3d = NULL;
-    point_t *points_obr = NULL;
+    point_t points_obr[4];
     struct loopuse *lu;
     struct edgeuse *eu;
 
@@ -90,14 +92,13 @@ nmg_brep_face(ON_Brep **b, const struct faceuse *fu, const struct bn_tol *tol, l
 
     /* Calculate the 3D coplanar oriented bounding rectangle (obr) */
     ret += bg_3d_coplanar_obr(&obr_center, &u_axis, &v_axis, (const point_t *)points_3d, pnt_cnt);
+    bu_free(points_3d, "done with obr 3d point inputs");
     if (ret) {
 	bu_log("Failed to get oriented bounding rectangle for NMG faceuse #%lu\n", fu->index);
 	return -1;
     }
-    bu_free(points_3d, "done with obr 3d point inputs");
 
     /* Use the obr to define the 3D corner points of the NURBS surface */
-    points_obr = (point_t *)bu_calloc(3 + 1, sizeof(point_t), "points_3d");
     VADD3(points_obr[2], obr_center, u_axis, v_axis);
     VSCALE(u_axis, u_axis, -1);
     VADD3(points_obr[3], obr_center, u_axis, v_axis);
@@ -217,8 +218,6 @@ nmg_brep_face(ON_Brep **b, const struct faceuse *fu, const struct bn_tol *tol, l
 	}
     }
 
-    bu_free(points_obr, "Done with obr");
-
     return 0;
 }
 
@@ -238,8 +237,7 @@ rt_nmg_brep(ON_Brep **b, const struct rt_db_internal *ip, const struct bn_tol *t
 
     // Both NMG and brep structures reuse components between faces.  In order to track
     // when the conversion routine has already handled an NMG element, use an array.
-    long *brepi = static_cast<long*>(bu_malloc(m->maxindex * sizeof(long), "rt_nmg_brep: brepi[]"));
-    for (int i = 0; i < m->maxindex; i++) brepi[i] = -INT_MAX;
+    std::vector<long> brepi(m->maxindex, -INT_MAX);
 
     // Iterate over all faces in the NMG
     for (BU_LIST_FOR(r, nmgregion, &m->r_hd)) {
@@ -247,7 +245,7 @@ rt_nmg_brep(ON_Brep **b, const struct rt_db_internal *ip, const struct bn_tol *t
 	    for (BU_LIST_FOR(fu, faceuse, &s->fu_hd)) {
 		NMG_CK_FACEUSE(fu);
 		if (fu->orientation != OT_SAME) continue;
-		if (nmg_brep_face(b, fu, tol, brepi)) return;
+		if (nmg_brep_face(b, fu, tol, brepi.data())) return;
 	    }
 	    (*b)->SetTrimIsoFlags();
 	}
