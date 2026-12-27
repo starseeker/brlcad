@@ -931,6 +931,7 @@ include/brep/cdt.h: #define BREP_CDT_RESULT_REFINEMENT_LIMIT -11
 include/brep/cdt.h: #define BREP_CDT_RESULT_GEOMETRIC_FAILED -12
 include/brep/cdt.h: #define BREP_CDT_RESULT_REPAIRED 3
 include/brep/cdt.h: #define BREP_CDT_RESULT_REPAIR_FAILED -13
+include/brep/cdt.h: #define BREP_CDT_RESULT_CANCELLED -14
 include/brep/cdt.h: #define BREP_CDT_STAGE_NONE 0
 include/brep/cdt.h: #define BREP_CDT_STAGE_INPUT 1
 include/brep/cdt.h: #define BREP_CDT_STAGE_TOPOLOGY 2
@@ -963,6 +964,7 @@ include/brep/cdt.h: extern BREP_EXPORT const char * ON_Brep_CDT_ObjName(struct O
 include/brep/cdt.h: extern BREP_EXPORT void ON_Brep_CDT_Tol_Set(struct ON_Brep_CDT_State *s, const struct bg_tess_tol *t);
 include/brep/cdt.h: extern BREP_EXPORT void ON_Brep_CDT_Tol_Get(struct bg_tess_tol *t, const struct ON_Brep_CDT_State *s);
 include/brep/cdt.h: extern BREP_EXPORT void ON_Brep_CDT_Face_Time_Limit_Set(struct ON_Brep_CDT_State *s, long max_time_ms);
+include/brep/cdt.h: extern BREP_EXPORT void ON_Brep_CDT_Cancel_Set(struct ON_Brep_CDT_State *s, brep_cdt_cancel_func_t cancel, void *data);
 include/brep/cdt.h: extern BREP_EXPORT void * ON_Brep_CDT_Brep(struct ON_Brep_CDT_State *s);
 include/brep/cdt.h: extern BREP_EXPORT int ON_Brep_CDT_Tessellate(struct ON_Brep_CDT_State *s, int face_cnt, int *faces);
 include/brep/cdt.h: extern BREP_EXPORT int ON_Brep_CDT_Repair(struct ON_Brep_CDT_State *s, const struct brep_cdt_repair_settings *settings, struct brep_cdt_repair_report *report);
@@ -986,8 +988,10 @@ include/brep/cdt.h: #define BREP_CDT_FAST_OK 0
 include/brep/cdt.h: #define BREP_CDT_FAST_PARTIAL 1
 include/brep/cdt.h: #define BREP_CDT_FAST_ERROR -1
 include/brep/cdt.h: #define BREP_CDT_FAST_LIMIT -2
+include/brep/cdt.h: #define BREP_CDT_FAST_CANCELLED -3
 include/brep/cdt.h: extern BREP_EXPORT void brep_cdt_fast_options_default(struct brep_cdt_fast_options *options);
 include/brep/cdt.h: extern BREP_EXPORT int brep_cdt_fast_ex(int **faces, int *face_cnt, vect_t **pnt_norms, point_t **pnts, int *pntcnt, const ON_Brep *brep, int index, const struct bg_tess_tol *ttol, const struct bn_tol *tol, const struct brep_cdt_fast_options *options, struct brep_cdt_fast_report *report);
+include/brep/cdt.h: extern BREP_EXPORT int brep_cdt_fast_ex_cancellable(int **faces, int *face_cnt, vect_t **pnt_norms, point_t **pnts, int *pntcnt, const ON_Brep *brep, int index, const struct bg_tess_tol *ttol, const struct bn_tol *tol, const struct brep_cdt_fast_options *options, struct brep_cdt_fast_report *report, brep_cdt_cancel_func_t cancel, void *data);
 include/brep/csg.h: extern BREP_EXPORT struct bu_ptbl *brep_to_csg(struct bu_vls *msgs, const ON_Brep *brep);
 include/brep/defines.h: #define ON_NO_WINDOWS 1
 include/brep/defines.h: #  define _DARWIN_C_SOURCE
