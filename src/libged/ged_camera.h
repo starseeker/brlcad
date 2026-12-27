@@ -52,6 +52,11 @@ enum ged_camera_field {
 
 GED_EXPORT int ged_camera_exec(struct ged *, struct ged_camera *, unsigned int fields);
 
+/* Only the rectangle values cross the command boundary. The renderer
+ * retains the interactive state for its own view. */
+enum ged_rect_op { GED_RECT_READ, GED_RECT_WRITE };
+GED_EXPORT int ged_camera_rect(struct ged *, struct bv_interactive_rect_state *, enum ged_rect_op);
+
 enum ged_knob_op { GED_KNOB_SET, GED_KNOB_RESET, GED_KNOB_CALIBRATE };
 
 struct ged_knob_change {

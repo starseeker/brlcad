@@ -31,6 +31,7 @@
 #include "bu/opt.h"
 #include "vmath.h"
 
+#include "../ged_camera.h"
 #include "../ged_private.h"
 #include "ged_view.h"
 
@@ -102,23 +103,19 @@ rect_adjust_for_zoom(struct bv_interactive_rect_state *rect)
 
 
 static int
-rect_zoom(struct ged *gedp)
+rect_zoom(struct ged *gedp, struct bv_interactive_rect_state *rect)
 {
-    struct bv_interactive_rect_state *rect = &gedp->ged_gvp->gv_s->gv_rect;
-    point_t old_model_center;
-    point_t new_model_center;
-    point_t old_view_center;
-    point_t new_view_center;
-
     if (ZERO(rect->width) && ZERO(rect->height))
 	return BRLCAD_OK;
 
+    struct ged_camera cam;
+    if (ged_camera_exec(gedp, &cam, GED_CAMERA_READ) != BRLCAD_OK)
+	return BRLCAD_ERROR;
+
     rect_adjust_for_zoom(rect);
-    MAT_DELTAS_GET_NEG(old_model_center, gedp->ged_gvp->gv_center);
-    MAT4X3PNT(old_view_center, gedp->ged_gvp->gv_model2view, old_model_center);
-    VSET(new_view_center, rect->x + rect->width * 0.5,
-	rect->y + rect->height * 0.5, old_view_center[Z]);
-    MAT4X3PNT(new_model_center, gedp->ged_gvp->gv_view2model, new_view_center);
+    point_t view_center;
+    VSET(view_center, rect->x + rect->width * 0.5, rect->y + rect->height * 0.5, 0.0);
+    MAT4X3PNT(cam.center, cam.view2model, view_center);
 
     fastf_t width = fabs(rect->width);
     fastf_t height = fabs(rect->height);
@@ -126,10 +123,8 @@ rect_zoom(struct ged *gedp)
     if (scale <= SMALL_FASTF || !isfinite(scale))
 	return BRLCAD_OK;
 
-    MAT_DELTAS_VEC_NEG(gedp->ged_gvp->gv_center, new_model_center);
-    bv_view_set_scale(gedp->ged_gvp, gedp->ged_gvp->gv_scale * scale);
-    bv_update(gedp->ged_gvp);
-    return BRLCAD_OK;
+    cam.size *= scale;
+    return ged_camera_exec(gedp, &cam, GED_CAMERA_SIZE | GED_CAMERA_CENTER);
 }
 
 
@@ -146,7 +141,7 @@ rect_parse_int(struct ged *gedp, const char *value, int *result)
 static int
 rect_parse_fastf(struct ged *gedp, const char *value, fastf_t *result)
 {
-    if (bu_opt_fastf_t(NULL, 1, &value, result) == 1)
+    if (bu_opt_fastf_t(NULL, 1, &value, result) == 1 && isfinite(*result))
 	return BRLCAD_OK;
     bu_vls_printf(gedp->ged_result_str, "invalid number: %s\n", value);
     return BRLCAD_ERROR;
@@ -203,23 +198,13 @@ rect_get(struct ged *gedp, const struct bv_interactive_rect_state *rect)
 }
 
 
-int
-_ged_rect_core(struct ged *gedp, int argc, const char *argv[])
+static int
+rect_command(struct ged *gedp, struct bv_interactive_rect_state *rect, int argc, const char **argv)
 {
-    GED_CHECK_VIEW(gedp, BRLCAD_ERROR);
-    GED_CHECK_ARGC_GT_0(gedp, argc, BRLCAD_ERROR);
-    bu_vls_trunc(gedp->ged_result_str, 0);
-
-    if (argc < 2 || BU_STR_EQUAL(argv[1], "help")) {
-	rect_usage(gedp, argv[0]);
-	return (argc < 2) ? BRLCAD_ERROR : GED_HELP;
-    }
-
     const char *command = argv[0];
     const char *subcmd = argv[1];
     argc -= 2;
     argv += 2;
-    struct bv_interactive_rect_state *rect = &gedp->ged_gvp->gv_s->gv_rect;
 
     if (BU_STR_EQUAL(subcmd, "active"))
 	return rect_toggle(gedp, &rect->active, subcmd, argc, argv);
@@ -313,7 +298,7 @@ _ged_rect_core(struct ged *gedp, int argc, const char *argv[])
 
     if (BU_STR_EQUAL(subcmd, "zoom")) {
 	if (!argc)
-	    return rect_zoom(gedp);
+	    return rect_zoom(gedp, rect);
 	bu_vls_printf(gedp->ged_result_str, "zoom accepts no arguments\n");
 	return BRLCAD_ERROR;
     }
@@ -341,6 +326,28 @@ _ged_rect_core(struct ged *gedp, int argc, const char *argv[])
     bu_vls_printf(gedp->ged_result_str, "unrecognized rectangle subcommand '%s'\n", subcmd);
     rect_usage(gedp, command);
     return BRLCAD_ERROR;
+}
+
+
+int
+_ged_rect_core(struct ged *gedp, int argc, const char *argv[])
+{
+    GED_CHECK_VIEW(gedp, BRLCAD_ERROR);
+    GED_CHECK_ARGC_GT_0(gedp, argc, BRLCAD_ERROR);
+    bu_vls_trunc(gedp->ged_result_str, 0);
+
+    if (argc < 2 || BU_STR_EQUAL(argv[1], "help")) {
+	rect_usage(gedp, argv[0]);
+	return (argc < 2) ? BRLCAD_ERROR : GED_HELP;
+    }
+
+    struct bv_interactive_rect_state rect;
+    if (ged_camera_rect(gedp, &rect, GED_RECT_READ) != BRLCAD_OK)
+	return BRLCAD_ERROR;
+    int ret = rect_command(gedp, &rect, argc, argv);
+    if (ret == BRLCAD_OK && (argc > 2 || BU_STR_EQUAL(argv[1], "clear") || BU_STR_EQUAL(argv[1], "zoom")))
+	return ged_camera_rect(gedp, &rect, GED_RECT_WRITE);
+    return ret;
 }
 
 

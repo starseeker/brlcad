@@ -100,6 +100,7 @@ check_cameras(struct ged *gedp, struct ged *classic)
     auto *camera = bvs_context_view(ged_obol_view_context(gedp, scope));
     const auto revision = ged_scene_revision(gedp);
     const auto original_scale = scope->gv_scale;
+    const auto original_rect = scope->gv_s->gv_rect;
     const struct bn_tol tol = BN_TOL_INIT_TOL;
     mat_t original_matrix;
     MAT_COPY(original_matrix, scope->gv_model2view);
@@ -141,7 +142,10 @@ check_cameras(struct ged *gedp, struct ged *classic)
 	{"view", "knob", "ax", "30"}, {"view", "knob", "-i", "ax", "10"},
 	{"view", "knob", "aY", "2"}, {"view", "knob", "-m", "aX", "-2"},
 	{"view", "knob", "aS", "0.5"}, {"view", "knob", "aX", "1"},
-	{"view", "knob"}, {"view", "knob", "calibrate"}, {"view", "knob"}
+	{"view", "knob"}, {"view", "knob", "calibrate"}, {"view", "knob"},
+	{"view", "rect", "canvas", "800", "600"}, {"view", "rect", "pos", "50", "100"},
+	{"view", "rect", "dim", "400", "300"}, {"view", "rect", "width"},
+	{"view", "rect", "zoom"}, {"view", "rect", "clear"}
     };
     for (const auto &args : commands) {
 	CHECK(run(gedp, args) && run(classic, args));
@@ -167,6 +171,8 @@ check_cameras(struct ged *gedp, struct ged *classic)
     }
     CHECK(ged_scene_revision(gedp) == revision);
     CHECK(EQUAL(scope->gv_scale, original_scale));
+    CHECK(scope->gv_s->gv_rect.cdim[X] == original_rect.cdim[X]);
+    CHECK(scope->gv_s->gv_rect.cdim[Y] == original_rect.cdim[Y]);
     CHECK(bn_mat_is_equal(scope->gv_model2view, original_matrix, &tol));
 
     CHECK(run(gedp, {"units", "cm"}));

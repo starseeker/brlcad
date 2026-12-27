@@ -212,3 +212,30 @@ ged_camera_knobs(struct ged *gedp, struct ged_knob_request *req)
 	return renderer ? renderer->knobs(view, *req) : classic_knobs(view, *req);
     });
 }
+
+static bool
+classic_rect(struct bview *v, bv_interactive_rect_state &rect, ged_rect_op op)
+{
+    if (!v->gv_s)
+	return false;
+    if (op == GED_RECT_READ)
+	rect = v->gv_s->gv_rect;
+    else
+	v->gv_s->gv_rect = rect;
+    return true;
+}
+
+bool
+DbiState::rectangle(ged_view_context *view, bv_interactive_rect_state &rect, ged_rect_op op)
+{
+    return classic_rect(view, rect, op);
+}
+
+int
+ged_camera_rect(struct ged *gedp, struct bv_interactive_rect_state *rect, enum ged_rect_op op)
+{
+    GED_CHECK_VIEW(gedp, BRLCAD_ERROR);
+    return with_camera(gedp, [&](GedSceneBackend *renderer, struct bview *view) {
+	return renderer ? renderer->rectangle(view, *rect, op) : classic_rect(view, *rect, op);
+    });
+}

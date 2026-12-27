@@ -109,6 +109,27 @@ representation(Mode mode)
     }
 }
 
+// Keep the command record independent of the layout of the BVS faceplate.
+template <typename Dest, typename Source>
+static void
+copy_rectangle(Dest &dst, const Source &src)
+{
+    dst.active = src.active;
+    dst.draw = src.draw;
+    dst.line_width = src.line_width;
+    dst.line_style = src.line_style;
+    V2MOVE(dst.pos, src.pos);
+    V2MOVE(dst.dim, src.dim);
+    dst.x = src.x;
+    dst.y = src.y;
+    dst.width = src.width;
+    dst.height = src.height;
+    VMOVE(dst.bg, src.bg);
+    VMOVE(dst.color, src.color);
+    V2MOVE(dst.cdim, src.cdim);
+    dst.aspect = src.aspect;
+}
+
 /* The GED view is only a scope and lifetime token. Cameras and modeled
  * geometry are owned entirely by libbvs and libBObol. */
 struct View {
@@ -433,6 +454,23 @@ class ObolScene final : public GedSceneBackend {
 	{
 	    auto *slot = bind(view);
 	    return slot && slot->camera(cam, fields);
+	}
+
+	bool rectangle(ged_view_context *view, bv_interactive_rect_state &rect, ged_rect_op op) override
+	{
+	    auto *slot = bind(view);
+	    if (!slot)
+		return false;
+	    auto *v = bvs_context_view(slot->context.get());
+	    bvs_interactive_rect_state state;
+	    if (op == GED_RECT_READ) {
+		if (!bvs_interactive_rect_state_get(&state, v))
+		    return false;
+		copy_rectangle(rect, state);
+		return true;
+	    }
+	    copy_rectangle(state, rect);
+	    return bvs_interactive_rect_state_set(v, &state) != 0;
 	}
 
 	bool knobs(ged_view_context *view, ged_knob_request &req) override
