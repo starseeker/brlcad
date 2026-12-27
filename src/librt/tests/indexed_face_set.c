@@ -311,10 +311,69 @@ check_tor(void)
     return 1;
 }
 
+static int
+check_stored(void)
+{
+    struct rt_db_internal ip;
+    struct bg_tess_tol ttol = BG_TESS_TOL_INIT_ZERO;
+    struct bn_tol tol = BN_TOL_INIT_TOL;
+    struct rt_primitive_indexed_face_set mesh = {0};
+    fastf_t points[] = {0,0,0, 1,0,0, 1,1,0, 0,1,0};
+    fastf_t normals[] = {1,0,0, 0,1,0};
+    int triangles[] = {0,2,1, 0,4,2};
+    int slots[] = {0,1,-1};
+    struct rt_bot_internal bot = {0};
+    bot.magic = RT_BOT_INTERNAL_MAGIC;
+    bot.num_vertices = 4;
+    bot.vertices = points;
+    bot.num_faces = 2;
+    bot.faces = triangles;
+    bot.orientation = RT_BOT_CW;
+    bot.bot_flags = RT_BOT_HAS_SURFACE_NORMALS | RT_BOT_USE_NORMALS;
+    bot.num_normals = 2;
+    bot.normals = normals;
+    bot.num_face_normals = 1;
+    bot.face_normals = slots;
+
+    RT_DB_INTERNAL_INIT(&ip);
+    ip.idb_major_type = DB5_MAJORTYPE_BRLCAD;
+    ip.idb_type = ID_BOT;
+    ip.idb_meth = &OBJ[ID_BOT];
+    ip.idb_ptr = &bot;
+    /* Ignore the invalid second triangle. Reverse the normal slots with
+     * the vertices and use the face normal for the missing slot. */
+    int ok = !rt_obj_indexed_face_set(&mesh, &ip, &ttol, &tol) &&
+	mesh.point_count == 4 && mesh.index_count == 4 &&
+	mesh.indices[0] == 0 && mesh.indices[1] == 1 &&
+	mesh.indices[2] == 2 && mesh.indices[3] == -1 &&
+	mesh.normal_count == 3 && EQUAL(mesh.normals[0][X], 1.0) &&
+	EQUAL(mesh.normals[1][Z], 1.0) && EQUAL(mesh.normals[2][Y], 1.0);
+
+    struct rt_pg_face_internal faces[] = {{2, points, NULL}, {4, points, NULL}};
+    struct rt_pg_internal pg = {0};
+    pg.magic = RT_PG_INTERNAL_MAGIC;
+    pg.npoly = 2;
+    pg.poly = faces;
+    ip.idb_type = ID_POLY;
+    ip.idb_meth = &OBJ[ID_POLY];
+    ip.idb_ptr = &pg;
+    ok = ok && !rt_obj_indexed_face_set(&mesh, &ip, &ttol, &tol) &&
+	mesh.point_count == 4 && mesh.index_count == 5 && mesh.indices[4] == -1 &&
+	mesh.normal_count == 4 && EQUAL(mesh.normals[3][Z], 1.0) &&
+	VEQUAL(mesh.points[0], &points[9]) && VEQUAL(mesh.points[1], points);
+    rt_primitive_indexed_face_set_free(&mesh);
+    return ok;
+}
+
+
 int
 main(int UNUSED(argc), char **argv)
 {
     bu_setprogname(argv[0]);
+    if (!check_stored()) {
+	bu_log("stored indexed-face validation failed\n");
+	return 1;
+    }
     if (!check_arb()) {
 	bu_log("ARB indexed-face validation failed\n");
 	return 1;

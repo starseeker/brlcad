@@ -29,6 +29,8 @@
 
 #include "common.h"
 
+#include <limits.h>
+
 #include "../draw_private.h"
 
 #include <math.h>
@@ -550,6 +552,64 @@ rt_pg_plot_poly(struct bu_list *vhead, struct rt_db_internal *ip,
     return rt_pg_plot_poly_vlist(vhead, &rt_vlfree, ip, ttol, tol, NULL);
 }
 
+static int
+pg_face_normal(vect_t norm, const struct rt_pg_face_internal *face)
+{
+    vect_t aa, bb;
+    if (!face->verts || face->npts < 3)
+	return 0;
+    VSUB2(aa, &face->verts[0], &face->verts[3]);
+    VSUB2(bb, &face->verts[0], &face->verts[6]);
+    VCROSS(norm, aa, bb);
+    VUNITIZE(norm);
+    return 1;
+}
+
+
+int
+rt_pg_indexed_face_set(struct rt_primitive_indexed_face_set *mesh,
+	struct rt_db_internal *ip, const struct bg_tess_tol *UNUSED(ttol),
+	const struct bn_tol *UNUSED(tol))
+{
+    const struct rt_pg_internal *pg = (const struct rt_pg_internal *)ip->idb_ptr;
+    RT_PG_CK_MAGIC(pg);
+    if (!pg->poly)
+	return BRLCAD_ERROR;
+
+    size_t count = 0, faces = 0;
+    for (size_t i = 0; i < pg->npoly; i++) {
+	const struct rt_pg_face_internal *face = &pg->poly[i];
+	if (!face->verts || face->npts < 3)
+	    continue;
+	if (face->npts > INT_MAX - count)
+	    return BRLCAD_ERROR;
+	count += face->npts;
+	faces++;
+    }
+    if (!faces || count > SIZE_MAX / sizeof(point_t))
+	return BRLCAD_ERROR;
+
+    mesh->points = (point_t *)bu_calloc(count, sizeof(point_t), "POLY vertices");
+    mesh->normals = (vect_t *)bu_calloc(count, sizeof(vect_t), "POLY normals");
+    mesh->indices = (int *)bu_calloc(count + faces, sizeof(int), "POLY indices");
+    for (size_t i = 0; i < pg->npoly; i++) {
+	const struct rt_pg_face_internal *face = &pg->poly[i];
+	vect_t norm;
+	if (!pg_face_normal(norm, face))
+	    continue;
+	for (size_t j = 0; j < face->npts; j++) {
+	    const size_t vertex = j ? j - 1 : face->npts - 1;
+	    VMOVE(mesh->points[mesh->point_count], &face->verts[3 * vertex]);
+	    VMOVE(mesh->normals[mesh->point_count], norm);
+	    mesh->indices[mesh->index_count++] = (int)mesh->point_count++;
+	}
+	mesh->indices[mesh->index_count++] = -1;
+    }
+    mesh->normal_count = mesh->point_count;
+    return BRLCAD_OK;
+}
+
+
 int
 rt_pg_plot_poly_vlist(struct bu_list *vhead, struct bu_list *vlfree,
 	struct rt_db_internal *ip, const struct bg_tess_tol *UNUSED(ttol),
@@ -566,15 +626,11 @@ rt_pg_plot_poly_vlist(struct bu_list *vhead, struct bu_list *vlfree,
 
     for (p = 0; p < pgp->npoly; p++) {
 	struct rt_pg_face_internal *pp;
-	vect_t aa, bb, norm;
+	vect_t norm;
 
 	pp = &pgp->poly[p];
-	if (pp->npts < 3)
+	if (!pg_face_normal(norm, pp))
 	    continue;
-	VSUB2(aa, &pp->verts[3*(0)], &pp->verts[3*(1)]);
-	VSUB2(bb, &pp->verts[3*(0)], &pp->verts[3*(2)]);
-	VCROSS(norm, aa, bb);
-	VUNITIZE(norm);
 	BG_ADD_VLIST(vlfree, vhead, norm, BG_VLIST_POLY_START);
 
 	BG_ADD_VLIST(vlfree, vhead, &pp->verts[3*(pp->npts-1)], BG_VLIST_POLY_MOVE);

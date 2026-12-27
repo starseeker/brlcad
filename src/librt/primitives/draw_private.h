@@ -43,7 +43,9 @@ typedef int rt_indexed_face_set_t(struct rt_primitive_indexed_face_set *out,
 	const struct bn_tol *tol);
 
 extern rt_indexed_face_set_t rt_arb_indexed_face_set;
+extern rt_indexed_face_set_t rt_bot_indexed_face_set;
 extern rt_indexed_face_set_t rt_ell_indexed_face_set;
+extern rt_indexed_face_set_t rt_pg_indexed_face_set;
 extern rt_indexed_face_set_t rt_tgc_indexed_face_set;
 extern rt_indexed_face_set_t rt_tor_indexed_face_set;
 

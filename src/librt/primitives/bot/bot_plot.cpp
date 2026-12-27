@@ -26,6 +26,8 @@
 
 #include "common.h"
 
+#include <climits>
+
 #include "../draw_private.h"
 
 #include <cmath>
@@ -264,6 +266,18 @@ rt_bot_plot(struct bu_list *vhead, struct rt_db_internal *ip,
 }
 
 
+static bool
+bot_face_valid(const struct rt_bot_internal *bot, size_t face)
+{
+    for (size_t j = 0; j < 3; j++) {
+	const int index = bot->faces[face * 3 + j];
+	if (index < 0 || (size_t)index >= bot->num_vertices)
+	    return false;
+    }
+    return true;
+}
+
+
 int
 rt_bot_plot_vlist(struct bu_list *vhead, struct bu_list *vlfree,
 	struct rt_db_internal *ip, const struct bg_tess_tol *UNUSED(ttol),
@@ -283,13 +297,13 @@ rt_bot_plot_vlist(struct bu_list *vhead, struct bu_list *vlfree,
     const size_t threshold = bvs_view_lod_bot_threshold(info);
     if (!threshold || threshold > bot_ip->num_faces) {
 	for (i = 0; i < bot_ip->num_faces; i++) {
-	    if (bot_ip->faces[i*3+2] < 0 || (size_t)bot_ip->faces[i*3+2] > bot_ip->num_vertices)
-		continue; /* sanity */
+	    if (!bot_face_valid(bot_ip, i))
+		continue;
 
-	    BG_ADD_VLIST(vlfree, vhead, &bot_ip->vertices[bot_ip->faces[i*3+0]*3], BG_VLIST_LINE_MOVE);
-	    BG_ADD_VLIST(vlfree, vhead, &bot_ip->vertices[bot_ip->faces[i*3+1]*3], BG_VLIST_LINE_DRAW);
-	    BG_ADD_VLIST(vlfree, vhead, &bot_ip->vertices[bot_ip->faces[i*3+2]*3], BG_VLIST_LINE_DRAW);
-	    BG_ADD_VLIST(vlfree, vhead, &bot_ip->vertices[bot_ip->faces[i*3+0]*3], BG_VLIST_LINE_DRAW);
+	    BG_ADD_VLIST(vlfree, vhead, &bot_ip->vertices[(size_t)bot_ip->faces[i*3+0]*3], BG_VLIST_LINE_MOVE);
+	    BG_ADD_VLIST(vlfree, vhead, &bot_ip->vertices[(size_t)bot_ip->faces[i*3+1]*3], BG_VLIST_LINE_DRAW);
+	    BG_ADD_VLIST(vlfree, vhead, &bot_ip->vertices[(size_t)bot_ip->faces[i*3+2]*3], BG_VLIST_LINE_DRAW);
+	    BG_ADD_VLIST(vlfree, vhead, &bot_ip->vertices[(size_t)bot_ip->faces[i*3+0]*3], BG_VLIST_LINE_DRAW);
 	}
     } else {
 	/* too big - just draw the bbox */
@@ -320,6 +334,82 @@ rt_bot_has_uvs(const struct rt_bot_internal *bot)
     return 1;
 }
 
+/* Keep the winding, normal and texture slots together when reversing
+ * clockwise triangles. A missing corner normal uses the face normal. */
+struct bot_display_face {
+    size_t corners[3];
+    const fastf_t *vertices[3];
+    const fastf_t *normals[3];
+    vect_t normal;
+    bool has_normals;
+};
+
+
+static void
+bot_display_face_init(bot_display_face &face, const struct rt_bot_internal *bot, size_t i)
+{
+    face.has_normals = (bot->bot_flags & RT_BOT_HAS_SURFACE_NORMALS) &&
+	(bot->bot_flags & RT_BOT_USE_NORMALS) && bot->normals && bot->face_normals
+	&& i < bot->num_face_normals;
+    const bool clockwise = bot->orientation == RT_BOT_CW;
+    const size_t corners[3] = {0, clockwise ? 2u : 1u, clockwise ? 1u : 2u};
+    for (size_t j = 0; j < 3; j++) {
+	const size_t corner = i * 3 + corners[j];
+	face.corners[j] = corner;
+	face.vertices[j] = &bot->vertices[(size_t)bot->faces[corner] * 3];
+	const int n = face.has_normals ? bot->face_normals[corner] : -1;
+	face.normals[j] = n >= 0 && (size_t)n < bot->num_normals ?
+	    &bot->normals[(size_t)n * 3] : face.normal;
+    }
+    vect_t ab, ac;
+    VSUB2(ab, face.vertices[0], face.vertices[1]);
+    VSUB2(ac, face.vertices[0], face.vertices[2]);
+    VCROSS(face.normal, ab, ac);
+    VUNITIZE(face.normal);
+}
+
+
+int
+rt_bot_indexed_face_set(struct rt_primitive_indexed_face_set *mesh,
+	struct rt_db_internal *ip, const struct bg_tess_tol *UNUSED(ttol),
+	const struct bn_tol *UNUSED(tol))
+{
+    const struct rt_bot_internal *bot = (const struct rt_bot_internal *)ip->idb_ptr;
+    RT_BOT_CK_MAGIC(bot);
+    if (!bot->vertices || !bot->faces || bot->num_vertices > INT_MAX ||
+	bot->num_faces > SIZE_MAX / (3 * sizeof(vect_t)))
+	return BRLCAD_ERROR;
+
+    size_t valid = 0;
+    for (size_t i = 0; i < bot->num_faces; i++)
+	if (bot_face_valid(bot, i))
+	    valid++;
+    if (!valid)
+	return BRLCAD_ERROR;
+
+    mesh->point_count = bot->num_vertices;
+    mesh->points = (point_t *)bu_calloc(mesh->point_count, sizeof(point_t), "BoT vertices");
+    mesh->indices = (int *)bu_calloc(valid * 4, sizeof(int), "BoT indices");
+    mesh->normals = (vect_t *)bu_calloc(valid * 3, sizeof(vect_t), "BoT corner normals");
+    for (size_t i = 0; i < bot->num_vertices; i++)
+	VMOVE(mesh->points[i], &bot->vertices[i * 3]);
+
+    for (size_t i = 0; i < bot->num_faces; i++) {
+	if (!bot_face_valid(bot, i))
+	    continue;
+	bot_display_face face;
+	bot_display_face_init(face, bot, i);
+	for (size_t j = 0; j < 3; j++) {
+	    mesh->indices[mesh->index_count++] = bot->faces[face.corners[j]];
+	    VMOVE(mesh->normals[mesh->normal_count], face.normals[j]);
+	    mesh->normal_count++;
+	}
+	mesh->indices[mesh->index_count++] = -1;
+    }
+    return BRLCAD_OK;
+}
+
+
 int
 rt_bot_plot_poly_vlist(struct bu_list *vhead, struct bu_list *vlfree,
 	struct rt_db_internal *ip, const struct bg_tess_tol *UNUSED(ttol),
@@ -334,40 +424,17 @@ rt_bot_plot_poly_vlist(struct bu_list *vhead, struct bu_list *vlfree,
 	return 0;
 
     const bool texture = have_uvs && rt_bot_has_uvs(bot_ip);
-    const bool have_normals = (bot_ip->bot_flags & RT_BOT_HAS_SURFACE_NORMALS) &&
-	(bot_ip->bot_flags & RT_BOT_USE_NORMALS) && bot_ip->normals && bot_ip->face_normals;
-    const bool clockwise = bot_ip->orientation == RT_BOT_CW;
-    const size_t corners[3] = {0, clockwise ? 2u : 1u, clockwise ? 1u : 2u};
     for (size_t i = 0; i < bot_ip->num_faces; i++) {
-	point_t vertices[3];
-	size_t j = 0;
-	for (; j < 3; j++) {
-	    int index = bot_ip->faces[i*3 + corners[j]];
-	    if (index < 0 || (size_t)index >= bot_ip->num_vertices)
-		break;
-	    VMOVE(vertices[j], &bot_ip->vertices[(size_t)index * 3]);
-	}
-	if (j < 3)
+	if (!bot_face_valid(bot_ip, i))
 	    continue;
+	bot_display_face face;
+	bot_display_face_init(face, bot_ip, i);
+	BG_ADD_VLIST(vlfree, vhead, face.normal, BG_VLIST_TRI_START);
 
-	vect_t ab, ac, norm;
-	VSUB2(ab, vertices[0], vertices[1]);
-	VSUB2(ac, vertices[0], vertices[2]);
-	VCROSS(norm, ab, ac);
-	VUNITIZE(norm);
-	BG_ADD_VLIST(vlfree, vhead, norm, BG_VLIST_TRI_START);
-
-	for (j = 0; j < 3; j++) {
-	    size_t corner = i*3 + corners[j];
-	    if (have_normals && i < bot_ip->num_face_normals) {
-		int normal = bot_ip->face_normals[corner];
-		if (normal >= 0 && (size_t)normal < bot_ip->num_normals) {
-		    const fastf_t *n = &bot_ip->normals[(size_t)normal * 3];
-		    BG_ADD_VLIST(vlfree, vhead, n, BG_VLIST_TRI_VERTNORM);
-		} else {
-		    BG_ADD_VLIST(vlfree, vhead, norm, BG_VLIST_TRI_VERTNORM);
-		}
-	    }
+	for (size_t j = 0; j < 3; j++) {
+	    const size_t corner = face.corners[j];
+	    if (face.has_normals)
+		BG_ADD_VLIST(vlfree, vhead, face.normals[j], BG_VLIST_TRI_VERTNORM);
 	    if (texture) {
 		*have_uvs = 1;
 		const fastf_t *uv = &bot_ip->uvs[(size_t)bot_ip->face_uvs[corner] * 3];
@@ -375,9 +442,9 @@ rt_bot_plot_poly_vlist(struct bu_list *vhead, struct bu_list *vlfree,
 		BG_ADD_VLIST(vlfree, vhead, coord, BG_VLIST_TRI_UV);
 	    }
 	    int cmd = (j == 0) ? BG_VLIST_TRI_MOVE : BG_VLIST_TRI_DRAW;
-	    BG_ADD_VLIST(vlfree, vhead, vertices[j], cmd);
+	    BG_ADD_VLIST(vlfree, vhead, face.vertices[j], cmd);
 	}
-	BG_ADD_VLIST(vlfree, vhead, vertices[0], BG_VLIST_TRI_END);
+	BG_ADD_VLIST(vlfree, vhead, face.vertices[0], BG_VLIST_TRI_END);
     }
 
     return 0;
