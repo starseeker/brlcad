@@ -21,6 +21,7 @@
 #include "bu/file.h"
 #include "ged.h"
 #include "rt/geom.h"
+#include "rt/mater.h"
 #include "wdb.h"
 
 #include "../../ged_private.h"
@@ -43,6 +44,9 @@ write_group(struct rt_wdb *wdbp, const char *name,
     return mk_comb(wdbp, name, &members.l, 0, NULL, NULL, color,
 	0, 0, 0, 0, inherit, 0, 0) == 0;
 }
+
+static const int evaluated_region_id = 123;
+static const Color evaluated_color = {{17, 31, 67}};
 
 static bool
 create_fixture(const char *path, ExpectedColors &expected)
@@ -98,7 +102,50 @@ create_fixture(const char *path, ExpectedColors &expected)
 	    return false;
 	groups.emplace_back(test.name);
     }
+    const point_t lo = VINIT_ZERO, hi = {1, 1, 1};
+    struct wmember members;
+    BU_LIST_INIT(&members.l);
+    if (mk_rpp(database.get(), "box.s", lo, hi) ||
+	!mk_addmember("box.s", &members.l, NULL, WMOP_UNION) ||
+	mk_comb(database.get(), "box.r", &members.l, 1, NULL, NULL, NULL,
+	    evaluated_region_id, 0, 0, 0, 0, 0, 0))
+	return false;
     return write_group(database.get(), "all", groups, NULL, 0);
+}
+
+static bool
+check_colors(struct ged *gedp, const char *mode, const ExpectedColors &expected,
+	     const Color *override_color)
+{
+    ExpectedColors remaining = expected;
+    bool passed = true;
+    struct display_list *display;
+    for (BU_LIST_FOR(display, display_list, gedp->i->ged_gdp->gd_headDisplay)) {
+	struct bv_scene_obj *object;
+	for (BU_LIST_FOR(object, bv_scene_obj, &display->dl_head_scene_obj)) {
+	    const auto *data = static_cast<const struct ged_bv_data *>(object->s_u_data);
+	    if (!data || data->s_fullpath.fp_len == 0)
+		return false;
+	    const char *name = DB_FULL_PATH_CUR_DIR(&data->s_fullpath)->d_namep;
+	    const auto found = remaining.find(name);
+	    if (found == remaining.end()) {
+		bu_log("unexpected or duplicate drawn object: %s\n", name);
+		return false;
+	    }
+	    const Color &color = override_color ? *override_color : found->second;
+	    if (BU_LIST_IS_EMPTY(&object->s_vlist) ||
+		!std::equal(color.begin(), color.end(), object->s_color)) {
+		bu_log("%s, mode %s, override %d: expected %d/%d/%d, got %d/%d/%d\n",
+		    name, mode, override_color != NULL,
+		    color[0], color[1], color[2], object->s_color[0], object->s_color[1], object->s_color[2]);
+		passed = false;
+	    }
+	    remaining.erase(found);
+	}
+    }
+    if (!remaining.empty())
+	bu_log("draw mode %s omitted %zu fixture objects\n", mode, remaining.size());
+    return passed && remaining.empty();
 }
 
 static bool
@@ -116,35 +163,20 @@ check_drawing(struct ged *gedp, const char *mode, const ExpectedColors &expected
 	return false;
     }
 
-    ExpectedColors remaining = expected;
-    bool passed = true;
-    struct display_list *display;
-    for (BU_LIST_FOR(display, display_list, gedp->i->ged_gdp->gd_headDisplay)) {
-	struct bv_scene_obj *object;
-	for (BU_LIST_FOR(object, bv_scene_obj, &display->dl_head_scene_obj)) {
-	    const auto *data = static_cast<const struct ged_bv_data *>(object->s_u_data);
-	    if (!data || data->s_fullpath.fp_len == 0)
-		return false;
-	    const char *name = DB_FULL_PATH_CUR_DIR(&data->s_fullpath)->d_namep;
-	    const auto found = remaining.find(name);
-	    if (found == remaining.end()) {
-		bu_log("unexpected or duplicate drawn object: %s\n", name);
-		return false;
-	    }
-	    const Color &color = override_color ? override_rgb : found->second;
-	    if (BU_LIST_IS_EMPTY(&object->s_vlist) ||
-		!std::equal(color.begin(), color.end(), object->s_color)) {
-		bu_log("%s, mode %s, override %d: expected %d/%d/%d, got %d/%d/%d\n",
-		    name, mode, override_color,
-		    color[0], color[1], color[2], object->s_color[0], object->s_color[1], object->s_color[2]);
-		passed = false;
-	    }
-	    remaining.erase(found);
-	}
-    }
-    if (!remaining.empty())
-	bu_log("draw mode %s omitted %zu fixture objects\n", mode, remaining.size());
-    return passed && remaining.empty();
+    return check_colors(gedp, mode, expected, override_color ? &override_rgb : NULL);
+}
+
+static bool
+check_evaluated_color(struct ged *gedp)
+{
+    /* E must pass both the database and region ID to color_soltab. */
+    const char *zap[] = {"zap", NULL};
+    const char *draw[] = {"E", "box.r", NULL};
+    db_mater_add(gedp->dbip, evaluated_region_id, evaluated_region_id,
+	evaluated_color[0], evaluated_color[1], evaluated_color[2], RT_DIR_PHONY_ADDR);
+    return ged_exec_zap(gedp, 1, zap) == BRLCAD_OK &&
+	ged_exec_E(gedp, 2, draw) == BRLCAD_OK &&
+	check_colors(gedp, "E", {{"box.r", evaluated_color}}, NULL);
 }
 
 int
@@ -174,6 +206,7 @@ main(int argc, char **argv)
 	for (const char *mode : {"0", "1", "2"})
 	    for (bool override_color : {false, true})
 		passed = check_drawing(context.get(), mode, expected, override_color) && passed;
+	passed = check_evaluated_color(context.get()) && passed;
     } else {
 	bu_log("could not create or open drawing color fixture\n");
 	passed = false;

@@ -2092,6 +2092,7 @@ ged_E_core(struct ged *gedp, int argc, const char *argv[])
 	    struct db_full_path path;
 
 	    BU_LIST_INIT(&vhead);
+	    db_init_db_tree_state(&ts, gedp->dbip);
 
 	    for (BU_LIST_FOR (rp, region, &(dgcdp->rtip->HeadRegion))) {
 		dgcdp->num_halfs = 0;
@@ -2103,6 +2104,7 @@ ged_E_core(struct ged *gedp, int argc, const char *argv[])
 		Eplot(eptr, &vhead, dgcdp);
 		free_etree(eptr, dgcdp);
 		bu_ptbl_reset(&dgcdp->leaf_list);
+		ts.ts_regionid = rp->reg_regionid;
 		ts.ts_mater = rp->reg_mater;
 		db_string_to_path(&path, gedp->dbip, rp->reg_name);
 		_ged_drawH_part2(0, &vhead, &path, &ts, dgcdp);
