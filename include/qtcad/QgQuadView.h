@@ -109,7 +109,7 @@ class QTCAD_EXPORT QgQuadView : public QWidget
         // Holds up to 4 views in single view only the first view is constructed
         // The other views are constructed if quad view mode is selected by the user
 	QgView *views[4] = {nullptr, nullptr, nullptr, nullptr};
-        QgView *currentView;
+        QgView *currentView = nullptr;
         // We need to hang on to this because we don't create the other quad views until the user switches mode
         struct ged *gedp;
 

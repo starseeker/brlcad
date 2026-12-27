@@ -40,7 +40,7 @@
 } while (0)
 
 static bool
-visible_geometry(QgView *display)
+has_visible_content(QgView *display)
 {
     QImage frame;
     display->get_viewport_image(frame);
@@ -136,16 +136,42 @@ exercise(QgEdApp &app, const char *path, bool expectGL)
     auto *surface = display->findChild<QOpenGLWidget *>();
     CHECK(expectGL ? surface && surface->isValid() : !surface);
 #endif
+    auto *canvas = display->findChild<QgViewCanvas *>();
+    CHECK(canvas);
+    // Isolate overlays on an empty scene, then keep the geometry checks
+    // independent of the default parameter display.
+    CHECK(has_visible_content(display));
+    const char *cm[] = {"units", "cm"};
+    const char *mm[] = {"units", "mm"};
+    auto *view = bvs_context_view(ged_obol_view_context(gedp, nullptr));
+    CHECK(view);
+    const auto size = view->size;
+    QImage original, converted;
+    display->get_viewport_image(original);
+    const auto presented = controller->getPresentedFrameSerial();
+    CHECK(app.run_cmd(nullptr, 2, cm) == BRLCAD_OK);
+    CHECK(QTest::qWaitFor([&]() { return controller->getPresentedFrameSerial() > presented; }));
+    display->get_viewport_image(converted);
+    CHECK(original != converted && EQUAL(view->local2base, 10.0) && EQUAL(view->size, size));
+    CHECK(app.run_cmd(nullptr, 2, mm) == BRLCAD_OK);
+
+    const char *hide[] = {"view", "faceplate", "params", "0"};
+    CHECK(app.run_cmd(nullptr, 4, hide) == BRLCAD_OK && !has_visible_content(display));
+    for (auto key : {Qt::Key_V, Qt::Key_M, Qt::Key_A}) {
+	QTest::keyClick(canvas, key);
+	CHECK(has_visible_content(display));
+	QTest::keyClick(canvas, key);
+	CHECK(!has_visible_content(display));
+    }
+
     const char *draw[] = {"draw", "ball.s"};
     CHECK(app.run_cmd(nullptr, 2, draw) == BRLCAD_OK);
     // Verify that a callback delivers the frame before a screenshot can
     // cause a synchronous render and mask a missing update.
     CHECK(QTest::qWaitFor([controller]() { return !controller->isRenderRequested(); }));
-    CHECK(visible_geometry(display));
+    CHECK(has_visible_content(display));
     CHECK(BU_PTBL_LEN(bv_view_objs(display->view(), BV_DB_OBJS)) == 0);
 
-    auto *canvas = display->findChild<QgViewCanvas *>();
-    CHECK(canvas);
     QImage first, replay;
     display->get_viewport_image(first);
     const auto serial = controller->renderRequestSerialGet();
@@ -157,10 +183,8 @@ exercise(QgEdApp &app, const char *path, bool expectGL)
     app.processEvents();
     display->get_viewport_image(replay);
     CHECK(replay.size() != first.size() && replay.size() == canvas->size() * canvas->devicePixelRatioF());
-    CHECK(visible_geometry(display));
+    CHECK(has_visible_content(display));
 
-    auto *view = bvs_context_view(ged_obol_view_context(gedp, nullptr));
-    CHECK(view);
     point_t center;
     CHECK(bvs_view_center_get(center, view) && EQUAL(center[X], 100.0));
     const auto revision = bvs_view_frame_revision_get(view);
@@ -178,9 +202,9 @@ exercise(QgEdApp &app, const char *path, bool expectGL)
     CHECK(app.run_cmd(nullptr, 2, zoom) == BRLCAD_OK);
     CHECK(EQUAL(bvs_view_scale_get(view), 0.5 * scale));
     const char *away[] = {"center", "0", "0", "0"};
-    CHECK(app.run_cmd(nullptr, 4, away) == BRLCAD_OK && !visible_geometry(display));
+    CHECK(app.run_cmd(nullptr, 4, away) == BRLCAD_OK && !has_visible_content(display));
     const char *target[] = {"center", "ball.s"};
-    CHECK(app.run_cmd(nullptr, 2, target) == BRLCAD_OK && visible_geometry(display));
+    CHECK(app.run_cmd(nullptr, 2, target) == BRLCAD_OK && has_visible_content(display));
     CHECK(app.run_cmd(nullptr, 1, fit) == BRLCAD_OK);
 
     window->QuadDisplay();
@@ -191,7 +215,15 @@ exercise(QgEdApp &app, const char *path, bool expectGL)
     for (auto *quadrant : quad->findChildren<QgView *>()) {
 	auto *ctx = ged_obol_view_context(gedp, quadrant->view());
 	CHECK(ctx && bvs_view_center_get(center, bvs_context_view(ctx)) && EQUAL(center[X], 100.0));
-	CHECK(visible_geometry(quadrant));
+	if (quadrant != display) {
+	    const char *name = bu_vls_cstr(&quadrant->view()->gv_name);
+	    CHECK(BU_STR_EQUAL(bvs_view_name_get(bvs_context_view(ctx)), name));
+	    CHECK(bvs_context_view(ctx)->params.draw && !view->params.draw);
+	    const char *hide_peer[] = {"view", "-V", name, "faceplate", "params", "0"};
+	    CHECK(app.run_cmd(nullptr, 6, hide_peer) == BRLCAD_OK);
+	    CHECK(!bvs_context_view(ctx)->params.draw && gedp->ged_gvp == display->view());
+	}
+	CHECK(has_visible_content(quadrant));
     }
     auto *peerView = bvs_context_view(ged_obol_view_context(gedp, peer->view()));
     const auto initial = bvs_view_frame_revision_get(view);
@@ -219,15 +251,16 @@ exercise(QgEdApp &app, const char *path, bool expectGL)
 
     const char *zap[] = {"zap"};
     CHECK(app.run_cmd(nullptr, 1, zap) == BRLCAD_OK);
-    CHECK(!visible_geometry(display));
-    CHECK(app.mdl->draw("ball.s") == BRLCAD_OK && visible_geometry(display));
+    CHECK(!has_visible_content(display));
+    CHECK(app.mdl->draw("ball.s") == BRLCAD_OK && has_visible_content(display));
     const char *close[] = {"closedb"};
     CHECK(app.run_cmd(nullptr, 1, close) == BRLCAD_OK);
     app.processEvents();
-    CHECK(!ged_obol_view_controller(gedp, nullptr) && !visible_geometry(display));
+    CHECK(!ged_obol_view_controller(gedp, nullptr) && !has_visible_content(display));
     CHECK(app.run_cmd(nullptr, 2, open) == BRLCAD_OK);
-    CHECK(!visible_geometry(display));
-    CHECK(app.run_cmd(nullptr, 2, draw) == BRLCAD_OK && visible_geometry(display));
+    CHECK(has_visible_content(display));
+    CHECK(app.run_cmd(nullptr, 4, hide) == BRLCAD_OK && !has_visible_content(display));
+    CHECK(app.run_cmd(nullptr, 2, draw) == BRLCAD_OK && has_visible_content(display));
     return true;
 }
 

@@ -57,6 +57,8 @@ class QTCAD_EXPORT QgViewCanvas : public QWidget
 	~QgViewCanvas() override;
 	/** Queue a repaint of the actual drawing surface, which may be a child widget. */
 	virtual void requestUpdate() { update(); }
+	/** Monotonic view revision for detecting changes made by GED commands. */
+	virtual uint64_t frameRevision() = 0;
 	virtual QImage image() = 0;
 	virtual void aet(double a, double e, double t) = 0;
 
@@ -138,6 +140,7 @@ class QTCAD_EXPORT QgView : public QWidget
     private:
 	QWidget *canvasWidget() const;
 	QgViewCanvas *hosted = nullptr;
+	uint64_t hostedRevision = 0;
 	QgSW *canvas_sw = NULL;
 #ifdef BRLCAD_OPENGL
         QgGL *canvas_gl = NULL;

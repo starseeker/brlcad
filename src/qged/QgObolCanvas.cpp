@@ -29,6 +29,7 @@
 #include "ged/obol.h"
 #include "qtcad/QgQuadView.h"
 #include "qtcad/QgSession.h"
+#include "BObol/BDisplayEndpoint.h"
 #include "BObol/BInit.h"
 #include "BObol/BInput.h"
 #include "BObol/BViewController.h"
@@ -179,6 +180,12 @@ class ObolCanvas final : public QgViewCanvas {
 	    }
 	}
 
+	uint64_t frameRevision() override
+	{
+	    auto *view = camera();
+	    return view ? bvs_view_frame_revision_get(view) : 0;
+	}
+
 	void requestUpdate() override
 	{
 #ifdef BRLCAD_OPENGL
@@ -215,6 +222,7 @@ class ObolCanvas final : public QgViewCanvas {
 		    bu_free(bufferData, "incomplete Obol viewport");
 		return frame;
 	    }
+	    controller->noteFramePresented();
 	    frame = QImage(bufferData, pixels[0], pixels[1], QImage::Format_RGBA8888,
 		[](void *buffer) { bu_free(buffer, "Obol viewport"); }, bufferData);
 	    frame.setDevicePixelRatio(devicePixelRatioF());
@@ -340,7 +348,7 @@ class ObolCanvas final : public QgViewCanvas {
 	BObolViewController *prepare()
 	{
 	    auto *controller = attach();
-	    if (!controller || !controller->syncCameraFromViewContext(ged_obol_view_context(gedp, &scope)))
+	    if (!controller || !ged_obol_view_sync(gedp, &scope))
 		return nullptr;
 	    return controller;
 	}
@@ -402,7 +410,6 @@ class ObolCanvas final : public QgViewCanvas {
 		controller->setViewportSize(pixels.width(), pixels.height());
 	    }
 	    if (!attached) {
-		bvs_view_unit_conversion_set(view, gedp->dbip->dbi_local2base, gedp->dbip->dbi_base2local);
 		bvs_view_aet_set(view, orientation);
 		controller->setRenderContextManager(manager);
 		controller->setFrameRequestCallback([](void *owner, const char *) {
@@ -434,8 +441,12 @@ class ObolCanvas final : public QgViewCanvas {
 	    auto *view = camera();
 	    if (!view)
 		return 0;
-	    if (event.type == BOBOL_INPUT_KEY_PRESS)
-		return bobol_input_view_orientation_apply(ged_obol_view_context(gedp, &scope), action);
+	    if (event.type == BOBOL_INPUT_KEY_PRESS) {
+		auto *context = ged_obol_view_context(gedp, &scope);
+		if (bobol_display_endpoint_input_faceplate_toggle_apply(nullptr, context, action, nullptr))
+		    return 1;
+		return bobol_input_view_orientation_apply(context, action);
+	    }
 
 	    const double scale = bvs_view_scale_get(view);
 	    if (event.type == BOBOL_INPUT_WHEEL) {
@@ -499,10 +510,12 @@ ObolCanvas::Surface::paintGL()
 	// A direct draw cannot retain the widget's framebuffer between paints.
 	complete = false;
 	gl->glBindFramebuffer(GL_FRAMEBUFFER, defaultFramebufferObject());
-	controller->renderPending();
+	if (controller->renderPending())
+	    controller->noteFramePresented();
 	return;
     }
     if (pending && controller->renderPending()) {
+	controller->noteFramePresented();
 	presented.swap(staging);
 	complete = true;
     }

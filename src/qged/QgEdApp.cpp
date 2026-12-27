@@ -233,9 +233,6 @@ QgEdApp::QgEdApp(int &argc, char *argv[], const char *g_file, QgViewType canvas_
      * those assignment */
     struct ged *gedp = mdl->ged();
 
-    // Let GED know to use the QgQuadView view as its current view
-    gedp->ged_gvp = w->CurrentView();
-
     if (canvas_type != QgViewType::Hosted)
 	configure_framebuffer(gedp, w->CurrentDisplay()->view_type());
 
@@ -348,15 +345,12 @@ QgEdApp::~QgEdApp() {
     mdl = NULL;
     m_plugin_context.gedAccessor = {};
     m_plugin_context.log = {};
-    // TODO - free rt_vlfree?
 }
 
 void
 QgEdApp::do_quad_view_change(QgView *cv)
 {
     QTCAD_SLOT("QgEdApp::do_quad_view_change", 1);
-    mdl->ged()->ged_gvp = cv->view();
-    mdl->session()->setActiveView(cv->view());
     if (w)
 	w->setActiveView(cv);
     if (m_plugin_notifier)
@@ -458,7 +452,7 @@ QgEdApp::run_cmd(struct bu_vls *msg, int argc, const char **argv)
     select_hash = ged_selection_state_hash(gedp, NULL);
 
     /* Set the local unit conversions */
-    if (gedp->dbip) {
+    if (gedp->dbip && w->CurrentDisplay()->view_type() != QgViewType::Hosted) {
 	struct bview *v = w->CurrentView();
 	v->gv_base2local = gedp->dbip->dbi_base2local;
 	v->gv_local2base = gedp->dbip->dbi_local2base;
@@ -673,7 +667,7 @@ QgEdApp::element_selected(QgToolPaletteElement *el)
     }
 
     QgView *curr_view = w->CurrentDisplay();
-    if (curr_view->view()) {
+    if (curr_view->view_type() != QgViewType::Hosted && curr_view->view()) {
 	curr_view->view()->gv_width = curr_view->width();
 	curr_view->view()->gv_height = curr_view->height();
     }

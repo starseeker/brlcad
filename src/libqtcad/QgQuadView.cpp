@@ -93,16 +93,15 @@ QgQuadView::initialize()
 {
     views[UPPER_RIGHT_QUADRANT] = createView(UPPER_RIGHT_QUADRANT);
     bv_set_add_view(&gedp->ged_views, views[UPPER_RIGHT_QUADRANT]->view());
-    gedp->ged_gvp = views[UPPER_RIGHT_QUADRANT]->view();
-
-    views[UPPER_RIGHT_QUADRANT]->set_current(1);
-    currentView = views[UPPER_RIGHT_QUADRANT];
+    select(QgQuadrantId::UpperRight);
 
     default_views(1);
 }
 
 QgQuadView::~QgQuadView()
 {
+    if (session && currentView && session->activeView() == currentView->view())
+	session->setActiveView(nullptr);
     for (int i = 0; i < 4; i++) {
 	if (views[i] != nullptr) {
 	    delete views[i];
@@ -178,7 +177,6 @@ QgQuadView::changeToSingleFrame()
 
     // Release active tool filters and switch GED before deleting a quadrant.
     select(QgQuadrantId::UpperRight);
-    gedp->ged_gvp = views[UPPER_RIGHT_QUADRANT]->view();
     for (int i = 1; i < 4; i++) {
 	// Don't want use cpu for views that are not visible
 	if (views[i] != nullptr) {
@@ -276,7 +274,6 @@ QgQuadView::changeToQuadFrame()
 	populateClassicViews();
 
     select(QgQuadrantId::UpperRight);
-    gedp->ged_gvp = views[UPPER_RIGHT_QUADRANT]->view();
 }
 
 void
@@ -439,12 +436,17 @@ QgQuadView::select(QgQuadrantId quadrant)
 	quadrant_index >= kQuadrantCount)
 	return;
 
-    QgView *oc = currentView;
+    if (!views[quadrant_index])
+	return;
 
-    // Set new selection
-    if (views[quadrant_index] != nullptr) {
-	currentView = views[quadrant_index];
-    }
+    QgView *oc = currentView;
+    currentView = views[quadrant_index];
+
+    // Publish the selection before notifying tools or releasing an old view.
+    if (session)
+	session->setActiveView(currentView->view());
+    else
+	gedp->ged_gvp = currentView->view();
 
     // Clear any old selections
     if (spacerTop)
@@ -456,12 +458,9 @@ QgQuadView::select(QgQuadrantId quadrant)
     if (spacerRight)
 	spacerRight->setStyleSheet("");
 
-    // If we're not in Quad mode, done
+    currentView->set_current(1);
     if (views[UPPER_LEFT_QUADRANT] == nullptr)
 	return;
-
-    // If we're in quad mode, more work to do
-    currentView->set_current(1);
 
     for (int i = UPPER_RIGHT_QUADRANT; i < LOWER_RIGHT_QUADRANT + 1; i++) {
 	if (i == quadrant_index)

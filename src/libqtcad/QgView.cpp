@@ -263,6 +263,10 @@ QgView::set_view(struct bview *nv)
 void
 QgView::stash_hashes()
 {
+    if (hosted) {
+	hostedRevision = hosted->frameRevision();
+	return;
+    }
 #ifdef BRLCAD_OPENGL
     if (canvas_gl) {
 	canvas_gl->stash_hashes();
@@ -276,6 +280,8 @@ QgView::stash_hashes()
 bool
 QgView::diff_hashes()
 {
+    if (hosted)
+	return hostedRevision != hosted->frameRevision();
 #ifdef BRLCAD_OPENGL
     if (canvas_gl) {
 	return canvas_gl->diff_hashes();
