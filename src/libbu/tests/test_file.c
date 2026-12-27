@@ -269,6 +269,9 @@ main(int ac, char *av[])
 	if (BU_STR_EQUAL(rpath, bu_vls_cstr(&fname))) {
 	    bu_exit(1, "%s [FAIL] path %s was not successfully expanded by bu_file_realpath (got %s)\n", av[0], bu_vls_cstr(&fname), rpath);
 	}
+	if (!bu_file_same(rpath, bu_vls_cstr(&fname))) {
+	    bu_exit(1, "%s [FAIL] relative and resolved paths should match\n", av[0]);
+	}
 	bu_free(rpath, "free realpath");
     }
 

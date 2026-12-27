@@ -21,8 +21,10 @@
 #include "common.h"
 
 #include <filesystem>
+#include <new>
 #include <system_error>
 
+#include <errno.h>
 #include <string.h>
 #include <ctype.h>
 #ifdef HAVE_SYS_TYPES_H
@@ -240,14 +242,9 @@ bu_file_same(const char *fn1, const char *fn2)
      * a fast-changing filesystem..
      */
     if (BU_STR_EQUAL(rp1, rp2)) {
-	return 1;
-    }
-
-    /* Have different paths, so check whether they are the same thing
-     * on disk.  Testing this is platform and filesystem-specific.
-     */
-
-    {
+	ret = 1;
+    } else {
+	/* Different paths may still refer to the same file on disk. */
 
 	/* We could build check for HAVE_GETFILEINFORMATIONBYHANDLE, but
 	 * instead assume GetFullPathname implies this method will work as
@@ -312,6 +309,13 @@ file_access(const char *path, int access_level)
     catch (std::filesystem::filesystem_error const &)
     {
 	bu_log("Error: unable to get permissions for %s\n", path);
+	return 0;
+    }
+    catch (const std::bad_alloc &)
+    {
+	/* A filesystem path can allocate.  Keep exceptions inside the C API
+	 * so callers can release their resources. */
+	errno = ENOMEM;
 	return 0;
     }
     if (p == std::filesystem::perms::unknown)
