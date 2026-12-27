@@ -28,6 +28,32 @@
 #include "wdb.h"
 
 
+/* Grips have no analytic bounds. The fallback plot is temporary and
+ * must not leave chunks on the process-wide drawing list. */
+static int
+check_grip_bounds(struct rt_wdb *wdbp)
+{
+    point_t center = VINIT_ZERO;
+    vect_t normal = {0, 0, 1};
+    point_t minimum, maximum;
+    point_t expected_min = {-1, -1, 0};
+    point_t expected_max = {1, 1, 4};
+    mat_t identity;
+    MAT_IDN(identity);
+    if (mk_grip(wdbp, "grip.s", center, normal, 4.0))
+	return 1;
+    struct directory *dp = db_lookup(wdbp->dbip, "grip.s", LOOKUP_QUIET);
+    if (rt_bound_instance(&minimum, &maximum, dp, wdbp->dbip, NULL, NULL, &identity) ||
+	    !VNEAR_EQUAL(minimum, expected_min, BN_TOL_DIST) ||
+	    !VNEAR_EQUAL(maximum, expected_max, BN_TOL_DIST) ||
+	    !BU_LIST_IS_EMPTY(&rt_vlfree)) {
+	bu_log("Grip plot bounds or temporary list ownership incorrect\n");
+	return 1;
+    }
+    return 0;
+}
+
+
 static int
 check_tgc_bounds(struct rt_wdb *wdbp)
 {
@@ -107,7 +133,7 @@ main(int UNUSED(argc), const char **argv)
     if (!wdbp)
 	goto done;
 
-    if (check_tgc_bounds(wdbp))
+    if (check_grip_bounds(wdbp) || check_tgc_bounds(wdbp))
 	goto done;
 
     if (mk_sph(wdbp, "left.s", center, 1.0))

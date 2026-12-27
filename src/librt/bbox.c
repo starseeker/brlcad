@@ -54,12 +54,17 @@ rt_bound_db_internal(point_t *bmin, point_t *bmax,
     if (ip->idb_meth->ft_bbox)
 	ret = ip->idb_meth->ft_bbox(ip, bmin, bmax, tol);
 
-    if (ret < 0 && ip->idb_meth->ft_plot) {
-	struct bu_list vhead;
+    if (ret < 0) {
+	struct bg_tess_tol default_ttol = BG_TESS_TOL_INIT_TOL;
+	struct bn_tol default_tol = BN_TOL_INIT_TOL;
+	struct bu_list vhead, pool;
 	BU_LIST_INIT(&vhead);
-	if (ip->idb_meth->ft_plot(&vhead, ip, ttol, tol, NULL) >= 0)
-	    ret = bv_vlist_bbox(&vhead, bmin, bmax, NULL, NULL);
-	BV_FREE_VLIST(&rt_vlfree, &vhead);
+	BU_LIST_INIT(&pool);
+	if (rt_obj_plot_vlist(&vhead, &pool, ip, ttol ? ttol : &default_ttol,
+		    tol ? tol : &default_tol, NULL) >= 0)
+	    ret = bg_vlist_bbox(&vhead, bmin, bmax, NULL, NULL);
+	bg_vlist_cleanup(&vhead);
+	bg_vlist_cleanup(&pool);
     }
 
     return ret;
