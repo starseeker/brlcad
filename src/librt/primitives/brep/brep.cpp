@@ -346,125 +346,60 @@ toXRay(const struct xray* rp)
 
 
 //--------------------------------------------------------------------------------
-// specific
-static struct brep_specific*
-brep_specific_new()
-{
-    return (struct brep_specific*)bu_calloc(1, sizeof(struct brep_specific), "brep_specific_new");
-}
-
-
-static void
-brep_specific_delete(struct brep_specific* bs)
-{
-    if (bs != NULL) {
-	delete bs->brep;
-	delete bs->bvh;
-	bu_free(bs, "brep_specific_delete");
-    }
-}
-
-
-//--------------------------------------------------------------------------------
 // prep
 
 struct brep_build_bvh_parallel {
     struct brep_specific *bs;
-    SurfaceTree**faces;
+    std::atomic<int> next_face{0};
 };
 
 
 static void
-brep_build_bvh_surface_tree(int cpu, void *data)
+brep_build_bvh_surface_tree(int, void *data)
 {
-    struct brep_build_bvh_parallel *bbbp = (struct brep_build_bvh_parallel *)data;
-    int index;
-    const ON_BrepFaceArray& faces = bbbp->bs->brep->m_F;
-    size_t faceCount = faces.Count();
+    auto *work = static_cast<brep_build_bvh_parallel *>(data);
+    const ON_BrepFaceArray &faces = work->bs->brep->m_F;
+    const int prep_depth = 8;
 
-    do {
-	index = -1;
-
-	/* figure out which face to work on next */
-	bu_semaphore_acquire(BU_SEM_GENERAL);
-	for (size_t i = 0; i < faceCount; i++) {
-	    if (bbbp->faces[i] == NULL) {
-		index = i;
-		bbbp->faces[i] = (SurfaceTree*)(intptr_t)(cpu+1); /* claim this one */
-		break;
-	    }
-	}
-	bu_semaphore_release(BU_SEM_GENERAL);
-
-	if (index != -1) {
-	    /* bu_log("thread %d: preparing face %d of %d\n", cpu, index+1, faceCount); */
-	    SurfaceTree* st = new SurfaceTree(&faces[index], true, 8);
-	    bbbp->faces[index] = st;
-	}
-
-	/* iterate until there is no more work left */
-    } while (index != -1);
+    // Each worker owns a distinct slot until bu_parallel joins the workers.
+    for (;;) {
+	int index = work->next_face.fetch_add(1, std::memory_order_relaxed);
+	if (index >= faces.Count())
+	    return;
+	work->bs->surfaces[index] = std::make_unique<SurfaceTree>(&faces[index], true, prep_depth);
+    }
 }
 
 
 static int
 brep_build_bvh(struct brep_specific* bs)
 {
-    // First, run the openNURBS validity check on the brep in question
-    ON_TextLog tl(stderr);
-    ON_Brep* brep = bs->brep;
-    //int64_t start;
+    ON_Brep *brep = bs->brep.get();
 
     if (brep == NULL) {
 	bu_log("NULL Brep");
 	return -1;
     }
 
-    /* Initialize the top level Bounding Box node for the entire
-     * surface tree.  The purpose of this node is to provide a parent
-     * node for the trees to be built on each BREP component surface.
-     * This takes no time.
-     */
-    bs->bvh = new BBNode(brep->BoundingBox());
-
-    ON_BrepFaceArray& faces = brep->m_F;
-    size_t faceCount = faces.Count();
-    if (faceCount == 0) {
+    ON_BrepFaceArray &faces = brep->m_F;
+    if (!faces.Count()) {
 	bu_log("Empty Brep");
 	return -1;
     }
 
-    struct brep_build_bvh_parallel bbbp;
-    bbbp.bs = bs;
-    bbbp.faces = (SurfaceTree**)bu_calloc(faceCount, sizeof(SurfaceTree*), "alloc face array");
+    bs->bvh.reset();
+    bs->cached_curves.clear();
+    bs->surfaces.resize(faces.Count());
+    brep_build_bvh_parallel work{bs};
+    bu_parallel(brep_build_bvh_surface_tree, 0, &work);
 
-    /* For each face in the brep, build its surface tree and add the
-     * root node of that tree as a child of the bvh master node
-     * defined above.  We do this in parallel in order to divy up work
-     * for objects comprised of many faces.
-     *
-     * A possible future refinement of this approach would be to build
-     * a tree structure on top of the collection of surface trees
-     * based on their 3D bounding volumes, as opposed to the current
-     * approach of simply having all surfaces be child nodes of the
-     * master node.  This would allow a ray intersection to avoid
-     * checking every surface tree bounding box, but should probably
-     * be undertaken only if this step proves to be a bottleneck for
-     * raytracing.
-     */
-
-    //start = bu_gettime();
-    bu_parallel(brep_build_bvh_surface_tree, 0, &bbbp);
-
-    for (int i = 0; (size_t)i < faceCount; i++) {
-	ON_BrepFace& face = faces[i];
-	face.m_face_user.p = bbbp.faces[i];
-	bs->bvh->addChild(bbbp.faces[i]->getRootNode());
+    bs->bvh = std::make_unique<BBNode>(brep->BoundingBox());
+    for (int i = 0; i < faces.Count(); ++i) {
+	SurfaceTree *surface = bs->surfaces[i].get();
+	faces[i].m_face_user.p = surface;
+	bs->bvh->addChild(surface->getRootNode());
+	surface->releaseRootNode();
     }
-    //bu_log("!!! PREP FACES: %.2f sec\n", (bu_gettime() - start) / 1000000.0);
-
-    // note: the SurfaceTrees in bbbp.faces are never destroyed/freed
-    bu_free(bbbp.faces, "free face array");
 
     bs->bvh->BuildBBox();
     return 0;
@@ -514,14 +449,8 @@ rt_brep_bbox(struct rt_db_internal *ip, point_t *min, point_t *max, const struct
 int
 rt_brep_prep(struct soltab *stp, struct rt_db_internal* ip, struct rt_i* rtip)
 {
-    int plate_mode;
-    //int64_t start;
-
     TRACE1("rt_brep_prep");
-    /* This prepares the NURBS specific data structures to be used
-     * during intersection... i.e. acceleration data structures and
-     * whatever else is needed.
-     */
+    int plate_mode;
     struct rt_brep_internal* bi;
     struct brep_specific* bs;
     const struct bn_tol *tol = &rtip->rti_tol;
@@ -536,13 +465,13 @@ rt_brep_prep(struct soltab *stp, struct rt_db_internal* ip, struct rt_i* rtip)
 
     bs = (struct brep_specific*)stp->st_specific;
     if (bs == NULL) {
-	bs = brep_specific_new();
-	bs->brep = bi->brep;
+	bs = new brep_specific{};
+	bs->brep.reset(bi->brep);
 	plate_mode = rt_brep_plate_mode(ip);
 	bi->brep = NULL;
 	stp->st_specific = (void *)bs;
     } else {
-	bi->brep = bs->brep;
+	bi->brep = bs->brep.get();
 	plate_mode = rt_brep_plate_mode(ip);
 	bi->brep = NULL;
     }
@@ -553,22 +482,10 @@ rt_brep_prep(struct soltab *stp, struct rt_db_internal* ip, struct rt_i* rtip)
     }
 
     ON_TextLog err(stderr);
-    if (!bs->brep->IsValid(&err)) {
-	//bu_log("brep is NOT valid\n");
-    } else {
-	bs->is_solid = bs->brep->IsSolid();
-	//bu_log("brep %s solid\n", (bs->is_solid) ? "is" : "is NOT");
-    }
-
-    //start = bu_gettime();
-    /* do the majority of real work here */
-    if (brep_build_bvh(bs) < 0) {
+    bs->is_solid = bs->brep->IsValid(&err) && bs->brep->IsSolid();
+    if (brep_build_bvh(bs) < 0)
 	return -1;
-    }
-    //bu_log("!!! BUILD BVH: %.2f sec\n", (bu_gettime() - start) / 1000000.0);
 
-    /* Once a proper SurfaceTree is built, finalize the bounding
-     * volumes.  This takes no time. */
     bs->bvh->GetBBox(stp->st_min, stp->st_max);
 
     // expand outer bounding box just a little bit
@@ -1587,7 +1504,8 @@ rt_brep_free(struct soltab *stp)
     if (!bs)
 	return;
 
-    brep_specific_delete(bs);
+    delete bs;
+    stp->st_specific = NULL;
 }
 
 
@@ -3884,22 +3802,26 @@ rt_brep_prep_serialize(struct soltab *stp, const struct rt_db_internal *ip, stru
 	if (*version != current_version)
 	    return 1;
 
-	brep_specific * const specific = brep_specific_new();
+	brep_specific * const specific = new brep_specific{};
 	stp->st_specific = specific;
 	specific->plate_mode = rt_brep_plate_mode(ip);
-	std::swap(specific->brep, static_cast<rt_brep_internal *>(ip->idb_ptr)->brep);
+	auto *bi = static_cast<rt_brep_internal *>(ip->idb_ptr);
+	specific->brep.reset(std::exchange(bi->brep, nullptr));
 	if (specific->plate_mode) {
 	    rt_brep_plate_mode_getvals(&specific->plate_mode_thickness, &specific->plate_mode_nocos, ip);
 	}
-	specific->bvh = new BBNode(specific->brep->BoundingBox());
+	specific->bvh = std::make_unique<BBNode>(specific->brep->BoundingBox());
 	specific->is_solid = specific->brep->IsSolid(); // recompute solidity
 
 	Deserializer deserializer(*external);
 	const uint32_t num_children = deserializer.read_uint32();
 
 	for (uint32_t i = 0; i < num_children; ++i) {
-	    const CurveTree * const ctree = new CurveTree(deserializer, *specific->brep->m_F.At(i));
-	    specific->bvh->addChild(new BBNode(deserializer, *ctree));
+	    auto ctree = std::make_unique<CurveTree>(deserializer, *specific->brep->m_F.At(i));
+	    auto child = std::make_unique<BBNode>(deserializer, *ctree);
+	    specific->cached_curves.push_back(std::move(ctree));
+	    specific->bvh->addChild(child.get());
+	    child.release();
 	}
 
 	specific->bvh->BuildBBox();

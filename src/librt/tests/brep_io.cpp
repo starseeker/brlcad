@@ -83,6 +83,51 @@ import_brep_archive(const struct bu_external *external, bool validate)
 
 
 static int
+test_repeated_prep(const struct bu_external *external)
+{
+    struct rt_db_internal intern;
+    RT_DB_INTERNAL_INIT(&intern);
+    if (OBJ[ID_BREP].ft_import5(&intern, external, NULL, NULL) < 0)
+	return BRLCAD_ERROR;
+
+    struct rt_i rti = {};
+    rti.rti_magic = RTI_MAGIC;
+    BN_TOL_INIT_SET_TOL(&rti.rti_tol);
+    struct soltab st = RT_SOLTAB_INIT_ZERO;
+    st.l.magic = RT_SOLTAB_MAGIC;
+    st.l2.magic = RT_SOLTAB2_MAGIC;
+    st.st_rtip = &rti;
+
+    /* Repeat prep with the BREP now owned by the soltab. */
+    const struct rt_functab &methods = OBJ[ID_BREP];
+    int ret = methods.ft_prep(&st, &intern, &rti);
+    const fastf_t radius = st.st_bradius;
+    struct bu_external cached = BU_EXTERNAL_INIT_ZERO;
+    size_t version = 0;
+    if (ret || !st.st_specific || radius <= 0 ||
+	methods.ft_prep(&st, &intern, &rti) || !st.st_specific ||
+	!EQUAL(radius, st.st_bradius) ||
+	methods.ft_prep_serialize(&st, &intern, &cached, &version))
+	ret = BRLCAD_ERROR;
+    rt_db_free_internal(&intern);
+    methods.ft_free(&st);
+
+    /* Deserialized nodes borrow curves owned separately from surface trees. */
+    if (ret || st.st_specific || methods.ft_import5(&intern, external, NULL, NULL) < 0) {
+	bu_free_external(&cached);
+	return BRLCAD_ERROR;
+    }
+    ret = methods.ft_prep_serialize(&st, &intern, &cached, &version);
+    bu_free_external(&cached);
+    rt_db_free_internal(&intern);
+    if (!st.st_specific || !EQUAL(radius, st.st_bradius))
+	ret = BRLCAD_ERROR;
+    methods.ft_free(&st);
+    return ret || st.st_specific ? BRLCAD_ERROR : BRLCAD_OK;
+}
+
+
+static int
 expect_import_failure(const struct bu_external *external)
 {
     struct rt_db_internal intern;
@@ -198,6 +243,10 @@ main(int argc, char **argv)
     int ret = test_concurrent_imports(&external);
     if (import_brep_archive(&external, true) != BRLCAD_OK)
 	ret = BRLCAD_ERROR;
+    if (test_repeated_prep(&external) != BRLCAD_OK) {
+	bu_log("Repeated BREP prep or teardown failed\n");
+	ret = BRLCAD_ERROR;
+    }
     if (test_adjust(&external) != BRLCAD_OK)
 	ret = BRLCAD_ERROR;
 
