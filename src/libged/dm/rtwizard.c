@@ -38,6 +38,7 @@
 #include "dm.h"
 
 
+#include "../ged_camera.h"
 #include "../ged_private.h"
 #include "fbserv_private.h"
 
@@ -131,6 +132,10 @@ ged_rtwizard_core(struct ged *gedp, int argc, const char *argv[])
     /* initialize result */
     bu_vls_trunc(gedp->ged_result_str, 0);
 
+    struct ged_camera cam;
+    if (ged_camera_exec(gedp, &cam, GED_CAMERA_READ) != BRLCAD_OK)
+	return BRLCAD_ERROR;
+
     /* Unlike the standalone application, a libged invocation has a natural
      * object default: the geometry in the active view.  Explicit role lists
      * continue to take precedence. */
@@ -200,7 +205,7 @@ ged_rtwizard_core(struct ged *gedp, int argc, const char *argv[])
     /* The executable replaces argv[0]. Reserve space for injected options
      * and one terminating NULL. */
     args = argc + 1 + 2 + 2 + 2 + 2 + 1;
-    if (gedp->ged_gvp->gv_perspective > 0)
+    if (cam.perspective > 0)
 	args += 2;
     if (use_embedded_fb)
 	args += 2;
@@ -212,9 +217,9 @@ ged_rtwizard_core(struct ged *gedp, int argc, const char *argv[])
     bu_dir(rtscript, sizeof(rtscript), BU_DIR_BIN, "rtwizard", BU_DIR_EXT, NULL);
 
     _ged_rt_set_eye_model(gedp, eye_model);
-    quat_mat2quat(quat, gedp->ged_gvp->gv_rotation);
+    quat_mat2quat(quat, cam.rotation);
 
-    bu_vls_printf(&size_vls, "%.15e", gedp->ged_gvp->gv_size);
+    bu_vls_printf(&size_vls, "%.15e", cam.size);
     bu_vls_printf(&orient_vls, "%.15e %.15e %.15e %.15e", V4ARGS(quat));
     bu_vls_printf(&eye_vls, "%.15e %.15e %.15e", V3ARGS(eye_model));
 
@@ -229,9 +234,9 @@ ged_rtwizard_core(struct ged *gedp, int argc, const char *argv[])
 	*vp++ = "--eye_pt";
 	*vp++ = bu_vls_addr(&eye_vls);
 
-	if (gedp->ged_gvp->gv_perspective > 0) {
+	if (cam.perspective > 0) {
 	    *vp++ = "--perspective";
-	    snprintf(perspective, sizeof(perspective), "%g", gedp->ged_gvp->gv_perspective);
+	    snprintf(perspective, sizeof(perspective), "%g", cam.perspective);
 	    *vp++ = perspective;
 	}
 	*vp++ = "-i";

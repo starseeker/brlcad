@@ -36,6 +36,7 @@
 #include "bu/app.h"
 #include "bu/process.h"
 
+#include "../ged_camera.h"
 #include "../ged_private.h"
 
 
@@ -61,6 +62,10 @@ ged_rt_core(struct ged *gedp, int argc, const char *argv[])
 
     /* initialize result */
     bu_vls_trunc(gedp->ged_result_str, 0);
+
+    struct ged_camera cam;
+    if (ged_camera_exec(gedp, &cam, GED_CAMERA_READ) != BRLCAD_OK)
+	return BRLCAD_ERROR;
 
     if (!ged_who_argc(gedp)) {
 	bu_vls_printf(gedp->ged_result_str, "no objects displayed\n");
@@ -97,8 +102,8 @@ ged_rt_core(struct ged *gedp, int argc, const char *argv[])
 
     *vp++ = "-M";
 
-    if (gedp->ged_gvp->gv_perspective > 0) {
-	(void)sprintf(pstring, "-p%g", gedp->ged_gvp->gv_perspective);
+    if (cam.perspective > 0) {
+	(void)sprintf(pstring, "-p%g", cam.perspective);
 	*vp++ = pstring;
     }
 

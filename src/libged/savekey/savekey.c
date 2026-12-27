@@ -29,6 +29,7 @@
 #include <ctype.h>
 #include <string.h>
 
+#include "../ged_camera.h"
 #include "../ged_private.h"
 
 
@@ -40,15 +41,15 @@
  * due to some oddball hackery in RT to determine old -vs- new format.
  */
 static void
-savekey_rt_oldwrite(struct ged *gedp, FILE *fp, fastf_t *eye_model)
+savekey_rt_oldwrite(const struct ged_camera *camera, FILE *fp, fastf_t *eye_model)
 {
     int i;
 
-    fprintf(fp, "%.9e\n", gedp->ged_gvp->gv_size);
+    fprintf(fp, "%.9e\n", camera->size);
     fprintf(fp, "%.9e %.9e %.9e\n",
 		  eye_model[X], eye_model[Y], eye_model[Z]);
     for (i = 0; i < 16; i++) {
-	fprintf(fp, "%.9e ", gedp->ged_gvp->gv_rotation[i]);
+	fprintf(fp, "%.9e ", camera->rotation[i]);
 	if ((i%4) == 3)
 	    fprintf(fp, "\n");
     }
@@ -83,6 +84,9 @@ ged_savekey_core(struct ged *gedp, int argc, const char *argv[])
 	return BRLCAD_ERROR;
     }
 
+    struct ged_camera cam;
+    if (ged_camera_exec(gedp, &cam, GED_CAMERA_READ) != BRLCAD_OK)
+	return BRLCAD_ERROR;
     fp = fopen(argv[1], "a");
     if (fp == NULL) {
 	perror(argv[1]);
@@ -96,8 +100,8 @@ ged_savekey_core(struct ged *gedp, int argc, const char *argv[])
      * Eye is in conventional place.
      */
     VSET(temp, 0.0, 0.0, 1.0);
-    MAT4X3PNT(eye_model, gedp->ged_gvp->gv_view2model, temp);
-    savekey_rt_oldwrite(gedp, fp, eye_model);
+    MAT4X3PNT(eye_model, cam.view2model, temp);
+    savekey_rt_oldwrite(&cam, fp, eye_model);
     (void)fclose(fp);
 
     return BRLCAD_OK;

@@ -388,53 +388,6 @@ _ged_subcmd2_help(struct ged *gedp, struct bu_opt_desc *gopts, std::map<std::str
     return BRLCAD_OK;
 }
 
-/* NOTE - caller must initialize vmin and vmax to INFINITY and -INFINITY
- * respectively (we don't do it here so callers may run this routine
- * repeatedly over different tables to accumulate bounds. */
-static int
-scene_bounding_sph(struct bu_ptbl *so, vect_t *vmin, vect_t *vmax, int pflag)
-{
-    struct bv_scene_obj *sp;
-    vect_t minus, plus;
-    int is_empty = 1;
-
-    /* calculate the bounding for of all solids being displayed */
-    for (size_t i = 0; i < BU_PTBL_LEN(so); i++) {
-	struct bv_scene_group *g = (struct bv_scene_group *)BU_PTBL_GET(so, i);
-	if (BU_PTBL_LEN(&g->children)) {
-	    for (size_t j = 0; j < BU_PTBL_LEN(&g->children); j++) {
-		sp = (struct bv_scene_obj *)BU_PTBL_GET(&g->children, j);
-		minus[X] = sp->s_center[X] - sp->s_size;
-		minus[Y] = sp->s_center[Y] - sp->s_size;
-		minus[Z] = sp->s_center[Z] - sp->s_size;
-		VMIN((*vmin), minus);
-		plus[X] = sp->s_center[X] + sp->s_size;
-		plus[Y] = sp->s_center[Y] + sp->s_size;
-		plus[Z] = sp->s_center[Z] + sp->s_size;
-		VMAX((*vmax), plus);
-
-		is_empty = 0;
-	    }
-	} else {
-	    // If we're an evaluated object, the group itself has the
-	    // necessary info.
-	    minus[X] = g->s_center[X] - g->s_size;
-	    minus[Y] = g->s_center[Y] - g->s_size;
-	    minus[Z] = g->s_center[Z] - g->s_size;
-	    VMIN((*vmin), minus);
-	    plus[X] = g->s_center[X] + g->s_size;
-	    plus[Y] = g->s_center[Y] + g->s_size;
-	    plus[Z] = g->s_center[Z] + g->s_size;
-	    VMAX((*vmax), plus);
-	}
-    }
-    if (!pflag) {
-	bu_log("todo - handle pflag\n");
-    }
-
-    return is_empty;
-}
-
 
 int
 _ged_results_init(struct ged_results *results)
@@ -1830,54 +1783,39 @@ void
 _ged_rt_set_eye_model(struct ged *gedp,
 		      vect_t eye_model)
 {
-    if (gedp->ged_gvp->gv_s->gv_zclip || gedp->ged_gvp->gv_perspective > 0) {
-	vect_t temp;
+    struct ged_camera cam;
+    VSETALL(eye_model, 0.0);
+    if (ged_camera_exec(gedp, &cam, GED_CAMERA_READ) != BRLCAD_OK)
+	return;
 
-	VSET(temp, 0.0, 0.0, 1.0);
-	MAT4X3PNT(eye_model, gedp->ged_gvp->gv_view2model, temp);
+    const vect_t eye = {0.0, 0.0, 1.0};
+    MAT4X3PNT(eye_model, cam.view2model, eye);
+    if (cam.zclip || cam.perspective > 0.0)
+	return;
+
+    // Parallel rays can start behind all the displayed geometry. Keep
+    // the conventional eye for an empty scene.
+    point_t lo, hi;
+    VSETALL(lo, INFINITY);
+    VSETALL(hi, -INFINITY);
+    if (gedp->new_cmd_forms) {
+	auto *renderer = gedp->i->i->scene_renderer;
+	if (!renderer || !renderer->bounds(gedp->ged_gvp, lo, hi))
+	    return;
     } else {
-	/* not doing zclipping, so back out of geometry */
-	int i;
-	vect_t direction;
-	vect_t extremum[2];
-	double t_in;
-	vect_t diag1;
-	vect_t diag2;
-	point_t ecenter;
-
-	VSET(eye_model, -gedp->ged_gvp->gv_center[MDX],
-	     -gedp->ged_gvp->gv_center[MDY], -gedp->ged_gvp->gv_center[MDZ]);
-
-	for (i = 0; i < 3; ++i) {
-	    extremum[0][i] = INFINITY;
-	    extremum[1][i] = -INFINITY;
-	}
-
-	if (gedp->new_cmd_forms) {
-	    VSETALL(extremum[0],  INFINITY);
-	    VSETALL(extremum[1], -INFINITY);
-	    struct bu_ptbl *db_objs = bv_view_objs(gedp->ged_gvp, BV_DB_OBJS);
-	    if (db_objs)
-		(void)scene_bounding_sph(db_objs, &(extremum[0]), &(extremum[1]), 1);
-	    struct bu_ptbl *local_db_objs = bv_view_objs(gedp->ged_gvp, BV_DB_OBJS | BV_LOCAL_OBJS);
-	    if (local_db_objs)
-		(void)scene_bounding_sph(local_db_objs, &(extremum[0]), &(extremum[1]), 1);
-	} else {
-	    (void)dl_bounding_sph(gedp->i->ged_gdp->gd_headDisplay, &(extremum[0]), &(extremum[1]), 1);
-	}
-
-	VMOVEN(direction, gedp->ged_gvp->gv_rotation + 8, 3);
-	for (i = 0; i < 3; ++i)
-	    if (NEAR_ZERO(direction[i], 1e-10))
-		direction[i] = 0.0;
-
-	VSUB2(diag1, extremum[1], extremum[0]);
-	VADD2(ecenter, extremum[1], extremum[0]);
-	VSCALE(ecenter, ecenter, 0.5);
-	VSUB2(diag2, ecenter, eye_model);
-	t_in = MAGNITUDE(diag1) + MAGNITUDE(diag2);
-	VJOIN1(eye_model, eye_model, t_in, direction);
+	(void)dl_bounding_sph(gedp->i->ged_gdp->gd_headDisplay, &lo, &hi, 1);
     }
+    if (lo[X] > hi[X])
+	return;
+    point_t midpoint;
+    VADD2SCALE(midpoint, lo, hi, 0.5);
+    const double distance = DIST_PNT_PNT(lo, hi) + DIST_PNT_PNT(midpoint, cam.center);
+    vect_t direction;
+    VMOVEN(direction, cam.rotation + 8, 3);
+    for (int i = X; i <= Z; ++i)
+	if (NEAR_ZERO(direction[i], 1e-10))
+	    direction[i] = 0.0;
+    VJOIN1(eye_model, cam.center, distance, direction);
 }
 
 void
@@ -2128,8 +2066,11 @@ _ged_rt_write(struct ged *gedp,
      * from 9->14 "should" be safe as it's above our calculation
      * tolerance and above single-precision capability.
      */
-    fprintf(fp, "viewsize %.14e;\n", gedp->ged_gvp->gv_size);
-    quat_mat2quat(quat, gedp->ged_gvp->gv_rotation);
+    ged_camera cam;
+    if (ged_camera_exec(gedp, &cam, GED_CAMERA_READ) != BRLCAD_OK)
+	return;
+    fprintf(fp, "viewsize %.14e;\n", cam.size);
+    quat_mat2quat(quat, cam.rotation);
     fprintf(fp, "orientation %.14e %.14e %.14e %.14e;\n", V4ARGS(quat));
     fprintf(fp, "eye_pt %.14e %.14e %.14e;\n",
 		  eye_model[X], eye_model[Y], eye_model[Z]);
@@ -2167,11 +2108,11 @@ _ged_rt_write(struct ged *gedp,
 	fprintf(fp, "prep;\n");
     }
 
-    dl_bitwise_and_fullpath(gedp->i->ged_gdp->gd_headDisplay, ~RT_DIR_USED);
-
-    dl_write_animate(gedp->i->ged_gdp->gd_headDisplay, fp);
-
-    dl_bitwise_and_fullpath(gedp->i->ged_gdp->gd_headDisplay, ~RT_DIR_USED);
+    if (!gedp->new_cmd_forms) {
+	dl_bitwise_and_fullpath(gedp->i->ged_gdp->gd_headDisplay, ~RT_DIR_USED);
+	dl_write_animate(gedp->i->ged_gdp->gd_headDisplay, fp);
+	dl_bitwise_and_fullpath(gedp->i->ged_gdp->gd_headDisplay, ~RT_DIR_USED);
+    }
 
     fprintf(fp, "end;\n");
 }

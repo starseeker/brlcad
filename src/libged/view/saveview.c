@@ -32,56 +32,46 @@
 #include "bu/app.h"
 #include "bu/file.h"
 #include "bu/getopt.h"
+#include "bu/path.h"
+#include "ged/scene.h"
 
-
+#include "../ged_camera.h"
 #include "../ged_private.h"
 
 
-/**
- * Return basename of path, removing leading slashes and trailing suffix.
- */
-static char *
-basename_without_suffix(const char *p1, const char *suff)
+/* Keep object paths and database names single shell arguments. */
+static void
+saveview_path(const char *path, FILE *fp)
 {
-    char *p2, *p3;
-    static char buf[128];
-
-    /* find the basename */
-    p2 = (char *)p1;
-    while (*p1) {
-	if (*p1++ == '/')
-	    p2 = (char *)p1;
+    fputc('\'', fp);
+    for (; *path; ++path) {
+	if (*path == '\'')
+	    fputs("'\\''", fp);
+	else
+	    fputc(*path, fp);
     }
-
-    /* find the end of suffix */
-    for (p3=(char *)suff; *p3; p3++)
-	;
-
-    /* early out */
-    while (p1>p2 && p3>suff) {
-	if (*--p3 != *--p1)
-	    return p2;
-    }
-
-    /* stash and return filename, sans suffix */
-    bu_strlcpy(buf, p2, p1-p2+1);
-    return buf;
+    fputc('\'', fp);
 }
 
+static int
+saveview_object(const char *path, void *data)
+{
+    FILE *fp = (FILE *)data;
+    saveview_path(path, fp);
+    return fputc(' ', fp) != EOF;
+}
 
 int
 ged_saveview_core(struct ged *gedp, int argc, const char *argv[])
 {
-    struct display_list *gdlp;
-    struct display_list *next_gdlp;
     int i;
     FILE *fp;
     char *base;
     int c;
-    char rtcmd[255] = {'r', 't', 0};
-    char outlog[255] = {0};
-    char outpix[255] = {0};
-    char inputg[255] = {0};
+    const char *rtcmd = "rt";
+    const char *outlog = NULL;
+    const char *outpix = NULL;
+    const char *inputg = NULL;
     const char *cmdname = argv[0];
     static const char *usage = "[-e] [-i] [-l] [-o] filename [args]";
 
@@ -102,16 +92,16 @@ ged_saveview_core(struct ged *gedp, int argc, const char *argv[])
     while ((c = bu_getopt(argc, (char * const *)argv, "e:i:l:o:")) != -1) {
 	switch (c) {
 	    case 'e':
-		snprintf(rtcmd, 255, "%s", bu_optarg);
+		rtcmd = bu_optarg;
 		break;
 	    case 'l':
-		snprintf(outlog, 255, "%s", bu_optarg);
+		outlog = bu_optarg;
 		break;
 	    case 'o':
-		snprintf(outpix, 255, "%s", bu_optarg);
+		outpix = bu_optarg;
 		break;
 	    case 'i':
-		snprintf(inputg, 255, "%s", bu_optarg);
+		inputg = bu_optarg;
 		break;
 	    default: {
 		bu_vls_printf(gedp->ged_result_str, "Option '%c' unknown\n", c);
@@ -128,6 +118,9 @@ ged_saveview_core(struct ged *gedp, int argc, const char *argv[])
 	return BRLCAD_ERROR;
     }
 
+    struct ged_camera cam;
+    if (ged_camera_exec(gedp, &cam, GED_CAMERA_READ) != BRLCAD_OK)
+	return BRLCAD_ERROR;
     fp = fopen(argv[1], "a");
     if (fp == NULL) {
 	perror(argv[1]);
@@ -147,38 +140,44 @@ ged_saveview_core(struct ged *gedp, int argc, const char *argv[])
 	return BRLCAD_ERROR;
     }
 
-    base = basename_without_suffix(argv[1], ".sh");
-    if (outpix[0] == '\0') {
-	snprintf(outpix, 255, "%s.pix", base);
-    }
-    if (outlog[0] == '\0') {
-	snprintf(outlog, 255, "%s.log", base);
-    }
-
+    base = bu_path_basename(argv[1], NULL);
+    size_t len = strlen(base);
+    if (len >= 3 && BU_STR_EQUAL(base + len - 3, ".sh"))
+	base[len - 3] = '\0';
     /* Do not specify -v option to rt; batch jobs must print everything. -Mike */
     fprintf(fp, "#!/bin/sh\n%s -M ", rtcmd);
-    if (gedp->ged_gvp->gv_perspective > 0)
-	fprintf(fp, "-p%g ", gedp->ged_gvp->gv_perspective);
+    if (cam.perspective > 0)
+	fprintf(fp, "-p%.15g ", cam.perspective);
     for (i = 2; i < argc; i++)
 	fprintf(fp, "%s ", argv[i]);
 
-    if (bu_strncmp(rtcmd, "nirt", 4) != 0)
-	fprintf(fp, "\\\n -o %s\\\n $*\\\n", outpix);
-
-    if (inputg[0] == '\0') {
-	snprintf(inputg, 255, "%s", gedp->dbip->dbi_filename);
-    }
-    fprintf(fp, " '%s'\\\n ", inputg);
-
-    gdlp = BU_LIST_NEXT(display_list, gedp->i->ged_gdp->gd_headDisplay);
-    while (BU_LIST_NOT_HEAD(gdlp, gedp->i->ged_gdp->gd_headDisplay)) {
-	next_gdlp = BU_LIST_PNEXT(display_list, gdlp);
-	fprintf(fp, "'%s' ", bu_vls_addr(&gdlp->dl_path));
-	gdlp = next_gdlp;
+    if (bu_strncmp(rtcmd, "nirt", 4) != 0) {
+	fprintf(fp, "\\\n -o ");
+	saveview_path(outpix ? outpix : base, fp);
+	if (!outpix)
+	    fputs(".pix", fp);
+	fprintf(fp, "\\\n $*\\\n");
     }
 
-    fprintf(fp, "\\\n 2>> %s\\\n", outlog);
-    fprintf(fp, " <<EOF\n");
+    fputc(' ', fp);
+    saveview_path(inputg ? inputg : gedp->dbip->dbi_filename, fp);
+    fprintf(fp, "\\\n ");
+
+    if (gedp->new_cmd_forms) {
+	ged_scene_paths_visit(gedp, gedp->ged_gvp, GED_SCENE_DRAW_DEFAULT,
+		GED_SCENE_PATHS_DRAW_INTENTS, saveview_object, fp);
+    } else {
+	struct display_list *gdlp;
+	for (BU_LIST_FOR(gdlp, display_list, gedp->i->ged_gdp->gd_headDisplay))
+	    saveview_object(bu_vls_cstr(&gdlp->dl_path), fp);
+    }
+
+    fprintf(fp, "\\\n 2>> ");
+    saveview_path(outlog ? outlog : base, fp);
+    if (!outlog)
+	fputs(".log", fp);
+    bu_free(base, "view script basename");
+    fprintf(fp, "\\\n <<EOF\n");
 
     {
 	vect_t eye_model;
@@ -188,7 +187,11 @@ ged_saveview_core(struct ged *gedp, int argc, const char *argv[])
     }
 
     fprintf(fp, "\nEOF\n");
-    (void)fclose(fp);
+    int failed = ferror(fp);
+    if (fclose(fp) || failed) {
+	bu_vls_printf(gedp->ged_result_str, "Failed to write view script %s", argv[1]);
+	return BRLCAD_ERROR;
+    }
 
     return BRLCAD_OK;
 }
