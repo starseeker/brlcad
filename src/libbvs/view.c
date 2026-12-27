@@ -1982,6 +1982,26 @@ bvs_knobs_hash(const struct bvs_knobs *knobs, struct bu_data_hash_state *state)
     return hv;
 }
 
+/* Absolute translations measure the model origin relative to the view
+ * center, in units of view scale.  Preserve the requested axes when
+ * translating, and refresh both sets after changing the camera basis. */
+static void
+knobs_view_translation(struct bvs_view *v)
+{
+    const point_t origin = VINIT_ZERO;
+    MAT4X3PNT(v->knobs.abs_trans_view, v->model2view, origin);
+    VMOVE(v->knobs.abs_trans_view_last, v->knobs.abs_trans_view);
+}
+
+static void
+knobs_model_translation(struct bvs_view *v)
+{
+    vect_t offset;
+    MAT_DELTAS_GET(offset, v->center);
+    VSCALE(v->knobs.abs_trans_model, offset, 1.0 / v->scale);
+    VMOVE(v->knobs.abs_trans_model_last, v->knobs.abs_trans_model);
+}
+
 int
 bvs_knobs_cmd_process(vect_t *rvec, int *do_rot, vect_t *tvec, int *do_tran, struct bvs_view *v, const char *cmd, fastf_t factor, char origin, int model_flag, int incr_flag)
 {
@@ -2096,7 +2116,13 @@ bvs_knobs_cmd_process(vect_t *rvec, int *do_rot, vect_t *tvec, int *do_tran, str
 		v->scale = BVS_MIN_SCALE;
 	    v->size = 2.0 * v->scale;
 	    v->inverse_size = (v->size > 0.0) ? 1.0 / v->size : 0.0;
-	    return bvs_view_update(v) ? BRLCAD_OK : BRLCAD_ERROR;
+	    if (!bvs_view_update(v))
+		return BRLCAD_ERROR;
+	    if (!VNEAR_ZERO(k->abs_trans_view, SMALL_FASTF)) {
+		knobs_view_translation(v);
+		knobs_model_translation(v);
+	    }
+	    return BRLCAD_OK;
 	}
     }
 
@@ -2129,7 +2155,13 @@ bvs_knobs_translate(struct bvs_view *v, const vect_t tvec, int model_flag)
 	VSUB2(nvc, vc, delta);
     }
     MAT_DELTAS_VEC_NEG(v->center, nvc);
-    return bvs_view_update(v);
+    if (!bvs_view_update(v))
+	return 0;
+    if (model_flag || v->coord_mode == 'o')
+	knobs_view_translation(v);
+    else
+	knobs_model_translation(v);
+    return 1;
 }
 
 int
@@ -2210,7 +2242,11 @@ bvs_knobs_rotate(struct bvs_view *v, const vect_t rvec, char origin, char coords
     }
 
     bn_mat_mul2(view_rot, v->rotation);
-    return bvs_view_update(v);
+    if (!bvs_view_update(v))
+	return 0;
+    knobs_view_translation(v);
+    knobs_model_translation(v);
+    return 1;
 }
 
 int
