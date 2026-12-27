@@ -15,6 +15,7 @@
 #include <cstdio>
 #include <cstring>
 #include <initializer_list>
+#include <string>
 #include <vector>
 
 #include "bu/app.h"
@@ -139,6 +140,35 @@ check_selection(struct ged *gedp, BObolViewController *controller, BObolViewCont
     CHECK(run(gedp, {"select", "add", "pair.g"}));
     CHECK(occurrence_selected(source, left, true) && occurrence_selected(source, right, true));
     CHECK(ged_scene_revision(gedp) == revision);
+    return true;
+}
+
+static bool
+check_picks(struct ged *gedp)
+{
+    CHECK(run(gedp, {"draw", "pair.g"}));
+    CHECK(run(gedp, {"ae", "0", "90"}));
+    CHECK(run(gedp, {"autoview"}));
+    auto *view = bvs_context_view(ged_obol_view_context(gedp, nullptr));
+    auto *controller = ged_obol_view_controller(gedp, nullptr);
+    const int last = view->width - 1;
+    const int mid = view->height / 2;
+    const auto caches = controller->getRtPickCacheCount();
+    std::vector<std::string> hits;
+    auto collect = [](const char *path, void *data) {
+	static_cast<std::vector<std::string> *>(data)->emplace_back(path);
+	return 1;
+    };
+    CHECK(ged_obol_view_pick(gedp, nullptr, last, last, 0, 0, collect, &hits) == 2);
+    CHECK(hits[0] == "pair.g/left.s" && hits[1] == "pair.g/right.s");
+    CHECK(ged_obol_view_pick(gedp, nullptr, -1, mid, 0, mid, nullptr, nullptr) < 0);
+    CHECK(ged_obol_view_pick(gedp, nullptr, mid, mid, mid, mid, nullptr, nullptr) == 0);
+    CHECK(run(gedp, {"center", "left.s"}));
+    hits.clear();
+    CHECK(ged_obol_view_pick(gedp, nullptr, mid, mid, mid, mid, collect, &hits) == 1);
+    CHECK(hits.front() == "pair.g/left.s");
+    CHECK(controller->getRtPickCacheCount() == caches);
+    CHECK(run(gedp, {"zap"}));
     return true;
 }
 
@@ -523,6 +553,7 @@ exercise(struct ged *gedp, struct ged *classic, const char *path)
     CHECK(ged_scene_path_state_get(classic, classic->ged_gvp, "right.s",
 	GED_SCENE_DRAW_DEFAULT) == GED_SCENE_PATH_DRAWN);
 
+    CHECK(check_picks(gedp));
     CHECK(check_cameras(gedp, classic));
     CHECK(check_faceplate(gedp, classic));
     CHECK(check_saved_view(gedp));

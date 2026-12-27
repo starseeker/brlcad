@@ -37,6 +37,7 @@
 #include "BObol/BSceneController.h"
 #include "BObol/BSceneGroup.h"
 #include "BObol/BViewController.h"
+#include "BObol/BViewQuery.h"
 
 #include "./faceplate.h"
 #include "../libged/ged_camera.h"
@@ -1005,5 +1006,49 @@ ged_obol_view_sync(struct ged *gedp, ged_view_context *view)
     } catch (const std::exception &error) {
 	bu_log("GED Obol view synchronization failed: %s\n", error.what());
 	return 0;
+    }
+}
+
+int
+ged_obol_view_pick(struct ged *gedp, ged_view_context *view,
+	int x0, int y0, int x1, int y1, ged_scene_path_func_t callback, void *data)
+{
+    auto *binding = lookup_view(gedp, view);
+    try {
+	if (!binding || !binding->sync())
+	    return -1;
+	auto *controller = &binding->controller;
+	const auto size = controller->getViewportRegion().getViewportSizePixels();
+	auto inside = [&](int x, int y) {
+	    return x >= 0 && y >= 0 && x < size[0] && y < size[1];
+	};
+	if (!inside(x0, y0) || !inside(x1, y1))
+	    return -1;
+
+	// Display picks must never trigger exact mesh requests or librt prep.
+	std::vector<BObolViewPickRecord> hits;
+	if (x0 == x1 && y0 == y1) {
+	    constexpr float radius_pixels = 1.0f;
+	    bobol_view_pick_display_point(controller, x0, y0, radius_pixels, false, hits);
+	} else {
+	    bobol_view_pick_rectangle(controller, x0, y0, x1, y1, hits);
+	    // A scene can mix compact occurrences and whole-source nodes.
+	    std::vector<BObolViewPickRecord> sources;
+	    bobol_view_pick_source_rectangle(controller, x0, y0, x1, y1, sources);
+	    hits.insert(hits.end(), sources.begin(), sources.end());
+	}
+
+	// Exclude local features. Snapshot the paths before a callback is
+	// allowed to change selection or replace the displayed scene.
+	Paths paths;
+	for (const auto &hit : hits) {
+	    auto path = path_name(hit.detail.getPath().getString());
+	    if (!path.empty() && ged_db_index_path_exists(gedp, path.c_str()))
+		paths.insert(std::move(path));
+	}
+	return static_cast<int>(visit_paths(paths, callback, data));
+    } catch (const std::exception &error) {
+	bu_log("GED Obol pick failed: %s\n", error.what());
+	return -1;
     }
 }

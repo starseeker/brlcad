@@ -63,5 +63,14 @@ GEDOBOL_EXPORT BObolViewController *ged_obol_view_controller(
  * A null view selects the current view. */
 GEDOBOL_EXPORT int ged_obol_view_sync(struct ged *gedp, ged_view_context *view);
 
+/** Visit displayed database paths at a point (equal corners) or overlapping
+ * a rectangle, in physical pixels from the top left. A point returns at most
+ * the nearest displayed occurrence. Rectangle hits use projected bounds and
+ * are deduplicated across draw modes. The host must set the viewport first.
+ * Return the count visited, or -1 if the view is unavailable or invalid.
+ * A null view selects the current view. A null callback counts hits. */
+GEDOBOL_EXPORT int ged_obol_view_pick(struct ged *gedp, ged_view_context *view,
+	int x0, int y0, int x1, int y1, ged_scene_path_func_t callback, void *data);
+
 __END_DECLS
 #endif
