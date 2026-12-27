@@ -995,7 +995,8 @@ rt_gettrees_and_attrs(struct rt_i *rtip, const char **attrs, int argc, const cha
     prev_sol_count = rtip->stats.nsolids;
     data.cache = NULL;
     data.callback = rtip->rti_gettrees_clbk;
-    bu_ptbl_init(&data.callbacks, 8, "deferred gettree callbacks");
+    /* Allocate only when a callback is actually queued. */
+    BU_PTBL_INIT(&data.callbacks);
 
     {
 	struct db_tree_state tree_state;
