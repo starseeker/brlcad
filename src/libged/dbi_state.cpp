@@ -191,9 +191,6 @@ DbiState::DbiState(struct ged *ged_p)
     dbip = gedp->dbip;
     if (!dbip)
 	return;
-    ged_selection_presenter_set_private(gedp, DbiState::selection_present,
-	this);
-
     // Set up cache
     dcache = dbi_cache_open(dbip->dbi_filename);
 
@@ -209,9 +206,6 @@ DbiState::~DbiState()
 {
     if (gedp)
 	ged_db_index_change_callback_private(gedp, nullptr, nullptr);
-    if (gedp)
-	ged_selection_presenter_clear_private(gedp,
-	    DbiState::selection_present, this);
     bu_vls_free(&path_string);
     bu_vls_free(&hash_string);
     for (struct bview *view : attached_views) {
@@ -228,16 +222,6 @@ DbiState::~DbiState()
     BU_PUT(res, struct resource);
 
     delete dcache;
-}
-
-
-int
-DbiState::selection_present(struct ged *gedp, void *client_data)
-{
-    DbiState *dbis = (DbiState *)client_data;
-    if (!dbis || dbis->gedp != gedp)
-	return 0;
-    return dbis->selection_sync() ? 1 : 0;
 }
 
 

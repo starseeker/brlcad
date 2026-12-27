@@ -27,6 +27,7 @@
 #include "ged/event.h"
 #include "ged/obol.h"
 #include "ged/scene.h"
+#include "ged/selection.h"
 #include "wdb.h"
 #include "BObol/BDatabaseSource.h"
 #include "BObol/BInit.h"
@@ -92,6 +93,53 @@ run(struct ged *session, std::initializer_list<const char *> args)
 	return true;
     bu_log("%s failed: %s\n", argv.front(), bu_vls_cstr(session->ged_result_str));
     return false;
+}
+
+static bool
+occurrence_selected(SoBRLDatabaseSource *source, const char *path, bool expected)
+{
+    BObolCompactInstanceHandle handle;
+    BObolCompactInstanceSummary summary;
+    CHECK(source && source->getCompactInstanceForPath(path, FALSE, TRUE, handle, summary));
+    CHECK(bool(summary.selected) == expected);
+    return true;
+}
+
+static bool
+check_selection(struct ged *gedp, BObolViewController *controller, BObolViewController *peer)
+{
+    auto *source = controller->getSceneController()->findDatabaseSource("pair.g");
+    const auto revision = ged_scene_revision(gedp);
+    // Pending camera requests would coalesce with the selection repaint.
+    controller->clearRenderRequest();
+    peer->clearRenderRequest();
+    const auto before = controller->getRenderRequestSerial();
+    const auto other = peer->getRenderRequestSerial();
+    const char *left = "pair.g/left.s";
+    const char *right = "pair.g/right.s";
+    CHECK(ged_selection_batch_begin(gedp));
+    CHECK(ged_selection_select_path(gedp, nullptr, left, 0));
+    CHECK(occurrence_selected(source, left, false));
+    CHECK(ged_selection_batch_end(gedp));
+    CHECK(occurrence_selected(source, left, true));
+    CHECK(occurrence_selected(source, right, false));
+    CHECK(controller->getRenderRequestSerial() > before && peer->getRenderRequestSerial() > other);
+
+    const char *invalid[] = {right, "missing.s"};
+    CHECK(!ged_selection_replace_paths(gedp, nullptr, invalid, 2, 0));
+    CHECK(occurrence_selected(source, left, true) && occurrence_selected(source, right, false));
+    CHECK(ged_selection_replace_paths(gedp, nullptr, &right, 1, 0));
+    CHECK(occurrence_selected(source, left, false) && occurrence_selected(source, right, true));
+    CHECK(ged_selection_select_path(gedp, "saved", right, 0));
+    CHECK(run(gedp, {"select", "clear"}));
+    CHECK(occurrence_selected(source, right, true));
+    CHECK(ged_selection_clear(gedp, "saved"));
+    CHECK(occurrence_selected(source, right, false));
+
+    CHECK(run(gedp, {"select", "add", "pair.g"}));
+    CHECK(occurrence_selected(source, left, true) && occurrence_selected(source, right, true));
+    CHECK(ged_scene_revision(gedp) == revision);
+    return true;
 }
 
 static bool
@@ -419,12 +467,18 @@ exercise(struct ged *gedp, struct ged *classic, const char *path)
     CHECK(second->getRenderRequestSerial() == second_request);
     CHECK(check_frame(*controller, false));
     CHECK(ged_exec(gedp, 1, fit) == BRLCAD_OK && check_frame(*controller, true));
+    CHECK(check_selection(gedp, controller, second));
     peer.independent = 1;
     draw.view = &peer;
     draw.path_count = 1;
     draw.style.draw_mode = GED_SCENE_DRAW_SHADED;
     CHECK(ged_scene_draw(gedp, &draw, nullptr) == GED_SCENE_OK);
     CHECK(second->getSceneRoot() != controller->getSceneRoot());
+    auto *independent = second->getSceneController()->findDatabaseSource("pair.g");
+    CHECK(occurrence_selected(independent, "pair.g/right.s", true));
+    CHECK(run(gedp, {"select", "clear"}));
+    CHECK(occurrence_selected(independent, "pair.g/right.s", false));
+    CHECK(occurrence_selected(pair, "pair.g/left.s", false));
     BObolDatabaseSourceSummary summary;
     CHECK(second->getSceneController()->getDatabaseSourceSummaryForPath("pair.g", summary));
     CHECK(EQUAL(summary.transparency, 1.0 - draw.style.opacity));
@@ -492,16 +546,21 @@ exercise(struct ged *gedp, struct ged *classic, const char *path)
     ged_scene_redraw_request refresh;
     ged_scene_redraw_request_init(&refresh);
     refresh.view = view;
+    CHECK(run(gedp, {"select", "add", "right.s"}));
     CHECK(ged_scene_refresh(gedp, &refresh, nullptr) == GED_SCENE_OK);
+    CHECK(occurrence_selected(scene->findDatabaseSource("right.s"), "right.s", true));
     CHECK(scene->findDatabaseSource("right.s") != right);
     const char *rename[] = {"mv", "right.s", "moved.s"};
     CHECK(ged_exec(gedp, 3, rename) == BRLCAD_OK);
     CHECK(ged_db_change_reconcile(gedp) & GED_DB_CHANGE_EFFECT_VIEW);
     CHECK(scene->findDatabaseSource("moved.s") && !scene->findDatabaseSource("right.s"));
+    CHECK(ged_selection_count(gedp, nullptr) == 0);
+    CHECK(ged_selection_select_path(gedp, "saved", "moved.s", 1));
     const char *kill[] = {"kill", "moved.s"};
     CHECK(ged_exec(gedp, 2, kill) == BRLCAD_OK);
     CHECK(ged_db_change_reconcile(gedp) & GED_DB_CHANGE_EFFECT_VIEW);
     CHECK(!scene->getDatabaseSourceCount());
+    CHECK(ged_selection_count(gedp, "saved") == 0);
     return true;
 }
 

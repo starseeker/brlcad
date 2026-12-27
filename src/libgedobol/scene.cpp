@@ -31,6 +31,7 @@
 #include "ged/db_index.h"
 #include "ged/obol.h"
 #include "ged/scene.h"
+#include "ged/selection.h"
 #include "BObol/BDatabaseSource.h"
 #include "BObol/BInit.h"
 #include "BObol/BSceneController.h"
@@ -60,6 +61,21 @@ struct Key {
 };
 
 using Intents = std::map<Key, ged_scene_style>;
+using Paths = std::set<std::string>;
+
+size_t
+visit_paths(const Paths &paths, ged_scene_path_func_t callback, void *data)
+{
+    if (!callback)
+	return paths.size();
+    size_t count = 0;
+    for (const auto &path : paths) {
+	++count;
+	if (!callback(path.c_str(), data))
+	    break;
+    }
+    return count;
+}
 
 std::string
 path_name(const char *path)
@@ -352,6 +368,48 @@ struct View {
     }
 };
 
+std::string
+parent_path(const std::string &path)
+{
+    const auto slash = path.rfind('/');
+    return slash == std::string::npos ? std::string() : path.substr(0, slash);
+}
+
+// Keep only the selection relevant to this draw intent. A selected parent
+// covers the entire source, even if the child was drawn independently.
+std::vector<SbString>
+source_selection(const std::string &root, const Paths &selected)
+{
+    if (selected.empty())
+	return {};
+    for (auto path = root; !path.empty(); path = parent_path(path)) {
+	if (selected.count(path))
+	    return {SbString(root.c_str())};
+    }
+
+    std::vector<SbString> paths;
+    for (auto it = selected.lower_bound(root + "/"); it != selected.end() && covers(root, *it); ++it)
+	paths.emplace_back(it->c_str());
+    return paths;
+}
+
+int
+present_selection(BObolSceneController &scene, const Key &key, const std::vector<SbString> &paths)
+{
+    const std::string identity = instance_key(key);
+    auto *node = scene.findDatabaseSourceInstance(identity.c_str());
+    if (!node)
+	return -1;
+    if (node->getCompactInstanceCount())
+	return scene.syncDatabaseSourceInstanceCompactSelectedPaths(identity.c_str(), paths);
+
+    // Noncompact sources expose one display state for their entire draw.
+    BObolDatabaseSourceDisplayPatch patch;
+    patch.selectedValid = TRUE;
+    patch.selected = !paths.empty();
+    return scene.setDatabaseSourceInstanceDisplayPatch(identity.c_str(), patch);
+}
+
 struct Scope {
     BObolSceneController scene{new SoBRLSceneGroup};
     Intents intents;
@@ -360,6 +418,30 @@ struct Scope {
     SoBRLDatabaseSource *source(const Key &key) const
     {
 	return scene.findDatabaseSourceInstance(instance_key(key).c_str());
+    }
+
+    // Walk the intent index by path rather than scanning every drawn
+    // object when a user selects one occurrence in a large scene.
+    std::set<Key> selection_targets(const Paths &delta) const
+    {
+	std::set<Key> targets;
+	for (const auto &path : delta) {
+	    // An assembly can be drawn through one or more ancestor roots.
+	    for (auto root = path; !root.empty(); root = parent_path(root)) {
+		auto it = intents.lower_bound({root, GED_SCENE_DRAW_DEFAULT});
+		while (it != intents.end() && it->first.path == root) {
+		    targets.insert(it->first);
+		    ++it;
+		}
+	    }
+	    // A selected parent also covers independently drawn children.
+	    auto it = intents.lower_bound({path + "/", GED_SCENE_DRAW_DEFAULT});
+	    while (it != intents.end() && covers(path, it->first.path)) {
+		targets.insert(it->first);
+		++it;
+	    }
+	}
+	return targets;
     }
 
     bool contains(const Key &key, const std::string &path) const
@@ -435,7 +517,7 @@ affected_roots(struct ged *gedp, const ged_db_change_batch &change, std::set<std
 
 class ObolScene final : public GedSceneBackend {
     public:
-	explicit ObolScene(struct ged *owner) : gedp(owner)
+	explicit ObolScene(struct ged *owner) : gedp(owner), selected(ged_selection_paths_private(owner))
 	{
 	    bobol_init(nullptr);
 	}
@@ -493,15 +575,7 @@ class ObolScene final : public GedSceneBackend {
 		    paths.insert(leaves.begin(), leaves.end());
 		}
 	    }
-	    if (!callback)
-		return paths.size();
-	    size_t count = 0;
-	    for (const auto &path : paths) {
-		++count;
-		if (!callback(path.c_str(), data))
-		    break;
-	    }
-	    return count;
+	    return visit_paths(paths, callback, data);
 	}
 
 	enum ged_scene_path_state state(ged_view_context *view, const char *name, Mode mode) override
@@ -532,6 +606,42 @@ class ObolScene final : public GedSceneBackend {
 	    const auto result = valid ? state(view, bu_vls_cstr(&path), mode) : GED_SCENE_PATH_NOT_DRAWN;
 	    bu_vls_free(&path);
 	    return result;
+	}
+
+	bool selection_sync() override
+	{
+	    auto next = ged_selection_paths_private(gedp);
+	    Paths delta;
+	    std::set_symmetric_difference(next.begin(), next.end(), selected.begin(), selected.end(),
+		    std::inserter(delta, delta.end()));
+	    if (delta.empty())
+		return false;
+
+	    bool changed = false;
+	    for (auto &entry : scopes) {
+		auto &group = entry.second;
+		bool repaint = false;
+		for (const auto &key : group.selection_targets(delta)) {
+		    const int ret = present_selection(group.scene, key, source_selection(key.path, next));
+		    if (ret < 0) {
+			bu_log("Unable to present selection on %s\n", key.path.c_str());
+			return false;
+		    }
+		    repaint |= ret > 0;
+		}
+		// The scope owns the shared scene, while each view owns its
+		// own presentation queue and may have a completed frame cached.
+		if (repaint) {
+		    for (auto &view : views) {
+			auto &controller = view.second->controller;
+			if (controller.getSceneRoot() == group.scene.getSceneRoot())
+			    controller.requestExactCadPresentationRender("ged-selection");
+		    }
+		    changed = true;
+		}
+	    }
+	    selected.swap(next);
+	    return changed;
 	}
 
 	bool camera(ged_view_context *view, ged_camera &cam, unsigned int fields) override
@@ -682,6 +792,12 @@ class ObolScene final : public GedSceneBackend {
 	unsigned int database_changed(const ged_db_change_batch &change) override
 	{
 	    unsigned int effects = GED_DB_CHANGE_EFFECT_DATABASE;
+	    // Invalidate hierarchy indexes and prune stale paths before a
+	    // replacement source can inherit selection from the old database.
+	    if (!selected.empty()) {
+		ged_selection_recompute(gedp, nullptr);
+		ged_selection_recompute_matching(gedp, "*");
+	    }
 	    if (scopes.empty())
 		return effects;
 	    std::set<std::string> affected;
@@ -719,6 +835,7 @@ class ObolScene final : public GedSceneBackend {
 
     private:
 	struct ged *gedp;
+	Paths selected;
 	std::map<ged_view_context *, Scope> scopes;
 	std::map<ged_view_context *, std::unique_ptr<View>> views;
 
@@ -791,6 +908,19 @@ class ObolScene final : public GedSceneBackend {
 	    }
 	    if (!next.empty() && !staged.realizePending())
 		return -1;
+
+	    // Recreated sources inherit semantic selection before publication.
+	    // Reused nodes still belong to the live graph and must stay untouched.
+	    if (!selected.empty()) {
+		for (const auto &entry : next) {
+		    const auto &key = entry.first;
+		    if (staged.findDatabaseSourceInstance(instance_key(key).c_str()) == group.source(key))
+			continue;
+		    auto paths = source_selection(key.path, selected);
+		    if (!paths.empty() && present_selection(staged, key, paths) < 0)
+			return -1;
+		}
+	    }
 
 	    group.scene.setSceneRoot(staged.getSceneRoot());
 	    group.intents.swap(next);

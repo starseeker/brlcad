@@ -253,11 +253,6 @@ int ged_scene_open_private(struct ged *gedp);
 void ged_scene_close_private(struct ged *gedp);
 GED_EXPORT int ged_scene_path_color_private(struct ged *gedp, const char *path,
 	struct bu_color *color);
-typedef int (*ged_selection_present_func_t)(struct ged *, void *);
-void ged_selection_presenter_set_private(struct ged *gedp,
-	ged_selection_present_func_t present, void *client_data);
-void ged_selection_presenter_clear_private(struct ged *gedp,
-	ged_selection_present_func_t present, void *client_data);
 void ged_event_database_set_private(struct ged *gedp, struct db_i *dbip);
 
 #ifndef FALSE

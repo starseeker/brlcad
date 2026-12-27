@@ -333,8 +333,7 @@ class DbiState final : public GedSceneBackend {
 	void print_dbi_state(struct bu_vls *o = NULL, bool report_view_states = false);
 
     private:
-	static int selection_present(struct ged *, void *);
-	bool selection_sync();
+	bool selection_sync() override;
 	static void index_changing(const char *name, int kind,
 		const std::unordered_set<unsigned long long> &objects, void *data);
 	unsigned long long reconcile(const ged_db_change_batch &);

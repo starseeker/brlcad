@@ -45,6 +45,7 @@ class GedSceneBackend {
 	virtual enum ged_scene_path_state state_ids(ged_view_context *, const unsigned long long *,
 		size_t, enum ged_scene_draw_mode) = 0;
 	virtual unsigned int supported_style_flags() const { return 0; }
+	virtual bool selection_sync() = 0;
 	virtual bool camera(ged_view_context *, ged_camera &, unsigned int) = 0;
 	virtual bool faceplate(ged_view_context *, ged_faceplate &, ged_faceplate_op) = 0;
 	virtual bool knobs(ged_view_context *, ged_knob_request &) = 0;
@@ -58,6 +59,9 @@ class GedSceneBackend {
 	virtual unsigned int database_changed(const ged_db_change_batch &) = 0;
 	virtual int color(const char *, struct bu_color *) { return 0; }
 };
+
+/* Explicit paths across all semantic sets, without expanding assemblies. */
+GED_EXPORT std::set<std::string> ged_selection_paths_private(struct ged *);
 
 GedSceneBackend *ged_scene_classic_create_private(struct ged *gedp);
 using GedSceneFactory = GedSceneBackend *(*)(struct ged *);

@@ -25,6 +25,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <exception>
 #include <map>
 #include <set>
 #include <string>
@@ -57,8 +58,6 @@ struct ged_selection_state {
     int batch_depth;
     std::map<std::string, ged_native_selection_set> native_sets;
     std::set<std::string> dirty_sets;
-    ged_selection_present_func_t present = nullptr;
-    void *present_data = nullptr;
 };
 
 static void
@@ -840,7 +839,12 @@ ged_selection_native_prune_invalid(struct ged *gedp,
 
     std::vector<std::string> invalid;
     for (const std::string &path : set->selected_paths) {
-	if (!ged_selection_path_is_valid_or_drawn(gedp, path))
+	// An old name may remain indexed as a dangling child after a
+	// rename or deletion. It cannot still be a live selection root.
+	ged_db_index_id root;
+	struct ged_db_index_record record;
+	if (!ged_db_index_path_resolve(gedp, path.c_str(), &root, 1) ||
+		!ged_db_index_record_get(gedp, root, &record) || !record.dp)
 	    invalid.push_back(path);
     }
     for (const std::string &path : invalid)
@@ -876,12 +880,32 @@ ged_selection_native_hash(const ged_native_selection_set *set)
 }
 
 
-static int
+std::set<std::string>
+ged_selection_paths_private(struct ged *gedp)
+{
+    std::set<std::string> paths;
+    auto *state = ged_selection_native_state(gedp);
+    if (state) {
+	for (const auto &entry : state->native_sets) {
+	    const auto &selected = entry.second.selected_paths;
+	    paths.insert(selected.begin(), selected.end());
+	}
+    }
+    return paths;
+}
+
+
+static void
 ged_selection_native_present(struct ged *gedp)
 {
-    struct ged_selection_state *state = ged_selection_native_state(gedp);
-    return (state && state->present) ? state->present(gedp,
-	state->present_data) : 0;
+    auto *owner = gedp->i->i;
+    if (!owner || !owner->scene_renderer)
+	return;
+    try {
+	owner->scene_renderer->selection_sync();
+    } catch (const std::exception &error) {
+	bu_log("GED selection presentation failed: %s\n", error.what());
+    }
 }
 
 
@@ -898,7 +922,7 @@ ged_selection_dirty_mark(struct ged *gedp, const char *set_name)
 	return;
     }
 
-    (void)ged_selection_native_present(gedp);
+    ged_selection_native_present(gedp);
 }
 
 
@@ -910,7 +934,7 @@ ged_selection_dirty_flush(struct ged *gedp)
 	return;
 
     state->dirty_sets.clear();
-    (void)ged_selection_native_present(gedp);
+    ged_selection_native_present(gedp);
 }
 
 
@@ -944,31 +968,6 @@ ged_selection_database_reset_private(struct ged *gedp)
     state->native_sets.clear();
     state->dirty_sets.clear();
     state->revision++;
-}
-
-
-void
-ged_selection_presenter_set_private(struct ged *gedp,
-	ged_selection_present_func_t present, void *client_data)
-{
-    struct ged_selection_state *state = ged_selection_native_state(gedp);
-    if (!state)
-	return;
-    state->present = present;
-    state->present_data = client_data;
-}
-
-
-void
-ged_selection_presenter_clear_private(struct ged *gedp,
-	ged_selection_present_func_t present, void *client_data)
-{
-    struct ged_selection_state *state = ged_selection_native_state(gedp);
-    if (!state || state->present != present ||
-	state->present_data != client_data)
-	return;
-    state->present = nullptr;
-    state->present_data = nullptr;
 }
 
 
@@ -1514,13 +1513,6 @@ ged_selection_collapse_matching(struct ged *gedp, const char *set_pattern)
     if (own_batch)
 	(void)ged_selection_batch_end(gedp);
     return (int)keys.size();
-}
-
-
-int
-ged_selection_present_private(struct ged *gedp)
-{
-    return ged_selection_native_present(gedp);
 }
 
 
