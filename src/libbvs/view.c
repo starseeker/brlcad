@@ -287,7 +287,7 @@ bvs_view_avg_sample_spacing(const struct bvs_view_info *info)
 	return 1.0;
 
     avg_view_size = bvs_view_avg_size(info);
-    avg_view_samples = (info->width + info->height) / 2.0;
+    avg_view_samples = ((fastf_t)info->width + info->height) / 2.0;
 
     return avg_view_size / avg_view_samples;
 }
@@ -295,29 +295,16 @@ bvs_view_avg_sample_spacing(const struct bvs_view_info *info)
 fastf_t
 bvs_view_solid_point_spacing(const struct bvs_view_info *info, fastf_t solid_width)
 {
-    fastf_t radius, avg_view_size, avg_sample_spacing;
-    point2d_t p1, p2;
-
     if (solid_width < SQRT_SMALL_FASTF)
 	solid_width = SQRT_SMALL_FASTF;
 
-    avg_view_size = bvs_view_avg_size(info);
-
-    radius = solid_width / 4.0;
-    if (avg_view_size < solid_width)
-	radius = avg_view_size / 4.0;
-
-    p1[Y] = radius;
-    p1[X] = 0.0;
-
-    avg_sample_spacing = bvs_view_avg_sample_spacing(info);
-    if (avg_sample_spacing < radius)
-	p2[Y] = radius - avg_sample_spacing;
-    else
-	p2[Y] = radius;
-    p2[X] = sqrt((radius * radius) - (p2[Y] * p2[Y]));
-
-    return DIST_PNT2_PNT2(p1, p2) / bvs_view_lod_policy(info).point_scale;
+    /* Model a typical curve as a circle half as wide as the visible
+     * solid. The chord from the apex down one pixel has length
+     * sqrt(2 * radius * drop). Stop at the equator for subpixel
+     * curves so the spacing used as a divisor never drops to zero. */
+    fastf_t radius = fmin(solid_width, bvs_view_avg_size(info)) / 4.0;
+    fastf_t drop = fmin(radius, bvs_view_avg_sample_spacing(info));
+    return sqrt(2.0 * radius * drop) / bvs_view_lod_policy(info).point_scale;
 }
 
 int

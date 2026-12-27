@@ -146,6 +146,10 @@ main(int UNUSED(argc), const char **UNUSED(argv))
 	    bvs_view_lod_bot_threshold(&view_info) != 42 ||
 	    !near_fastf(bvs_view_avg_sample_spacing(&view_info), 0.1))
 	return fail("view info helpers failed");
+    /* At 0.1 units per pixel, a 0.2-wide solid samples to the equator. */
+    if (!near_fastf(bvs_view_solid_point_spacing(&view_info, 0.2), sqrt(2.0) * 0.05 / 2.0) ||
+	    !near_fastf(bvs_view_solid_point_spacing(&view_info, 4.0), sqrt(0.2) / 2.0))
+	return fail("adaptive curve spacing failed");
     bvs_view_info_sanitize(NULL);
     view_info.width = 0;
     view_info.height = -1;
