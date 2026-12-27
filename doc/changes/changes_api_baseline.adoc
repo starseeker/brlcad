@@ -5815,6 +5815,7 @@ include/rt/primitives/bot.h: RT_EXPORT extern int rt_bot_thin_check(struct bu_pt
 include/rt/primitives/bot.h: RT_EXPORT extern int rt_bot_csg_miss_check(struct bu_ptbl *ofaces, struct rt_bot_internal *bot, struct rt_i *rtip, int verbose);
 include/rt/primitives/bot.h: RT_EXPORT struct rt_bot_internal * rt_bot_remove_faces(struct bu_ptbl *rm_face_indices, const struct rt_bot_internal *obot);
 include/rt/primitives/bot.h: RT_EXPORT struct rt_bot_internal * rt_bot_dup(const struct rt_bot_internal *bot);
+include/rt/primitives/brep.h: RT_EXPORT extern int rt_brep_external_bbox(const struct bu_external *ep, point_t min, point_t max);
 include/rt/primitives/brep.h: RT_EXPORT extern int rt_brep_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_tess_tol *ttol, const struct bn_tol *tol, const struct bview *info);
 include/rt/primitives/brep.h: #define RT_BREP_DRAW_EDGE 0
 include/rt/primitives/brep.h: #define RT_BREP_DRAW_SURFACE_CUE 1

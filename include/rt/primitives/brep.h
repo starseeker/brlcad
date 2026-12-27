@@ -35,8 +35,17 @@
 
 __BEGIN_DECLS
 
+struct bu_external;
 struct soltab;
 struct rt_bot_internal;
+
+/** Extract the cached bounding box from a serialized v5 B-Rep 3DM body
+ * without deserializing its NURBS curves, surfaces, or topology.
+ * Returns zero and populates min/max on success; returns non-zero if the
+ * archive does not contain a valid stored bounding box (caller should fall
+ * back to full import). */
+RT_EXPORT extern int
+rt_brep_external_bbox(const struct bu_external *ep, point_t min, point_t max);
 
 /** Tessellate a closed B-Rep directly to a certified solid BoT.
  * Returns zero and transfers ownership of the BoT on success.

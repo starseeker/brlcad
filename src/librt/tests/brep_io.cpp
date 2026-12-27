@@ -47,6 +47,8 @@ make_brep_archive(struct bu_external *external)
 	return BRLCAD_ERROR;
     }
 
+    /* The archive only stores a box if one has been computed. */
+    (void)brep_internal->brep->BoundingBox();
     int ret = OBJ[ID_BREP].ft_export5(external, &intern, 1.0, NULL);
     rt_db_free_internal(&intern);
     return ret;
@@ -247,11 +249,31 @@ main(int argc, char **argv)
 	bu_log("Repeated BREP prep or teardown failed\n");
 	ret = BRLCAD_ERROR;
     }
+    const point_t expected_min = {-10, -10, -10};
+    const point_t expected_max = {10, 10, 10};
+    point_t ext_min = VINIT_ZERO;
+    point_t ext_max = VINIT_ZERO;
+    if (rt_brep_external_bbox(&external, ext_min, ext_max) != 0 ||
+	!VNEAR_EQUAL(ext_min, expected_min, BN_TOL_DIST) ||
+	!VNEAR_EQUAL(ext_max, expected_max, BN_TOL_DIST)) {
+	bu_log("Unexpected bounds in BREP archive (%g %g %g) to (%g %g %g)\n",
+		V3ARGS(ext_min), V3ARGS(ext_max));
+	ret = BRLCAD_ERROR;
+    }
+
     if (test_adjust(&external) != BRLCAD_OK)
 	ret = BRLCAD_ERROR;
 
     struct bu_external truncated = external;
     truncated.ext_nbytes = external.ext_nbytes / 2;
+    std::vector<uint8_t> prefix(external.ext_buf, external.ext_buf + truncated.ext_nbytes);
+    truncated.ext_buf = prefix.data();
+    if (!rt_brep_external_bbox(&truncated, ext_min, ext_max) ||
+	!VNEAR_EQUAL(ext_min, expected_min, BN_TOL_DIST) ||
+	!VNEAR_EQUAL(ext_max, expected_max, BN_TOL_DIST)) {
+	bu_log("Truncated BREP archive returned or changed bounds\n");
+	ret = BRLCAD_ERROR;
+    }
     if (expect_import_failure(&truncated) != BRLCAD_OK)
 	ret = BRLCAD_ERROR;
 

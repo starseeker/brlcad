@@ -3017,6 +3017,139 @@ brep_read_archive(const void *buffer, size_t buffer_size, ON_TextLog *log)
     return brep ? ON_Brep::New(*brep) : NULL;
 }
 
+
+/* Version 3 of the ON_Brep class record stores its local bounding
+ * box after the curve, surface and topology arrays. Skip those chunks
+ * instead of constructing their contents during view framing. */
+static bool
+brep_read_class_bbox(ON_BinaryArchive &archive, ON_BoundingBox &bbox)
+{
+    int major = 0, minor = 0;
+    if (!archive.Read3dmChunkVersion(&major, &minor) || major != 3)
+	return false;
+
+    const int array_count = 8; /* m_C2, m_C3, m_S, m_V, m_E, m_T, m_L, m_F */
+    for (int i = 0; i < array_count; ++i) {
+	unsigned int type = 0;
+	ON__INT64 length = 0;
+	if (!archive.BeginRead3dmBigChunk(&type, &length) || !archive.EndRead3dmChunk())
+	    return false;
+    }
+    return archive.ReadPoint(bbox.m_min) && archive.ReadPoint(bbox.m_max) &&
+	bbox.IsValid();
+}
+
+
+static bool
+brep_read_archive_bbox(const void *buffer, size_t buffer_size, ON_BoundingBox &bbox)
+{
+    std::lock_guard<std::mutex> archive_guard(rt_brep_archive_read_mutex());
+    ON::Begin();
+
+    ON_Read3dmBufferArchive archive(buffer_size, buffer, false, 0, 0);
+    int version = 0;
+    ON_String start_comments;
+    if (!archive.Read3dmStartSection(&version, start_comments))
+	return false;
+
+    ON_3dmProperties properties;
+    if (!archive.Read3dmProperties(properties))
+	return false;
+
+    ON_3dmSettings settings;
+    if (!archive.Read3dmSettings(settings))
+	return false;
+
+    if (!archive.BeginRead3dmObjectTable())
+	return false;
+
+    const ON_UUID brep_uuid = ON_CLASS_ID(ON_Brep);
+    bool found = false;
+    while (!archive.AtEnd()) {
+	unsigned int rec_tcode = 0;
+	ON__INT64 rec_val = 0;
+	if (!archive.BeginRead3dmBigChunk(&rec_tcode, &rec_val))
+	    break;
+	if (rec_tcode == TCODE_ENDOFTABLE) {
+	    archive.EndRead3dmChunk();
+	    break;
+	}
+	if (rec_tcode == TCODE_OBJECT_RECORD) {
+	    while (!archive.AtEnd()) {
+		unsigned int sub_tcode = 0;
+		ON__INT64 sub_val = 0;
+		if (!archive.BeginRead3dmBigChunk(&sub_tcode, &sub_val))
+		    break;
+		if (sub_tcode == TCODE_OBJECT_RECORD_END) {
+		    archive.EndRead3dmChunk();
+		    break;
+		}
+		if (sub_tcode == TCODE_OPENNURBS_CLASS) {
+		    bool is_brep = false;
+		    while (!archive.AtEnd()) {
+			unsigned int cls_tcode = 0;
+			ON__INT64 cls_val = 0;
+			if (!archive.BeginRead3dmBigChunk(&cls_tcode, &cls_val))
+			    break;
+			if (cls_tcode == TCODE_OPENNURBS_CLASS_END) {
+			    archive.EndRead3dmChunk();
+			    break;
+			}
+			if (cls_tcode == TCODE_OPENNURBS_CLASS_UUID) {
+			    ON_UUID uuid = ON_nil_uuid;
+			    if (archive.ReadUuid(uuid) && uuid == brep_uuid)
+				is_brep = true;
+			} else if (cls_tcode == TCODE_OPENNURBS_CLASS_DATA && is_brep) {
+			    found = brep_read_class_bbox(archive, bbox);
+			}
+			if (!archive.EndRead3dmChunk()) {
+			    found = false;
+			    break;
+			}
+			if (found)
+			    break;
+		    }
+		}
+		if (!archive.EndRead3dmChunk()) {
+		    found = false;
+		    break;
+		}
+		if (found)
+		    break;
+	    }
+	}
+	if (!archive.EndRead3dmChunk()) {
+	    found = false;
+	    break;
+	}
+	if (found)
+	    break;
+    }
+
+    /* The buffer reader allows a chunk seek past the end of the input. */
+    return archive.EndRead3dmObjectTable() && archive.CurrentPosition() <= buffer_size && found;
+}
+
+
+extern "C" int
+rt_brep_external_bbox(const struct bu_external *ep, point_t min, point_t max)
+{
+    if (!ep || !ep->ext_buf || !ep->ext_nbytes || !min || !max)
+	return -1;
+
+    ON_BoundingBox bbox;
+    try {
+	if (!brep_read_archive_bbox(ep->ext_buf, ep->ext_nbytes, bbox))
+	    return -1;
+    } catch (...) {
+	return -1;
+    }
+
+    VSET(min, bbox.m_min.x, bbox.m_min.y, bbox.m_min.z);
+    VSET(max, bbox.m_max.x, bbox.m_max.y, bbox.m_max.z);
+    return 0;
+}
+
 #define ON_opennurbs4_id { 0x17b3ecda, 0x17ba, 0x4e45,{ 0x9e, 0x67, 0xa2, 0xb8, 0xd9, 0xbe, 0x52, 0xd } }
 #define ON_brlcad_default_layer_id { 0xc4b29a7d, 0x766e, 0x478f,{ 0xa4, 0xe2, 0x5b, 0x61, 0xd4, 0xaf, 0x23, 0x91 } }
 
