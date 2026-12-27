@@ -228,7 +228,12 @@ ged_draw2_core(struct ged *gedp, int argc, const char *argv[])
 	request.style.flags |= GED_SCENE_STYLE_SOLID_LINES_ONLY;
     if (vs.draw_non_subtract_only)
 	request.style.flags |= GED_SCENE_STYLE_NON_SUBTRACT_ONLY;
-    return ged_scene_draw(gedp, &request, nullptr) == GED_SCENE_OK ? BRLCAD_OK : BRLCAD_ERROR;
+    struct ged_scene_result *result = ged_scene_result_create();
+    const auto status = ged_scene_draw(gedp, &request, result);
+    if (status != GED_SCENE_OK)
+	bu_vls_printf(gedp->ged_result_str, "%s", ged_scene_result_diagnostic(result));
+    ged_scene_result_destroy(result);
+    return status == GED_SCENE_OK ? BRLCAD_OK : BRLCAD_ERROR;
 }
 
 

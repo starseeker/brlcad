@@ -364,6 +364,7 @@ set(
   ged_track.c
   ged_util.cpp
   ged_scene_api.cpp
+  ged_scene_classic.cpp
   get_obj_bounds.c
   get_solid_kp.c
   path.c
@@ -781,6 +782,7 @@ set(
   brep/ged_brep.h
   check/check_private.h
   dbi.h
+  ged_scene_backend_private.h
   ged_cmd_scanner.cpp
   ged_private.h
   include/plugin.h

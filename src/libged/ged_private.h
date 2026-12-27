@@ -104,20 +104,9 @@ struct ged_drawable {
 
 #ifdef __cplusplus
 
-struct ged_db_change_service;
-class DbiState;
+#include "./ged_scene_backend_private.h"
 
-struct ged_db_change_batch {
-    uint64_t revision = 0;
-    std::set<std::string> added;
-    std::set<std::string> modified;
-    std::set<std::string> removed;
-    std::map<std::string, std::string> renamed;
-    std::set<std::string> paths;
-    bool structural = false;
-    bool nref_dirty = false;
-    bool rebuild = false;
-};
+struct ged_db_change_service;
 
 typedef unsigned int (*ged_db_change_reconcile_func_t)(struct ged *,
 	const ged_db_change_batch &, void *);
@@ -232,7 +221,8 @@ class Ged_Internal {
 	bool edit_closing = false;
 
 	uint64_t scene_revision = 0;
-	DbiState *scene_renderer = nullptr;
+	GedSceneFactory scene_factory = nullptr;
+	GedSceneBackend *scene_renderer = nullptr;
 	ged_scene_observer_token scene_next_observer = 1;
 	std::map<ged_scene_observer_token,
 	    std::pair<ged_scene_observer_func_t, void *> > scene_observers;
@@ -264,8 +254,8 @@ void ged_event_service_destroy(struct ged_event_service *service);
 struct ged_selection_state *ged_selection_state_create(struct ged *gedp);
 void ged_selection_state_destroy(struct ged_selection_state *state);
 void ged_selection_database_reset_private(struct ged *gedp);
-void ged_dbi_state_create_private(struct ged *gedp);
-void ged_dbi_state_destroy_private(struct ged *gedp);
+int ged_scene_open_private(struct ged *gedp);
+void ged_scene_close_private(struct ged *gedp);
 GED_EXPORT int ged_scene_path_color_private(struct ged *gedp, const char *path,
 	struct bu_color *color);
 typedef int (*ged_selection_present_func_t)(struct ged *, void *);

@@ -135,14 +135,16 @@ ged_opendb_core(struct ged *gedp, int argc, const char *argv[])
     gedp->dbip = new_dbip;
     ged_event_database_set_private(gedp, gedp->dbip);
 
-    // LoD context creation (DbiState initialization can use info
-    // stored here, so do this first)
-    if (gedp->new_cmd_forms)
-	gedp->ged_lod = bv_mesh_lod_context_create(argv[0]);
-
-    // If enabled, set up the DbiState container for fast structure access
-    if (gedp->new_cmd_forms)
-	ged_dbi_state_create_private(gedp);
+    if (gedp->new_cmd_forms) {
+	if (!gedp->i->i->scene_factory)
+	    gedp->ged_lod = bv_mesh_lod_context_create(argv[0]);
+	if (!ged_scene_open_private(gedp)) {
+	    const char *close_cmd[] = {"closedb"};
+	    ged_exec_closedb(gedp, 1, close_cmd);
+	    bu_vls_sprintf(gedp->ged_result_str, "Unable to initialize drawing state");
+	    return BRLCAD_ERROR;
+	}
+    }
 
     // Set the view units, if we have a view
     if (gedp->ged_gvp) {

@@ -51,6 +51,7 @@
 #include <vector>
 
 #include "ged/defines.h"
+#include "./ged_scene_backend_private.h"
 
 class DbiState;
 
@@ -217,12 +218,26 @@ class BViewState {
 
 struct ged_draw_cache;
 
-struct ged_db_change_batch;
-
-class DbiState {
+class DbiState final : public GedSceneBackend {
     public:
 	DbiState(struct ged *);
-	~DbiState();
+	~DbiState() override;
+
+	size_t visit(ged_view_context *, enum ged_scene_draw_mode,
+		enum ged_scene_path_listing, ged_scene_path_func_t, void *) override;
+	enum ged_scene_path_state state(ged_view_context *, const char *, enum ged_scene_draw_mode) override;
+	enum ged_scene_path_state state_ids(ged_view_context *, const unsigned long long *,
+		size_t, enum ged_scene_draw_mode) override;
+	unsigned int supported_style_flags() const override
+	{
+	    return GED_SCENE_STYLE_SOLID_LINES_ONLY | GED_SCENE_STYLE_NON_SUBTRACT_ONLY;
+	}
+	int draw(const struct ged_scene_draw_request &) override;
+	int erase(const struct ged_scene_erase_request &) override;
+	int update(const struct ged_scene_redraw_request &, bool regenerate, size_t &groups) override;
+	int clear(ged_view_context *) override;
+	unsigned int database_changed(const ged_db_change_batch &) override;
+	int color(const char *, struct bu_color *) override;
 
 	std::vector<unsigned long long> tops(bool show_cyclic);
 
@@ -315,7 +330,6 @@ class DbiState {
     private:
 	static int selection_present(struct ged *, void *);
 	bool selection_sync();
-	static unsigned int reconcile_callback(struct ged *, const ged_db_change_batch &, void *);
 	static void index_changing(const char *name, int kind,
 		const std::unordered_set<unsigned long long> &objects, void *data);
 	unsigned long long reconcile(const ged_db_change_batch &);

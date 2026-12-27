@@ -191,7 +191,6 @@ DbiState::DbiState(struct ged *ged_p)
     dbip = gedp->dbip;
     if (!dbip)
 	return;
-    ged_db_change_reconciler_set_private(gedp, DbiState::reconcile_callback, this);
     ged_selection_presenter_set_private(gedp, DbiState::selection_present,
 	this);
 
@@ -213,8 +212,6 @@ DbiState::~DbiState()
     if (gedp)
 	ged_selection_presenter_clear_private(gedp,
 	    DbiState::selection_present, this);
-    if (gedp)
-	ged_db_change_reconciler_clear_private(gedp, this);
     bu_vls_free(&path_string);
     bu_vls_free(&hash_string);
     for (struct bview *view : attached_views) {
@@ -231,29 +228,6 @@ DbiState::~DbiState()
     BU_PUT(res, struct resource);
 
     delete dcache;
-}
-
-
-void
-ged_dbi_state_create_private(struct ged *gedp)
-{
-    if (!gedp || !gedp->i || !gedp->i->i || gedp->i->i->scene_renderer)
-	return;
-    if (!ged_db_index_prepare_private(gedp))
-	return;
-
-    gedp->i->i->scene_renderer = new DbiState(gedp);
-}
-
-
-void
-ged_dbi_state_destroy_private(struct ged *gedp)
-{
-    if (!gedp || !gedp->i || !gedp->i->i)
-	return;
-
-    delete gedp->i->i->scene_renderer;
-    gedp->i->i->scene_renderer = nullptr;
 }
 
 
@@ -1556,11 +1530,9 @@ DbiState::index_changing(const char *name, int kind,
 }
 
 unsigned int
-DbiState::reconcile_callback(struct ged *UNUSED(gedp),
-	const ged_db_change_batch &change, void *client_data)
+DbiState::database_changed(const ged_db_change_batch &change)
 {
-    auto *state = static_cast<DbiState *>(client_data);
-    const auto legacy_effects = state->reconcile(change);
+    const auto legacy_effects = reconcile(change);
     unsigned int effects = GED_DB_CHANGE_EFFECT_NONE;
     if (legacy_effects & GED_DBISTATE_DB_CHANGE)
 	effects |= GED_DB_CHANGE_EFFECT_DATABASE;

@@ -493,7 +493,7 @@ ged_close(struct ged *gedp)
 		gedp->i->ged_gdp->gd_headDisplay))
 	    _dl_freeDisplayListItem(gedp, entry);
     }
-    ged_dbi_state_destroy_private(gedp);
+    ged_scene_close_private(gedp);
 
     if (gedp->dbip) {
 	ged_event_database_set_private(gedp, NULL);
@@ -638,7 +638,7 @@ ged_free(struct ged *gedp)
 	return;
 
     ged_edit_sessions_close_private(gedp);
-    ged_dbi_state_destroy_private(gedp);
+    ged_scene_close_private(gedp);
 
     bu_vls_free(&gedp->go_name);
 
