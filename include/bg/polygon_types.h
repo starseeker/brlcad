@@ -40,6 +40,15 @@ __BEGIN_DECLS
  * separate here to maximize their ease of reuse */
 typedef enum { bg_None, bg_Union, bg_Difference, bg_Intersection, bg_Xor } bg_clip_t;
 
+/** Boolean operation applied to one or more planar polygons. */
+enum bg_polygon_boolean_op {
+    BG_POLYGON_BOOLEAN_NONE = 0,
+    BG_POLYGON_BOOLEAN_UNION,
+    BG_POLYGON_BOOLEAN_DIFFERENCE,
+    BG_POLYGON_BOOLEAN_INTERSECTION,
+    BG_POLYGON_BOOLEAN_XOR
+};
+
 struct bg_poly_contour {
     size_t    num_points;
     point_t   *point;               /* in model coordinates */
@@ -60,6 +69,9 @@ struct bg_polygon {
 };
 
 #define BG_POLYGON_NULL {0, NULL, NULL, {0, 0, 0}, 0, 0}
+
+#define BG_POLYGON_INIT_ZERO BG_POLYGON_NULL
+#define BG_POLYGONS_INIT_ZERO {0, NULL}
 
 struct bg_polygons {
     size_t            num_polygons;
