@@ -45,13 +45,18 @@ extern "C" {
 // ll == 2 == Lower Left Quadrant
 // lr == 3 == Lower Right Quadrant
 
+class QgSession;
+
 class QTCAD_EXPORT QgQuadView : public QWidget
 {
     Q_OBJECT
 
     public:
+	/** Called once per quadrant, including views added after startup. */
+	using CanvasFactory = QgViewCanvas *(*)(QgSession *);
 	explicit QgQuadView(QWidget *parent, struct ged *gedpRef,
 		QgViewType type);
+	QgQuadView(QWidget *parent, QgSession *session, CanvasFactory factory);
 	~QgQuadView();
 
 	void stash_hashes(); // Store current dmp and v hash values
@@ -92,6 +97,10 @@ class QTCAD_EXPORT QgQuadView : public QWidget
 	void set_lmouse_move_default(int);
 
     private:
+	void initialize();
+	QgSession *session = nullptr;
+	CanvasFactory canvasFactory = nullptr;
+	void populateClassicViews();
         bool eventFilter(QObject*, QEvent*) override;
         QgView *createView(unsigned int index);
         QGridLayout *createLayout();

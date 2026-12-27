@@ -30,7 +30,8 @@
 enum class QgViewType : int {
     Auto = 0,
     SW = 1,
-    GL = 2
+    GL = 2,
+    Hosted = 3
 };
 
 enum class QgQuadrantId : int {

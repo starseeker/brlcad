@@ -46,6 +46,28 @@ extern "C" {
 #  include "qtcad/QgGL.h"
 #endif
 
+/** A viewport supplied by the application. The bview identifies the
+ * GED drawing scope. Rendering and input belong to the canvas. */
+class QTCAD_EXPORT QgViewCanvas : public QWidget
+{
+    Q_OBJECT
+
+    public:
+	QgViewCanvas();
+	~QgViewCanvas() override;
+	virtual QImage image() = 0;
+	virtual void aet(double a, double e, double t) = 0;
+
+	struct bview scope = {};
+	bool current = false;
+	bool defaultKeys = true;
+	bool defaultMouse = true;
+	int mouseMode = BV_SCALE;
+
+    signals:
+	void changed();
+};
+
 class QTCAD_EXPORT QgView : public QWidget
 {
     Q_OBJECT
@@ -53,6 +75,8 @@ class QTCAD_EXPORT QgView : public QWidget
     public:
 	explicit QgView(QWidget *parent = nullptr,
 		QgViewType type = QgViewType::Auto, struct fb *fbp = NULL);
+	/** Take ownership of an application canvas without opening a DM. */
+	QgView(QWidget *parent, QgViewCanvas *canvas);
 	~QgView();
 
 	QgViewType view_type() const;
@@ -110,7 +134,8 @@ class QTCAD_EXPORT QgView : public QWidget
 	void set_lmouse_move_default(int);
 
     private:
-        QBoxLayout *l = NULL;
+	QWidget *canvasWidget() const;
+	QgViewCanvas *hosted = nullptr;
 	QgSW *canvas_sw = NULL;
 #ifdef BRLCAD_OPENGL
         QgGL *canvas_gl = NULL;

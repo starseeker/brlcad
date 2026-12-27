@@ -48,6 +48,7 @@
 #include "ged/defines.h"
 #include "ged/commands.h"
 #include "qtcad/QgQuadView.h"
+#include "qtcad/QgSession.h"
 
 static const char *VIEW_NAMES[] = {"Q1", "Q2", "Q3", "Q4"};
 
@@ -75,11 +76,21 @@ static constexpr int kQuadrantCount = LOWER_RIGHT_QUADRANT + 1;
  * @param type     Requested display mechanism, or automatic selection
  */
 QgQuadView::QgQuadView(QWidget *parent, struct ged *gedpRef,
-	QgViewType type) : QWidget(parent)
+	QgViewType type) : QWidget(parent), graphicsType(type), gedp(gedpRef)
 {
-    gedp = gedpRef;
-    graphicsType = type;
+    initialize();
+}
 
+QgQuadView::QgQuadView(QWidget *parent, QgSession *owner, CanvasFactory factory)
+    : QWidget(parent), session(owner), canvasFactory(factory), graphicsType(QgViewType::Hosted),
+      gedp(owner->ged())
+{
+    initialize();
+}
+
+void
+QgQuadView::initialize()
+{
     views[UPPER_RIGHT_QUADRANT] = createView(UPPER_RIGHT_QUADRANT);
     bv_set_add_view(&gedp->ged_views, views[UPPER_RIGHT_QUADRANT]->view());
     gedp->ged_gvp = views[UPPER_RIGHT_QUADRANT]->view();
@@ -126,7 +137,8 @@ QgQuadView::curr_view()
 QgView *
 QgQuadView::createView(unsigned int index)
 {
-    QgView *view = new QgView(this, graphicsType);
+    QgView *view = canvasFactory ? new QgView(this, canvasFactory(session)) :
+	new QgView(this, graphicsType);
     bu_vls_sprintf(&view->view()->gv_name, "%s", VIEW_NAMES[index]);
     view->set_current(0);
     view->installEventFilter(this);
@@ -139,27 +151,19 @@ QgQuadView::createView(unsigned int index)
     return view;
 }
 
-/**
- * @brief Convenience method to create the layout and set common parameters.
- *
- * @return QGridLayout*
- */
 QGridLayout *
 QgQuadView::createLayout()
 {
-    QGridLayout *layout = new QGridLayout(this);
-    layout->setSpacing(0);
-    layout->setContentsMargins(0, 0, 0, 0);
-    layout->setAlignment(Qt::AlignTop | Qt::AlignLeft);
-
-    this->setLayout(layout);
-
-    if (currentLayout != nullptr) {
-	delete currentLayout;
+    if (!currentLayout) {
+	currentLayout = new QGridLayout(this);
+	currentLayout->setSpacing(0);
+	currentLayout->setContentsMargins(0, 0, 0, 0);
+	currentLayout->setAlignment(Qt::AlignTop | Qt::AlignLeft);
     }
-    currentLayout = layout;
-
-    return layout;
+    // Deleting layout items keeps the widgets available for the new layout.
+    while (auto *item = currentLayout->takeAt(0))
+	delete item;
+    return currentLayout;
 }
 
 /**
@@ -169,17 +173,15 @@ QgQuadView::createLayout()
 void
 QgQuadView::changeToSingleFrame()
 {
-    QGridLayout *layout = (QGridLayout *)this->layout();
-    if (layout == nullptr) {
-	layout = createLayout();
-    }
-    while (layout->takeAt(0) != NULL);
+    auto *layout = createLayout();
     layout->addWidget(views[UPPER_RIGHT_QUADRANT], 0, 2);
 
+    // Release active tool filters and switch GED before deleting a quadrant.
+    select(QgQuadrantId::UpperRight);
+    gedp->ged_gvp = views[UPPER_RIGHT_QUADRANT]->view();
     for (int i = 1; i < 4; i++) {
 	// Don't want use cpu for views that are not visible
 	if (views[i] != nullptr) {
-	    views[i]->disconnect();
 	    bv_set_rm_view(&gedp->ged_views, views[i]->view());
 	    delete views[i];
 	    views[i] = nullptr;
@@ -211,32 +213,25 @@ QgQuadView::changeToSingleFrame()
 void
 QgQuadView::changeToQuadFrame()
 {
-    for (int i = UPPER_RIGHT_QUADRANT + 1; i < LOWER_RIGHT_QUADRANT + 1; i++) {
-	if (views[i] == nullptr) {
-	    // Make the new view
-	    views[i] = createView(i);
+    if (views[UPPER_LEFT_QUADRANT])
+	return;
 
-	    // Out of the gate, have the new view units match the first view's
-	    // units (which should usually be based on the database units)
-	    views[i]->view()->gv_base2local = views[0]->view()->gv_base2local;
-	    views[i]->view()->gv_local2base = views[0]->view()->gv_local2base;
-
-	    // For initial layout calculations, we need to set a screen width
-	    // and height.  This won't be right in the end, but it gives
-	    // bv_view_bounds something to work with
-	    views[i]->view()->gv_width = views[UPPER_RIGHT_QUADRANT]->view()->gv_width;
-	    views[i]->view()->gv_height = views[UPPER_RIGHT_QUADRANT]->view()->gv_height;
+    const auto *initial = views[UPPER_RIGHT_QUADRANT]->view();
+    for (int i = UPPER_RIGHT_QUADRANT + 1; i < kQuadrantCount; ++i) {
+	views[i] = createView(i);
+	auto *view = views[i]->view();
+	view->gv_base2local = initial->gv_base2local;
+	view->gv_local2base = initial->gv_local2base;
+	if (!canvasFactory) {
+	    // Start with the same adaptive drawing policy to avoid expanding
+	    // a large mesh when the additional quadrants are created.
+	    view->gv_width = initial->gv_width;
+	    view->gv_height = initial->gv_height;
+	    view->gv_s->adaptive_plot_mesh = initial->gv_s->adaptive_plot_mesh;
+	    view->gv_s->lod_texture_error = initial->gv_s->lod_texture_error;
+	    view->gv_s->adaptive_plot_csg = initial->gv_s->adaptive_plot_csg;
 	}
-	// Turn on adaptive mesh for all new views, if the existing view has it
-	// enabled - we lose the memory and performance benefits if we have to
-	// load a full-sized mesh in one of them.
-	views[i]->view()->gv_s->adaptive_plot_mesh = views[UPPER_RIGHT_QUADRANT]->view()->gv_s->adaptive_plot_mesh;
-	views[i]->view()->gv_s->lod_texture_error = views[UPPER_RIGHT_QUADRANT]->view()->gv_s->lod_texture_error;
-	// For consistency, do the same with CSG lod - this actually cuts against
-	// us in memory usage as a rule, but default to matching the mesh setting
-	// behavior
-	views[i]->view()->gv_s->adaptive_plot_csg = views[UPPER_RIGHT_QUADRANT]->view()->gv_s->adaptive_plot_csg;
-	bv_set_add_view(&gedp->ged_views, views[i]->view());
+	bv_set_add_view(&gedp->ged_views, view);
     }
 
     // Define the spacers
@@ -263,11 +258,7 @@ QgQuadView::changeToQuadFrame()
     // accordingly.
     spacerCenter->setStyleSheet("background-color:yellow;");
 
-    QGridLayout *layout = (QGridLayout *)this->layout();
-    if (layout == nullptr) {
-	layout = createLayout();
-    }
-    while (layout->takeAt(0) != NULL);
+    auto *layout = createLayout();
 
     layout->addWidget(views[UPPER_LEFT_QUADRANT], 0, 0);
     layout->addWidget(spacerTop, 0, 1);
@@ -281,13 +272,18 @@ QgQuadView::changeToQuadFrame()
 
     default_views(0);
 
-    // Not sure if this is the right way to do this but need to autoset each of the views
-    // and make sure the common geometry visible in the first quadrant is also drawn in the
-    // others.  This happens more or less automatically when we're not doing per-view
-    // adaptive drawing, but it's a different story when each view needs its own view
-    // specific version of the object.  The refresh cycle will populate this eventually,
-    // but if we don't do it here we'll start out with blank windows until something notifies
-    // the draw logic it needs to do updates.
+    if (!canvasFactory)
+	populateClassicViews();
+
+    select(QgQuadrantId::UpperRight);
+    gedp->ged_gvp = views[UPPER_RIGHT_QUADRANT]->view();
+}
+
+void
+QgQuadView::populateClassicViews()
+{
+    // Adaptive plotting can require different geometry in each quadrant.
+    // Populate the new views before the first refresh.
     for (int i = UPPER_RIGHT_QUADRANT + 1; i < LOWER_RIGHT_QUADRANT + 1; i++) {
 	bv_autoview(views[i]->view(), BV_AUTOVIEW_SCALE_DEFAULT, 0);
 	bv_view_bounds(views[i]->view());
@@ -315,12 +311,6 @@ QgQuadView::changeToQuadFrame()
 	views[i]->view()->gv_width = views[UPPER_RIGHT_QUADRANT]->view()->gv_width;
 	views[i]->view()->gv_height = views[UPPER_RIGHT_QUADRANT]->view()->gv_height;
     }
-
-    // Current view selection pieces
-    select(QgQuadrantId::UpperRight);
-    gedp->ged_gvp = views[UPPER_RIGHT_QUADRANT]->view();
-    views[UPPER_RIGHT_QUADRANT]->set_current(1);
-    currentView = views[UPPER_RIGHT_QUADRANT];
 }
 
 void

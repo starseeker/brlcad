@@ -39,67 +39,75 @@ extern "C" {
 }
 
 
+QgViewCanvas::QgViewCanvas()
+{
+    bv_init(&scope, nullptr);
+    setFocusPolicy(Qt::WheelFocus);
+}
+
+QgViewCanvas::~QgViewCanvas()
+{
+    bv_free(&scope);
+}
+
+static void
+install_canvas(QgView *view, QWidget *canvas)
+{
+    view->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+    auto *layout = new QBoxLayout(QBoxLayout::LeftToRight, view);
+    layout->setSpacing(0);
+    layout->setContentsMargins(0, 0, 0, 0);
+    constexpr int minimumSide = 50;
+    canvas->setMinimumSize(minimumSide, minimumSide);
+    canvas->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+    layout->addWidget(canvas);
+}
+
+QgView::QgView(QWidget *parent, QgViewCanvas *canvas)
+    : QWidget(parent), hosted(canvas)
+{
+    install_canvas(this, canvas);
+    connect(canvas, &QgViewCanvas::changed, this, &QgView::do_view_changed);
+}
+
 QgView::QgView(QWidget *parent, QgViewType type, struct fb *fbp)
     : QWidget(parent)
 {
-    this->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-    l = new QBoxLayout(QBoxLayout::LeftToRight, this);
-    l->setSpacing(0);
-    l->setContentsMargins(0, 0, 0, 0);
-
-    switch (type) {
 #ifdef BRLCAD_OPENGL
-	case QgViewType::GL:
-	    canvas_gl = new QgGL(this, fbp);
-	    canvas_gl->setMinimumSize(50,50);
-	    canvas_gl->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-	    l->addWidget(canvas_gl);
-	    QObject::connect(canvas_gl, &QgGL::changed, this, &QgView::do_view_changed);
-	    QObject::connect(canvas_gl, &QgGL::init_done, this, &QgView::do_init_done);
-	    break;
-#endif
-	case QgViewType::SW:
-	    canvas_sw = new QgSW(this, fbp);
-	    canvas_sw->setMinimumSize(50,50);
-	    canvas_sw->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-	    l->addWidget(canvas_sw);
-	    QObject::connect(canvas_sw, &QgSW::changed, this, &QgView::do_view_changed);
-	    QObject::connect(canvas_sw, &QgSW::init_done, this, &QgView::do_init_done);
-	    break;
-	default:
-#ifdef BRLCAD_OPENGL
-	    canvas_gl = new QgGL(this, fbp);
-	    canvas_gl->setMinimumSize(50,50);
-	    canvas_gl->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-	    l->addWidget(canvas_gl);
-	    QObject::connect(canvas_gl, &QgGL::changed, this, &QgView::do_view_changed);
-	    QObject::connect(canvas_gl, &QgGL::init_done, this, &QgView::do_init_done);
-#else
-	    canvas_sw = new QgSW(this, fbp);
-	    canvas_sw->setMinimumSize(50,50);
-	    canvas_sw->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-	    l->addWidget(canvas_sw);
-	    QObject::connect(canvas_sw, &QgSW::changed, this, &QgView::do_view_changed);
-	    QObject::connect(canvas_sw, &QgSW::init_done, this, &QgView::do_init_done);
-#endif
-	    return;
+    if (type != QgViewType::SW) {
+	canvas_gl = new QgGL(this, fbp);
+	install_canvas(this, canvas_gl);
+	connect(canvas_gl, &QgGL::changed, this, &QgView::do_view_changed);
+	connect(canvas_gl, &QgGL::init_done, this, &QgView::do_init_done);
+	return;
     }
+#else
+    Q_UNUSED(type);
+#endif
+    canvas_sw = new QgSW(this, fbp);
+    install_canvas(this, canvas_sw);
+    connect(canvas_sw, &QgSW::changed, this, &QgView::do_view_changed);
+    connect(canvas_sw, &QgSW::init_done, this, &QgView::do_init_done);
 }
 
-QgView::~QgView()
+QgView::~QgView() = default;
+
+QWidget *
+QgView::canvasWidget() const
 {
+    if (hosted)
+	return hosted;
 #ifdef BRLCAD_OPENGL
     if (canvas_gl)
-	delete canvas_gl;
+	return canvas_gl;
 #endif
-    if (canvas_sw)
-	delete canvas_sw;
+    return canvas_sw;
 }
 
 bool
 QgView::isValid()
 {
-    if (canvas_sw)
+    if (hosted || canvas_sw)
 	return true;
 
 #ifdef BRLCAD_OPENGL
@@ -113,6 +121,8 @@ QgView::isValid()
 QgViewType
 QgView::view_type() const
 {
+    if (hosted)
+	return QgViewType::Hosted;
 #ifdef BRLCAD_OPENGL
     if (canvas_gl)
 	return QgViewType::GL;
@@ -132,6 +142,11 @@ QgView::save_image(int UNUSED(quad))
 void
 QgView::render_to_file(const QString &filename)
 {
+    if (hosted) {
+	if (!hosted->image().save(filename))
+	    bu_log("Could not save viewport image to %s\n", filename.toLocal8Bit().constData());
+	return;
+    }
     if (canvas_sw)
 	canvas_sw->render_to_file(filename);
 }
@@ -139,6 +154,10 @@ QgView::render_to_file(const QString &filename)
 void
 QgView::get_viewport_image(QImage &img)
 {
+    if (hosted) {
+	img = hosted->image();
+	return;
+    }
     if (canvas_sw)
 	canvas_sw->get_viewport_image(img);
     else
@@ -155,6 +174,10 @@ QgView::do_view_changed()
 void
 QgView::need_update(QgViewUpdateFlags)
 {
+    if (hosted) {
+	hosted->update();
+	return;
+    }
     bv_log(4, "QgView::need_update");
     QTCAD_SLOT("QgView::need_update", 1);
 #ifdef BRLCAD_OPENGL
@@ -172,6 +195,8 @@ QgView::need_update(QgViewUpdateFlags)
 struct bview *
 QgView::view()
 {
+    if (hosted)
+	return &hosted->scope;
 #ifdef BRLCAD_OPENGL
     if (canvas_gl)
 	return canvas_gl->v;
@@ -266,6 +291,10 @@ QgView::diff_hashes()
 void
 QgView::aet(double a, double e, double t)
 {
+    if (hosted) {
+	hosted->aet(a, e, t);
+	return;
+    }
 #ifdef BRLCAD_OPENGL
     if (canvas_gl) {
 	canvas_gl->aet(a, e, t);
@@ -279,6 +308,10 @@ QgView::aet(double a, double e, double t)
 void
 QgView::set_current(int i)
 {
+    if (hosted) {
+	hosted->current = i;
+	return;
+    }
 #ifdef BRLCAD_OPENGL
     if (canvas_gl) {
 	canvas_gl->current = i;
@@ -292,6 +325,8 @@ QgView::set_current(int i)
 int
 QgView::current()
 {
+    if (hosted)
+	return hosted->current;
 #ifdef BRLCAD_OPENGL
     if (canvas_gl) {
 	return canvas_gl->current;
@@ -313,54 +348,24 @@ QgView::add_event_filter(QObject *o)
     curr_event_filter = o;
     if (std::find(filters.begin(), filters.end(), o) == filters.end())
 	filters.push_back(o);
-#ifdef BRLCAD_OPENGL
-    if (canvas_gl) {
-	canvas_gl->installEventFilter(o);
-	return;
-    }
-#endif
-    if (canvas_sw) {
-	canvas_sw->installEventFilter(o);
-	return;
-    }
+    canvasWidget()->installEventFilter(o);
 }
 
 void
 QgView::clear_event_filter(QObject *o)
 {
-#ifdef BRLCAD_OPENGL
-    if (canvas_gl) {
-	if (o) {
-	    canvas_gl->removeEventFilter(o);
-	} else {
-	    for (size_t i = 0; i < filters.size(); i++) {
-		canvas_gl->removeEventFilter(filters[i]);
-	    }
-	    filters.clear();
-	}
-    }
-#endif
-    if (canvas_sw) {
-	if (o) {
-	    canvas_sw->removeEventFilter(o);
-	} else {
-	    for (size_t i = 0; i < filters.size(); i++) {
-		canvas_sw->removeEventFilter(filters[i]);
-	    }
-	    filters.clear();
-	}
-    }
     if (o) {
-	for (std::vector<QObject *>::iterator it = filters.begin();
-		it != filters.end();) {
-	    if (*it == o)
-		it = filters.erase(it);
-	    else
-		++it;
-	}
+	canvasWidget()->removeEventFilter(o);
+	auto it = std::find(filters.begin(), filters.end(), o);
+	if (it != filters.end())
+	    filters.erase(it);
+    } else {
+	for (auto *filter : filters)
+	    canvasWidget()->removeEventFilter(filter);
+	filters.clear();
     }
     if (!o || curr_event_filter == o)
-	curr_event_filter = NULL;
+	curr_event_filter = nullptr;
 }
 
 void
@@ -384,6 +389,10 @@ QgView::set_draw_custom(void (*draw_custom)(struct bview *, void *), void *draw_
 void
 QgView::enableDefaultKeyBindings()
 {
+    if (hosted) {
+	hosted->defaultKeys = true;
+	return;
+    }
 #ifdef BRLCAD_OPENGL
     if (canvas_gl) {
 	canvas_gl->enableDefaultKeyBindings();
@@ -399,6 +408,10 @@ QgView::enableDefaultKeyBindings()
 void
 QgView::disableDefaultKeyBindings()
 {
+    if (hosted) {
+	hosted->defaultKeys = false;
+	return;
+    }
 #ifdef BRLCAD_OPENGL
     if (canvas_gl) {
 	canvas_gl->disableDefaultKeyBindings();
@@ -414,6 +427,10 @@ QgView::disableDefaultKeyBindings()
 void
 QgView::enableDefaultMouseBindings()
 {
+    if (hosted) {
+	hosted->defaultMouse = true;
+	return;
+    }
 #ifdef BRLCAD_OPENGL
     if (canvas_gl) {
 	canvas_gl->enableDefaultMouseBindings();
@@ -431,6 +448,10 @@ QgView::enableDefaultMouseBindings()
 void
 QgView::disableDefaultMouseBindings()
 {
+    if (hosted) {
+	hosted->defaultMouse = false;
+	return;
+    }
 #ifdef BRLCAD_OPENGL
     if (canvas_gl) {
 	canvas_gl->disableDefaultMouseBindings();
@@ -447,6 +468,10 @@ QgView::disableDefaultMouseBindings()
 void
 QgView::set_lmouse_move_default(int mm)
 {
+    if (hosted) {
+	hosted->mouseMode = mm;
+	return;
+    }
     QTCAD_SLOT("QgView::set_lmouse_move_default", 1);
 
 #ifdef BRLCAD_OPENGL
