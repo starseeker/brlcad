@@ -35,9 +35,16 @@ Optional Obol viewport
 ----------------------
 
 Configure the Qt build with -DBRLCAD_ENABLE_OBOL=ON and build qged.
-Run 'qged --obol model.g' for the software viewport or add -4 for four
-views.  Each view has its own camera.  Use the model tree or 'draw' to
-display objects and 'autoview' to frame them in the active view.
+Run 'qged --obol model.g' to use Obol.  It prefers Qt desktop OpenGL
+when available and falls back to software rendering on the offscreen
+and minimal Qt platforms.  Run 'qged --obol --swrast model.g' to force
+the software renderer.  Omitting --obol selects classic drawing.
+
+Add -4 for four views.  Each view has its own camera.  Use the model tree
+or 'draw' to display objects and 'autoview' to frame them in the active
+view.  Drag with the left mouse button and hold Ctrl to rotate, Shift
+to pan, or Ctrl+Shift to zoom.  Use the wheel to zoom or middle-click to
+center the view.  The F and T keys select the front and top views.
 
 Camera commands operate on the selected quadrant.  For example, use
 'ae 35 25', 'center part.s', and 'zoom 2' to orient, center and magnify
@@ -45,8 +52,11 @@ the view.  Use 'view print' to inspect the camera.  In a four-view
 layout, 'view -V Q3 ae 0 90' changes the lower left camera while leaving
 the active quadrant selected.  Use 'view list' to see the view names.
 
-Classic drawing remains the default.  The --swrast option selects the
-classic software renderer and cannot be combined with --obol.  The Obol
-viewport supports mouse and keyboard navigation.  The classic View
-Controls and Object Editing palettes, framebuffer controls and embedded
-raytrace button are unavailable in this mode.
+The classic View Controls and Object Editing palettes, framebuffer
+controls and embedded raytrace button are unavailable in Obol mode.
+
+The test_qged_obol CTest runs with the Qt offscreen platform.  On a
+desktop OpenGL display, run 'test_qged_obol --gl' to require the GL
+surface and 'test_qged_obol --swrast' to verify the software override.
+Both exercise camera input, image capture, quad views and database
+replacement.
