@@ -66,11 +66,10 @@ cleanup(const char *dir, int file_cnt)
 	}
     }
 
+    bu_vls_free(&fname);
     if (bu_file_exists(dir, NULL)) {
 	(void)bu_file_delete(dir);
     }
-
-    return;
 }
 
 
