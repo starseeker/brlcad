@@ -172,11 +172,6 @@ class Ged_Internal {
 	};
 	std::map<struct display_list *, scene_path_index> display_scene_paths;
 
-	// Persisting state between loadview and preview
-	// commands and subcommands.
-	vect_t ged_eye_model = VINIT_ZERO;
-	mat_t ged_viewrot = MAT_INIT_ZERO;
-
 	// Independently identified edit sessions.  edit_defaults records the
 	// command layer's selected session without making path uniqueness a
 	// transaction-layer policy.

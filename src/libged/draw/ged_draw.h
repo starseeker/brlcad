@@ -29,6 +29,7 @@
 #include "common.h"
 
 #include "ged.h"
+#include "../ged_camera.h"
 #include "../ged_private.h"
 
 __BEGIN_DECLS
@@ -80,26 +81,37 @@ struct _ged_client_data {
     struct bv_obj_settings vs;
 };
 
+/* A script frame belongs to one invocation, even when commands on
+ * different views are interleaved in a session. */
+struct ged_view_frame {
+    struct ged_camera camera;
+    point_t eye;
+    int complete;
+    struct ged_preview_state *preview;
+};
+
+extern int ged_restore_scene_paths(struct ged *, const char *const *, size_t);
+
 struct ged_command_tab {
     const char *ct_cmd;
     const char *ct_parms;
     const char *ct_comment;
-    int (*ct_func)(struct ged *gedp, vect_t *, mat_t *, const int, const char **);
+    int (*ct_func)(struct ged *gedp, struct ged_view_frame *, const int, const char **);
     int ct_min;         /**< @brief  min number of words in cmd */
     int ct_max;         /**< @brief  max number of words in cmd */
 };
 
 extern int
-ged_do_cmd(struct ged *gedp, vect_t *v, mat_t *m, const char *ilp, const struct ged_command_tab *tp);
+ged_do_cmd(struct ged *gedp, struct ged_view_frame *frame, const char *ilp, const struct ged_command_tab *tp);
 
-extern int _ged_cm_vsize(struct ged *gedp, vect_t *v, mat_t *m, const int argc, const char **argv);
-extern int _ged_cm_eyept(struct ged *gedp, vect_t *v, mat_t *m, const int argc, const char **argv);
-extern int _ged_cm_lookat_pt(struct ged *gedp, vect_t *v, mat_t *m, const int argc, const char **argv);
-extern int _ged_cm_vrot(struct ged *gedp, vect_t *v, mat_t *m, const int argc, const char **argv);
-extern int _ged_cm_orientation(struct ged *gedp, vect_t *v, mat_t *m, const int argc, const char **argv);
-extern int _ged_cm_set(struct ged *gedp, vect_t *v, mat_t *m, const int argc, const char **argv);
-extern int _ged_cm_end(struct ged *gedp, vect_t *v, mat_t *m, const int argc, const char **argv);
-extern int _ged_cm_null(struct ged *gedp, vect_t *v, mat_t *m, const int argc, const char **argv);
+extern int _ged_cm_vsize(struct ged *gedp, struct ged_view_frame *frame, const int argc, const char **argv);
+extern int _ged_cm_eyept(struct ged *gedp, struct ged_view_frame *frame, const int argc, const char **argv);
+extern int _ged_cm_lookat_pt(struct ged *gedp, struct ged_view_frame *frame, const int argc, const char **argv);
+extern int _ged_cm_vrot(struct ged *gedp, struct ged_view_frame *frame, const int argc, const char **argv);
+extern int _ged_cm_orientation(struct ged *gedp, struct ged_view_frame *frame, const int argc, const char **argv);
+extern int _ged_cm_set(struct ged *gedp, struct ged_view_frame *frame, const int argc, const char **argv);
+extern int _ged_cm_end(struct ged *gedp, struct ged_view_frame *frame, const int argc, const char **argv);
+extern int _ged_cm_null(struct ged *gedp, struct ged_view_frame *frame, const int argc, const char **argv);
 
 extern void _ged_drawH_part2(int dashflag, struct bu_list *vhead, const struct db_full_path *pathp, struct db_tree_state *tsp, struct _ged_client_data *dgcdp);
 

@@ -39,26 +39,25 @@ extern "C" {
 #include "./ged_draw.h"
 }
 
-static struct bv_vlblock *preview_vbp;
-static double preview_delay;
-static int preview_mode;
-static int preview_desiredframe;
-static int preview_finalframe;
-static int preview_currentframe;
-static int preview_tree_walk_needed;
-static int draw_eye_path;
-static char *image_name = NULL;
+struct ged_preview_state {
+    struct bv_vlblock *eye_path = nullptr;
+    double delay = 0;
+    int mode = 1; // wireframe
+    int first = 0;
+    int last = 0;
+    int current = 0;
+    bool redraw = false;
+    char **paths = nullptr;
+    int path_count = 0;
 
-/* FIXME: this shouldn't exist as a static array and doesn't even seem
- * to be necessary.  gd_rt_cmd points into it as an argv, but the
- * elements can probably be dup'd strings and released by the caller.
- */
-#define MAXARGS 9000
-static char rt_cmd_storage[MAXARGS*9];
+    bool selected() const
+    {
+	return current >= first && (!last || current <= last);
+    }
+};
 
-
-int
-ged_cm_anim(struct ged *gedp, vect_t *UNUSED(v), mat_t *UNUSED(m), const int argc, const char **argv)
+static int
+ged_cm_anim(struct ged *gedp, ged_view_frame *frame, const int argc, const char **argv)
 {
 
     if (gedp->dbip == DBI_NULL)
@@ -69,95 +68,81 @@ ged_cm_anim(struct ged *gedp, vect_t *UNUSED(v), mat_t *UNUSED(m), const int arg
 	return -1;		/* BAD */
     }
 
-    preview_tree_walk_needed = 1;
+    frame->preview->redraw = true;
 
     return 0;
 }
 
 
-int
-ged_cm_clean(struct ged *gedp, vect_t *UNUSED(v), mat_t *UNUSED(m), const int UNUSED(argc), const char **UNUSED(argv))
+static int
+ged_cm_clean(struct ged *gedp, ged_view_frame *frame, const int UNUSED(argc), const char **UNUSED(argv))
 {
     if (gedp->dbip == DBI_NULL)
 	return 0;
 
-    /*f_zap(NULL, interp, 0, (char **)0);*/
-
     /* Free animation structures */
     db_free_anim(gedp->dbip);
 
-    preview_tree_walk_needed = 0;
+    frame->preview->redraw = false;
     return 0;
 }
 
 
-int
-ged_cm_end(struct ged *gedp, vect_t *v, mat_t *m, const int UNUSED(argc), const char **UNUSED(argv))
+static int
+ged_cm_end(struct ged *gedp, ged_view_frame *frame, const int UNUSED(argc), const char **UNUSED(argv))
 {
-    vect_t xlate;
-    vect_t new_cent;
-    vect_t xv, yv;			/* view x, y */
-    vect_t xm, ym;			/* model x, y */
-    struct bu_list *vhead = &preview_vbp->head[0];
-    struct bu_list *vlfree = &rt_vlfree;
+    auto &preview = *frame->preview;
+    if (_ged_cm_end(gedp, frame, 0, nullptr) != BRLCAD_OK)
+	return -1;
+    if (!preview.selected())
+	return 0;
 
-    /* Only display the frames the user is interested in */
-    if (preview_currentframe < preview_desiredframe) return 0;
-    if (preview_finalframe && preview_currentframe > preview_finalframe) return 0;
+    if (ged_camera_exec(gedp, &frame->camera, GED_CAMERA_SIZE | GED_CAMERA_ROTATION | GED_CAMERA_CENTER) != BRLCAD_OK)
+	return -1;
 
-    /* Record eye path as a polyline.  Move, then draws */
-    if (BU_LIST_IS_EMPTY(vhead)) {
-	BV_ADD_VLIST(vlfree, vhead, (*v), BV_VLIST_LINE_MOVE);
-    } else {
-	BV_ADD_VLIST(vlfree, vhead, (*v), BV_VLIST_LINE_DRAW);
+    if (preview.eye_path) {
+	// The two orientation marks are view vectors based at the eye.
+	struct bu_list *vhead = &preview.eye_path->head[0];
+	const int op = BU_LIST_IS_EMPTY(vhead) ? BV_VLIST_LINE_MOVE : BV_VLIST_LINE_DRAW;
+	BV_ADD_VLIST(&rt_vlfree, vhead, frame->eye, op);
+	ged_camera cam;
+	if (ged_camera_exec(gedp, &cam, GED_CAMERA_READ) != BRLCAD_OK)
+	    return -1;
+	constexpr double mark_length = 0.05;
+	for (int axis : {X, Y}) {
+	    vect_t mark = VINIT_ZERO;
+	    mark[axis] = mark_length;
+	    point_t tip;
+	    MAT4X3VEC(tip, cam.view2model, mark);
+	    VADD2(tip, tip, frame->eye);
+	    BV_ADD_VLIST(&rt_vlfree, vhead, tip, BV_VLIST_LINE_DRAW);
+	    BV_ADD_VLIST(&rt_vlfree, vhead, frame->eye, BV_VLIST_LINE_MOVE);
+	}
     }
 
-    /* First step:  put eye at view center (view 0, 0, 0) */
-    MAT_COPY(gedp->ged_gvp->gv_rotation, (*m));
-    MAT_DELTAS_VEC_NEG(gedp->ged_gvp->gv_center, (*v));
-    bv_update(gedp->ged_gvp);
-
-    /*
-     * Compute camera orientation notch to right (+X) and up (+Y)
-     * Done here, with eye in center of view.
-     */
-    VSET(xv, 0.05, 0.0, 0.0);
-    VSET(yv, 0.0, 0.05, 0.0);
-    MAT4X3PNT(xm, gedp->ged_gvp->gv_view2model, xv);
-    MAT4X3PNT(ym, gedp->ged_gvp->gv_view2model, yv);
-    BV_ADD_VLIST(vlfree, vhead, xm, BV_VLIST_LINE_DRAW);
-    BV_ADD_VLIST(vlfree, vhead, (*v), BV_VLIST_LINE_MOVE);
-    BV_ADD_VLIST(vlfree, vhead, ym, BV_VLIST_LINE_DRAW);
-    BV_ADD_VLIST(vlfree, vhead, (*v), BV_VLIST_LINE_MOVE);
-
-    /* Second step:  put eye at view 0, 0, 1.
-     * For eye to be at 0, 0, 1, the old 0, 0, -1 needs to become 0, 0, 0.
-     */
-    VSET(xlate, 0.0, 0.0, -1.0);	/* correction factor */
-    MAT4X3PNT(new_cent, gedp->ged_gvp->gv_view2model, xlate);
-    MAT_DELTAS_VEC_NEG(gedp->ged_gvp->gv_center, new_cent);
-    bv_update(gedp->ged_gvp);
-
-    /* If new treewalk is needed, get new objects into view. */
-    if (preview_tree_walk_needed) {
-	const char *av[1] = {"zap"};
-	(void)ged_exec_zap(gedp, 1, av);
-
-	int *gd_rt_cmd_len = (int *)BU_PTBL_GET(&gedp->ged_uptrs, 0);
-	char ***gd_rt_cmd = (char ***)BU_PTBL_GET(&gedp->ged_uptrs, 1);
-	_ged_drawtrees(gedp, *gd_rt_cmd_len, (const char **)&((*gd_rt_cmd)[1]), preview_mode, (struct _ged_client_data *)0);
+    if (preview.redraw) {
+	if (gedp->new_cmd_forms) {
+	    if (ged_restore_scene_paths(gedp, preview.paths, preview.path_count) != BRLCAD_OK)
+		return -1;
+	} else {
+	    const char *av[] = {"zap"};
+	    if (ged_exec_zap(gedp, 1, av) != BRLCAD_OK)
+		return -1;
+	    _ged_drawtrees(gedp, preview.path_count, (const char **)preview.paths,
+		    preview.mode, (struct _ged_client_data *)0);
+	}
     }
 
     ged_refresh_cb(gedp);
 
-    if (preview_delay > 0) {
+    if (preview.delay > 0) {
 	struct timeval tv;
 	fd_set readfds;
 
 	FD_ZERO(&readfds);
 	FD_SET(fileno(stdin), &readfds);
-	tv.tv_sec = (long)preview_delay;
-	tv.tv_usec = (long)((preview_delay - tv.tv_sec) * 1000000);
+	tv.tv_sec = (long)preview.delay;
+	tv.tv_usec = (long)((preview.delay - tv.tv_sec) * 1000000);
 	select(fileno(stdin)+1, &readfds, (fd_set *)0, (fd_set *)0, &tv);
     }
 
@@ -165,49 +150,39 @@ ged_cm_end(struct ged *gedp, vect_t *v, mat_t *m, const int UNUSED(argc), const 
 }
 
 
-int
-ged_cm_multiview(struct ged *UNUSED(gedp), vect_t *UNUSED(v), mat_t *UNUSED(m), const int UNUSED(argc), const char **UNUSED(argv))
+static int
+ged_cm_multiview(struct ged *UNUSED(gedp), ged_view_frame *UNUSED(frame), const int UNUSED(argc), const char **UNUSED(argv))
 {
     return -1;
 }
 
 
-int
-ged_cm_start(struct ged *UNUSED(gedp), vect_t *UNUSED(v), mat_t *UNUSED(m), const int argc, const char **argv)
+static int
+ged_cm_start(struct ged *UNUSED(gedp), ged_view_frame *frame, const int argc, const char **argv)
 {
     if (argc < 2)
 	return -1;
-    preview_currentframe = atoi(argv[1]);
-    preview_tree_walk_needed = 0;
+    frame->preview->current = atoi(argv[1]);
+    frame->preview->redraw = false;
 
     return 0;
 }
 
 
-int
-ged_cm_tree(struct ged *gedp, vect_t *UNUSED(v), mat_t *UNUSED(m), const int argc, const char **argv)
+static int
+ged_cm_tree(struct ged *UNUSED(gedp), ged_view_frame *frame, const int argc, const char **argv)
 {
-    int i = 1;
-    char *cp = rt_cmd_storage;
-    int *gd_rt_cmd_len = (int *)BU_PTBL_GET(&gedp->ged_uptrs, 0);
-    char ***gd_rt_cmd = (char ***)BU_PTBL_GET(&gedp->ged_uptrs, 1);
-
-    for (i = 1;  i < argc && i < MAXARGS; i++) {
-	bu_strlcpy(cp, argv[i], MAXARGS*9);
-	(*gd_rt_cmd)[i] = cp;
-	cp += strlen(cp) + 1;
-    }
-
-    (*gd_rt_cmd)[i] = (char *)0;
-    (*gd_rt_cmd_len) = i-1;
-
-    preview_tree_walk_needed = 1;
+    auto &preview = *frame->preview;
+    bu_argv_free(preview.path_count, preview.paths);
+    preview.path_count = argc - 1;
+    preview.paths = bu_argv_dup(preview.path_count, argv + 1);
+    preview.redraw = true;
 
     return 0;
 }
 
 
-struct ged_command_tab ged_preview_cmdtab[] = {
+static const struct ged_command_tab ged_preview_cmdtab[] = {
     {"start", "frame number", "start a new frame",
 	ged_cm_start,	2, 2},
     {"viewsize", "size in mm", "set view size",
@@ -241,49 +216,27 @@ struct ged_command_tab ged_preview_cmdtab[] = {
 };
 
 
-static int
-_loadframe(struct ged *gedp, vect_t *v, mat_t *m, FILE *fp)
+enum class FrameResult { Ready, Done, Error };
+
+static FrameResult
+load_frame(struct ged *gedp, ged_view_frame *frame, FILE *fp)
 {
-    char *cmd;
-
-    int end = 0;
-    while (!end && ((cmd = rt_read_cmd(fp)) != NULL)) {
-	/* Hack to prevent running framedone scripts prematurely */
-	if (cmd[0] == '!') {
-	    if (preview_currentframe < preview_desiredframe ||
-		    (preview_finalframe && preview_currentframe > preview_finalframe)) {
-		bu_free((void *)cmd, "preview ! cmd");
-		continue;
-	    }
-	}
-
-	if (cmd[0] == 'e' && bu_strncmp(cmd, "end", 3) == 0) {
-	    end = 1;
-	}
-
-	if (ged_do_cmd(gedp, v, m, cmd, ged_preview_cmdtab) < 0)
+    frame->complete = 0;
+    while (char *cmd = rt_read_cmd(fp)) {
+	int ret = ged_do_cmd(gedp, frame, cmd, ged_preview_cmdtab);
+	if (ret != BRLCAD_OK)
 	    bu_vls_printf(gedp->ged_result_str, "command failed: %s\n", cmd);
-	bu_free((void *)cmd, "preview cmd");
+	bu_free(cmd, "preview cmd");
+	if (ret != BRLCAD_OK)
+	    return FrameResult::Error;
+	if (frame->complete && frame->preview->selected())
+	    return FrameResult::Ready;
     }
-
-    if (end) {
-	return BRLCAD_OK; /* possible more frames */
-    }
-    return BRLCAD_ERROR; /* end of frames */
+    return ferror(fp) ? FrameResult::Error : FrameResult::Done;
 }
 
 
-/**
- * Preview a new style RT animation script.
- * Note that the RT command parser code is used, rather than the
- * MGED command parser, because of the differences in format.
- * The RT parser expects command handlers of the form "ged_cm_xxx()",
- * and all communications are done via global variables.
- *
- * For the moment, the only preview mode is the normal one,
- * moving the eyepoint as directed.
- * However, as a bonus, the eye path is left behind as a vector plot.
- */
+/* Preview an RT animation script using its native command syntax. */
 int
 ged_preview_core(struct ged *gedp, int argc, const char *argv[])
 {
@@ -292,16 +245,10 @@ ged_preview_core(struct ged *gedp, int argc, const char *argv[])
     FILE *fp;
     int c;
     vect_t temp;
-    char **vp;
-    size_t args = 0;
     struct bu_vls extension = BU_VLS_INIT_ZERO;
     struct bu_vls name = BU_VLS_INIT_ZERO;
-    char *dot;
-    struct bu_list *vlfree = &rt_vlfree;
-    vect_t *ged_eye_model = &gedp->i->i->ged_eye_model;
-    mat_t *ged_viewrot = &gedp->i->i->ged_viewrot;
-    char **gd_rt_cmd = NULL;
-    int gd_rt_cmd_len = 0;
+    const char *dot;
+    ged_view_frame frame = {};
     int ret = BRLCAD_OK;
 
     GED_CHECK_DATABASE_OPEN(gedp, BRLCAD_ERROR);
@@ -322,34 +269,32 @@ ged_preview_core(struct ged *gedp, int argc, const char *argv[])
 	return BRLCAD_ERROR;
     }
 
-    preview_delay = 0;			/* Full speed, by default */
-    preview_mode = 1;			/* wireframe drawing */
-    preview_desiredframe = 0;
-    preview_finalframe = 0;
-    draw_eye_path = 0;
-    image_name = NULL;
+    ged_preview_state preview;
+    frame.preview = &preview;
+    bool draw_eye_path = false;
+    const char *image_name = nullptr;
 
     /* Parse options */
     bu_optind = 1;			/* re-init bu_getopt() */
     while ((c=bu_getopt(argc, (char * const *)argv, "d:evD:K:o:")) != -1) {
 	switch (c) {
 	    case 'd':
-		preview_delay = atof(bu_optarg);
+		preview.delay = atof(bu_optarg);
 		break;
 	    case 'D':
-		preview_desiredframe = atof(bu_optarg);
+		preview.first = atof(bu_optarg);
 		break;
 	    case 'e':
-		draw_eye_path = 1;
+		draw_eye_path = true;
 		break;
 	    case 'K':
-		preview_finalframe = atof(bu_optarg);
+		preview.last = atof(bu_optarg);
 		break;
 	    case 'o':
 		image_name = bu_optarg;
 		break;
 	    case 'v':
-		preview_mode = 3;	/* Like "ev" */
+		preview.mode = 3;	/* Like "ev" */
 		break;
 	    default: {
 			 bu_vls_printf(gedp->ged_result_str, "option '%c' unknown\n", c);
@@ -368,45 +313,37 @@ ged_preview_core(struct ged *gedp, int argc, const char *argv[])
     argc -= bu_optind-1;
     argv += bu_optind-1;
 
+    if (argc != 2) {
+	bu_vls_printf(gedp->ged_result_str, "Usage: %s %s", argv[0], usage);
+	return BRLCAD_ERROR;
+    }
+    if (ged_camera_exec(gedp, &frame.camera, GED_CAMERA_READ) != BRLCAD_OK)
+	return BRLCAD_ERROR;
+    if (gedp->i->i->scene_factory && (draw_eye_path || image_name)) {
+	bu_vls_printf(gedp->ged_result_str, "Preview eye paths and screenshots require a classic display");
+	return BRLCAD_ERROR;
+    }
     fp = fopen(argv[1], "r");
     if (fp == NULL) {
 	perror(argv[1]);
 	return BRLCAD_ERROR;
     }
 
-    args = argc + 2 + ged_who_argc(gedp);
-    gd_rt_cmd = (char **)bu_calloc(args, sizeof(char *), "alloc gd_rt_cmd");
-    vp = &gd_rt_cmd[0];
-    *vp++ = bu_strdup("tree");
-
-    /* Build list of top-level objects in view, in gd_rt_cmd[] */
-    gd_rt_cmd_len = ged_who_argv(gedp, vp, (const char **)&gd_rt_cmd[args]);
-    /* Print out the command we are about to run */
-    vp = &gd_rt_cmd[0];
-    while ((vp != NULL) && (*vp))
-	bu_vls_printf(gedp->ged_result_str, "%s ", *vp++);
-
+    const size_t capacity = ged_who_argc(gedp) + 1;
+    preview.paths = (char **)bu_calloc(capacity, sizeof(char *), "preview paths");
+    preview.path_count = ged_who_argv(gedp, preview.paths, (const char **)(preview.paths + capacity));
+    bu_vls_printf(gedp->ged_result_str, "tree");
+    for (int i = 0; i < preview.path_count; ++i)
+	bu_vls_printf(gedp->ged_result_str, " %s", preview.paths[i]);
     bu_vls_printf(gedp->ged_result_str, "\n");
 
-    preview_vbp = bv_vlblock_init(vlfree, 32);
+    if (draw_eye_path)
+	preview.eye_path = bv_vlblock_init(&rt_vlfree, 32);
 
     bu_vls_printf(gedp->ged_result_str, "eyepoint at (0, 0, 1) viewspace\n");
 
-    /* Assign the rt command and length pointers to the ged user pointer
-     * container */
-    struct bu_ptbl ged_tmp_uptrs = BU_PTBL_INIT_ZERO;
-    bu_ptbl_cat(&ged_tmp_uptrs, &gedp->ged_uptrs);
-    bu_ptbl_reset(&gedp->ged_uptrs);
-    bu_ptbl_ins(&gedp->ged_uptrs, (long *)&gd_rt_cmd_len);
-    bu_ptbl_ins(&gedp->ged_uptrs, (long *)&gd_rt_cmd);
-
-    /*
-     * Initialize the view to the current one provided by the ged
-     * structure in case a view specification is never given.
-     */
-    MAT_COPY(*ged_viewrot, gedp->ged_gvp->gv_rotation);
     VSET(temp, 0.0, 0.0, 1.0);
-    MAT4X3PNT(*ged_eye_model, gedp->ged_gvp->gv_view2model, temp);
+    MAT4X3PNT(frame.eye, frame.camera.view2model, temp);
 
     if (image_name) {
 	/* parse file name and possible extension */
@@ -418,12 +355,13 @@ ged_preview_core(struct ged *gedp, int argc, const char *argv[])
 	    bu_vls_strcpy(&name, image_name);
 	}
     }
-    while (_loadframe(gedp, ged_eye_model, ged_viewrot, fp) == BRLCAD_OK) {
+    FrameResult status;
+    while ((status = load_frame(gedp, &frame, fp)) == FrameResult::Ready) {
 	if (image_name) {
 	    struct bu_vls fullname = BU_VLS_INIT_ZERO;
 	    const char *screengrab_args[2] = {"screengrab", NULL};
 	    bu_vls_sprintf(&fullname, "%s%05d%s", bu_vls_cstr(&name),
-		    preview_currentframe, bu_vls_cstr(&extension));
+		    preview.current, bu_vls_cstr(&extension));
 	    screengrab_args[1] = bu_vls_cstr(&fullname);
 	    int screengrab_ret = ged_exec(gedp, 2, screengrab_args);
 	    if (screengrab_ret != BRLCAD_OK) {
@@ -444,6 +382,9 @@ ged_preview_core(struct ged *gedp, int argc, const char *argv[])
 	}
     }
 
+    if (status == FrameResult::Error)
+	ret = BRLCAD_ERROR;
+
     if (image_name) {
 	bu_vls_free(&name);
 	bu_vls_free(&extension);
@@ -452,25 +393,20 @@ ged_preview_core(struct ged *gedp, int argc, const char *argv[])
     fclose(fp);
     fp = NULL;
 
-    if (draw_eye_path) {
+    if (preview.eye_path) {
 	if (gedp->new_cmd_forms) {
 	    struct bview *view = gedp->ged_gvp;
-	    bv_vlblock_obj(preview_vbp, view, "preview::eye_path");
+	    bv_vlblock_obj(preview.eye_path, view, "preview::eye_path");
 	} else {
-	    _ged_cvt_vlblock_to_solids(gedp, preview_vbp, "EYE_PATH", 0);
+	    _ged_cvt_vlblock_to_solids(gedp, preview.eye_path, "EYE_PATH", 0);
 	}
     }
 
-    if (preview_vbp) {
-	bv_vlblock_free(preview_vbp);
-	preview_vbp = (struct bv_vlblock *)NULL;
-    }
+    if (preview.eye_path)
+	bv_vlblock_free(preview.eye_path);
     db_free_anim(gedp->dbip);	/* Forget any anim commands */
 
-    // Restore app ged_uptrs
-    bu_ptbl_reset(&gedp->ged_uptrs);
-    bu_ptbl_cat(&gedp->ged_uptrs, &ged_tmp_uptrs);
-
+    bu_argv_free(preview.path_count, preview.paths);
     return ret;
 }
 
