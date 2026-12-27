@@ -154,6 +154,12 @@ BVS_EXPORT extern int bvs_view_name_set(struct bvs_view *v, const char *name);
 BVS_EXPORT extern const char *bvs_view_name_get(const struct bvs_view *v);
 BVS_EXPORT extern int bvs_view_user_data_set(struct bvs_view *v, void *user_data);
 BVS_EXPORT extern void *bvs_view_user_data_get(const struct bvs_view *v);
+/**
+ * Copy sampling parameters for use after the view changes or is released.
+ * Set dimensions before requesting a snapshot. Returns zero without
+ * changing info if the view or viewport is invalid.
+ */
+BVS_EXPORT extern int bvs_view_info_get(struct bvs_view_info *info, const struct bvs_view *v);
 BVS_EXPORT extern int bvs_view_dimensions_set(struct bvs_view *v, int width, int height);
 BVS_EXPORT extern int bvs_view_width_get(const struct bvs_view *v);
 BVS_EXPORT extern int bvs_view_height_get(const struct bvs_view *v);

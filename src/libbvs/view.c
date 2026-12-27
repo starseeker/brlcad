@@ -149,6 +149,12 @@ bvs_view_info_init(struct bvs_view_info *info)
 	*info = defaults;
 }
 
+static fastf_t
+sampling_scale(fastf_t scale)
+{
+    return isfinite(scale) && scale > SMALL_FASTF ? scale : 1.0;
+}
+
 void
 bvs_view_info_sanitize(struct bvs_view_info *info)
 {
@@ -159,14 +165,10 @@ bvs_view_info_sanitize(struct bvs_view_info *info)
 	info->width = 1;
     if (info->height <= 0)
 	info->height = 1;
-    if (info->size <= SMALL_FASTF)
-	info->size = 1.0;
-    if (info->lod.scale <= SMALL_FASTF)
-	info->lod.scale = 1.0;
-    if (info->lod.curve_scale <= SMALL_FASTF)
-	info->lod.curve_scale = 1.0;
-    if (info->lod.point_scale <= SMALL_FASTF)
-	info->lod.point_scale = 1.0;
+    info->size = sampling_scale(info->size);
+    info->lod.scale = sampling_scale(info->lod.scale);
+    info->lod.curve_scale = sampling_scale(info->lod.curve_scale);
+    info->lod.point_scale = sampling_scale(info->lod.point_scale);
 }
 
 void
@@ -183,12 +185,9 @@ bvs_lod_policy_sanitize(struct bvs_lod_policy *policy)
     if (!policy)
 	return;
 
-    if (policy->scale <= SMALL_FASTF)
-	policy->scale = 1.0;
-    if (policy->curve_scale <= SMALL_FASTF)
-	policy->curve_scale = 1.0;
-    if (policy->point_scale <= SMALL_FASTF)
-	policy->point_scale = 1.0;
+    policy->scale = sampling_scale(policy->scale);
+    policy->curve_scale = sampling_scale(policy->curve_scale);
+    policy->point_scale = sampling_scale(policy->point_scale);
 }
 
 int
@@ -236,31 +235,16 @@ bvs_view_lod_policy_set(struct bvs_view *v, const struct bvs_lod_policy *policy)
     return 1;
 }
 
-static struct bvs_lod_settings
-bvs_view_lod_policy(const struct bvs_view_info *info)
-{
-    struct bvs_lod_settings policy = BVS_LOD_SETTINGS_INIT;
-    if (info)
-	policy = info->lod;
-    if (policy.curve_scale <= SMALL_FASTF)
-	policy.curve_scale = 1.0;
-    if (policy.point_scale <= SMALL_FASTF)
-	policy.point_scale = 1.0;
-    if (policy.scale <= SMALL_FASTF)
-	policy.scale = 1.0;
-    return policy;
-}
-
 fastf_t
 bvs_view_lod_curve_scale(const struct bvs_view_info *info)
 {
-    return bvs_view_lod_policy(info).curve_scale;
+    return info ? sampling_scale(info->lod.curve_scale) : 1.0;
 }
 
 size_t
 bvs_view_lod_bot_threshold(const struct bvs_view_info *info)
 {
-    return bvs_view_lod_policy(info).bot_threshold;
+    return info ? info->lod.bot_threshold : 0;
 }
 
 static fastf_t
@@ -304,7 +288,8 @@ bvs_view_solid_point_spacing(const struct bvs_view_info *info, fastf_t solid_wid
      * curves so the spacing used as a divisor never drops to zero. */
     fastf_t radius = fmin(solid_width, bvs_view_avg_size(info)) / 4.0;
     fastf_t drop = fmin(radius, bvs_view_avg_sample_spacing(info));
-    return sqrt(2.0 * radius * drop) / bvs_view_lod_policy(info).point_scale;
+    fastf_t scale = info ? sampling_scale(info->lod.point_scale) : 1.0;
+    return sqrt(2.0 * radius * drop) / scale;
 }
 
 int
@@ -357,6 +342,24 @@ void *
 bvs_view_user_data_get(const struct bvs_view *v)
 {
     return bvs_view_is_valid(v) ? v->user_data : NULL;
+}
+
+int
+bvs_view_info_get(struct bvs_view_info *info, const struct bvs_view *v)
+{
+    if (!info || !bvs_view_is_valid(v) || v->width <= 0 || v->height <= 0 ||
+	    !isfinite(v->size) || v->size <= SMALL_FASTF)
+	return 0;
+
+    info->width = v->width;
+    info->height = v->height;
+    info->size = v->size;
+    info->lod.scale = v->lod_policy.scale;
+    info->lod.curve_scale = v->lod_policy.curve_scale;
+    info->lod.point_scale = v->lod_policy.point_scale;
+    info->lod.bot_threshold = v->lod_policy.bot_threshold;
+    bvs_view_info_sanitize(info);
+    return 1;
 }
 
 int

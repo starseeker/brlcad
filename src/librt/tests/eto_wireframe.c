@@ -9,7 +9,7 @@
 #include "common.h"
 
 #include "bu/app.h"
-#include "bvs/lod.h"
+#include "bvs/view.h"
 #include "raytrace.h"
 #include "rt/geom.h"
 
@@ -18,11 +18,11 @@
 
 static int
 check_plot(struct rt_db_internal *intern, const struct bg_tess_tol *ttol,
-	const struct bn_tol *tol, struct bview *view, fastf_t size)
+	const struct bn_tol *tol, struct bview *view,
+	const struct bvs_view_info *info, fastf_t size)
 {
     struct bu_list vhead, pool, plotted;
     struct bg_vlist *vp, *other;
-    struct bvs_view_info info = BVS_VIEW_INFO_INIT;
     BU_LIST_INIT(&pool);
     BU_LIST_INIT(&plotted);
     int failed = 0;
@@ -32,16 +32,9 @@ check_plot(struct rt_db_internal *intern, const struct bg_tess_tol *ttol,
 	intern->idb_meth->ft_plot(&vhead, intern, ttol, tol, NULL);
     if (result != BRLCAD_OK || BU_LIST_IS_EMPTY(&vhead))
 	failed = 1;
-    if (view) {
-	info.width = view->gv_width;
-	info.height = view->gv_height;
-	info.size = view->gv_size;
-	info.lod.curve_scale = view->gv_s->curve_scale;
-	info.lod.point_scale = view->gv_s->point_scale;
-	result = rt_obj_adaptive_plot_vlist(&plotted, &pool, intern, tol, &info, size);
-    } else {
-	result = rt_obj_plot_vlist(&plotted, &pool, intern, ttol, tol, NULL);
-    }
+    result = info ?
+	rt_obj_adaptive_plot_vlist(&plotted, &pool, intern, tol, info, size) :
+	rt_obj_plot_vlist(&plotted, &pool, intern, ttol, tol, NULL);
     if (result != BRLCAD_OK)
 	failed = 1;
     for (BU_LIST_FOR2(vp, other, bg_vlist, &vhead, &plotted)) {
@@ -96,8 +89,21 @@ main(int UNUSED(argc), const char **argv)
     view.gv_s->curve_scale = 2.0;
     view.gv_s->point_scale = 1.5;
     fastf_t size = 2.0 * (eto.eto_r + MAGNITUDE(eto.eto_C));
-    int failed = check_plot(&intern, &ttol, &tol, NULL, size) |
-	check_plot(&intern, &ttol, &tol, &view, size);
+    int failed = check_plot(&intern, &ttol, &tol, NULL, NULL, size);
+
+    struct bvs_view source;
+    struct bvs_view_info info;
+    struct bvs_lod_policy policy = BVS_LOD_POLICY_INIT;
+    policy.curve_scale = view.gv_s->curve_scale;
+    policy.point_scale = view.gv_s->point_scale;
+    bvs_view_init(&source);
+    int ready = bvs_view_dimensions_set(&source, view.gv_width, view.gv_height) &&
+	bvs_view_scale_set(&source, view.gv_size / 2.0) &&
+	bvs_view_lod_policy_set(&source, &policy) &&
+	bvs_view_info_get(&info, &source);
+    bvs_view_clear(&source);
+    if (!ready || check_plot(&intern, &ttol, &tol, &view, &info, size))
+	failed = 1;
     bv_free(&view);
     bu_avs_free(&intern.idb_avs);
     return failed;

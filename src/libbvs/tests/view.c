@@ -155,8 +155,8 @@ main(int UNUSED(argc), const char **UNUSED(argv))
     view_info.height = -1;
     view_info.size = 0.0;
     view_info.lod.scale = -1.0;
-    view_info.lod.curve_scale = 0.0;
-    view_info.lod.point_scale = 0.0;
+    view_info.lod.curve_scale = NAN;
+    view_info.lod.point_scale = INFINITY;
     bvs_view_info_sanitize(&view_info);
     if (view_info.width != 1 || view_info.height != 1 ||
 	    !near_fastf(view_info.size, 1.0) ||
@@ -188,8 +188,15 @@ main(int UNUSED(argc), const char **UNUSED(argv))
 	bvs_view_hash(v) == lod_hash_before)
 	return fail("view lod policy set/get/hash failed");
 
-    if (!bvs_view_dimensions_set(v, 800, 400))
-	return fail("failed to set view dimensions");
+    if (bvs_view_info_get(&view_info, v) || bvs_view_info_get(&view_info, NULL) ||
+	    bvs_view_info_get(NULL, v))
+	return fail("view info needs a viewport and output storage");
+    if (!bvs_view_dimensions_set(v, 800, 400) ||
+	    !bvs_view_info_get(&view_info, v) ||
+	    view_info.width != 800 || view_info.height != 400 ||
+	    !near_fastf(view_info.size, bvs_view_size_get(v)) ||
+	    !near_fastf(view_info.lod.scale, lod_policy.scale))
+	return fail("failed to snapshot view dimensions and policy");
     if (!bvs_view_unit_conversion_set(v, 2.0, 0.5) ||
 	    !near_fastf(bvs_view_local2base_get(v), 2.0) ||
 	    !near_fastf(bvs_view_base2local_get(v), 0.5))
