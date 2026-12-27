@@ -1,0 +1,83 @@
+/*                 D R A W . H
+ * BRL-CAD
+ *
+ * Copyright (c) 2026 United States Government as represented by
+ * the U.S. Army Research Laboratory.
+ *
+ * This library is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public License
+ * version 2.1 as published by the Free Software Foundation.
+ *
+ * This library is distributed in the hope that it will be useful, but
+ * WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with this file; see the file named COPYING for more
+ * information.
+ */
+/** @file rt/draw.h
+ * Caller-owned display geometry, independent of scene and view lifetimes.
+ */
+
+#ifndef RT_DRAW_H
+#define RT_DRAW_H
+
+#include "common.h"
+
+#include <stdint.h>
+#include "vmath.h"
+#include "rt/defines.h"
+
+struct bg_tess_tol;
+struct bn_tol;
+struct rt_db_internal;
+
+__BEGIN_DECLS
+
+/**
+ * Faces are runs of point indices terminated by -1. When present, normals
+ * are in corner order, excluding delimiters. Source identity is an opaque
+ * token for the live internal, never a persistent database key.
+ */
+struct rt_primitive_indexed_face_set {
+    point_t *points;
+    size_t point_count;
+    vect_t *normals;
+    size_t normal_count;
+    int *indices;
+    size_t index_count;
+    /* Optional triangle-edge index pairs (2 * feature_edge_count ints into
+     * points) corresponding to exact B-Rep 3-D topological edges. */
+    int *feature_edges;
+    size_t feature_edge_count;
+    /* Optional authoritative bounds of the represented source object.  These
+     * are deliberately distinct from the bounds of the emitted vertices:
+     * sampled, clipped, or otherwise approximate display geometry need not
+     * contain every source extremum. */
+    int source_bounds_valid;
+    point_t source_bounds_min;
+    point_t source_bounds_max;
+    uint64_t source_identity;
+    uint64_t geometry_revision;
+};
+
+/**
+ * Zero-initialize before first use. Success replaces the previous arrays
+ * and increments geometry_revision. Failure leaves the result untouched.
+ * Returns zero on success, -4 for unsupported drawing methods and another
+ * negative value for invalid arguments or geometry.
+ */
+RT_EXPORT extern int
+rt_obj_indexed_face_set(struct rt_primitive_indexed_face_set *out,
+	struct rt_db_internal *ip, const struct bg_tess_tol *ttol,
+	const struct bn_tol *tol);
+
+/** Release arrays in the allocating library and reset the result. */
+RT_EXPORT extern void
+rt_primitive_indexed_face_set_free(struct rt_primitive_indexed_face_set *face_set);
+
+__END_DECLS
+
+#endif /* RT_DRAW_H */

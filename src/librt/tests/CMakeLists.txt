@@ -225,6 +225,9 @@ brlcad_add_test(NAME rt_sample_pnts COMMAND rt_sample_pnts)
 brlcad_addexec(rt_poly_roots_test poly_roots.c "librt;libbu;${M_LIBRARY}" TEST)
 brlcad_add_test(NAME rt_poly_roots COMMAND rt_poly_roots_test)
 
+brlcad_addexec(rt_indexed_face_set indexed_face_set.c "librt;libbu;${M_LIBRARY}" TEST)
+brlcad_add_test(NAME rt_indexed_face_set COMMAND rt_indexed_face_set)
+
 brlcad_addexec(rt_display_bounds display_bounds.c "librt;libwdb;libbu;${M_LIBRARY}" TEST)
 brlcad_add_test(NAME rt_display_bounds COMMAND rt_display_bounds)
 
@@ -311,6 +314,7 @@ set(
   db_version.c
   default_object.c
   display_bounds.c
+  indexed_face_set.c
   dsp_raytrace_check.c
   eval_wireframe_edges.c
   dsp_sa_vol_check.c

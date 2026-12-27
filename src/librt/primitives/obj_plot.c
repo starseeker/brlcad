@@ -22,6 +22,7 @@
 
 
 #include <math.h>
+#include <string.h>
 
 #include "bn.h"
 #include "raytrace.h"
@@ -33,61 +34,60 @@ struct rt_draw_functab {
     rt_plot_vlist_t *plot;
     rt_adaptive_plot_vlist_t *adaptive_plot;
     rt_plot_poly_vlist_t *plot_poly;
+    rt_indexed_face_set_t *indexed_face_set;
 };
 
 static const struct rt_draw_functab rt_draw_table[ID_MAXIMUM + 1] = {
-    [ID_TOR] = {rt_tor_plot_vlist, rt_tor_adaptive_plot_vlist, NULL},
-    [ID_TGC] = {rt_tgc_plot_vlist, rt_tgc_adaptive_plot_vlist, NULL},
-    [ID_ELL] = {rt_ell_plot_vlist, rt_ell_adaptive_plot_vlist, NULL},
-    [ID_ARB8] = {rt_arb_plot_vlist, NULL, NULL},
-    [ID_ARS] = {rt_ars_plot_vlist, NULL, NULL},
-    [ID_HALF] = {rt_hlf_plot_vlist, NULL, NULL},
-    [ID_REC] = {rt_tgc_plot_vlist, rt_tgc_adaptive_plot_vlist, NULL},
-    [ID_POLY] = {rt_pg_plot_vlist, NULL, rt_pg_plot_poly_vlist},
-    [ID_BSPLINE] = {rt_nurb_plot_vlist, NULL, NULL},
-    [ID_SPH] = {rt_ell_plot_vlist, rt_ell_adaptive_plot_vlist, NULL},
-    [ID_NMG] = {rt_nmg_plot_vlist, NULL, NULL},
-    [ID_EBM] = {rt_ebm_plot_vlist, NULL, NULL},
-    [ID_VOL] = {rt_vol_plot_vlist, NULL, NULL},
-    [ID_ARBN] = {rt_arbn_plot_vlist, NULL, NULL},
-    [ID_PIPE] = {rt_pipe_plot_vlist, rt_pipe_adaptive_plot_vlist, NULL},
-    [ID_PARTICLE] = {rt_part_plot_vlist, NULL, NULL},
-    [ID_RPC] = {rt_rpc_plot_vlist, rt_rpc_adaptive_plot_vlist, NULL},
-    [ID_RHC] = {rt_rhc_plot_vlist, rt_rhc_adaptive_plot_vlist, NULL},
-    [ID_EPA] = {rt_epa_plot_vlist, rt_epa_adaptive_plot_vlist, NULL},
-    [ID_EHY] = {rt_ehy_plot_vlist, rt_ehy_adaptive_plot_vlist, NULL},
-    [ID_ETO] = {rt_eto_plot_vlist, rt_eto_adaptive_plot_vlist, NULL},
-    [ID_GRIP] = {rt_grp_plot_vlist, NULL, NULL},
-    [ID_JOINT] = {rt_joint_plot_vlist, NULL, NULL},
-    [ID_HF] = {rt_hf_plot_vlist, NULL, NULL},
-    [ID_DSP] = {rt_dsp_plot_vlist, NULL, NULL},
-    [ID_SKETCH] = {rt_sketch_plot_vlist, NULL, NULL},
-    [ID_EXTRUDE] = {rt_extrude_plot_vlist, NULL, NULL},
-    [ID_SUBMODEL] = {rt_submodel_plot_vlist, NULL, NULL},
-    [ID_CLINE] = {rt_cline_plot_vlist, NULL, NULL},
-    [ID_BOT] = {rt_bot_plot_vlist, rt_bot_adaptive_plot_vlist, rt_bot_plot_poly_vlist},
-    [ID_SUPERELL] = {rt_superell_plot_vlist, NULL, NULL},
-    [ID_METABALL] = {rt_metaball_plot_vlist, NULL, NULL},
-    [ID_BREP] = {rt_brep_plot_vlist, rt_brep_adaptive_plot_vlist, rt_brep_plot_poly_vlist},
-    [ID_HYP] = {rt_hyp_plot_vlist, NULL, NULL},
-    [ID_REVOLVE] = {rt_revolve_plot_vlist, NULL, NULL},
-    [ID_PNTS] = {rt_pnts_plot_vlist, NULL, NULL},
-    [ID_ANNOT] = {rt_annot_plot_vlist, NULL, NULL},
-    [ID_HRT] = {rt_hrt_plot_vlist, NULL, NULL},
-    [ID_DATUM] = {rt_datum_plot_vlist, NULL, NULL},
-    [ID_SCRIPT] = {rt_script_plot_vlist, NULL, NULL},
+    [ID_TOR] = {rt_tor_plot_vlist, rt_tor_adaptive_plot_vlist, NULL, rt_tor_indexed_face_set},
+    [ID_TGC] = {rt_tgc_plot_vlist, rt_tgc_adaptive_plot_vlist, NULL, rt_tgc_indexed_face_set},
+    [ID_ELL] = {rt_ell_plot_vlist, rt_ell_adaptive_plot_vlist, NULL, rt_ell_indexed_face_set},
+    [ID_ARB8] = {rt_arb_plot_vlist, NULL, NULL, rt_arb_indexed_face_set},
+    [ID_ARS] = {rt_ars_plot_vlist, NULL, NULL, NULL},
+    [ID_HALF] = {rt_hlf_plot_vlist, NULL, NULL, NULL},
+    [ID_REC] = {rt_tgc_plot_vlist, rt_tgc_adaptive_plot_vlist, NULL, rt_tgc_indexed_face_set},
+    [ID_POLY] = {rt_pg_plot_vlist, NULL, rt_pg_plot_poly_vlist, NULL},
+    [ID_BSPLINE] = {rt_nurb_plot_vlist, NULL, NULL, NULL},
+    [ID_SPH] = {rt_ell_plot_vlist, rt_ell_adaptive_plot_vlist, NULL, rt_ell_indexed_face_set},
+    [ID_NMG] = {rt_nmg_plot_vlist, NULL, NULL, NULL},
+    [ID_EBM] = {rt_ebm_plot_vlist, NULL, NULL, NULL},
+    [ID_VOL] = {rt_vol_plot_vlist, NULL, NULL, NULL},
+    [ID_ARBN] = {rt_arbn_plot_vlist, NULL, NULL, NULL},
+    [ID_PIPE] = {rt_pipe_plot_vlist, rt_pipe_adaptive_plot_vlist, NULL, NULL},
+    [ID_PARTICLE] = {rt_part_plot_vlist, NULL, NULL, NULL},
+    [ID_RPC] = {rt_rpc_plot_vlist, rt_rpc_adaptive_plot_vlist, NULL, NULL},
+    [ID_RHC] = {rt_rhc_plot_vlist, rt_rhc_adaptive_plot_vlist, NULL, NULL},
+    [ID_EPA] = {rt_epa_plot_vlist, rt_epa_adaptive_plot_vlist, NULL, NULL},
+    [ID_EHY] = {rt_ehy_plot_vlist, rt_ehy_adaptive_plot_vlist, NULL, NULL},
+    [ID_ETO] = {rt_eto_plot_vlist, rt_eto_adaptive_plot_vlist, NULL, NULL},
+    [ID_GRIP] = {rt_grp_plot_vlist, NULL, NULL, NULL},
+    [ID_JOINT] = {rt_joint_plot_vlist, NULL, NULL, NULL},
+    [ID_HF] = {rt_hf_plot_vlist, NULL, NULL, NULL},
+    [ID_DSP] = {rt_dsp_plot_vlist, NULL, NULL, NULL},
+    [ID_SKETCH] = {rt_sketch_plot_vlist, NULL, NULL, NULL},
+    [ID_EXTRUDE] = {rt_extrude_plot_vlist, NULL, NULL, NULL},
+    [ID_SUBMODEL] = {rt_submodel_plot_vlist, NULL, NULL, NULL},
+    [ID_CLINE] = {rt_cline_plot_vlist, NULL, NULL, NULL},
+    [ID_BOT] = {rt_bot_plot_vlist, rt_bot_adaptive_plot_vlist, rt_bot_plot_poly_vlist, NULL},
+    [ID_SUPERELL] = {rt_superell_plot_vlist, NULL, NULL, NULL},
+    [ID_METABALL] = {rt_metaball_plot_vlist, NULL, NULL, NULL},
+    [ID_BREP] = {rt_brep_plot_vlist, rt_brep_adaptive_plot_vlist, rt_brep_plot_poly_vlist, NULL},
+    [ID_HYP] = {rt_hyp_plot_vlist, NULL, NULL, NULL},
+    [ID_REVOLVE] = {rt_revolve_plot_vlist, NULL, NULL, NULL},
+    [ID_PNTS] = {rt_pnts_plot_vlist, NULL, NULL, NULL},
+    [ID_ANNOT] = {rt_annot_plot_vlist, NULL, NULL, NULL},
+    [ID_HRT] = {rt_hrt_plot_vlist, NULL, NULL, NULL},
+    [ID_DATUM] = {rt_datum_plot_vlist, NULL, NULL, NULL},
+    [ID_SCRIPT] = {rt_script_plot_vlist, NULL, NULL, NULL},
 };
 
 
 static int
-rt_draw_lookup(const struct rt_draw_functab **out, struct bu_list *vhead,
-	struct bu_list *vlfree, struct rt_db_internal *ip, const struct bn_tol *tol)
+rt_draw_lookup(const struct rt_draw_functab **out, struct rt_db_internal *ip,
+	const struct bn_tol *tol)
 {
-    if (!vhead || !vlfree || vhead == vlfree || !ip || !tol)
+    if (!ip || !tol)
 	return -1;
 
-    BU_CK_LIST_HEAD(vhead);
-    BU_CK_LIST_HEAD(vlfree);
     RT_CK_DB_INTERNAL(ip);
     BN_CK_TOL(tol);
 
@@ -105,6 +105,61 @@ rt_draw_lookup(const struct rt_draw_functab **out, struct bu_list *vhead,
 }
 
 
+static int
+rt_vlist_lookup(const struct rt_draw_functab **out, struct bu_list *vhead,
+	struct bu_list *vlfree, struct rt_db_internal *ip, const struct bn_tol *tol)
+{
+    if (!vhead || !vlfree || vhead == vlfree)
+	return -1;
+    BU_CK_LIST_HEAD(vhead);
+    BU_CK_LIST_HEAD(vlfree);
+    return rt_draw_lookup(out, ip, tol);
+}
+
+
+void
+rt_primitive_indexed_face_set_free(struct rt_primitive_indexed_face_set *set)
+{
+    if (!set)
+	return;
+    bu_free(set->points, "indexed face points");
+    bu_free(set->normals, "indexed face normals");
+    bu_free(set->indices, "indexed face indices");
+    bu_free(set->feature_edges, "indexed face feature edges");
+    memset(set, 0, sizeof(*set));
+}
+
+
+int
+rt_obj_indexed_face_set(struct rt_primitive_indexed_face_set *out,
+	struct rt_db_internal *ip, const struct bg_tess_tol *ttol,
+	const struct bn_tol *tol)
+{
+    const struct rt_draw_functab *ft;
+    struct rt_primitive_indexed_face_set mesh = {0};
+    if (!out || !ttol)
+	return -1;
+    BG_CK_TESS_TOL(ttol);
+    int ret = rt_draw_lookup(&ft, ip, tol);
+    if (ret)
+	return ret;
+    if (!ft->indexed_face_set)
+	return -4;
+    if (!ip->idb_ptr)
+	return -1;
+    if (ft->indexed_face_set(&mesh, ip, ttol, tol) != BRLCAD_OK) {
+	rt_primitive_indexed_face_set_free(&mesh);
+	return -1;
+    }
+
+    mesh.source_identity = (uint64_t)(uintptr_t)ip->idb_ptr;
+    mesh.geometry_revision = out->geometry_revision + 1;
+    rt_primitive_indexed_face_set_free(out);
+    *out = mesh;
+    return 0;
+}
+
+
 int
 rt_obj_plot_vlist(struct bu_list *vhead, struct bu_list *vlfree,
 	struct rt_db_internal *ip, const struct bg_tess_tol *ttol,
@@ -114,7 +169,7 @@ rt_obj_plot_vlist(struct bu_list *vhead, struct bu_list *vlfree,
     if (!ttol)
 	return -1;
     BG_CK_TESS_TOL(ttol);
-    int ret = rt_draw_lookup(&ft, vhead, vlfree, ip, tol);
+    int ret = rt_vlist_lookup(&ft, vhead, vlfree, ip, tol);
     if (ret)
 	return ret;
     if (!ft->plot)
@@ -135,7 +190,7 @@ rt_obj_adaptive_plot_vlist(struct bu_list *vhead, struct bu_list *vlfree,
 	    !isfinite(s_size) || s_size <= SMALL_FASTF)
 	return -1;
 
-    int ret = rt_draw_lookup(&ft, vhead, vlfree, ip, tol);
+    int ret = rt_vlist_lookup(&ft, vhead, vlfree, ip, tol);
     if (ret)
 	return ret;
     if (!ft->adaptive_plot)
@@ -155,7 +210,7 @@ rt_obj_plot_poly_vlist(struct bu_list *vhead, struct bu_list *vlfree,
     if (!ttol)
 	return -1;
     BG_CK_TESS_TOL(ttol);
-    int ret = rt_draw_lookup(&ft, vhead, vlfree, ip, tol);
+    int ret = rt_vlist_lookup(&ft, vhead, vlfree, ip, tol);
     if (ret)
 	return ret;
     if (!ft->plot_poly)

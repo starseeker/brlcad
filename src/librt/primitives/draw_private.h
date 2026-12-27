@@ -27,6 +27,7 @@
 
 #include "bg/vlist.h"
 #include "bvs/lod.h"
+#include "rt/draw.h"
 
 __BEGIN_DECLS
 
@@ -36,6 +37,15 @@ struct bn_tol;
 struct bview;
 
 extern void rt_plot_view_info(struct bvs_view_info *info, const struct bview *v);
+
+typedef int rt_indexed_face_set_t(struct rt_primitive_indexed_face_set *out,
+	struct rt_db_internal *ip, const struct bg_tess_tol *ttol,
+	const struct bn_tol *tol);
+
+extern rt_indexed_face_set_t rt_arb_indexed_face_set;
+extern rt_indexed_face_set_t rt_ell_indexed_face_set;
+extern rt_indexed_face_set_t rt_tgc_indexed_face_set;
+extern rt_indexed_face_set_t rt_tor_indexed_face_set;
 
 typedef int rt_plot_vlist_t(struct bu_list *vhead, struct bu_list *vlfree,
 	struct rt_db_internal *ip, const struct bg_tess_tol *ttol,

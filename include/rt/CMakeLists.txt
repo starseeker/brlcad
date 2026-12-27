@@ -23,6 +23,7 @@ set(
   defines.h
   directory.h
   display_bounds.h
+  draw.h
   dspline.h
   edit.h
   eval_wireframe.h
