@@ -189,6 +189,7 @@ brlcad_add_test(NAME rt_vds_tree COMMAND rt_vds_tree)
 
 # bv_polygon <-> sketch testing
 brlcad_addexec(rt_bv_poly_sketch bv_poly_sketch.c "librt;libbv;${M_LIBRARY}" TEST)
+brlcad_add_test(NAME rt_bv_poly_sketch COMMAND rt_bv_poly_sketch "${CMAKE_CURRENT_SOURCE_DIR}/sketch.g")
 
 # arb8 testing
 brlcad_addexec(rt_arb8 arb8_tests.c "librt;libwdb;libbg;libbu;${M_LIBRARY}" TEST)

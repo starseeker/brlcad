@@ -27,6 +27,7 @@
 
 #include <stdlib.h>
 #include <ctype.h>
+#include <limits.h>
 #include <string.h>
 
 #include "bu/avs.h"
@@ -36,6 +37,7 @@
 #include "bu/str.h"
 #include "bu/vls.h"
 #include "bv.h"
+#include "bg/plane.h"
 #include "bg/polygon.h"
 #include "rt/defines.h"
 #include "rt/directory.h"
@@ -60,11 +62,61 @@ struct contour_node {
     struct bu_list head;
 };
 
-struct bv_scene_obj *
-db_sketch_to_scene_obj(const char *sname, struct db_i *dbip, struct directory *dp, struct bview *sv, int flags)
+void
+rt_sketch_polygon_data_init(struct rt_sketch_polygon_data *poly)
 {
-    if (!sv)
-	return NULL;
+    if (!poly)
+	return;
+
+    memset(poly, 0, sizeof(*poly));
+    poly->type = RT_SKETCH_POLYGON_GENERAL;
+    V2SET(poly->fill_dir, 1.0, 0.0);
+    poly->fill_delta = 1.0;
+    VSETALL(poly->fill_color.buc_rgb, 1.0);
+    VSETALL(poly->edge_color.buc_rgb, 1.0);
+    HSET(poly->vp, 0.0, 0.0, 1.0, 0.0);
+    poly->polygon = (struct bg_polygon)BG_POLYGON_INIT_ZERO;
+}
+
+void
+rt_sketch_polygon_data_free(struct rt_sketch_polygon_data *poly)
+{
+    if (!poly)
+	return;
+
+    bg_polygon_clear(&poly->polygon);
+    rt_sketch_polygon_data_init(poly);
+}
+
+int
+rt_sketch_polygon_data_copy(struct rt_sketch_polygon_data *dest,
+	const struct rt_sketch_polygon_data *src)
+{
+    struct rt_sketch_polygon_data copy;
+
+    if (!dest || !src)
+	return -1;
+
+    if (dest == src)
+	return 0;
+
+    copy = *src;
+    copy.polygon = (struct bg_polygon)BG_POLYGON_INIT_ZERO;
+    if (bg_polygon_copy(&copy.polygon, &src->polygon))
+	return -1;
+
+    bg_polygon_clear(&dest->polygon);
+    *dest = copy;
+    return 0;
+}
+
+
+int
+db_sketch_to_polygon_data(struct rt_sketch_polygon_data *out,
+	const char *UNUSED(sname), struct db_i *dbip, struct directory *dp)
+{
+    if (!out || !dbip || !dp || dp->d_major_type != DB5_MAJORTYPE_BRLCAD || dp->d_minor_type != ID_SKETCH)
+	return -1;
 
     // Begin import
     size_t ncontours = 0;
@@ -79,19 +131,21 @@ db_sketch_to_scene_obj(const char *sname, struct db_i *dbip, struct directory *d
     mat_t mat;
     MAT_IDN(mat);
     if (rt_db_get_internal(&intern, dp, dbip, mat) < 0) {
-	return NULL;
+	return -1;
     }
     sketch_ip = (struct rt_sketch_internal *)intern.idb_ptr;
     RT_SKETCH_CK_MAGIC(sketch_ip);
 
-    if (sketch_ip->vert_count < 3 || sketch_ip->curve.count < 1) {
+    if (sketch_ip->vert_count < 3 || !sketch_ip->verts ||
+	!sketch_ip->curve.count || !sketch_ip->curve.segment) {
 	rt_db_free_internal(&intern);
-	return NULL;
+	return -1;
     }
 
-    // Have a sketch - create an empty polygon
-    struct bv_polygon *p;
-    BU_GET(p, struct bv_polygon);
+    struct rt_sketch_polygon_data value;
+    struct rt_sketch_polygon_data *poly = &value;
+    rt_sketch_polygon_data_init(poly);
+    VMOVE(poly->origin_point, sketch_ip->V);
 
     /* Start translating the sketch info into a polygon */
     all_segment_nodes = (struct segment_node *)bu_calloc(sketch_ip->curve.count, sizeof(struct segment_node), "all_segment_nodes");
@@ -99,8 +153,16 @@ db_sketch_to_scene_obj(const char *sname, struct db_i *dbip, struct directory *d
     BU_LIST_INIT(&HeadSegmentNodes);
     BU_LIST_INIT(&HeadContourNodes);
     for (size_t n = 0; n < sketch_ip->curve.count; ++n) {
-	all_segment_nodes[n].segment = sketch_ip->curve.segment[n];
-	all_segment_nodes[n].reverse = sketch_ip->curve.reverse[n];
+	struct line_seg *seg = (struct line_seg *)sketch_ip->curve.segment[n];
+	if (!seg || (seg->magic == CURVE_LSEG_MAGIC &&
+		((size_t)seg->start >= sketch_ip->vert_count ||
+		 (size_t)seg->end >= sketch_ip->vert_count))) {
+	    bu_free(all_segment_nodes, "all_segment_nodes");
+	    rt_db_free_internal(&intern);
+	    return -1;
+	}
+	all_segment_nodes[n].segment = seg;
+	all_segment_nodes[n].reverse = sketch_ip->curve.reverse && sketch_ip->curve.reverse[n];
 	BU_LIST_INSERT(&HeadSegmentNodes, &all_segment_nodes[n].l);
     }
     curr_cnode = (struct contour_node *)0;
@@ -151,15 +213,19 @@ end:
 	}
     }
 
-    p->polygon.num_contours = ncontours;
-    p->polygon.hole = (int *)bu_calloc(ncontours, sizeof(int), "gp_hole");
-    p->polygon.contour = (struct bg_poly_contour *)bu_calloc(ncontours, sizeof(struct bg_poly_contour), "gp_contour");
+    if (!ncontours) {
+	bu_free(all_segment_nodes, "all_segment_nodes");
+	rt_db_free_internal(&intern);
+	return -1;
+    }
+    poly->polygon.num_contours = ncontours;
+    poly->polygon.hole = (int *)bu_calloc(ncontours, sizeof(int), "gp_hole");
+    poly->polygon.contour = (struct bg_poly_contour *)bu_calloc(ncontours, sizeof(struct bg_poly_contour), "gp_contour");
 
     size_t j = 0;
-    fastf_t dmax = 0.0;
     while (BU_LIST_NON_EMPTY(&HeadContourNodes)) {
 	size_t k = 0;
-	size_t npoints = 0;
+	size_t nsegments = 0;
 	struct line_seg *curr_lsg = NULL;
 
 	curr_cnode = BU_LIST_FIRST(contour_node, &HeadContourNodes);
@@ -167,11 +233,20 @@ end:
 
 	/* Count the number of segments in this contour */
 	for (BU_LIST_FOR(curr_snode, segment_node, &curr_cnode->head))
-	    ++npoints;
+	    ++nsegments;
 
-	p->polygon.contour[j].num_points = npoints;
-	p->polygon.contour[j].open = 0;
-	p->polygon.contour[j].point = (point_t *)bu_calloc(npoints, sizeof(point_t), "gpc_point");
+	struct segment_node *first_snode =
+	    BU_LIST_FIRST(segment_node, &curr_cnode->head);
+	struct segment_node *last_snode =
+	    BU_LIST_LAST(segment_node, &curr_cnode->head);
+	struct line_seg *first_lsg = (struct line_seg *)first_snode->segment;
+	struct line_seg *last_lsg = (struct line_seg *)last_snode->segment;
+	const int open = first_lsg->start != last_lsg->end;
+	const size_t npoints = nsegments + (open ? 1 : 0);
+
+	poly->polygon.contour[j].num_points = npoints;
+	poly->polygon.contour[j].open = open;
+	poly->polygon.contour[j].point = (point_t *)bu_calloc(npoints, sizeof(point_t), "gpc_point");
 
 	while (BU_LIST_NON_EMPTY(&curr_cnode->head)) {
 	    curr_snode = BU_LIST_FIRST(segment_node, &curr_cnode->head);
@@ -180,13 +255,15 @@ end:
 	    curr_lsg = (struct line_seg *)curr_snode->segment;
 
 	    /* Convert from UV space to model space */
-	    VJOIN2(p->polygon.contour[j].point[k], sketch_ip->V,
+	    VJOIN2(poly->polygon.contour[j].point[k], sketch_ip->V,
 		    sketch_ip->verts[curr_lsg->start][0], sketch_ip->u_vec,
 		    sketch_ip->verts[curr_lsg->start][1], sketch_ip->v_vec);
-	    fastf_t dtmp = DIST_PNT_PNT(sketch_ip->V, p->polygon.contour[j].point[k]);
-	    if (dtmp > dmax)
-		dmax = dtmp;
 	    ++k;
+	}
+	if (open) {
+	    VJOIN2(poly->polygon.contour[j].point[k], sketch_ip->V,
+		    sketch_ip->verts[last_lsg->end][0], sketch_ip->u_vec,
+		    sketch_ip->verts[last_lsg->end][1], sketch_ip->v_vec);
 	}
 
 	/* free contour node */
@@ -198,24 +275,13 @@ end:
     /* Clean up */
     bu_free((void *)all_segment_nodes, "all_segment_nodes");
 
-    /* Create the scene object here so we can read a default color */
-    struct bv_scene_obj *s = bv_create_polygon_obj(sv, flags, p);
-    if (!s) {
-	bg_polygon_free(&p->polygon);
-	BU_PUT(p, struct bv_polygon);
-	return NULL;
-    }
-    bu_vls_init(&s->s_name);
-    bu_vls_printf(&s->s_name, "%s", sname);
-
     /* Unlike interactive sketch creation, the plane of an imported sketch comes from the
      * sketch parameters. */
     vect_t pn;
     VCROSS(pn, sketch_ip->u_vec, sketch_ip->v_vec);
-    bg_plane_pt_nrml(&p->vp, sketch_ip->V, pn);
+    bg_plane_pt_nrml(&poly->vp, sketch_ip->V, pn);
 
     // check attributes for visual properties
-    int have_view = 1;
     struct bu_attribute_value_set lavs;
     bu_avs_init_empty(&lavs);
     if (!db5_get_attributes(dbip, &lavs, dp)) {
@@ -225,46 +291,111 @@ end:
 	if (val) {
 	    struct bu_color bc;
 	    if (bu_opt_color(NULL, 1, (const char **)&val, (void *)&bc) == 1) {
-		bu_color_to_rgb_chars(&bc, s->s_color);
+		BU_COLOR_CPY(&poly->edge_color, &bc);
+		poly->have_edge_color = 1;
 	    }
 	}
 	val = bu_avs_get(&lavs, "POLYGON_FILL_COLOR");
 	if (val) {
-	    bu_opt_color(NULL, 1, (const char **)&val, (void *)&p->fill_color);
+	    bu_opt_color(NULL, 1, (const char **)&val, (void *)&poly->fill_color);
 	}
 	val = bu_avs_get(&lavs, "POLYGON_FILL");
 	if (val && BU_STR_EQUAL(val, "1")) {
-	    p->fill_flag = 1;
+	    poly->fill_flag = 1;
 	}
 	val = bu_avs_get(&lavs, "POLYGON_FILL_SLOPE_X");
 	if (val) {
-	    bu_opt_fastf_t(NULL, 1, (const char **)&val, (void *)&p->fill_dir[0]);
+	    bu_opt_fastf_t(NULL, 1, (const char **)&val, (void *)&poly->fill_dir[0]);
 	}
 	val = bu_avs_get(&lavs, "POLYGON_FILL_SLOPE_Y");
 	if (val) {
-	    bu_opt_fastf_t(NULL, 1, (const char **)&val, (void *)&p->fill_dir[1]);
+	    bu_opt_fastf_t(NULL, 1, (const char **)&val, (void *)&poly->fill_dir[1]);
 	}
 	val = bu_avs_get(&lavs, "POLYGON_FILL_DELTA");
 	if (val) {
-	    bu_opt_fastf_t(NULL, 1, (const char **)&val, (void *)&p->fill_delta);
+	    bu_opt_fastf_t(NULL, 1, (const char **)&val, (void *)&poly->fill_delta);
 	}
 	val = bu_avs_get(&lavs, "POLYGON_TYPE");
-	if (BU_STR_EQUAL(val, "CIRCLE")) {
-	    p->type = BV_POLYGON_CIRCLE;
+	if (val && BU_STR_EQUAL(val, "CIRCLE")) {
+	    poly->type = RT_SKETCH_POLYGON_CIRCLE;
 	}
-	if (BU_STR_EQUAL(val, "ELLIPSE")) {
-	    p->type = BV_POLYGON_ELLIPSE;
+	if (val && BU_STR_EQUAL(val, "ELLIPSE")) {
+	    poly->type = RT_SKETCH_POLYGON_ELLIPSE;
 	}
-	if (BU_STR_EQUAL(val, "RECTANGLE")) {
-	    p->type = BV_POLYGON_RECTANGLE;
+	if (val && BU_STR_EQUAL(val, "RECTANGLE")) {
+	    poly->type = RT_SKETCH_POLYGON_RECTANGLE;
 	}
-	if (BU_STR_EQUAL(val, "SQUARE")) {
-	    p->type = BV_POLYGON_SQUARE;
+	if (val && BU_STR_EQUAL(val, "SQUARE")) {
+	    poly->type = RT_SKETCH_POLYGON_SQUARE;
 	}
-	if (BU_STR_EQUAL(val, "GENERAL")) {
-	    p->type = BV_POLYGON_GENERAL;
+	if (val && BU_STR_EQUAL(val, "GENERAL")) {
+	    poly->type = RT_SKETCH_POLYGON_GENERAL;
 	}
+	val = bu_avs_get(&lavs, "POLYGON_CONTOUR_HOLES");
+	if (val) {
+	    const char *cp = val;
+	    for (size_t i = 0; i < poly->polygon.num_contours; i++) {
+		while (*cp && (isspace((unsigned char)*cp) || *cp == ','))
+		    cp++;
+		if (!*cp)
+		    break;
+		char *endp = NULL;
+		long hval = strtol(cp, &endp, 10);
+		if (endp == cp)
+		    break;
+		poly->polygon.hole[i] = hval ? 1 : 0;
+		cp = endp;
+	    }
+	}
+    }
+    bu_avs_free(&lavs);
 
+    rt_db_free_internal(&intern);
+    rt_sketch_polygon_data_free(out);
+    *out = value;
+    return 0;
+}
+
+struct bv_scene_obj *
+db_sketch_to_scene_obj(const char *sname, struct db_i *dbip, struct directory *dp, struct bview *sv, int flags)
+{
+    if (!sname || !sv)
+	return NULL;
+    struct rt_sketch_polygon_data data;
+    rt_sketch_polygon_data_init(&data);
+    if (db_sketch_to_polygon_data(&data, sname, dbip, dp))
+	return NULL;
+    struct bv_polygon *p;
+    BU_GET(p, struct bv_polygon);
+    p->type = data.type;
+    p->fill_flag = data.fill_flag;
+    V2MOVE(p->fill_dir, data.fill_dir);
+    p->fill_delta = data.fill_delta;
+    BU_COLOR_CPY(&p->fill_color, &data.fill_color);
+    VMOVE(p->origin_point, data.origin_point);
+    p->vZ = data.vZ;
+    p->polygon = data.polygon;
+
+    /* Create the scene object here so we can read a default color */
+    struct bv_scene_obj *s = bv_create_polygon_obj(sv, flags, p);
+    if (!s) {
+	bg_polygon_free(&p->polygon);
+	BU_PUT(p, struct bv_polygon);
+	return NULL;
+    }
+    /* bv_create_polygon_obj sets a view plane. Restore the sketch plane. */
+    HMOVE(p->vp, data.vp);
+    bu_vls_init(&s->s_name);
+    bu_vls_printf(&s->s_name, "%s", sname);
+
+    if (data.have_edge_color)
+	bu_color_to_rgb_chars(&data.edge_color, s->s_color);
+
+    int have_view = 1;
+    struct bu_attribute_value_set lavs;
+    bu_avs_init_empty(&lavs);
+    if (!db5_get_attributes(dbip, &lavs, dp)) {
+	const char *val = NULL;
 	// See if we have a stored view
 	if (have_view) {
 	    val = bu_avs_get(&lavs, "VIEWSCALE");
@@ -317,44 +448,51 @@ end:
     }
     bu_avs_free(&lavs);
 
-    /* TODO - if we didn't have a saved version, construct an appropriate plane from the
-     * sketch's 3D info so we can snap to it. */
-    if (!have_view) {
-    }
-
-    /* Have new polygon, now update view object vlist */
     bv_polygon_vlist(s);
-
-    rt_db_free_internal(&intern);
     return s;
 }
 
-struct directory *
-db_scene_obj_to_sketch(struct db_i *dbip, const char *sname, struct bv_scene_obj *s)
+static struct directory *
+db_polygon_data_to_sketch(struct db_i *dbip, const char *sname,
+	const struct rt_sketch_polygon_data *poly,
+	int update, const struct bview *view)
 {
-    // Make sure we have a view polygon
-    if (!(s->s_type_flags & BV_VIEWONLY) || !(s->s_type_flags & BV_POLYGONS)) {
+    if (!dbip || !sname || !sname[0] || !poly || !poly->polygon.contour)
 	return NULL;
-    }
 
-    if (db_lookup(dbip, sname, LOOKUP_QUIET) != RT_DIR_NULL) {
+    struct directory *dp = db_lookup(dbip, sname, LOOKUP_QUIET);
+    if (!update && dp != RT_DIR_NULL) {
 	bu_log("Object %s already exists\n", sname);
 	return NULL;
     }
-
-    if (!s->s_v)
+    if (update && dp == RT_DIR_NULL) {
+	bu_log("Sketch %s does not exist\n", sname);
 	return NULL;
+    }
+    if (update && (dp->d_major_type != DB5_MAJORTYPE_BRLCAD || dp->d_minor_type != ID_SKETCH)) {
+	bu_log("Object %s is not a sketch\n", sname);
+	return NULL;
+    }
 
     size_t num_verts = 0;
+    size_t num_segments = 0;
     struct rt_db_internal internal;
     struct rt_sketch_internal *sketch_ip;
     struct line_seg *lsg;
+    plane_t vp;
+    HMOVE(vp, poly->vp);
 
-    struct bv_polygon *p = (struct bv_polygon *)s->s_i_data;
-    for (size_t j = 0; j < p->polygon.num_contours; ++j)
-	num_verts += p->polygon.contour[j].num_points;
+    for (size_t j = 0; j < poly->polygon.num_contours; ++j) {
+	const size_t npoints = poly->polygon.contour[j].num_points;
+	if (!poly->polygon.contour[j].point || npoints > INT_MAX - num_verts)
+	    return NULL;
+	num_verts += npoints;
+	if (npoints > 1)
+	    num_segments += npoints -
+		(poly->polygon.contour[j].open ? 1 : 0);
+    }
 
-    if (num_verts < 3) {
+    if (num_verts < 3 || !num_segments) {
 	return NULL;
     }
 
@@ -368,29 +506,29 @@ db_scene_obj_to_sketch(struct db_i *dbip, const char *sname, struct bv_scene_obj
     sketch_ip->magic = RT_SKETCH_INTERNAL_MAGIC;
     sketch_ip->vert_count = num_verts;
     sketch_ip->verts = (point2d_t *)bu_calloc(sketch_ip->vert_count, sizeof(point2d_t), "sketch_ip->verts");
-    sketch_ip->curve.count = num_verts;
+    sketch_ip->curve.count = num_segments;
     sketch_ip->curve.reverse = (int *)bu_calloc(sketch_ip->curve.count, sizeof(int), "sketch_ip->curve.reverse");
     sketch_ip->curve.segment = (void **)bu_calloc(sketch_ip->curve.count, sizeof(void *), "sketch_ip->curve.segment");
 
-
     /* Plane origin is sketch origin */
-    bg_plane_pt_at(&sketch_ip->V, &p->vp, 0, 0);
+    bg_plane_pt_at(&sketch_ip->V, &vp, 0, 0);
     point_t u_end, v_end;
-    bg_plane_pt_at(&u_end, &p->vp, 1, 0);
-    bg_plane_pt_at(&v_end, &p->vp, 0, 1);
+    bg_plane_pt_at(&u_end, &vp, 1, 0);
+    bg_plane_pt_at(&v_end, &vp, 0, 1);
     VSUB2(sketch_ip->u_vec, u_end, sketch_ip->V);
     VSUB2(sketch_ip->v_vec, v_end, sketch_ip->V);
 
     int n = 0;
-    for (size_t j = 0; j < p->polygon.num_contours; ++j) {
+    int s = 0;
+    for (size_t j = 0; j < poly->polygon.num_contours; ++j) {
 	size_t cstart = n;
 	size_t k = 0;
-	for (k = 0; k < p->polygon.contour[j].num_points; ++k) {
-	    bg_plane_closest_pt(&sketch_ip->verts[n][0], &sketch_ip->verts[n][1], &p->vp, &p->polygon.contour[j].point[k]);
+	for (k = 0; k < poly->polygon.contour[j].num_points; ++k) {
+	    bg_plane_closest_pt(&sketch_ip->verts[n][0], &sketch_ip->verts[n][1], &vp, &poly->polygon.contour[j].point[k]);
 
 	    if (k) {
 		BU_ALLOC(lsg, struct line_seg);
-		sketch_ip->curve.segment[n-1] = (void *)lsg;
+		sketch_ip->curve.segment[s++] = (void *)lsg;
 		lsg->magic = CURVE_LSEG_MAGIC;
 		lsg->start = n-1;
 		lsg->end = n;
@@ -399,78 +537,136 @@ db_scene_obj_to_sketch(struct db_i *dbip, const char *sname, struct bv_scene_obj
 	    ++n;
 	}
 
-	if (k) {
+	if (k > 1 && !poly->polygon.contour[j].open) {
 	    BU_ALLOC(lsg, struct line_seg);
-	    sketch_ip->curve.segment[n-1] = (void *)lsg;
+	    sketch_ip->curve.segment[s++] = (void *)lsg;
 	    lsg->magic = CURVE_LSEG_MAGIC;
 	    lsg->start = n-1;
 	    lsg->end = cstart;
 	}
     }
 
+    int created = 0;
+    if (dp == RT_DIR_NULL) {
+	dp = db_diradd(dbip, sname, RT_DIR_PHONY_ADDR, 0, RT_DIR_SOLID,
+		(void *)&internal.idb_type);
+	if (dp == RT_DIR_NULL) {
+	    rt_db_free_internal(&internal);
+	    return NULL;
+	}
+	created = 1;
+    }
 
-    struct directory *dp = db_diradd(dbip, sname, RT_DIR_PHONY_ADDR, 0, RT_DIR_SOLID, (void *)&internal.idb_type);
-    if (dp == RT_DIR_NULL)
+    /* Write visual properties with the geometry in a single database update.
+     * Keep unrelated attributes when replacing an existing sketch. */
+    struct bu_attribute_value_set *avs = &internal.idb_avs;
+    bu_avs_init_empty(avs);
+    if (update && db5_get_attributes(dbip, avs, dp) < 0) {
+	rt_db_free_internal(&internal);
 	return NULL;
+    }
+    struct bu_vls val = BU_VLS_INIT_ZERO;
+    unsigned char prgb[3] = {255, 255, 0};
+    if (poly->have_edge_color) {
+	bu_color_to_rgb_chars(&poly->edge_color, prgb);
+    }
+    bu_vls_sprintf(&val, "%d/%d/%d", prgb[0], prgb[1], prgb[2]);
+    bu_avs_add(avs, "POLYGON_EDGE_COLOR", bu_vls_cstr(&val));
+    unsigned char rgb[3];
+    bu_color_to_rgb_chars(&poly->fill_color, rgb);
+    bu_vls_sprintf(&val, "%d/%d/%d", rgb[0], rgb[1], rgb[2]);
+    bu_avs_add(avs, "POLYGON_FILL_COLOR", bu_vls_cstr(&val));
+    bu_vls_sprintf(&val, "%d", poly->fill_flag);
+    bu_avs_add(avs, "POLYGON_FILL", bu_vls_cstr(&val));
+    bu_vls_sprintf(&val, "%g", poly->fill_dir[0]);
+    bu_avs_add(avs, "POLYGON_FILL_SLOPE_X", bu_vls_cstr(&val));
+    bu_vls_sprintf(&val, "%g", poly->fill_dir[1]);
+    bu_avs_add(avs, "POLYGON_FILL_SLOPE_Y", bu_vls_cstr(&val));
+    bu_vls_sprintf(&val, "%g", poly->fill_delta);
+    bu_avs_add(avs, "POLYGON_FILL_DELTA", bu_vls_cstr(&val));
+    switch (poly->type) {
+	case RT_SKETCH_POLYGON_CIRCLE:
+	    bu_vls_sprintf(&val, "CIRCLE");
+	    break;
+	case RT_SKETCH_POLYGON_ELLIPSE:
+	    bu_vls_sprintf(&val, "ELLIPSE");
+	    break;
+	case RT_SKETCH_POLYGON_RECTANGLE:
+	    bu_vls_sprintf(&val, "RECTANGLE");
+	    break;
+	case RT_SKETCH_POLYGON_SQUARE:
+	    bu_vls_sprintf(&val, "SQUARE");
+	    break;
+	default:
+	    bu_vls_sprintf(&val, "GENERAL");
+	    break;
+    }
+    bu_avs_add(avs, "POLYGON_TYPE", bu_vls_cstr(&val));
+    bu_vls_trunc(&val, 0);
+    for (size_t j = 0; j < poly->polygon.num_contours; j++) {
+	bu_vls_printf(&val, "%s%d", j ? "," : "",
+	        (poly->polygon.hole && poly->polygon.hole[j]) ? 1 : 0);
+    }
+    bu_avs_add(avs, "POLYGON_CONTOUR_HOLES", bu_vls_cstr(&val));
+    if (view) {
+	bu_vls_sprintf(&val, "%.15e", view->gv_scale);
+	bu_avs_add(avs, "VIEWSCALE", bu_vls_cstr(&val));
+	quat_t rquat;
+	quat_mat2quat(rquat, view->gv_rotation);
+	bu_vls_sprintf(&val, "%.15e %.15e %.15e %.15e", V4ARGS(rquat));
+	bu_avs_add(avs, "ROTATION", bu_vls_cstr(&val));
+	quat_t cquat;
+	quat_mat2quat(cquat, view->gv_center);
+	bu_vls_sprintf(&val, "%.15e %.15e %.15e %.15e", V4ARGS(cquat));
+	bu_avs_add(avs, "CENTER", bu_vls_cstr(&val));
+    }
+    bu_vls_free(&val);
 
     if (rt_db_put_internal(dp, dbip, &internal) < 0) {
+	if (created)
+	    db_dirdelete(dbip, dp);
 	return NULL;
     }
 
-    // write attributes to save visual properties
-
-    struct bu_attribute_value_set lavs;
-    bu_avs_init_empty(&lavs);
-    if (!db5_get_attributes(dbip, &lavs, dp)) {
-	struct bu_vls val = BU_VLS_INIT_ZERO;
-	bu_vls_sprintf(&val, "%d/%d/%d", s->s_color[0], s->s_color[1], s->s_color[2]);
-	bu_avs_add(&lavs, "POLYGON_EDGE_COLOR", bu_vls_cstr(&val));
-	unsigned char rgb[3];
-	bu_color_to_rgb_chars(&p->fill_color, rgb);
-	bu_vls_sprintf(&val, "%d/%d/%d", rgb[0], rgb[1], rgb[2]);
-	bu_avs_add(&lavs, "POLYGON_FILL_COLOR", bu_vls_cstr(&val));
-	bu_vls_sprintf(&val, "%d", p->fill_flag);
-	bu_avs_add(&lavs, "POLYGON_FILL", bu_vls_cstr(&val));
-	bu_vls_sprintf(&val, "%g", p->fill_dir[0]);
-	bu_avs_add(&lavs, "POLYGON_FILL_SLOPE_X", bu_vls_cstr(&val));
-	bu_vls_sprintf(&val, "%g", p->fill_dir[1]);
-	bu_avs_add(&lavs, "POLYGON_FILL_SLOPE_Y", bu_vls_cstr(&val));
-	bu_vls_sprintf(&val, "%g", p->fill_delta);
-	bu_avs_add(&lavs, "POLYGON_FILL_DELTA", bu_vls_cstr(&val));
-	switch (p->type) {
-	    case BV_POLYGON_CIRCLE:
-		bu_vls_sprintf(&val, "CIRCLE");
-		break;
-	    case BV_POLYGON_ELLIPSE:
-		bu_vls_sprintf(&val, "ELLIPSE");
-		break;
-	    case BV_POLYGON_RECTANGLE:
-		bu_vls_sprintf(&val, "RECTANGLE");
-		break;
-	    case BV_POLYGON_SQUARE:
-		bu_vls_sprintf(&val, "SQUARE");
-		break;
-	    default:
-		bu_vls_sprintf(&val, "GENERAL");
-		break;
-	}
-	bu_avs_add(&lavs, "POLYGON_TYPE", bu_vls_cstr(&val));
-	// Save view
-	bu_vls_sprintf(&val, "%.15e", s->s_v->gv_scale);
-	bu_avs_add(&lavs, "VIEWSCALE", bu_vls_cstr(&val));
-	quat_t rquat;
-	quat_mat2quat(rquat, s->s_v->gv_rotation);
-	bu_vls_sprintf(&val, "%.15e %.15e %.15e %.15e", V4ARGS(rquat));
-	bu_avs_add(&lavs, "ROTATION", bu_vls_cstr(&val));
-	quat_t cquat;
-	quat_mat2quat(cquat, s->s_v->gv_center);
-	bu_vls_sprintf(&val, "%.15e %.15e %.15e %.15e", V4ARGS(cquat));
-	bu_avs_add(&lavs, "CENTER", bu_vls_cstr(&val));
-    }
-    db5_update_attributes(dp, &lavs, dbip);
-    bu_avs_free(&lavs);
-
     return dp;
+}
+
+struct directory *
+db_scene_obj_to_sketch(struct db_i *dbip, const char *sname, struct bv_scene_obj *s)
+{
+    if (!s || !(s->s_type_flags & BV_VIEWONLY) || !(s->s_type_flags & BV_POLYGONS)
+	    || !s->s_v || !s->s_i_data)
+	return NULL;
+
+    const struct bv_polygon *p = (const struct bv_polygon *)s->s_i_data;
+    struct rt_sketch_polygon_data data;
+    rt_sketch_polygon_data_init(&data);
+    data.type = p->type;
+    data.fill_flag = p->fill_flag;
+    V2MOVE(data.fill_dir, p->fill_dir);
+    data.fill_delta = p->fill_delta;
+    BU_COLOR_CPY(&data.fill_color, &p->fill_color);
+    data.have_edge_color = 1;
+    bu_color_from_rgb_chars(&data.edge_color, s->s_color);
+    HMOVE(data.vp, p->vp);
+    data.polygon = p->polygon; /* Borrowed for the duration of the export. */
+    return db_polygon_data_to_sketch(dbip, sname, &data, 0, s->s_v);
+}
+
+struct directory *
+db_sketch_polygon_data_to_sketch(struct db_i *dbip,
+	const char *sname,
+	const struct rt_sketch_polygon_data *data)
+{
+    return db_polygon_data_to_sketch(dbip, sname, data, 0, NULL);
+}
+
+struct directory *
+db_sketch_polygon_data_update_sketch(struct db_i *dbip,
+	const char *sname,
+	const struct rt_sketch_polygon_data *data)
+{
+    return db_polygon_data_to_sketch(dbip, sname, data, 1, NULL);
 }
 
 /*
