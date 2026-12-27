@@ -47,6 +47,8 @@ mark_as_advanced(BUILD_SHARED_LIBS)
 # Build static libs by default.
 option(BUILD_STATIC_LIBS "Build static libraries" ON)
 
+option(BRLCAD_ENABLE_OBOL "Build the optional Obol drawing libraries" OFF)
+
 # Build a monolithic BRL-CAD shared library from the normal library target
 # objects.  This requires USE_OBJECT_LIBS so the aggregate stays tied to the
 # current BRL-CAD library definitions rather than a manually maintained list.
