@@ -38,6 +38,11 @@ check_plot(struct rt_db_internal *intern, const struct bg_tess_tol *ttol,
 	rt_obj_plot_vlist(&plotted, &pool, intern, ttol, tol, NULL);
     if (result != BRLCAD_OK)
 	failed = 1;
+    /* An empty global pool would hide an accidental classic allocation.
+     * A known chunk must survive both array paths unchanged. */
+    point_t origin = VINIT_ZERO;
+    BG_ADD_VLIST(&pool, &rt_vlfree, origin, BG_VLIST_LINE_MOVE);
+    struct bg_vlist *sentinel = BU_LIST_FIRST(bg_vlist, &rt_vlfree);
     struct rt_primitive_lod_realization lines = {0};
     size_t offset = 0;
     result = info ?
@@ -73,6 +78,10 @@ check_plot(struct rt_db_internal *intern, const struct bg_tess_tol *ttol,
     rt_primitive_lod_realization_free(&lines);
     if (lines.line_points || lines.line_commands || lines.has_line_set || lines.line_count)
 	failed = 1;
+    if (BU_LIST_FIRST(bg_vlist, &rt_vlfree) != sentinel ||
+	BU_LIST_LAST(bg_vlist, &rt_vlfree) != sentinel || sentinel->nused != 1)
+	failed = 1;
+    bg_vlist_cleanup(&rt_vlfree);
     bg_vlist_cleanup(&plotted);
     bg_vlist_cleanup(&pool);
     bv_vlist_cleanup(&vhead);

@@ -143,7 +143,7 @@ check_arb(void)
 }
 
 static int
-check_tgc(int apex)
+check_tgc(int id, int apex)
 {
     struct rt_tgc_internal tgc;
     struct rt_db_internal intern;
@@ -166,8 +166,8 @@ check_tgc(int apex)
     ttol.rel = 0.01;
     RT_DB_INTERNAL_INIT(&intern);
     intern.idb_major_type = DB5_MAJORTYPE_BRLCAD;
-    intern.idb_type = ID_TGC;
-    intern.idb_meth = &OBJ[ID_TGC];
+    intern.idb_type = id;
+    intern.idb_meth = &OBJ[id];
     intern.idb_ptr = &tgc;
     if (rt_obj_indexed_face_set(&set, &intern, &ttol, &tol) != BRLCAD_OK ||
 	!face_set_closed_volume(&set, &volume) ||
@@ -240,7 +240,7 @@ check_general_tgc(void)
 }
 
 static int
-check_ell(void)
+check_ell(int id)
 {
     struct rt_ell_internal ell;
     struct rt_db_internal intern;
@@ -248,19 +248,19 @@ check_ell(void)
     struct bg_tess_tol ttol = BG_TESS_TOL_INIT_ZERO;
     struct bn_tol tol = BN_TOL_INIT_TOL;
     double volume = 0.0;
-    const double expected = 8.0 * M_PI;
+    const double expected = id == ID_SPH ? 4.0 * M_PI / 3.0 : 8.0 * M_PI;
 
     memset(&ell, 0, sizeof(ell));
     ell.magic = RT_ELL_INTERNAL_MAGIC;
     VSET(ell.v, 1.0, -2.0, 3.0);
-    VSET(ell.a, 2.0, 0.0, 0.0);
+    VSET(ell.a, id == ID_SPH ? 1.0 : 2.0, 0.0, 0.0);
     VSET(ell.b, 0.0, 1.0, 0.0);
-    VSET(ell.c, 0.0, 0.0, 3.0);
+    VSET(ell.c, 0.0, 0.0, id == ID_SPH ? 1.0 : 3.0);
     ttol.rel = 0.01;
     RT_DB_INTERNAL_INIT(&intern);
     intern.idb_major_type = DB5_MAJORTYPE_BRLCAD;
-    intern.idb_type = ID_ELL;
-    intern.idb_meth = &OBJ[ID_ELL];
+    intern.idb_type = id;
+    intern.idb_meth = &OBJ[id];
     intern.idb_ptr = &ell;
     const int provider_status = rt_obj_indexed_face_set(&set, &intern, &ttol, &tol);
     const int closed = provider_status == BRLCAD_OK ?
@@ -442,7 +442,7 @@ main(int UNUSED(argc), char **argv)
 	bu_log("ARB indexed-face validation failed\n");
 	return 1;
     }
-    if (!check_tgc(0) || !check_tgc(1)) {
+    if (!check_tgc(ID_TGC, 0) || !check_tgc(ID_TGC, 1) || !check_tgc(ID_REC, 0)) {
 	bu_log("TGC indexed-face validation failed\n");
 	return 1;
     }
@@ -450,7 +450,7 @@ main(int UNUSED(argc), char **argv)
 	bu_log("general TGC indexed-face validation failed\n");
 	return 1;
     }
-    if (!check_ell()) {
+    if (!check_ell(ID_ELL) || !check_ell(ID_SPH)) {
 	bu_log("ELL indexed-face validation failed\n");
 	return 1;
     }
