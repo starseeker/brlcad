@@ -2248,6 +2248,15 @@ pkg_block(struct pkg_conn *pc)
 int
 pkg_suckin(struct pkg_conn *pc)
 {
+    return pkg_suckin_ex(pc, NULL);
+}
+
+
+int
+pkg_suckin_ex(struct pkg_conn *pc, int *would_block)
+{
+    if (would_block)
+	*would_block = 0;
     size_t avail;
     int got;
     int ret;
@@ -2329,6 +2338,15 @@ pkg_suckin(struct pkg_conn *pc)
 	    goto out;
 	}
 #ifndef HAVE_WINSOCK2_H
+	if (would_block && (errno == EAGAIN
+#ifdef EWOULDBLOCK
+	    || errno == EWOULDBLOCK
+#endif
+	    )) {
+	    *would_block = 1;
+	    ret = 0;
+	    goto out;
+	}
 	_pkg_perror(pc->pkc_errlog, "pkg_suckin: read");
 	snprintf(_pkg_errbuf, MAX_PKG_ERRBUF_SIZE, "pkg_suckin: read(%d, %p, %ld) ret=%d inbuf=%p, inend=%d\n",
 		 pc->pkc_fd, (void *)(&pc->pkc_inbuf[pc->pkc_inend]), (long)avail,
@@ -2337,6 +2355,12 @@ pkg_suckin(struct pkg_conn *pc)
 	    (pc->pkc_errlog)(_pkg_errbuf);
 	} else {
 	    fprintf(stderr, "%s", _pkg_errbuf);
+	}
+#else
+	if (would_block && WSAGetLastError() == WSAEWOULDBLOCK) {
+	    *would_block = 1;
+	    ret = 0;
+	    goto out;
 	}
 #endif
 	ret = -1;

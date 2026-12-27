@@ -192,6 +192,10 @@ PKG_EXPORT extern int pkg_process(struct pkg_conn *);
  */
 PKG_EXPORT extern int pkg_suckin(struct pkg_conn *);
 
+/** Like pkg_suckin, but report nonblocking retries separately from EOF.
+ * Returns zero and sets *would_block on a retry. Other results clear it. */
+PKG_EXPORT extern int pkg_suckin_ex(struct pkg_conn *, int *would_block);
+
 /**
  * Send a message on the connection.
  *
