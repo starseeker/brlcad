@@ -213,6 +213,154 @@ include/bg/plane.h: BG_EXPORT extern int bg_plane_pt_nrml(plane_t *p, const poin
 include/bg/plane.h: BG_EXPORT extern int bg_fit_plane(point_t *c, vect_t *n, size_t npnts, point_t *pnts);
 include/bg/plane.h: BG_EXPORT extern int bg_plane_closest_pt(fastf_t *u, fastf_t *v, plane_t *p, point_t *pt);
 include/bg/plane.h: BG_EXPORT extern int bg_plane_pt_at(point_t *pt, plane_t *p, fastf_t u, fastf_t v);
+include/bg/plot3.h: #    define PLOT3_EXPORT COMPILER_DLLEXPORT
+include/bg/plot3.h: #    define PLOT3_EXPORT COMPILER_DLLIMPORT
+include/bg/plot3.h: #    define PLOT3_EXPORT
+include/bg/plot3.h: #define PL_OUTPUT_MODE_BINARY 0
+include/bg/plot3.h: #define PL_OUTPUT_MODE_TEXT 1
+include/bg/plot3.h: #  define PLOT_PREFIX_STR bg_plot3_
+include/bg/plot3.h: #define PL_CONCAT2(a, b) a ## b
+include/bg/plot3.h: #define PL_CONCAT(a, b) PL_CONCAT2(a,b)
+include/bg/plot3.h: #define PL_ADD_PREFIX(b) PL_CONCAT(PLOT_PREFIX_STR,b)
+include/bg/plot3.h: #define pd_3box          PL_ADD_PREFIX(pd_3box)
+include/bg/plot3.h: #define pd_3cont         PL_ADD_PREFIX(pd_3cont)
+include/bg/plot3.h: #define pd_3line         PL_ADD_PREFIX(pd_3line)
+include/bg/plot3.h: #define pd_3move         PL_ADD_PREFIX(pd_3move)
+include/bg/plot3.h: #define pd_3point        PL_ADD_PREFIX(pd_3point)
+include/bg/plot3.h: #define pd_3space        PL_ADD_PREFIX(pd_3space)
+include/bg/plot3.h: #define pd_arc           PL_ADD_PREFIX(pd_arc)
+include/bg/plot3.h: #define pd_box           PL_ADD_PREFIX(pd_box)
+include/bg/plot3.h: #define pd_circle        PL_ADD_PREFIX(pd_circle)
+include/bg/plot3.h: #define pd_cont          PL_ADD_PREFIX(pd_cont)
+include/bg/plot3.h: #define pd_line          PL_ADD_PREFIX(pd_line)
+include/bg/plot3.h: #define pd_move          PL_ADD_PREFIX(pd_move)
+include/bg/plot3.h: #define pd_point         PL_ADD_PREFIX(pd_point)
+include/bg/plot3.h: #define pd_space         PL_ADD_PREFIX(pd_space)
+include/bg/plot3.h: #define pdv_3box         PL_ADD_PREFIX(pdv_3box)
+include/bg/plot3.h: #define pdv_3cont        PL_ADD_PREFIX(pdv_3cont)
+include/bg/plot3.h: #define pdv_3line        PL_ADD_PREFIX(pdv_3line)
+include/bg/plot3.h: #define pdv_3move        PL_ADD_PREFIX(pdv_3move)
+include/bg/plot3.h: #define pdv_3point       PL_ADD_PREFIX(pdv_3point)
+include/bg/plot3.h: #define pdv_3ray         PL_ADD_PREFIX(pdv_3ray)
+include/bg/plot3.h: #define pdv_3space       PL_ADD_PREFIX(pdv_3space)
+include/bg/plot3.h: #define pl_3box          PL_ADD_PREFIX(pl_3box)
+include/bg/plot3.h: #define pl_3cont         PL_ADD_PREFIX(pl_3cont)
+include/bg/plot3.h: #define pl_3line         PL_ADD_PREFIX(pl_3line)
+include/bg/plot3.h: #define pl_3move         PL_ADD_PREFIX(pl_3move)
+include/bg/plot3.h: #define pl_3point        PL_ADD_PREFIX(pl_3point)
+include/bg/plot3.h: #define pl_3space        PL_ADD_PREFIX(pl_3space)
+include/bg/plot3.h: #define pl_arc           PL_ADD_PREFIX(pl_arc)
+include/bg/plot3.h: #define pl_box           PL_ADD_PREFIX(pl_box)
+include/bg/plot3.h: #define pl_circle        PL_ADD_PREFIX(pl_circle)
+include/bg/plot3.h: #define pl_color         PL_ADD_PREFIX(pl_color)
+include/bg/plot3.h: #define pl_color_buc     PL_ADD_PREFIX(pl_color_buc)
+include/bg/plot3.h: #define pl_cont          PL_ADD_PREFIX(pl_cont)
+include/bg/plot3.h: #define pl_erase         PL_ADD_PREFIX(pl_erase)
+include/bg/plot3.h: #define pl_flush         PL_ADD_PREFIX(pl_flush)
+include/bg/plot3.h: #define pl_getOutputMode PL_ADD_PREFIX(pl_getOutputMode)
+include/bg/plot3.h: #define pl_label         PL_ADD_PREFIX(pl_label)
+include/bg/plot3.h: #define pl_line          PL_ADD_PREFIX(pl_line)
+include/bg/plot3.h: #define pl_linmod        PL_ADD_PREFIX(pl_linmod)
+include/bg/plot3.h: #define pl_move          PL_ADD_PREFIX(pl_move)
+include/bg/plot3.h: #define pl_point         PL_ADD_PREFIX(pl_point)
+include/bg/plot3.h: #define pl_setOutputMode PL_ADD_PREFIX(pl_setOutputMode)
+include/bg/plot3.h: #define pl_space         PL_ADD_PREFIX(pl_space)
+include/bg/plot3.h: #define pl_list          PL_ADD_PREFIX(pl_list)
+include/bg/plot3.h: #define plot3_invalid    PL_ADD_PREFIX(plot3_invalid)
+include/bg/plot3.h: #define plot3_data_scale PL_ADD_PREFIX(plot3_data_scale)
+include/bg/plot3.h: #define plot3_float_split PL_ADD_PREFIX(plot3_float_split)
+include/bg/plot3.h: #define plot3_float_to_ascii PL_ADD_PREFIX(plot3_float_to_ascii)
+include/bg/plot3.h: #define plot3_font_getchar PL_ADD_PREFIX(plot3_font_getchar)
+include/bg/plot3.h: #define plot3_ipow       PL_ADD_PREFIX(plot3_ipow)
+include/bg/plot3.h: #define plot3_scale_fit  PL_ADD_PREFIX(plot3_scale_fit)
+include/bg/plot3.h: #define plot3_xy_plot    PL_ADD_PREFIX(plot3_xy_plot)
+include/bg/plot3.h: #define pd_3list         PL_ADD_PREFIX(pd_3list)
+include/bg/plot3.h: #define pd_3marker       PL_ADD_PREFIX(pd_3marker)
+include/bg/plot3.h: #define pd_list          PL_ADD_PREFIX(pd_list)
+include/bg/plot3.h: #define pd_marked_list   PL_ADD_PREFIX(pd_marked_list)
+include/bg/plot3.h: #define pd_marker        PL_ADD_PREFIX(pd_marker)
+include/bg/plot3.h: #define pd_symbol        PL_ADD_PREFIX(pd_symbol)
+include/bg/plot3.h: #define pdv_3axis        PL_ADD_PREFIX(pdv_3axis)
+include/bg/plot3.h: #define pdv_3symbol      PL_ADD_PREFIX(pdv_3symbol)
+include/bg/plot3.h: #define pdv_3vector      PL_ADD_PREFIX(pdv_3vector)
+include/bg/plot3.h: #define PLOT3_FONT_LAST -128
+include/bg/plot3.h: #define PLOT3_FONT_NEGY -127
+include/bg/plot3.h: PLOT3_EXPORT extern int pl_getOutputMode(void);
+include/bg/plot3.h: PLOT3_EXPORT extern void pl_setOutputMode(int mode);
+include/bg/plot3.h: PLOT3_EXPORT extern void pl_point(FILE *plotfp, int x, int y);
+include/bg/plot3.h: PLOT3_EXPORT extern void pl_line(FILE *plotfp, int fx, int fy, int tx, int ty);
+include/bg/plot3.h: PLOT3_EXPORT extern void pl_linmod(FILE *plotfp, const char *s);
+include/bg/plot3.h: PLOT3_EXPORT extern void pl_move(FILE *plotfp, int x, int y);
+include/bg/plot3.h: PLOT3_EXPORT extern void pl_cont(FILE *plotfp, int x, int y);
+include/bg/plot3.h: PLOT3_EXPORT extern void pl_label(FILE *plotfp, const char *s);
+include/bg/plot3.h: PLOT3_EXPORT extern void pl_space(FILE *plotfp, int x_1, int y_1, int x_2, int y_2);
+include/bg/plot3.h: PLOT3_EXPORT extern void pl_erase(FILE *plotfp);
+include/bg/plot3.h: PLOT3_EXPORT extern void pl_circle(FILE *plotfp, int x, int y, int r);
+include/bg/plot3.h: PLOT3_EXPORT extern void pl_arc(FILE *plotfp, int xc, int yc, int x_1, int y_1, int x_2, int y_2);
+include/bg/plot3.h: PLOT3_EXPORT extern void pl_box(FILE *plotfp, int x_1, int y_1, int x_2, int y_2);
+include/bg/plot3.h: PLOT3_EXPORT extern void pl_color(FILE *plotfp, int r, int g, int b);
+include/bg/plot3.h: PLOT3_EXPORT extern void pl_color_buc(FILE *plotfp, struct bu_color *c);
+include/bg/plot3.h: PLOT3_EXPORT extern void pl_flush(FILE *plotfp);
+include/bg/plot3.h: PLOT3_EXPORT extern void pl_3space(FILE *plotfp, int x_1, int y_1, int z_1, int x_2, int y_2, int z_2);
+include/bg/plot3.h: PLOT3_EXPORT extern void pl_3point(FILE *plotfp, int x, int y, int z);
+include/bg/plot3.h: PLOT3_EXPORT extern void pl_3move(FILE *plotfp, int x, int y, int z);
+include/bg/plot3.h: PLOT3_EXPORT extern void pl_3cont(FILE *plotfp, int x, int y, int z);
+include/bg/plot3.h: PLOT3_EXPORT extern void pl_3line(FILE *plotfp, int x_1, int y_1, int z_1, int x_2, int y_2, int z_2);
+include/bg/plot3.h: PLOT3_EXPORT extern void pl_3box(FILE *plotfp, int x_1, int y_1, int z_1, int x_2, int y_2, int z_2);
+include/bg/plot3.h: PLOT3_EXPORT extern void pd_point(FILE *plotfp, double x, double y);
+include/bg/plot3.h: PLOT3_EXPORT extern void pd_line(FILE *plotfp, double fx, double fy, double tx, double ty);
+include/bg/plot3.h: PLOT3_EXPORT extern void pd_move(FILE *plotfp, double x, double y);
+include/bg/plot3.h: PLOT3_EXPORT extern void pd_cont(FILE *plotfp, double x, double y);
+include/bg/plot3.h: PLOT3_EXPORT extern void pd_space(FILE *plotfp, double x_1, double y_1, double x_2, double y_2);
+include/bg/plot3.h: PLOT3_EXPORT extern void pd_circle(FILE *plotfp, double x, double y, double r);
+include/bg/plot3.h: PLOT3_EXPORT extern void pd_arc(FILE *plotfp, double xc, double yc, double x_1, double y_1, double x_2, double y_2);
+include/bg/plot3.h: PLOT3_EXPORT extern void pd_box(FILE *plotfp, double x_1, double y_1, double x_2, double y_2);
+include/bg/plot3.h: PLOT3_EXPORT extern void pdv_3space(FILE *plotfp, const vect_t min, const vect_t max);
+include/bg/plot3.h: PLOT3_EXPORT extern void pdv_3point(FILE *plotfp, const vect_t pt);
+include/bg/plot3.h: PLOT3_EXPORT extern void pdv_3move(FILE *plotfp, const vect_t pt);
+include/bg/plot3.h: PLOT3_EXPORT extern void pdv_3cont(FILE *plotfp, const vect_t pt);
+include/bg/plot3.h: PLOT3_EXPORT extern void pdv_3line(FILE *plotfp, const vect_t a, const vect_t b);
+include/bg/plot3.h: PLOT3_EXPORT extern void pdv_3box(FILE *plotfp, const vect_t a, const vect_t b);
+include/bg/plot3.h: PLOT3_EXPORT extern void pd_3space(FILE *plotfp, double x_1, double y_1, double z_1, double x_2, double y_2, double z_2);
+include/bg/plot3.h: PLOT3_EXPORT extern void pd_3point(FILE *plotfp, double x, double y, double z);
+include/bg/plot3.h: PLOT3_EXPORT extern void pd_3move(FILE *plotfp, double x, double y, double z);
+include/bg/plot3.h: PLOT3_EXPORT extern void pd_3cont(FILE *plotfp, double x, double y, double z);
+include/bg/plot3.h: PLOT3_EXPORT extern void pd_3line(FILE *plotfp, double x_1, double y_1, double z_1, double x_2, double y_2, double z_2);
+include/bg/plot3.h: PLOT3_EXPORT extern void pd_3box(FILE *plotfp, double x_1, double y_1, double z_1, double x_2, double y_2, double z_2);
+include/bg/plot3.h: PLOT3_EXPORT extern void pdv_3ray(FILE *fp, const point_t pt, const vect_t dir, double t);
+include/bg/plot3.h: PLOT3_EXPORT extern void pl_list(FILE *fp, int *x, int *y, int npoints);
+include/bg/plot3.h: PLOT3_EXPORT extern void pd_list(FILE *fp, double *x, double *y, int npoints);
+include/bg/plot3.h: PLOT3_EXPORT extern void pd_3list(FILE *fp, double *x, double *y, double *z, int npoints);
+include/bg/plot3.h: PLOT3_EXPORT extern void pd_marked_list(FILE *fp, double *x, double *y, int npoints, int flag, int mark, int interval, double size);
+include/bg/plot3.h: PLOT3_EXPORT extern void pd_marker(FILE *fp, int c, double x, double y, double scale);
+include/bg/plot3.h: PLOT3_EXPORT extern void pd_3marker(FILE *fp, int c, double x, double y, double z, double scale);
+include/bg/plot3.h: PLOT3_EXPORT extern void plot3_data_scale(int idata[], int elements, int mode, int length, int odata[], double *min, double *dx);
+include/bg/plot3.h: PLOT3_EXPORT extern void pd_symbol(FILE *fp, char *string, double x, double y, double scale, double theta);
+include/bg/plot3.h: PLOT3_EXPORT extern void plot3_xy_plot(FILE *fp, int xp, int yp, int xl, int yl, char xtitle[], char ytitle[], float x[], float y[], int n, double cscale);
+include/bg/plot3.h: PLOT3_EXPORT extern void plot3_float_to_ascii(float x, char *s);
+include/bg/plot3.h: PLOT3_EXPORT extern void plot3_scale_fit(float *x, int npts, float size, float *xs, float *xmin, float *xmax, float *dx);
+include/bg/plot3.h: PLOT3_EXPORT extern void plot3_float_split(float x, float *coef, int *ex);
+include/bg/plot3.h: PLOT3_EXPORT extern double plot3_ipow(double x, int n);
+include/bg/plot3.h: PLOT3_EXPORT extern void pdv_3axis(FILE *fp, char *string, point_t origin, mat_t rot, double length, int ccw, int ndigits, double label_start, double label_incr, double tick_separation, double char_width);
+include/bg/plot3.h: PLOT3_EXPORT extern void pdv_3symbol(FILE *fp, char *string, point_t origin, mat_t rot, double scale);
+include/bg/plot3.h: PLOT3_EXPORT extern void pdv_3vector(FILE *plotfp, point_t from, point_t to, double fromheadfract, double toheadfract);
+include/bg/plot3.h: PLOT3_EXPORT extern int *plot3_font_getchar(const unsigned char *c);
+include/bg/plot3.h: PLOT3_EXPORT extern int plot3_invalid(FILE *fp, int mode);
+include/bg/plot3.h: #define putsi(a)	putc(a, plotfp); putc((a>>8), plotfp)
+include/bg/plot3.h: #define PLOT3_MARK 1
+include/bg/plot3.h: #define PLOT3_LINE 2
+include/bg/plot3.h: #define PLOT3_NUM_SYMBOLS 8
+include/bg/plot3.h: #define PLOT3_BRT(_x, _y) (11*(_x)+(_y))
+include/bg/plot3.h: #define PLOT3_DRK(_x, _y) -(11*(_x)+(_y))
+include/bg/plot3.h: #define PLOT3_BNEG(_x, _y) PLOT3_FONT_NEGY, PLOT3_BRT((_x), (_y))
+include/bg/plot3.h: #define PLOT3_DNEG(_x, _y) PLOT3_FONT_NEGY, PLOT3_DRK((_x), (_y))
+include/bg/plot3.h: #define PLOT3_TICK_YLEN (char_width)
+include/bg/plot3.h: #define PLOT3_NUM_YOFF (3*char_width)
+include/bg/plot3.h: #define PLOT3_TITLE_YOFF (5*char_width)
+include/bg/plot3.h: #define PLOT3_TIC 100
+include/bg/plot3.h: #define PLOT3_REF_WIDTH 0.857143
+include/bg/plot3.h: #define PLOT3_NUM_DISTANCE 250
+include/bg/plot3.h: #define PLOT3_LAB_LNGTH 860
 include/bg/pointgen.h: BG_EXPORT extern size_t bg_sph_sample(point_t *pnts, size_t cnt, const point_t center, const fastf_t radius, bn_numgen n);
 include/bg/polygon.h: #define CLIPPER_MAX 1518500249
 include/bg/polygon.h: BG_EXPORT extern fastf_t bg_find_polygon_area( struct bg_polygon *gpoly, fastf_t sf, plane_t *vp, fastf_t size );
@@ -1983,154 +2131,7 @@ include/bv/lod.h: BV_EXPORT void bv_mesh_lod_free(struct bv_scene_obj *s);
 include/bv/lod.h: BV_EXPORT void bv_mesh_lod_detail_setup_clbk(struct bv_mesh_lod *lod, int (*clbk)(struct bv_mesh_lod *, void *), void *cb_data);
 include/bv/lod.h: BV_EXPORT void bv_mesh_lod_detail_clear_clbk(struct bv_mesh_lod *lod, int (*clbk)(struct bv_mesh_lod *, void *));
 include/bv/lod.h: BV_EXPORT void bv_mesh_lod_detail_free_clbk(struct bv_mesh_lod *lod, int (*clbk)(struct bv_mesh_lod *, void *));
-include/bv/plot3.h: #    define PLOT3_EXPORT COMPILER_DLLEXPORT
-include/bv/plot3.h: #    define PLOT3_EXPORT COMPILER_DLLIMPORT
-include/bv/plot3.h: #    define PLOT3_EXPORT
-include/bv/plot3.h: #define PL_OUTPUT_MODE_BINARY 0
-include/bv/plot3.h: #define PL_OUTPUT_MODE_TEXT 1
 include/bv/plot3.h: #  define PLOT_PREFIX_STR plot3_
-include/bv/plot3.h: #define PL_CONCAT2(a, b) a ## b
-include/bv/plot3.h: #define PL_CONCAT(a, b) PL_CONCAT2(a,b)
-include/bv/plot3.h: #define PL_ADD_PREFIX(b) PL_CONCAT(PLOT_PREFIX_STR,b)
-include/bv/plot3.h: #define pd_3box          PL_ADD_PREFIX(pd_3box)
-include/bv/plot3.h: #define pd_3cont         PL_ADD_PREFIX(pd_3cont)
-include/bv/plot3.h: #define pd_3line         PL_ADD_PREFIX(pd_3line)
-include/bv/plot3.h: #define pd_3move         PL_ADD_PREFIX(pd_3move)
-include/bv/plot3.h: #define pd_3point        PL_ADD_PREFIX(pd_3point)
-include/bv/plot3.h: #define pd_3space        PL_ADD_PREFIX(pd_3space)
-include/bv/plot3.h: #define pd_arc           PL_ADD_PREFIX(pd_arc)
-include/bv/plot3.h: #define pd_box           PL_ADD_PREFIX(pd_box)
-include/bv/plot3.h: #define pd_circle        PL_ADD_PREFIX(pd_circle)
-include/bv/plot3.h: #define pd_cont          PL_ADD_PREFIX(pd_cont)
-include/bv/plot3.h: #define pd_line          PL_ADD_PREFIX(pd_line)
-include/bv/plot3.h: #define pd_move          PL_ADD_PREFIX(pd_move)
-include/bv/plot3.h: #define pd_point         PL_ADD_PREFIX(pd_point)
-include/bv/plot3.h: #define pd_space         PL_ADD_PREFIX(pd_space)
-include/bv/plot3.h: #define pdv_3box         PL_ADD_PREFIX(pdv_3box)
-include/bv/plot3.h: #define pdv_3cont        PL_ADD_PREFIX(pdv_3cont)
-include/bv/plot3.h: #define pdv_3line        PL_ADD_PREFIX(pdv_3line)
-include/bv/plot3.h: #define pdv_3move        PL_ADD_PREFIX(pdv_3move)
-include/bv/plot3.h: #define pdv_3point       PL_ADD_PREFIX(pdv_3point)
-include/bv/plot3.h: #define pdv_3ray         PL_ADD_PREFIX(pdv_3ray)
-include/bv/plot3.h: #define pdv_3space       PL_ADD_PREFIX(pdv_3space)
-include/bv/plot3.h: #define pl_3box          PL_ADD_PREFIX(pl_3box)
-include/bv/plot3.h: #define pl_3cont         PL_ADD_PREFIX(pl_3cont)
-include/bv/plot3.h: #define pl_3line         PL_ADD_PREFIX(pl_3line)
-include/bv/plot3.h: #define pl_3move         PL_ADD_PREFIX(pl_3move)
-include/bv/plot3.h: #define pl_3point        PL_ADD_PREFIX(pl_3point)
-include/bv/plot3.h: #define pl_3space        PL_ADD_PREFIX(pl_3space)
-include/bv/plot3.h: #define pl_arc           PL_ADD_PREFIX(pl_arc)
-include/bv/plot3.h: #define pl_box           PL_ADD_PREFIX(pl_box)
-include/bv/plot3.h: #define pl_circle        PL_ADD_PREFIX(pl_circle)
-include/bv/plot3.h: #define pl_color         PL_ADD_PREFIX(pl_color)
-include/bv/plot3.h: #define pl_color_buc     PL_ADD_PREFIX(pl_color_buc)
-include/bv/plot3.h: #define pl_cont          PL_ADD_PREFIX(pl_cont)
-include/bv/plot3.h: #define pl_erase         PL_ADD_PREFIX(pl_erase)
-include/bv/plot3.h: #define pl_flush         PL_ADD_PREFIX(pl_flush)
-include/bv/plot3.h: #define pl_getOutputMode PL_ADD_PREFIX(pl_getOutputMode)
-include/bv/plot3.h: #define pl_label         PL_ADD_PREFIX(pl_label)
-include/bv/plot3.h: #define pl_line          PL_ADD_PREFIX(pl_line)
-include/bv/plot3.h: #define pl_linmod        PL_ADD_PREFIX(pl_linmod)
-include/bv/plot3.h: #define pl_move          PL_ADD_PREFIX(pl_move)
-include/bv/plot3.h: #define pl_point         PL_ADD_PREFIX(pl_point)
-include/bv/plot3.h: #define pl_setOutputMode PL_ADD_PREFIX(pl_setOutputMode)
-include/bv/plot3.h: #define pl_space         PL_ADD_PREFIX(pl_space)
-include/bv/plot3.h: #define pl_list          PL_ADD_PREFIX(pl_list)
-include/bv/plot3.h: #define plot3_invalid    PL_ADD_PREFIX(plot3_invalid)
-include/bv/plot3.h: #define plot3_data_scale PL_ADD_PREFIX(plot3_data_scale)
-include/bv/plot3.h: #define plot3_float_split PL_ADD_PREFIX(plot3_float_split)
-include/bv/plot3.h: #define plot3_float_to_ascii PL_ADD_PREFIX(plot3_float_to_ascii)
-include/bv/plot3.h: #define plot3_font_getchar PL_ADD_PREFIX(plot3_font_getchar)
-include/bv/plot3.h: #define plot3_ipow       PL_ADD_PREFIX(plot3_ipow)
-include/bv/plot3.h: #define plot3_scale_fit  PL_ADD_PREFIX(plot3_scale_fit)
-include/bv/plot3.h: #define plot3_xy_plot    PL_ADD_PREFIX(plot3_xy_plot)
-include/bv/plot3.h: #define pd_3list         PL_ADD_PREFIX(pd_3list)
-include/bv/plot3.h: #define pd_3marker       PL_ADD_PREFIX(pd_3marker)
-include/bv/plot3.h: #define pd_list          PL_ADD_PREFIX(pd_list)
-include/bv/plot3.h: #define pd_marked_list   PL_ADD_PREFIX(pd_marked_list)
-include/bv/plot3.h: #define pd_marker        PL_ADD_PREFIX(pd_marker)
-include/bv/plot3.h: #define pd_symbol        PL_ADD_PREFIX(pd_symbol)
-include/bv/plot3.h: #define pdv_3axis        PL_ADD_PREFIX(pdv_3axis)
-include/bv/plot3.h: #define pdv_3symbol      PL_ADD_PREFIX(pdv_3symbol)
-include/bv/plot3.h: #define pdv_3vector      PL_ADD_PREFIX(pdv_3vector)
-include/bv/plot3.h: #define PLOT3_FONT_LAST -128
-include/bv/plot3.h: #define PLOT3_FONT_NEGY -127
-include/bv/plot3.h: PLOT3_EXPORT extern int pl_getOutputMode(void);
-include/bv/plot3.h: PLOT3_EXPORT extern void pl_setOutputMode(int mode);
-include/bv/plot3.h: PLOT3_EXPORT extern void pl_point(FILE *plotfp, int x, int y);
-include/bv/plot3.h: PLOT3_EXPORT extern void pl_line(FILE *plotfp, int fx, int fy, int tx, int ty);
-include/bv/plot3.h: PLOT3_EXPORT extern void pl_linmod(FILE *plotfp, const char *s);
-include/bv/plot3.h: PLOT3_EXPORT extern void pl_move(FILE *plotfp, int x, int y);
-include/bv/plot3.h: PLOT3_EXPORT extern void pl_cont(FILE *plotfp, int x, int y);
-include/bv/plot3.h: PLOT3_EXPORT extern void pl_label(FILE *plotfp, const char *s);
-include/bv/plot3.h: PLOT3_EXPORT extern void pl_space(FILE *plotfp, int x_1, int y_1, int x_2, int y_2);
-include/bv/plot3.h: PLOT3_EXPORT extern void pl_erase(FILE *plotfp);
-include/bv/plot3.h: PLOT3_EXPORT extern void pl_circle(FILE *plotfp, int x, int y, int r);
-include/bv/plot3.h: PLOT3_EXPORT extern void pl_arc(FILE *plotfp, int xc, int yc, int x_1, int y_1, int x_2, int y_2);
-include/bv/plot3.h: PLOT3_EXPORT extern void pl_box(FILE *plotfp, int x_1, int y_1, int x_2, int y_2);
-include/bv/plot3.h: PLOT3_EXPORT extern void pl_color(FILE *plotfp, int r, int g, int b);
-include/bv/plot3.h: PLOT3_EXPORT extern void pl_color_buc(FILE *plotfp, struct bu_color *c);
-include/bv/plot3.h: PLOT3_EXPORT extern void pl_flush(FILE *plotfp);
-include/bv/plot3.h: PLOT3_EXPORT extern void pl_3space(FILE *plotfp, int x_1, int y_1, int z_1, int x_2, int y_2, int z_2);
-include/bv/plot3.h: PLOT3_EXPORT extern void pl_3point(FILE *plotfp, int x, int y, int z);
-include/bv/plot3.h: PLOT3_EXPORT extern void pl_3move(FILE *plotfp, int x, int y, int z);
-include/bv/plot3.h: PLOT3_EXPORT extern void pl_3cont(FILE *plotfp, int x, int y, int z);
-include/bv/plot3.h: PLOT3_EXPORT extern void pl_3line(FILE *plotfp, int x_1, int y_1, int z_1, int x_2, int y_2, int z_2);
-include/bv/plot3.h: PLOT3_EXPORT extern void pl_3box(FILE *plotfp, int x_1, int y_1, int z_1, int x_2, int y_2, int z_2);
-include/bv/plot3.h: PLOT3_EXPORT extern void pd_point(FILE *plotfp, double x, double y);
-include/bv/plot3.h: PLOT3_EXPORT extern void pd_line(FILE *plotfp, double fx, double fy, double tx, double ty);
-include/bv/plot3.h: PLOT3_EXPORT extern void pd_move(FILE *plotfp, double x, double y);
-include/bv/plot3.h: PLOT3_EXPORT extern void pd_cont(FILE *plotfp, double x, double y);
-include/bv/plot3.h: PLOT3_EXPORT extern void pd_space(FILE *plotfp, double x_1, double y_1, double x_2, double y_2);
-include/bv/plot3.h: PLOT3_EXPORT extern void pd_circle(FILE *plotfp, double x, double y, double r);
-include/bv/plot3.h: PLOT3_EXPORT extern void pd_arc(FILE *plotfp, double xc, double yc, double x_1, double y_1, double x_2, double y_2);
-include/bv/plot3.h: PLOT3_EXPORT extern void pd_box(FILE *plotfp, double x_1, double y_1, double x_2, double y_2);
-include/bv/plot3.h: PLOT3_EXPORT extern void pdv_3space(FILE *plotfp, const vect_t min, const vect_t max);
-include/bv/plot3.h: PLOT3_EXPORT extern void pdv_3point(FILE *plotfp, const vect_t pt);
-include/bv/plot3.h: PLOT3_EXPORT extern void pdv_3move(FILE *plotfp, const vect_t pt);
-include/bv/plot3.h: PLOT3_EXPORT extern void pdv_3cont(FILE *plotfp, const vect_t pt);
-include/bv/plot3.h: PLOT3_EXPORT extern void pdv_3line(FILE *plotfp, const vect_t a, const vect_t b);
-include/bv/plot3.h: PLOT3_EXPORT extern void pdv_3box(FILE *plotfp, const vect_t a, const vect_t b);
-include/bv/plot3.h: PLOT3_EXPORT extern void pd_3space(FILE *plotfp, double x_1, double y_1, double z_1, double x_2, double y_2, double z_2);
-include/bv/plot3.h: PLOT3_EXPORT extern void pd_3point(FILE *plotfp, double x, double y, double z);
-include/bv/plot3.h: PLOT3_EXPORT extern void pd_3move(FILE *plotfp, double x, double y, double z);
-include/bv/plot3.h: PLOT3_EXPORT extern void pd_3cont(FILE *plotfp, double x, double y, double z);
-include/bv/plot3.h: PLOT3_EXPORT extern void pd_3line(FILE *plotfp, double x_1, double y_1, double z_1, double x_2, double y_2, double z_2);
-include/bv/plot3.h: PLOT3_EXPORT extern void pd_3box(FILE *plotfp, double x_1, double y_1, double z_1, double x_2, double y_2, double z_2);
-include/bv/plot3.h: PLOT3_EXPORT extern void pdv_3ray(FILE *fp, const point_t pt, const vect_t dir, double t);
-include/bv/plot3.h: PLOT3_EXPORT extern void pl_list(FILE *fp, int *x, int *y, int npoints);
-include/bv/plot3.h: PLOT3_EXPORT extern void pd_list(FILE *fp, double *x, double *y, int npoints);
-include/bv/plot3.h: PLOT3_EXPORT extern void pd_3list(FILE *fp, double *x, double *y, double *z, int npoints);
-include/bv/plot3.h: PLOT3_EXPORT extern void pd_marked_list(FILE *fp, double *x, double *y, int npoints, int flag, int mark, int interval, double size);
-include/bv/plot3.h: PLOT3_EXPORT extern void pd_marker(FILE *fp, int c, double x, double y, double scale);
-include/bv/plot3.h: PLOT3_EXPORT extern void pd_3marker(FILE *fp, int c, double x, double y, double z, double scale);
-include/bv/plot3.h: PLOT3_EXPORT extern void plot3_data_scale(int idata[], int elements, int mode, int length, int odata[], double *min, double *dx);
-include/bv/plot3.h: PLOT3_EXPORT extern void pd_symbol(FILE *fp, char *string, double x, double y, double scale, double theta);
-include/bv/plot3.h: PLOT3_EXPORT extern void plot3_xy_plot(FILE *fp, int xp, int yp, int xl, int yl, char xtitle[], char ytitle[], float x[], float y[], int n, double cscale);
-include/bv/plot3.h: PLOT3_EXPORT extern void plot3_float_to_ascii(float x, char *s);
-include/bv/plot3.h: PLOT3_EXPORT extern void plot3_scale_fit(float *x, int npts, float size, float *xs, float *xmin, float *xmax, float *dx);
-include/bv/plot3.h: PLOT3_EXPORT extern void plot3_float_split(float x, float *coef, int *ex);
-include/bv/plot3.h: PLOT3_EXPORT extern double plot3_ipow(double x, int n);
-include/bv/plot3.h: PLOT3_EXPORT extern void pdv_3axis(FILE *fp, char *string, point_t origin, mat_t rot, double length, int ccw, int ndigits, double label_start, double label_incr, double tick_separation, double char_width);
-include/bv/plot3.h: PLOT3_EXPORT extern void pdv_3symbol(FILE *fp, char *string, point_t origin, mat_t rot, double scale);
-include/bv/plot3.h: PLOT3_EXPORT extern void pdv_3vector(FILE *plotfp, point_t from, point_t to, double fromheadfract, double toheadfract);
-include/bv/plot3.h: PLOT3_EXPORT extern int *plot3_font_getchar(const unsigned char *c);
-include/bv/plot3.h: PLOT3_EXPORT extern int plot3_invalid(FILE *fp, int mode);
-include/bv/plot3.h: #define putsi(a)	putc(a, plotfp); putc((a>>8), plotfp)
-include/bv/plot3.h: #define PLOT3_MARK 1
-include/bv/plot3.h: #define PLOT3_LINE 2
-include/bv/plot3.h: #define PLOT3_NUM_SYMBOLS 8
-include/bv/plot3.h: #define PLOT3_BRT(_x, _y) (11*(_x)+(_y))
-include/bv/plot3.h: #define PLOT3_DRK(_x, _y) -(11*(_x)+(_y))
-include/bv/plot3.h: #define PLOT3_BNEG(_x, _y) PLOT3_FONT_NEGY, PLOT3_BRT((_x), (_y))
-include/bv/plot3.h: #define PLOT3_DNEG(_x, _y) PLOT3_FONT_NEGY, PLOT3_DRK((_x), (_y))
-include/bv/plot3.h: #define PLOT3_TICK_YLEN (char_width)
-include/bv/plot3.h: #define PLOT3_NUM_YOFF (3*char_width)
-include/bv/plot3.h: #define PLOT3_TITLE_YOFF (5*char_width)
-include/bv/plot3.h: #define PLOT3_TIC 100
-include/bv/plot3.h: #define PLOT3_REF_WIDTH 0.857143
-include/bv/plot3.h: #define PLOT3_NUM_DISTANCE 250
-include/bv/plot3.h: #define PLOT3_LAB_LNGTH 860
 include/bv/polygon.h: #define BV_POLYGON_GENERAL 0
 include/bv/polygon.h: #define BV_POLYGON_CIRCLE 1
 include/bv/polygon.h: #define BV_POLYGON_ELLIPSE 2

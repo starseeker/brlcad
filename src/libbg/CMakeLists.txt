@@ -122,6 +122,7 @@ set(
   obr.cpp
   pca.cpp
   plane.cpp
+  plot3.c
   polygon.c
   polygon_op.cpp
   polygon_triangulate.cpp
@@ -167,13 +168,10 @@ set(BG_INCLUDE_DIRS
 brlcad_addlib(libbg "${LIBBG_SOURCES}" "" "${BG_INCLUDE_DIRS}"
   PUBLIC_LIBS ${BG_PUBLIC_LIBS}
   PRIVATE_LIBS ${BG_PRIVATE_LIBS}
-  # These files define macros that conflict when batched into the same unity TU:
-  # - polygon.c, polygon_triangulate.cpp, trimesh_isect.cpp, trimesh_plot3.cpp:
-  #   all define PLOT_PREFIX_STR to remap plot3 function names, causing
-  #   -Werror redefinition errors and unresolved bg_plot3_* symbols.
-  # - geogram files need special rounding and fp-contract flags that must
-  #   not affect the surrounding libbg unity TU.
+  # Plot3 implementation must see its header first.  Keep the Geogram
+  # compilation flags local to the files that need them.
   UNITY_BUILD_SKIP
+    plot3.c
     polygon.c
     polygon_triangulate.cpp
     spsr.cpp
