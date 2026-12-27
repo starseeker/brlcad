@@ -9,6 +9,7 @@
 #include "common.h"
 
 #include "bu/app.h"
+#include "bvs/lod.h"
 #include "raytrace.h"
 #include "rt/geom.h"
 
@@ -19,8 +20,11 @@ static int
 check_plot(struct rt_db_internal *intern, const struct bg_tess_tol *ttol,
 	const struct bn_tol *tol, struct bview *view, fastf_t size)
 {
-    struct bu_list vhead;
-    struct bv_vlist *vp;
+    struct bu_list vhead, pool, plotted;
+    struct bg_vlist *vp, *other;
+    struct bvs_view_info info = BVS_VIEW_INFO_INIT;
+    BU_LIST_INIT(&pool);
+    BU_LIST_INIT(&plotted);
     int failed = 0;
     BU_LIST_INIT(&vhead);
     int result = view ?
@@ -28,14 +32,35 @@ check_plot(struct rt_db_internal *intern, const struct bg_tess_tol *ttol,
 	intern->idb_meth->ft_plot(&vhead, intern, ttol, tol, NULL);
     if (result != BRLCAD_OK || BU_LIST_IS_EMPTY(&vhead))
 	failed = 1;
-    for (BU_LIST_FOR(vp, bv_vlist, &vhead)) {
+    if (view) {
+	info.width = view->gv_width;
+	info.height = view->gv_height;
+	info.size = view->gv_size;
+	info.lod.curve_scale = view->gv_s->curve_scale;
+	info.lod.point_scale = view->gv_s->point_scale;
+	result = rt_obj_adaptive_plot_vlist(&plotted, &pool, intern, tol, &info, size);
+    } else {
+	result = rt_obj_plot_vlist(&plotted, &pool, intern, ttol, tol, NULL);
+    }
+    if (result != BRLCAD_OK)
+	failed = 1;
+    for (BU_LIST_FOR2(vp, other, bg_vlist, &vhead, &plotted)) {
+	if (vp->nused != other->nused) {
+	    failed = 1;
+	    break;
+	}
 	for (size_t i = 0; i < vp->nused; i++) {
-	    if (!isfinite(vp->pt[i][X]) || !isfinite(vp->pt[i][Y]) ||
+	    if (vp->cmd[i] != other->cmd[i] || !VEQUAL(vp->pt[i], other->pt[i]) ||
+		!isfinite(vp->pt[i][X]) || !isfinite(vp->pt[i][Y]) ||
 		!isfinite(vp->pt[i][Z]))
 		failed = 1;
 	}
     }
-    BV_FREE_VLIST(&rt_vlfree, &vhead);
+    if (BU_LIST_NOT_HEAD(vp, &vhead) || BU_LIST_NOT_HEAD(other, &plotted))
+	failed = 1;
+    bg_vlist_cleanup(&plotted);
+    bg_vlist_cleanup(&pool);
+    bv_vlist_cleanup(&vhead);
     return failed;
 }
 
@@ -57,6 +82,7 @@ main(int UNUSED(argc), const char **argv)
     eto.eto_rd = 2.958999602887538;
 
     RT_DB_INTERNAL_INIT(&intern);
+    intern.idb_major_type = DB5_MAJORTYPE_BRLCAD;
     intern.idb_type = ID_ETO;
     intern.idb_meth = &OBJ[ID_ETO];
     intern.idb_ptr = &eto;
@@ -66,7 +92,9 @@ main(int UNUSED(argc), const char **argv)
     bv_init(&view, NULL);
     /* bv_init leaves the window size unset, but point spacing depends on it */
     view.gv_width = 512;
-    view.gv_height = 512;
+    view.gv_height = 384;
+    view.gv_s->curve_scale = 2.0;
+    view.gv_s->point_scale = 1.5;
     fastf_t size = 2.0 * (eto.eto_r + MAGNITUDE(eto.eto_C));
     int failed = check_plot(&intern, &ttol, &tol, NULL, size) |
 	check_plot(&intern, &ttol, &tol, &view, size);

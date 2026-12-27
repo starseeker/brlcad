@@ -2328,14 +2328,24 @@ draw_pipe_end_adaptive(
 
 
 C_DECL int
-rt_pipe_adaptive_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bn_tol *UNUSED(tol), const struct bview *v, fastf_t s_size)
+rt_pipe_adaptive_plot(struct bu_list *vhead, struct rt_db_internal *ip,
+	const struct bn_tol *tol, const struct bview *v, fastf_t s_size)
+{
+    struct bvs_view_info snapshot;
+    rt_plot_view_info(&snapshot, v);
+    return rt_pipe_adaptive_plot_vlist(vhead, &rt_vlfree, ip, tol, &snapshot, s_size);
+}
+
+int
+rt_pipe_adaptive_plot_vlist(struct bu_list *vhead, struct bu_list *vlfree,
+	struct rt_db_internal *ip, const struct bn_tol *UNUSED(tol), const struct bvs_view_info *v,
+	fastf_t s_size)
 {
     struct rt_pipe_internal *pipeobj;
     struct pipe_segment *cur_seg;
 
     BU_CK_LIST_HEAD(vhead);
     RT_CK_DB_INTERNAL(ip);
-    struct bu_list *vlfree = &rt_vlfree;
     pipeobj = (struct rt_pipe_internal *)ip->idb_ptr;
     RT_PIPE_CK_MAGIC(pipeobj);
 
@@ -2344,9 +2354,9 @@ rt_pipe_adaptive_plot(struct bu_list *vhead, struct rt_db_internal *ip, const st
 	return 0;
     }
 
-    fastf_t point_spacing = solid_point_spacing(v, s_size);
+    fastf_t point_spacing = bvs_view_solid_point_spacing(v, s_size);
 
-    cur_seg->connecting_arcs = pipe_connecting_arcs(pipeobj, vhead, v->gv_s->curve_scale, s_size);
+    cur_seg->connecting_arcs = pipe_connecting_arcs(pipeobj, vhead, bvs_view_lod_curve_scale(v), s_size);
 
     draw_pipe_end_adaptive(vlfree, vhead, cur_seg, point_spacing);
     pipe_seg_advance(cur_seg);

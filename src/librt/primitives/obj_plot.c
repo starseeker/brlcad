@@ -21,6 +21,8 @@
 #include "common.h"
 
 
+#include <math.h>
+
 #include "bn.h"
 #include "raytrace.h"
 #include "draw_private.h"
@@ -29,64 +31,63 @@
  * is safe only after checking the runtime method and database major. */
 struct rt_draw_functab {
     rt_plot_vlist_t *plot;
+    rt_adaptive_plot_vlist_t *adaptive_plot;
 };
 
 static const struct rt_draw_functab rt_draw_table[ID_MAXIMUM + 1] = {
-    [ID_TOR] = {rt_tor_plot_vlist},
-    [ID_TGC] = {rt_tgc_plot_vlist},
-    [ID_ELL] = {rt_ell_plot_vlist},
-    [ID_ARB8] = {rt_arb_plot_vlist},
-    [ID_ARS] = {rt_ars_plot_vlist},
-    [ID_HALF] = {rt_hlf_plot_vlist},
-    [ID_REC] = {rt_tgc_plot_vlist},
-    [ID_POLY] = {rt_pg_plot_vlist},
-    [ID_BSPLINE] = {rt_nurb_plot_vlist},
-    [ID_SPH] = {rt_ell_plot_vlist},
-    [ID_NMG] = {rt_nmg_plot_vlist},
-    [ID_EBM] = {rt_ebm_plot_vlist},
-    [ID_VOL] = {rt_vol_plot_vlist},
-    [ID_ARBN] = {rt_arbn_plot_vlist},
-    [ID_PIPE] = {rt_pipe_plot_vlist},
-    [ID_PARTICLE] = {rt_part_plot_vlist},
-    [ID_RPC] = {rt_rpc_plot_vlist},
-    [ID_RHC] = {rt_rhc_plot_vlist},
-    [ID_EPA] = {rt_epa_plot_vlist},
-    [ID_EHY] = {rt_ehy_plot_vlist},
-    [ID_ETO] = {rt_eto_plot_vlist},
-    [ID_GRIP] = {rt_grp_plot_vlist},
-    [ID_JOINT] = {rt_joint_plot_vlist},
-    [ID_HF] = {rt_hf_plot_vlist},
-    [ID_DSP] = {rt_dsp_plot_vlist},
-    [ID_SKETCH] = {rt_sketch_plot_vlist},
-    [ID_EXTRUDE] = {rt_extrude_plot_vlist},
-    [ID_SUBMODEL] = {rt_submodel_plot_vlist},
-    [ID_CLINE] = {rt_cline_plot_vlist},
-    [ID_BOT] = {rt_bot_plot_vlist},
-    [ID_SUPERELL] = {rt_superell_plot_vlist},
-    [ID_METABALL] = {rt_metaball_plot_vlist},
-    [ID_BREP] = {rt_brep_plot_vlist},
-    [ID_HYP] = {rt_hyp_plot_vlist},
-    [ID_REVOLVE] = {rt_revolve_plot_vlist},
-    [ID_PNTS] = {rt_pnts_plot_vlist},
-    [ID_ANNOT] = {rt_annot_plot_vlist},
-    [ID_HRT] = {rt_hrt_plot_vlist},
-    [ID_DATUM] = {rt_datum_plot_vlist},
-    [ID_SCRIPT] = {rt_script_plot_vlist},
+    [ID_TOR] = {rt_tor_plot_vlist, rt_tor_adaptive_plot_vlist},
+    [ID_TGC] = {rt_tgc_plot_vlist, rt_tgc_adaptive_plot_vlist},
+    [ID_ELL] = {rt_ell_plot_vlist, rt_ell_adaptive_plot_vlist},
+    [ID_ARB8] = {rt_arb_plot_vlist, NULL},
+    [ID_ARS] = {rt_ars_plot_vlist, NULL},
+    [ID_HALF] = {rt_hlf_plot_vlist, NULL},
+    [ID_REC] = {rt_tgc_plot_vlist, rt_tgc_adaptive_plot_vlist},
+    [ID_POLY] = {rt_pg_plot_vlist, NULL},
+    [ID_BSPLINE] = {rt_nurb_plot_vlist, NULL},
+    [ID_SPH] = {rt_ell_plot_vlist, rt_ell_adaptive_plot_vlist},
+    [ID_NMG] = {rt_nmg_plot_vlist, NULL},
+    [ID_EBM] = {rt_ebm_plot_vlist, NULL},
+    [ID_VOL] = {rt_vol_plot_vlist, NULL},
+    [ID_ARBN] = {rt_arbn_plot_vlist, NULL},
+    [ID_PIPE] = {rt_pipe_plot_vlist, rt_pipe_adaptive_plot_vlist},
+    [ID_PARTICLE] = {rt_part_plot_vlist, NULL},
+    [ID_RPC] = {rt_rpc_plot_vlist, rt_rpc_adaptive_plot_vlist},
+    [ID_RHC] = {rt_rhc_plot_vlist, rt_rhc_adaptive_plot_vlist},
+    [ID_EPA] = {rt_epa_plot_vlist, rt_epa_adaptive_plot_vlist},
+    [ID_EHY] = {rt_ehy_plot_vlist, rt_ehy_adaptive_plot_vlist},
+    [ID_ETO] = {rt_eto_plot_vlist, rt_eto_adaptive_plot_vlist},
+    [ID_GRIP] = {rt_grp_plot_vlist, NULL},
+    [ID_JOINT] = {rt_joint_plot_vlist, NULL},
+    [ID_HF] = {rt_hf_plot_vlist, NULL},
+    [ID_DSP] = {rt_dsp_plot_vlist, NULL},
+    [ID_SKETCH] = {rt_sketch_plot_vlist, NULL},
+    [ID_EXTRUDE] = {rt_extrude_plot_vlist, NULL},
+    [ID_SUBMODEL] = {rt_submodel_plot_vlist, NULL},
+    [ID_CLINE] = {rt_cline_plot_vlist, NULL},
+    [ID_BOT] = {rt_bot_plot_vlist, rt_bot_adaptive_plot_vlist},
+    [ID_SUPERELL] = {rt_superell_plot_vlist, NULL},
+    [ID_METABALL] = {rt_metaball_plot_vlist, NULL},
+    [ID_BREP] = {rt_brep_plot_vlist, rt_brep_adaptive_plot_vlist},
+    [ID_HYP] = {rt_hyp_plot_vlist, NULL},
+    [ID_REVOLVE] = {rt_revolve_plot_vlist, NULL},
+    [ID_PNTS] = {rt_pnts_plot_vlist, NULL},
+    [ID_ANNOT] = {rt_annot_plot_vlist, NULL},
+    [ID_HRT] = {rt_hrt_plot_vlist, NULL},
+    [ID_DATUM] = {rt_datum_plot_vlist, NULL},
+    [ID_SCRIPT] = {rt_script_plot_vlist, NULL},
 };
 
 
-int
-rt_obj_plot_vlist(struct bu_list *vhead, struct bu_list *vlfree,
-	struct rt_db_internal *ip, const struct bg_tess_tol *ttol,
-	const struct bn_tol *tol, const struct bvs_view_info *info)
+static int
+rt_draw_lookup(const struct rt_draw_functab **out, struct bu_list *vhead,
+	struct bu_list *vlfree, struct rt_db_internal *ip, const struct bn_tol *tol)
 {
-    if (!vhead || !vlfree || vhead == vlfree || !ip || !ttol || !tol)
+    if (!vhead || !vlfree || vhead == vlfree || !ip || !tol)
 	return -1;
 
     BU_CK_LIST_HEAD(vhead);
     BU_CK_LIST_HEAD(vlfree);
     RT_CK_DB_INTERNAL(ip);
-    BG_CK_TESS_TOL(ttol);
     BN_CK_TOL(tol);
 
     int id = ip->idb_minor_type;
@@ -95,10 +96,50 @@ rt_obj_plot_vlist(struct bu_list *vhead, struct bu_list *vlfree,
     if (!ip->idb_meth)
 	return -3;
     if (ip->idb_major_type != DB5_MAJORTYPE_BRLCAD ||
-	    ip->idb_meth != &OBJ[id] || !rt_draw_table[id].plot)
+	    ip->idb_meth != &OBJ[id])
 	return -4;
 
-    return rt_draw_table[id].plot(vhead, vlfree, ip, ttol, tol, info);
+    *out = &rt_draw_table[id];
+    return 0;
+}
+
+
+int
+rt_obj_plot_vlist(struct bu_list *vhead, struct bu_list *vlfree,
+	struct rt_db_internal *ip, const struct bg_tess_tol *ttol,
+	const struct bn_tol *tol, const struct bvs_view_info *info)
+{
+    const struct rt_draw_functab *ft;
+    if (!ttol)
+	return -1;
+    BG_CK_TESS_TOL(ttol);
+    int ret = rt_draw_lookup(&ft, vhead, vlfree, ip, tol);
+    if (ret)
+	return ret;
+    if (!ft->plot)
+	return -4;
+    return ft->plot(vhead, vlfree, ip, ttol, tol, info);
+}
+
+
+int
+rt_obj_adaptive_plot_vlist(struct bu_list *vhead, struct bu_list *vlfree,
+	struct rt_db_internal *ip, const struct bn_tol *tol,
+	const struct bvs_view_info *info, fastf_t s_size)
+{
+    const struct rt_draw_functab *ft;
+    if (!info || info->width <= 0 || info->height <= 0 ||
+	    !isfinite(info->size) || info->size <= SMALL_FASTF ||
+	    !isfinite(info->lod.point_scale) || !isfinite(info->lod.curve_scale) ||
+	    !isfinite(s_size) || s_size <= SMALL_FASTF)
+	return -1;
+
+    int ret = rt_draw_lookup(&ft, vhead, vlfree, ip, tol);
+    if (ret)
+	return ret;
+    if (!ft->adaptive_plot)
+	return -4;
+    return ft->adaptive_plot(vhead, vlfree, ip, tol, info, s_size);
 }
 
 

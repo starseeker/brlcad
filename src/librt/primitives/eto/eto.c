@@ -1145,7 +1145,18 @@ eto_ellipse_points(
 }
 
 C_DECL int
-rt_eto_adaptive_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bn_tol *tol, const struct bview *v, fastf_t s_size)
+rt_eto_adaptive_plot(struct bu_list *vhead, struct rt_db_internal *ip,
+	const struct bn_tol *tol, const struct bview *v, fastf_t s_size)
+{
+    struct bvs_view_info snapshot;
+    rt_plot_view_info(&snapshot, v);
+    return rt_eto_adaptive_plot_vlist(vhead, &rt_vlfree, ip, tol, &snapshot, s_size);
+}
+
+int
+rt_eto_adaptive_plot_vlist(struct bu_list *vhead, struct bu_list *vlfree,
+	struct rt_db_internal *ip, const struct bn_tol *tol, const struct bvs_view_info *v,
+	fastf_t s_size)
 {
     struct rt_eto_internal *eto;
     fastf_t radian, radian_step;
@@ -1156,14 +1167,13 @@ rt_eto_adaptive_plot(struct bu_list *vhead, struct rt_db_internal *ip, const str
 
     BU_CK_LIST_HEAD(vhead);
     RT_CK_DB_INTERNAL(ip);
-    struct bu_list *vlfree = &rt_vlfree;
 
     eto = (struct rt_eto_internal *)ip->idb_ptr;
     if (!eto_is_valid(eto)) {
 	return -1;
     }
 
-    fastf_t point_spacing = solid_point_spacing(v, s_size);
+    fastf_t point_spacing = bvs_view_solid_point_spacing(v, s_size);
 
     VMOVE(eto_V, eto->eto_V);
 
@@ -1245,7 +1255,7 @@ rt_eto_adaptive_plot(struct bu_list *vhead, struct rt_db_internal *ip, const str
 		contour_B, points_per_ellipse);
 
     /* draw elliptical radial cross sections */
-    num_cross_sections = primitive_curve_count(ip, tol, v->gv_s->curve_scale, s_size);
+    num_cross_sections = primitive_curve_count(ip, tol, bvs_view_lod_curve_scale(v), s_size);
 
     if (num_cross_sections < 3) {
 	num_cross_sections = 3;

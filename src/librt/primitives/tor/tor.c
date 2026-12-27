@@ -1059,7 +1059,18 @@ tor_ellipse_points(
 }
 
 C_DECL int
-rt_tor_adaptive_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bn_tol *tol, const struct bview *v, fastf_t s_size)
+rt_tor_adaptive_plot(struct bu_list *vhead, struct rt_db_internal *ip,
+	const struct bn_tol *tol, const struct bview *v, fastf_t s_size)
+{
+    struct bvs_view_info snapshot;
+    rt_plot_view_info(&snapshot, v);
+    return rt_tor_adaptive_plot_vlist(vhead, &rt_vlfree, ip, tol, &snapshot, s_size);
+}
+
+int
+rt_tor_adaptive_plot_vlist(struct bu_list *vhead, struct bu_list *vlfree,
+	struct rt_db_internal *ip, const struct bn_tol *tol, const struct bvs_view_info *v,
+	fastf_t s_size)
 {
     vect_t a, b, tor_a, tor_b, tor_h, center;
     fastf_t mag_a, mag_b, mag_h;
@@ -1069,11 +1080,10 @@ rt_tor_adaptive_plot(struct bu_list *vhead, struct rt_db_internal *ip, const str
 
     BU_CK_LIST_HEAD(vhead);
     RT_CK_DB_INTERNAL(ip);
-    struct bu_list *vlfree = &rt_vlfree;
     tor = (struct rt_tor_internal *)ip->idb_ptr;
     RT_TOR_CK_MAGIC(tor);
 
-    fastf_t point_spacing = solid_point_spacing(v, s_size);
+    fastf_t point_spacing = bvs_view_solid_point_spacing(v, s_size);
 
     VMOVE(tor_a, tor->a);
     mag_a = tor->r_a;
@@ -1125,7 +1135,7 @@ rt_tor_adaptive_plot(struct bu_list *vhead, struct rt_db_internal *ip, const str
     /* draw circular radial cross sections */
     VMOVE(b, tor_h);
 
-    num_ellipses = primitive_curve_count(ip, tol, v->gv_s->curve_scale, s_size);
+    num_ellipses = primitive_curve_count(ip, tol, bvs_view_lod_curve_scale(v), s_size);
     if (num_ellipses < 3) {
 	num_ellipses = 3;
     }

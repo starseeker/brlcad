@@ -128,6 +128,16 @@ RT_EXPORT extern int rt_obj_plot_vlist(struct bu_list *vhead, struct bu_list *vl
 	struct rt_db_internal *ip, const struct bg_tess_tol *ttol,
 	const struct bn_tol *tol, const struct bvs_view_info *info);
 
+/**
+ * Append a view-dependent wireframe with the list ownership rules of
+ * rt_obj_plot_vlist. Supply positive viewport dimensions, view size
+ * and solid size in model units. Returns -4 for unsupported methods.
+ * Callers can explicitly choose rt_obj_plot_vlist in that case.
+ */
+RT_EXPORT extern int rt_obj_adaptive_plot_vlist(struct bu_list *vhead, struct bu_list *vlfree,
+	struct rt_db_internal *ip, const struct bn_tol *tol,
+	const struct bvs_view_info *info, fastf_t s_size);
+
 
 /**
  * shoot an array of rays at a set of homogeneous objects.

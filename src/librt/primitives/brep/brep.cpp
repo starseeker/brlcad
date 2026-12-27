@@ -1911,7 +1911,18 @@ brep_est_avg_curve_len(struct rt_brep_internal *bi)
 }
 
 int
-rt_brep_adaptive_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bn_tol *UNUSED(tol), const struct bview *v, fastf_t UNUSED(s_size))
+rt_brep_adaptive_plot(struct bu_list *vhead, struct rt_db_internal *ip,
+	const struct bn_tol *tol, const struct bview *v, fastf_t s_size)
+{
+    struct bvs_view_info snapshot;
+    rt_plot_view_info(&snapshot, v);
+    return rt_brep_adaptive_plot_vlist(vhead, &rt_vlfree, ip, tol, &snapshot, s_size);
+}
+
+int
+rt_brep_adaptive_plot_vlist(struct bu_list *vhead, struct bu_list *vlfree,
+	struct rt_db_internal *ip, const struct bn_tol *UNUSED(tol), const struct bvs_view_info *v,
+	fastf_t UNUSED(s_size))
 {
     TRACE1("rt_brep_adaptive_plot");
     struct rt_brep_internal* bi;
@@ -1920,11 +1931,10 @@ rt_brep_adaptive_plot(struct bu_list *vhead, struct rt_db_internal *ip, const st
 
     BU_CK_LIST_HEAD(vhead);
     RT_CK_DB_INTERNAL(ip);
-    struct bu_list *vlfree = &rt_vlfree;
     bi = (struct rt_brep_internal*)ip->idb_ptr;
     RT_BREP_CK_MAGIC(bi);
 
-    fastf_t point_spacing = solid_point_spacing(v,
+    fastf_t point_spacing = bvs_view_solid_point_spacing(v,
 	brep_est_avg_curve_len(bi) * M_2_PI * 2.0);
     if (!(point_spacing > BN_TOL_DIST) || !std::isfinite(point_spacing))
 	point_spacing = BN_TOL_DIST;
@@ -1964,8 +1974,8 @@ rt_brep_adaptive_plot(struct bu_list *vhead, struct rt_db_internal *ip, const st
 	    const ON_BrepVertex& v2 = brep->m_V[e.m_vi[1]];
 	    VMOVE(pt1, v1.Point());
 	    VMOVE(pt2, v2.Point());
-	    BV_ADD_VLIST(vlfree, vhead, pt1, BV_VLIST_LINE_MOVE);
-	    BV_ADD_VLIST(vlfree, vhead, pt2, BV_VLIST_LINE_DRAW);
+	    BG_ADD_VLIST(vlfree, vhead, pt1, BG_VLIST_LINE_MOVE);
+	    BG_ADD_VLIST(vlfree, vhead, pt2, BG_VLIST_LINE_DRAW);
 	} else {
 	    point_t endpt;
 	    ON_Interval dom = crv->Domain();
@@ -1981,7 +1991,7 @@ rt_brep_adaptive_plot(struct bu_list *vhead, struct rt_db_internal *ip, const st
 	    double t1 = 0.0;
 	    p = crv->PointAt(dom.ParameterAt(t1));
 	    VMOVE(pt1, p);
-	    BV_ADD_VLIST(vlfree, vhead, pt1, BV_VLIST_LINE_MOVE);
+	    BG_ADD_VLIST(vlfree, vhead, pt1, BG_VLIST_LINE_MOVE);
 
 	    // add segments until the minimum segment count is
 	    // achieved and the distance between the end of the last
@@ -2009,7 +2019,7 @@ rt_brep_adaptive_plot(struct bu_list *vhead, struct rt_db_internal *ip, const st
 		    p = crv->PointAt(dom.ParameterAt(t2));
 		    VMOVE(pt2, p);
 		}
-		BV_ADD_VLIST(vlfree, vhead, pt2, BV_VLIST_LINE_DRAW);
+		BG_ADD_VLIST(vlfree, vhead, pt2, BG_VLIST_LINE_DRAW);
 
 		// advance to next segment
 		t1 = t2;
@@ -2020,7 +2030,7 @@ rt_brep_adaptive_plot(struct bu_list *vhead, struct rt_db_internal *ip, const st
 		    t2 = 1.0;
 		}
 	    }
-	    BV_ADD_VLIST(vlfree, vhead, endpt, BV_VLIST_LINE_DRAW);
+	    BG_ADD_VLIST(vlfree, vhead, endpt, BG_VLIST_LINE_DRAW);
 	}
     }
 

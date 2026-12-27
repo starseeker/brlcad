@@ -33,6 +33,9 @@ __BEGIN_DECLS
 struct rt_db_internal;
 struct bg_tess_tol;
 struct bn_tol;
+struct bview;
+
+extern void rt_plot_view_info(struct bvs_view_info *info, const struct bview *v);
 
 typedef int rt_plot_vlist_t(struct bu_list *vhead, struct bu_list *vlfree,
 	struct rt_db_internal *ip, const struct bg_tess_tol *ttol,
@@ -76,6 +79,22 @@ extern rt_plot_vlist_t rt_superell_plot_vlist;
 extern rt_plot_vlist_t rt_tgc_plot_vlist;
 extern rt_plot_vlist_t rt_tor_plot_vlist;
 extern rt_plot_vlist_t rt_vol_plot_vlist;
+
+typedef int rt_adaptive_plot_vlist_t(struct bu_list *vhead, struct bu_list *vlfree,
+	struct rt_db_internal *ip, const struct bn_tol *tol,
+	const struct bvs_view_info *info, fastf_t s_size);
+
+extern rt_adaptive_plot_vlist_t rt_bot_adaptive_plot_vlist;
+extern rt_adaptive_plot_vlist_t rt_brep_adaptive_plot_vlist;
+extern rt_adaptive_plot_vlist_t rt_ehy_adaptive_plot_vlist;
+extern rt_adaptive_plot_vlist_t rt_ell_adaptive_plot_vlist;
+extern rt_adaptive_plot_vlist_t rt_epa_adaptive_plot_vlist;
+extern rt_adaptive_plot_vlist_t rt_eto_adaptive_plot_vlist;
+extern rt_adaptive_plot_vlist_t rt_pipe_adaptive_plot_vlist;
+extern rt_adaptive_plot_vlist_t rt_rhc_adaptive_plot_vlist;
+extern rt_adaptive_plot_vlist_t rt_rpc_adaptive_plot_vlist;
+extern rt_adaptive_plot_vlist_t rt_tgc_adaptive_plot_vlist;
+extern rt_adaptive_plot_vlist_t rt_tor_adaptive_plot_vlist;
 
 __END_DECLS
 

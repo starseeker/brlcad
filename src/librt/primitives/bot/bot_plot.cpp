@@ -162,27 +162,27 @@ plot_node(const vdsNode *node, void *udata)
 
     while (t != NULL) {
 	vdsUpdateTriProxies(t);
-	BV_ADD_VLIST(vlfree, vhead, t->proxies[2]->coord, BV_VLIST_LINE_MOVE);
-	BV_ADD_VLIST(vlfree, vhead, t->proxies[0]->coord, BV_VLIST_LINE_DRAW);
-	BV_ADD_VLIST(vlfree, vhead, t->proxies[1]->coord, BV_VLIST_LINE_DRAW);
-	BV_ADD_VLIST(vlfree, vhead, t->proxies[2]->coord, BV_VLIST_LINE_DRAW);
+	BG_ADD_VLIST(vlfree, vhead, t->proxies[2]->coord, BG_VLIST_LINE_MOVE);
+	BG_ADD_VLIST(vlfree, vhead, t->proxies[0]->coord, BG_VLIST_LINE_DRAW);
+	BG_ADD_VLIST(vlfree, vhead, t->proxies[1]->coord, BG_VLIST_LINE_DRAW);
+	BG_ADD_VLIST(vlfree, vhead, t->proxies[2]->coord, BG_VLIST_LINE_DRAW);
 	t = t->next;
     }
 }
 
-static fastf_t
-avg_sample_spacing(const struct bview *gvp)
+extern "C" int
+rt_bot_adaptive_plot(struct bu_list *vhead, struct rt_db_internal *ip,
+	const struct bn_tol *tol, const struct bview *v, fastf_t s_size)
 {
-    fastf_t view_aspect = (fastf_t)gvp->gv_width / gvp->gv_height;
-    fastf_t x_size = gvp->gv_size;
-    fastf_t y_size = x_size / view_aspect;
-    fastf_t avg_view_size = (x_size + y_size) / 2.0;
-    fastf_t avg_view_samples = (gvp->gv_width + gvp->gv_height) / 2.0;
-    return avg_view_size / avg_view_samples;
+    struct bvs_view_info snapshot;
+    rt_plot_view_info(&snapshot, v);
+    return rt_bot_adaptive_plot_vlist(vhead, &rt_vlfree, ip, tol, &snapshot, s_size);
 }
 
-extern "C" int
-rt_bot_adaptive_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bn_tol *UNUSED(tol), const struct bview *v, fastf_t UNUSED(s_size))
+int
+rt_bot_adaptive_plot_vlist(struct bu_list *vhead, struct bu_list *vlfree,
+	struct rt_db_internal *ip, const struct bn_tol *UNUSED(tol), const struct bvs_view_info *v,
+	fastf_t UNUSED(s_size))
 {
     double d1, d2, d3;
     point_t min;
@@ -194,18 +194,15 @@ rt_bot_adaptive_plot(struct bu_list *vhead, struct rt_db_internal *ip, const str
 
     BU_CK_LIST_HEAD(vhead);
     RT_CK_DB_INTERNAL(ip);
-    struct bu_list *vlfree = &rt_vlfree;
-
-    RT_CK_DB_INTERNAL(ip);
     struct rt_bot_internal *bot = (struct rt_bot_internal *)ip->idb_ptr;
     RT_BOT_CK_MAGIC(bot);
 
     vertex_tree = build_vertex_tree(&vdss, bot);
 
     fold_data.root = vertex_tree;
-    fold_data.point_spacing = avg_sample_spacing(v);
-    if (v->gv_s->point_scale > SMALL_FASTF)
-	fold_data.point_spacing /= v->gv_s->point_scale;
+    fold_data.point_spacing = bvs_view_avg_sample_spacing(v);
+    if (v->lod.point_scale > SMALL_FASTF)
+	fold_data.point_spacing /= v->lod.point_scale;
     bg_trimesh_aabb(&min, &max, bot->faces, bot->num_faces, (const point_t *)bot->vertices, bot->num_vertices);
     d1 = max[0] - min[0];
     d2 = max[1] - min[1];
@@ -261,9 +258,8 @@ rt_bot_plot(struct bu_list *vhead, struct rt_db_internal *ip,
 	const struct bg_tess_tol *ttol, const struct bn_tol *tol,
 	const struct bview *info)
 {
-    struct bvs_view_info snapshot = BVS_VIEW_INFO_INIT;
-    if (info && info->gv_s)
-	snapshot.lod.bot_threshold = info->gv_s->bot_threshold;
+    struct bvs_view_info snapshot;
+    rt_plot_view_info(&snapshot, info);
     return rt_bot_plot_vlist(vhead, &rt_vlfree, ip, ttol, tol, &snapshot);
 }
 

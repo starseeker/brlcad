@@ -1146,7 +1146,18 @@ rhc_curve_points(
 
 
 C_DECL int
-rt_rhc_adaptive_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bn_tol *tol, const struct bview *v, fastf_t s_size)
+rt_rhc_adaptive_plot(struct bu_list *vhead, struct rt_db_internal *ip,
+	const struct bn_tol *tol, const struct bview *v, fastf_t s_size)
+{
+    struct bvs_view_info snapshot;
+    rt_plot_view_info(&snapshot, v);
+    return rt_rhc_adaptive_plot_vlist(vhead, &rt_vlfree, ip, tol, &snapshot, s_size);
+}
+
+int
+rt_rhc_adaptive_plot_vlist(struct bu_list *vhead, struct bu_list *vlfree,
+	struct rt_db_internal *ip, const struct bn_tol *tol, const struct bvs_view_info *v,
+	fastf_t s_size)
 {
     point_t p;
     vect_t rhc_R;
@@ -1157,13 +1168,12 @@ rt_rhc_adaptive_plot(struct bu_list *vhead, struct rt_db_internal *ip, const str
     BU_CK_LIST_HEAD(vhead);
     RT_CK_DB_INTERNAL(ip);
 
-    struct bu_list *vlfree = &rt_vlfree;
     rhc = (struct rt_rhc_internal *)ip->idb_ptr;
     if (!rhc_is_valid(rhc)) {
 	return -2;
     }
 
-    fastf_t point_spacing = solid_point_spacing(v, s_size);
+    fastf_t point_spacing = bvs_view_solid_point_spacing(v, s_size);
 
     num_curve_points = rhc_curve_points(rhc, point_spacing);
 
@@ -1187,7 +1197,7 @@ rt_rhc_adaptive_plot(struct bu_list *vhead, struct rt_db_internal *ip, const str
     }
 
     /* connect both halves of the hyperbolic contours of the opposing faces */
-    num_connections = primitive_curve_count(ip, tol, v->gv_s->curve_scale, s_size);
+    num_connections = primitive_curve_count(ip, tol, bvs_view_lod_curve_scale(v), s_size);
     if (num_connections < 2) {
 	num_connections = 2;
     }
@@ -1196,19 +1206,19 @@ rt_rhc_adaptive_plot(struct bu_list *vhead, struct rt_db_internal *ip, const str
 
     /* plot rectangular face */
     VADD2(p, rhc->rhc_V, rhc_R);
-    BV_ADD_VLIST(vlfree, vhead, p, BV_VLIST_LINE_MOVE);
+    BG_ADD_VLIST(vlfree, vhead, p, BG_VLIST_LINE_MOVE);
 
     VADD2(p, p, rhc->rhc_H);
-    BV_ADD_VLIST(vlfree, vhead, p, BV_VLIST_LINE_DRAW);
+    BG_ADD_VLIST(vlfree, vhead, p, BG_VLIST_LINE_DRAW);
 
     VJOIN1(p, p, -2.0, rhc_R);
-    BV_ADD_VLIST(vlfree, vhead, p, BV_VLIST_LINE_DRAW);
+    BG_ADD_VLIST(vlfree, vhead, p, BG_VLIST_LINE_DRAW);
 
     VJOIN1(p, p, -1.0, rhc->rhc_H);
-    BV_ADD_VLIST(vlfree, vhead, p, BV_VLIST_LINE_DRAW);
+    BG_ADD_VLIST(vlfree, vhead, p, BG_VLIST_LINE_DRAW);
 
     VJOIN1(p, p, 2.0, rhc_R);
-    BV_ADD_VLIST(vlfree, vhead, p, BV_VLIST_LINE_DRAW);
+    BG_ADD_VLIST(vlfree, vhead, p, BG_VLIST_LINE_DRAW);
 
     return 0;
 }

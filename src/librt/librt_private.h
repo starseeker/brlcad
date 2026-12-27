@@ -379,12 +379,6 @@ extern void primitive_clamp_tess_tol(
 	fastf_t *ntol,
 	fastf_t bbox_diag);
 
-extern fastf_t primitive_diagonal_samples(
-	struct rt_db_internal *ip,
-	const struct bview *v,
-	const struct bn_tol *tol,
-	fastf_t s_size);
-
 extern int approximate_parabolic_curve(
 	struct rt_pnt_node *pts,
 	fastf_t p,
@@ -420,10 +414,6 @@ extern void plot_ellipse(
 
 extern int _rt_tcl_list_to_int_array(const char *list, int **array, int *array_len);
 extern int _rt_tcl_list_to_fastf_array(const char *list, fastf_t **array, int *array_len);
-
-/* view.c */
-extern fastf_t solid_point_spacing(const struct bview *gvp, fastf_t solid_width);
-extern fastf_t view_avg_sample_spacing(const struct bview *gvp);
 
 
 #ifdef USE_OPENCL

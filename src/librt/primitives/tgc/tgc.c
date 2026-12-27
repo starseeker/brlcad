@@ -3965,7 +3965,18 @@ tgc_connecting_lines(
 
 
 C_DECL int
-rt_tgc_adaptive_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bn_tol *tol, const struct bview *v, fastf_t s_size)
+rt_tgc_adaptive_plot(struct bu_list *vhead, struct rt_db_internal *ip,
+	const struct bn_tol *tol, const struct bview *v, fastf_t s_size)
+{
+    struct bvs_view_info snapshot;
+    rt_plot_view_info(&snapshot, v);
+    return rt_tgc_adaptive_plot_vlist(vhead, &rt_vlfree, ip, tol, &snapshot, s_size);
+}
+
+int
+rt_tgc_adaptive_plot_vlist(struct bu_list *vhead, struct bu_list *vlfree,
+	struct rt_db_internal *ip, const struct bn_tol *tol, const struct bvs_view_info *v,
+	fastf_t s_size)
 {
     int points_per_ellipse, connecting_lines;
     struct rt_tgc_internal *tip;
@@ -3976,7 +3987,6 @@ rt_tgc_adaptive_plot(struct bu_list *vhead, struct rt_db_internal *ip, const str
 
     BU_CK_LIST_HEAD(vhead);
     RT_CK_DB_INTERNAL(ip);
-    struct bu_list *vlfree = &rt_vlfree;
     tip = (struct rt_tgc_internal *)ip->idb_ptr;
     RT_TGC_CK_MAGIC(tip);
 
@@ -3986,7 +3996,7 @@ rt_tgc_adaptive_plot(struct bu_list *vhead, struct rt_db_internal *ip, const str
     tgc_mag_d = MAGNITUDE(tip->d);
     avg_diameter = tgc_mag_a + tgc_mag_b + tgc_mag_c + tgc_mag_d;
     avg_diameter /= 2.0;
-    point_spacing = solid_point_spacing(v, avg_diameter);
+    point_spacing = bvs_view_solid_point_spacing(v, avg_diameter);
 
     points_per_ellipse = tgc_points_per_ellipse(ip, point_spacing);
 
@@ -3994,13 +4004,13 @@ rt_tgc_adaptive_plot(struct bu_list *vhead, struct rt_db_internal *ip, const str
 	point_t p;
 
 	VADD2(p, tip->v, tip->h);
-	BV_ADD_VLIST(vlfree, vhead, tip->v, BV_VLIST_LINE_MOVE);
-	BV_ADD_VLIST(vlfree, vhead, p, BV_VLIST_LINE_DRAW);
+	BG_ADD_VLIST(vlfree, vhead, tip->v, BG_VLIST_LINE_MOVE);
+	BG_ADD_VLIST(vlfree, vhead, p, BG_VLIST_LINE_DRAW);
 
 	return 0;
     }
 
-    connecting_lines = tgc_connecting_lines(tip, v->gv_s->curve_scale, s_size);
+    connecting_lines = tgc_connecting_lines(tip, bvs_view_lod_curve_scale(v), s_size);
 
     if (connecting_lines < 4) {
 	connecting_lines = 4;
@@ -4030,12 +4040,12 @@ rt_tgc_adaptive_plot(struct bu_list *vhead, struct rt_db_internal *ip, const str
 	/* calculate and plot first ellipse */
 	ellipse_point_at_radian(pts[0], tip->v, tip->a, tip->b,
 				radian_step * (points_per_ellipse - 1));
-	BV_ADD_VLIST(vlfree, vhead, pts[0], BV_VLIST_LINE_MOVE);
+	BG_ADD_VLIST(vlfree, vhead, pts[0], BG_VLIST_LINE_MOVE);
 
 	radian = 0;
 	for (i = 0; i < points_per_ellipse; ++i) {
 	    ellipse_point_at_radian(pts[i], tip->v, tip->a, tip->b, radian);
-	    BV_ADD_VLIST(vlfree, vhead, pts[i], BV_VLIST_LINE_DRAW);
+	    BG_ADD_VLIST(vlfree, vhead, pts[i], BG_VLIST_LINE_DRAW);
 
 	    radian += radian_step;
 	}
@@ -4045,9 +4055,9 @@ rt_tgc_adaptive_plot(struct bu_list *vhead, struct rt_db_internal *ip, const str
 	    VADD2(pts[i], tip->h, pts[i]);
 	}
 
-	BV_ADD_VLIST(vlfree, vhead, pts[points_per_ellipse - 1], BV_VLIST_LINE_MOVE);
+	BG_ADD_VLIST(vlfree, vhead, pts[points_per_ellipse - 1], BG_VLIST_LINE_MOVE);
 	for (i = 0; i < points_per_ellipse; ++i) {
-	    BV_ADD_VLIST(vlfree, vhead, pts[i], BV_VLIST_LINE_DRAW);
+	    BG_ADD_VLIST(vlfree, vhead, pts[i], BG_VLIST_LINE_DRAW);
 	}
 
 	bu_free(pts, "tgc points");

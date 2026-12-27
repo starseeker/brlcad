@@ -800,18 +800,28 @@ ell_ellipse_points(
 }
 
 C_DECL int
-rt_ell_adaptive_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bn_tol *tol, const struct bview *v, fastf_t s_size)
+rt_ell_adaptive_plot(struct bu_list *vhead, struct rt_db_internal *ip,
+	const struct bn_tol *tol, const struct bview *v, fastf_t s_size)
+{
+    struct bvs_view_info snapshot;
+    rt_plot_view_info(&snapshot, v);
+    return rt_ell_adaptive_plot_vlist(vhead, &rt_vlfree, ip, tol, &snapshot, s_size);
+}
+
+int
+rt_ell_adaptive_plot_vlist(struct bu_list *vhead, struct bu_list *vlfree,
+	struct rt_db_internal *ip, const struct bn_tol *tol, const struct bvs_view_info *v,
+	fastf_t s_size)
 {
     struct ell_draw_configuration config;
     struct rt_ell_internal *eip;
 
     BU_CK_LIST_HEAD(vhead);
     RT_CK_DB_INTERNAL(ip);
-    struct bu_list *vlfree = &rt_vlfree;
     eip = (struct rt_ell_internal *)ip->idb_ptr;
     RT_ELL_CK_MAGIC(eip);
 
-    fastf_t point_spacing = solid_point_spacing(v, s_size);
+    fastf_t point_spacing = bvs_view_solid_point_spacing(v, s_size);
 
     config.vlfree = vlfree;
     config.vhead = vhead;
@@ -820,11 +830,11 @@ rt_ell_adaptive_plot(struct bu_list *vhead, struct rt_db_internal *ip, const str
     config.points_per_section = ell_ellipse_points(eip, point_spacing);
 
     if (config.points_per_section < 4) {
-	BV_ADD_VLIST(vlfree, vhead, eip->v, BV_VLIST_POINT_DRAW);
+	BG_ADD_VLIST(vlfree, vhead, eip->v, BG_VLIST_POINT_DRAW);
 	return 0;
     }
 
-    config.num_cross_sections = primitive_curve_count(ip, tol, v->gv_s->curve_scale, s_size);
+    config.num_cross_sections = primitive_curve_count(ip, tol, bvs_view_lod_curve_scale(v), s_size);
 
     VMOVE(config.ell_travel_vector, eip->a);
     VMOVE(config.ell_axis_vector_a, eip->b);

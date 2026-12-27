@@ -21,6 +21,7 @@ check_plot_pool(struct rt_db_internal *intern)
     struct bu_list vhead, pool;
     struct bg_tess_tol ttol = BG_TESS_TOL_INIT_TOL;
     struct bn_tol tol = BN_TOL_INIT_TOL;
+    struct bvs_view_info info = BVS_VIEW_INFO_INIT;
     point_t origin = VINIT_ZERO;
     BU_LIST_INIT(&pool);
     BU_LIST_INIT(&vhead);
@@ -28,7 +29,12 @@ check_plot_pool(struct rt_db_internal *intern)
     struct bg_vlist *chunk = BU_LIST_FIRST(bg_vlist, &vhead);
     BG_FREE_VLIST(&pool, &vhead);
 
-    int failed = rt_obj_plot_vlist(&vhead, &pool, intern, &ttol, &tol, NULL) ||
+    int failed = rt_obj_adaptive_plot_vlist(&vhead, &pool, intern, &tol, NULL, 1.0) != -1 ||
+	rt_obj_adaptive_plot_vlist(&vhead, &pool, intern, &tol, &info, 0.0) != -1 ||
+	(!intern->idb_meth->ft_adaptive_plot &&
+	 rt_obj_adaptive_plot_vlist(&vhead, &pool, intern, &tol, &info, 1.0) != -4) ||
+	!BU_LIST_IS_EMPTY(&vhead) ||
+	rt_obj_plot_vlist(&vhead, &pool, intern, &ttol, &tol, NULL) ||
 	BU_LIST_IS_EMPTY(&vhead) || BU_LIST_FIRST(bg_vlist, &vhead) != chunk ||
 	!BU_LIST_IS_EMPTY(&rt_vlfree);
 
