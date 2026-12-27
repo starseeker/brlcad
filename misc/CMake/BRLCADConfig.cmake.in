@@ -50,7 +50,7 @@
 #   target_link_libraries(myapp PRIVATE BRLCAD::rt BRLCAD::wdb BRLCAD::ged)
 #
 # Available components (all lowercase, matching the short library name):
-#   bu bn bg bv nmg brep rt wdb ged analyze gcv icv dm fft optical
+#   bu bn bg bv bvs nmg brep rt wdb ged analyze gcv icv dm fft optical
 #   pkg render tclcad qtcad
 #
 # Special-purpose components:
@@ -267,7 +267,7 @@ set(BRLCAD_STATIC_MODE ${_brlcad_want_static})
 if(NOT TARGET BRLCAD::brlcad)
   set(_brlcad_all_libs)
   foreach(_lib
-      bu bn bg bv nmg brep rt wdb ged analyze gcv icv dm fft optical pkg render
+      bu bn bg bv bvs nmg brep rt wdb ged analyze gcv icv dm fft optical pkg render
       tclcad qtcad)
     if(_brlcad_want_static AND TARGET BRLCAD::${_lib}-static)
       list(APPEND _brlcad_all_libs BRLCAD::${_lib}-static)
@@ -295,7 +295,7 @@ set(_brlcad_have_opencl   @BRLCAD_HAVE_OPENCL@)
 
 # All mandatory (non-optional) public library components
 set(_brlcad_mandatory_components
-  bu bn bg bv nmg brep rt wdb ged analyze gcv icv dm fft optical pkg render)
+  bu bn bg bv bvs nmg brep rt wdb ged analyze gcv icv dm fft optical pkg render)
 
 foreach(_comp ${BRLCAD_FIND_COMPONENTS})
   if("${_comp}" STREQUAL "static")
@@ -350,7 +350,7 @@ list(REMOVE_DUPLICATES BRLCAD_INCLUDE_DIRS)
 set(BRLCAD_LIBRARIES BRLCAD::brlcad)
 
 foreach(_lib
-    bu bn bg bv nmg brep rt wdb ged analyze gcv icv dm fft optical pkg render
+    bu bn bg bv bvs nmg brep rt wdb ged analyze gcv icv dm fft optical pkg render
     tclcad qtcad)
   string(TOUPPER "${_lib}" _LIB)
   set(_brlcad_compat_target)
