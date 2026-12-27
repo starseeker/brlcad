@@ -122,7 +122,9 @@ set(
   obr.cpp
   pca.cpp
   plane.cpp
+  font.c
   plot3.c
+  vlist.c
   polygon.c
   polygon_op.cpp
   polygon_triangulate.cpp

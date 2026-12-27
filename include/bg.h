@@ -64,6 +64,7 @@
 #include "bg/tri_ray.h"
 #include "bg/tri_tri.h"
 #include "bg/trimesh.h"
+#include "bg/vlist.h"
 
 #endif /* BG_H */
 

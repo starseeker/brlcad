@@ -17,188 +17,54 @@
  * License along with this file; see the file named COPYING for more
  * information.
  */
-/** @addtogroup bv_vlist
- *
- * @brief
- * Definitions for handling lists of vectors (really vertices, or
- * points) and polygons in 3-space.  Intended for common handling of
- * wireframe display information, in the full resolution that is
- * calculated in.
- *
- * On 32-bit machines, BV_VLIST_CHUNK of 35 results in bv_vlist
- * structures just less than 1k bytes.
- *
- * The head of the doubly linked list can be just a "struct bu_list"
- * head.
- *
- * To visit all the elements in the vlist:
- *	for (BU_LIST_FOR(vp, bv_vlist, hp)) {
- *		int	i;
- *		int	nused = vp->nused;
- *		int	*cmd = vp->cmd;
- *		point_t *pt = vp->pt;
- *		for (i = 0; i < nused; i++, cmd++, pt++) {
- *			access(*cmd, *pt);
- *			access(vp->cmd[i], vp->pt[i]);
- *		}
- *	}
+/** @file bv/vlist.h
+ * Classic view interfaces for geometry lists. Keep one underlying type
+ * for callers using either struct tags or BU_LIST traversal macros.
  */
-/** @{ */
-/** @file bv/vlist.h */
 
 #ifndef BV_VLIST_H
 #define BV_VLIST_H
 
-#include "common.h"
-#include <stdio.h> /* for FILE */
-#include "vmath.h"
-#include "bu/magic.h"
-#include "bu/list.h"
-#include "bu/malloc.h"
-#include "bu/vls.h"
+#include "bg/vlist.h"
 #include "bv/defines.h"
 
 __BEGIN_DECLS
 
-#define BV_VLIST_CHUNK 35		/**< @brief 32-bit mach => just less than 1k */
-
-struct bv_vlist  {
-    struct bu_list l;		/**< @brief magic, forw, back */
-    size_t nused;		/**< @brief elements 0..nused active */
-    int cmd[BV_VLIST_CHUNK];	/**< @brief VL_CMD_* */
-    point_t pt[BV_VLIST_CHUNK];	/**< @brief associated 3-point/vect */
-};
-#define BV_VLIST_NULL	((struct bv_vlist *)0)
-#define BV_CK_VLIST(_p) BU_CKMAG((_p), BV_VLIST_MAGIC, "bv_vlist")
-
-/* should these be enum? -Erik */
-/* Values for cmd[] */
-#define BV_VLIST_LINE_MOVE		0	/**< @brief specify new line */
-#define BV_VLIST_LINE_DRAW		1	/**< @brief subsequent line vertex */
-#define BV_VLIST_POLY_START		2	/**< @brief pt[] has surface normal */
-#define BV_VLIST_POLY_MOVE		3	/**< @brief move to first poly vertex */
-#define BV_VLIST_POLY_DRAW		4	/**< @brief subsequent poly vertex */
-#define BV_VLIST_POLY_END		5	/**< @brief last vert (repeats 1st), draw poly */
-#define BV_VLIST_POLY_VERTNORM		6	/**< @brief per-vertex normal, for interpolation */
-#define BV_VLIST_TRI_START		7	/**< @brief pt[] has surface normal */
-#define BV_VLIST_TRI_MOVE		8	/**< @brief move to first triangle vertex */
-#define BV_VLIST_TRI_DRAW		9	/**< @brief subsequent triangle vertex */
-#define BV_VLIST_TRI_END		10	/**< @brief last vert (repeats 1st), draw poly */
-#define BV_VLIST_TRI_VERTNORM		11	/**< @brief per-vertex normal, for interpolation */
-#define BV_VLIST_POINT_DRAW		12	/**< @brief Draw a single point */
-#define BV_VLIST_POINT_SIZE		13	/**< @brief specify point pixel size */
-#define BV_VLIST_LINE_WIDTH		14	/**< @brief specify line pixel width */
-#define BV_VLIST_DISPLAY_MAT		15	/**< @brief specify the model matrix */
-#define BV_VLIST_MODEL_MAT		16	/**< @brief specify the display matrix */
-#define BV_VLIST_TRI_UV			17	/**< @brief UV for the next triangle vertex */
-#define BV_VLIST_CMD_MAX		17	/**< @brief Max command number */
-/**
- * Applications that are going to use BV_ADD_VLIST and BV_GET_VLIST
- * are required to execute this macro once, on their _free_hd:
- * BU_LIST_INIT(&_free_hd);
- *
- * Note that BV_GET_VLIST and BV_FREE_VLIST are non-PARALLEL.
- */
-#define BV_GET_VLIST(_free_hd, p) do {\
-	(p) = BU_LIST_FIRST(bv_vlist, (_free_hd)); \
-	if (BU_LIST_IS_HEAD((p), (_free_hd))) { \
-	    BU_ALLOC((p), struct bv_vlist); \
-	    (p)->l.magic = BV_VLIST_MAGIC; \
-	} else { \
-	    BU_LIST_DEQUEUE(&((p)->l)); \
-	} \
-	(p)->nused = 0; \
-    } while (0)
-
-/** Place an entire chain of bv_vlist structs on the freelist _free_hd */
-#define BV_FREE_VLIST(_free_hd, hd) do { \
-	BU_CK_LIST_HEAD((hd)); \
-	BU_LIST_APPEND_LIST((_free_hd), (hd)); \
-    } while (0)
-
-#define BV_ADD_VLIST(_free_hd, _dest_hd, pnt, draw) do { \
-	struct bv_vlist *_vp; \
-	BU_CK_LIST_HEAD(_dest_hd); \
-	_vp = BU_LIST_LAST(bv_vlist, (_dest_hd)); \
-	if (BU_LIST_IS_HEAD(_vp, (_dest_hd)) || (_vp && _vp->nused >= BV_VLIST_CHUNK)) { \
-	    BV_GET_VLIST(_free_hd, _vp); \
-	    BU_LIST_INSERT((_dest_hd), &(_vp->l)); \
-	} \
-	VMOVE(_vp->pt[_vp->nused], (pnt)); \
-	_vp->cmd[_vp->nused++] = (draw); \
-    } while (0)
-
-/** Change the transformation matrix to display */
-#define BV_VLIST_SET_DISP_MAT(_free_hd, _dest_hd, _ref_pt) do { \
-	struct bv_vlist *_vp; \
-	BU_CK_LIST_HEAD(_dest_hd); \
-	_vp = BU_LIST_LAST(bv_vlist, (_dest_hd)); \
-	if (BU_LIST_IS_HEAD(_vp, (_dest_hd)) || (_vp && _vp->nused >= BV_VLIST_CHUNK)) { \
-	    BV_GET_VLIST(_free_hd, _vp); \
-	    BU_LIST_INSERT((_dest_hd), &(_vp->l)); \
-	} \
-	VMOVE(_vp->pt[_vp->nused], (_ref_pt)); \
-	_vp->cmd[_vp->nused++] = BV_VLIST_DISPLAY_MAT; \
-    } while (0)
-
-/** Change the transformation matrix to model */
-#define BV_VLIST_SET_MODEL_MAT(_free_hd, _dest_hd) do { \
-	struct bv_vlist *_vp; \
-	BU_CK_LIST_HEAD(_dest_hd); \
-	_vp = BU_LIST_LAST(bv_vlist, (_dest_hd)); \
-	if (BU_LIST_IS_HEAD(_vp, (_dest_hd)) || (_vp && _vp->nused >= BV_VLIST_CHUNK)) { \
-	    BV_GET_VLIST(_free_hd, _vp); \
-	    BU_LIST_INSERT((_dest_hd), &(_vp->l)); \
-	} \
-	_vp->cmd[_vp->nused++] = BV_VLIST_MODEL_MAT; \
-    } while (0)
-
-/** Set a point size to apply to the vlist elements that follow. */
-#define BV_VLIST_SET_POINT_SIZE(_free_hd, _dest_hd, _size) do { \
-	struct bv_vlist *_vp; \
-	BU_CK_LIST_HEAD(_dest_hd); \
-	_vp = BU_LIST_LAST(bv_vlist, (_dest_hd)); \
-	if (BU_LIST_IS_HEAD(_vp, (_dest_hd)) || (_vp && _vp->nused >= BV_VLIST_CHUNK)) { \
-	    BV_GET_VLIST(_free_hd, _vp); \
-	    BU_LIST_INSERT((_dest_hd), &(_vp->l)); \
-	} \
-	_vp->pt[_vp->nused][0] = (_size); \
-	_vp->cmd[_vp->nused++] = BV_VLIST_POINT_SIZE; \
-    } while (0)
-
-/** Set a line width to apply to the vlist elements that follow. */
-#define BV_VLIST_SET_LINE_WIDTH(_free_hd, _dest_hd, _width) do { \
-	struct bv_vlist *_vp; \
-	BU_CK_LIST_HEAD(_dest_hd); \
-	_vp = BU_LIST_LAST(bv_vlist, (_dest_hd)); \
-	if (BU_LIST_IS_HEAD(_vp, (_dest_hd)) || (_vp && _vp->nused >= BV_VLIST_CHUNK)) { \
-	    BV_GET_VLIST(_free_hd, _vp); \
-	    BU_LIST_INSERT((_dest_hd), &(_vp->l)); \
-	} \
-	_vp->pt[_vp->nused][0] = (_width); \
-	_vp->cmd[_vp->nused++] = BV_VLIST_LINE_WIDTH; \
-    } while (0)
-
+#define bv_vlist bg_vlist
+#define bv_vlblock bg_vlblock
+#define BV_VLIST_CHUNK BG_VLIST_CHUNK
+#define BV_VLIST_NULL BG_VLIST_NULL
+#define BV_CK_VLIST BG_CK_VLIST
+#define BV_VLIST_LINE_MOVE BG_VLIST_LINE_MOVE
+#define BV_VLIST_LINE_DRAW BG_VLIST_LINE_DRAW
+#define BV_VLIST_POLY_START BG_VLIST_POLY_START
+#define BV_VLIST_POLY_MOVE BG_VLIST_POLY_MOVE
+#define BV_VLIST_POLY_DRAW BG_VLIST_POLY_DRAW
+#define BV_VLIST_POLY_END BG_VLIST_POLY_END
+#define BV_VLIST_POLY_VERTNORM BG_VLIST_POLY_VERTNORM
+#define BV_VLIST_TRI_START BG_VLIST_TRI_START
+#define BV_VLIST_TRI_MOVE BG_VLIST_TRI_MOVE
+#define BV_VLIST_TRI_DRAW BG_VLIST_TRI_DRAW
+#define BV_VLIST_TRI_END BG_VLIST_TRI_END
+#define BV_VLIST_TRI_VERTNORM BG_VLIST_TRI_VERTNORM
+#define BV_VLIST_POINT_DRAW BG_VLIST_POINT_DRAW
+#define BV_VLIST_POINT_SIZE BG_VLIST_POINT_SIZE
+#define BV_VLIST_LINE_WIDTH BG_VLIST_LINE_WIDTH
+#define BV_VLIST_DISPLAY_MAT BG_VLIST_DISPLAY_MAT
+#define BV_VLIST_MODEL_MAT BG_VLIST_MODEL_MAT
+#define BV_VLIST_TRI_UV BG_VLIST_TRI_UV
+#define BV_VLIST_CMD_MAX BG_VLIST_CMD_MAX
+#define BV_GET_VLIST BG_GET_VLIST
+#define BV_FREE_VLIST BG_FREE_VLIST
+#define BV_ADD_VLIST BG_ADD_VLIST
+#define BV_VLIST_SET_DISP_MAT BG_VLIST_SET_DISP_MAT
+#define BV_VLIST_SET_MODEL_MAT BG_VLIST_SET_MODEL_MAT
+#define BV_VLIST_SET_POINT_SIZE BG_VLIST_SET_POINT_SIZE
+#define BV_VLIST_SET_LINE_WIDTH BG_VLIST_SET_LINE_WIDTH
+#define BV_CK_VLBLOCK BG_CK_VLBLOCK
 
 BV_EXPORT extern size_t bv_vlist_cmd_cnt(struct bv_vlist *vlist);
 BV_EXPORT extern int bv_vlist_bbox(struct bu_list *vlistp, point_t *bmin, point_t *bmax, size_t *length, int *dispmode);
-
-
-
-/**
- * For plotting, a way of separating plots into separate color vlists:
- * blocks of vlists, each with an associated color.
- */
-struct bv_vlblock {
-    uint32_t magic;
-    size_t nused;
-    size_t max;
-    long *rgb;		/**< @brief rgb[max] variable size array */
-    struct bu_list *head;		/**< @brief head[max] variable size array */
-    struct bu_list *free_vlist_hd;	/**< @brief where to get/put free vlists */
-};
-#define BV_CK_VLBLOCK(_p)	BU_CKMAG((_p), BV_VLBLOCK_MAGIC, "bv_vlblock")
-
 
 /**
  * Convert a string to a vlist.
@@ -244,13 +110,12 @@ BV_EXPORT extern void bv_vlist_2string(struct bu_list *vhead,
 				       double theta);
 
 /**
- * Returns the description of a vlist cmd.  Caller is responsible
- * for freeing the returned string.
+ * Return a borrowed, static description of the command.
  */
 BV_EXPORT extern const char *bv_vlist_get_cmd_description(int cmd);
 
 /**
- * Validate an bv_vlist chain for having reasonable values inside.
+ * Validate a bv_vlist chain for having reasonable values inside.
  * Calls bu_bomb() if not.
  *
  * Returns -
@@ -329,8 +194,6 @@ bv_vlblock_obj(struct bv_vlblock *vbp, struct bview *v, const char *name);
  */
 BV_EXPORT extern void bv_vlist_to_uplot(FILE *fp,
 					const struct bu_list *vhead);
-
-/** @} */
 
 __END_DECLS
 

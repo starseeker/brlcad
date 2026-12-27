@@ -50,6 +50,7 @@
 #endif
 
 #include "bg/polygon_types.h"
+#include "bg/vlist.h"
 #include "bv/tcl_data.h"
 #include "bv/faceplate.h"
 
@@ -192,9 +193,9 @@ struct bview;
 #define BV_CHILD_OBJS 0x08
 
 /* Bitflags for bv_scene_obj.s_displayobj (and bv_vlist_bbox() dispmode) */
-#define BV_DISP_NONE  0x00
-#define BV_DISP_MAT   0x01 /**< @brief screen-space geometry anchored to a 3d point */
-#define BV_DISP_POINT 0x02 /**< @brief model-space points with fixed pixel size */
+#define BV_DISP_NONE BG_DISP_NONE
+#define BV_DISP_MAT BG_DISP_MAT /**< @brief screen-space geometry anchored to a 3d point */
+#define BV_DISP_POINT BG_DISP_POINT /**< @brief model-space points with fixed pixel size */
 
 struct bv_scene_obj_internal;
 

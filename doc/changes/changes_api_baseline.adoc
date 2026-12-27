@@ -495,6 +495,55 @@ include/bg/vert_tree.h: BG_EXPORT extern void bg_vert_tree_destroy(struct bg_ver
 include/bg/vert_tree.h: BG_EXPORT extern size_t bg_vert_tree_add(struct bg_vert_tree *tree, double x, double y, double z, fastf_t local_tol_sq);
 include/bg/vert_tree.h: BG_EXPORT extern size_t bg_vert_tree_add_w_norm(struct bg_vert_tree *tree, double x, double y, double z, double nx, double ny, double nz, fastf_t local_tol_sq);
 include/bg/vert_tree.h: BG_EXPORT extern void bg_vert_tree_clean(struct bg_vert_tree *tree);
+include/bg/vlist.h: #define BG_VLIST_CHUNK 35		/**< @brief 32-bit mach => just less than 1k */
+include/bg/vlist.h: #define BG_VLIST_NULL	((struct bg_vlist *)0)
+include/bg/vlist.h: #define BG_CK_VLIST(_p) BU_CKMAG((_p), BG_VLIST_MAGIC, "bg_vlist")
+include/bg/vlist.h: #define BG_DISP_NONE  0x00
+include/bg/vlist.h: #define BG_DISP_MAT   0x01
+include/bg/vlist.h: #define BG_DISP_POINT 0x02
+include/bg/vlist.h: #define BG_VLIST_LINE_MOVE		0	/**< @brief specify new line */
+include/bg/vlist.h: #define BG_VLIST_LINE_DRAW		1	/**< @brief subsequent line vertex */
+include/bg/vlist.h: #define BG_VLIST_POLY_START		2	/**< @brief pt[] has surface normal */
+include/bg/vlist.h: #define BG_VLIST_POLY_MOVE		3	/**< @brief move to first poly vertex */
+include/bg/vlist.h: #define BG_VLIST_POLY_DRAW		4	/**< @brief subsequent poly vertex */
+include/bg/vlist.h: #define BG_VLIST_POLY_END		5	/**< @brief last vert (repeats 1st), draw poly */
+include/bg/vlist.h: #define BG_VLIST_POLY_VERTNORM		6	/**< @brief per-vertex normal, for interpolation */
+include/bg/vlist.h: #define BG_VLIST_TRI_START		7	/**< @brief pt[] has surface normal */
+include/bg/vlist.h: #define BG_VLIST_TRI_MOVE		8	/**< @brief move to first triangle vertex */
+include/bg/vlist.h: #define BG_VLIST_TRI_DRAW		9	/**< @brief subsequent triangle vertex */
+include/bg/vlist.h: #define BG_VLIST_TRI_END		10	/**< @brief last vert (repeats 1st), draw poly */
+include/bg/vlist.h: #define BG_VLIST_TRI_VERTNORM		11	/**< @brief per-vertex normal, for interpolation */
+include/bg/vlist.h: #define BG_VLIST_POINT_DRAW		12	/**< @brief Draw a single point */
+include/bg/vlist.h: #define BG_VLIST_POINT_SIZE		13	/**< @brief specify point pixel size */
+include/bg/vlist.h: #define BG_VLIST_LINE_WIDTH		14	/**< @brief specify line pixel width */
+include/bg/vlist.h: #define BG_VLIST_DISPLAY_MAT		15	/**< @brief specify the model matrix */
+include/bg/vlist.h: #define BG_VLIST_MODEL_MAT		16	/**< @brief specify the display matrix */
+include/bg/vlist.h: #define BG_VLIST_TRI_UV			17	/**< @brief UV for the next triangle vertex */
+include/bg/vlist.h: #define BG_VLIST_CMD_MAX		17	/**< @brief Max command number */
+include/bg/vlist.h: #define BG_GET_VLIST(_free_hd, p) do {\
+include/bg/vlist.h: #define BG_FREE_VLIST(_free_hd, hd) do { \
+include/bg/vlist.h: #define BG_ADD_VLIST(_free_hd, _dest_hd, pnt, draw) do { \
+include/bg/vlist.h: #define BG_VLIST_SET_DISP_MAT(_free_hd, _dest_hd, _ref_pt) do { \
+include/bg/vlist.h: #define BG_VLIST_SET_MODEL_MAT(_free_hd, _dest_hd) do { \
+include/bg/vlist.h: #define BG_VLIST_SET_POINT_SIZE(_free_hd, _dest_hd, _size) do { \
+include/bg/vlist.h: #define BG_VLIST_SET_LINE_WIDTH(_free_hd, _dest_hd, _width) do { \
+include/bg/vlist.h: BG_EXPORT extern size_t bg_vlist_cmd_cnt(struct bg_vlist *vlist);
+include/bg/vlist.h: BG_EXPORT extern int bg_vlist_bbox(struct bu_list *vlistp, point_t *bmin, point_t *bmax, size_t *length, int *dispmode);
+include/bg/vlist.h: #define BG_CK_VLBLOCK(_p)	BU_CKMAG((_p), BG_VLBLOCK_MAGIC, "bg_vlblock")
+include/bg/vlist.h: BG_EXPORT extern void bg_vlist_3string(struct bu_list *vhead, struct bu_list *free_hd, const char *string, const point_t origin, const mat_t rot, double scale);
+include/bg/vlist.h: BG_EXPORT extern void bg_vlist_2string(struct bu_list *vhead, struct bu_list *free_hd, const char *string, double x, double y, double scale, double theta);
+include/bg/vlist.h: BG_EXPORT extern const char *bg_vlist_get_cmd_description(int cmd);
+include/bg/vlist.h: BG_EXPORT extern size_t bg_ck_vlist(const struct bu_list *vhead);
+include/bg/vlist.h: BG_EXPORT extern void bg_vlist_copy(struct bu_list *vlists, struct bu_list *dest, const struct bu_list *src);
+include/bg/vlist.h: BG_EXPORT extern void bg_vlist_export(struct bu_vls *vls, struct bu_list *hp, const char *name);
+include/bg/vlist.h: BG_EXPORT extern void bg_vlist_import(struct bu_list *vlists, struct bu_list *hp, struct bu_vls *namevls, const unsigned char *buf);
+include/bg/vlist.h: BG_EXPORT extern void bg_vlist_cleanup(struct bu_list *hd);
+include/bg/vlist.h: BG_EXPORT extern struct bg_vlblock *bg_vlblock_init(struct bu_list *free_vlist_hd, int max_ent);
+include/bg/vlist.h: BG_EXPORT extern void bg_vlblock_free(struct bg_vlblock *vbp);
+include/bg/vlist.h: BG_EXPORT extern struct bu_list *bg_vlblock_find(struct bg_vlblock *vbp, int r, int g, int b);
+include/bg/vlist.h: BG_EXPORT void bg_vlist_rpp(struct bu_list *vlists, struct bu_list *hd, const point_t minn, const point_t maxx);
+include/bg/vlist.h: BG_EXPORT extern void bg_plot_vlblock(FILE *fp, const struct bg_vlblock *vbp);
+include/bg/vlist.h: BG_EXPORT extern void bg_vlist_to_uplot(FILE *fp, const struct bu_list *vhead);
 include/bio.h: #  define WIN32_LEAN_AND_MEAN 434144 /* don't want winsock.h */
 include/bio.h: #  define NOMINMAX 434144 /* don't break std::min and std::max */
 include/bio.h: #  define setmode brlcad_setmode
@@ -1567,9 +1616,11 @@ include/bu/magic.h: #define BN_TABLE_MAGIC			0x53706374 /**< Spct */
 include/bu/magic.h: #define BN_TOL_MAGIC			0x98c734bb /**< ??4? */
 include/bu/magic.h: #define BN_UNIF_MAGIC			0x00be7460 /**< ??t` => 12481632 */
 include/bu/magic.h: #define BN_VERT_TREE_MAGIC		0x56455254 /**< VERT */
-include/bu/magic.h: #define BV_VLBLOCK_MAGIC		0x981bd112 /**< ???? */
-include/bu/magic.h: #define BV_VLIST_MAGIC			0x98237474 /**< ?\#tt */
 include/bu/magic.h: #define BG_TESS_TOL_MAGIC		0xb9090dab /**< ???? */
+include/bu/magic.h: #define BG_VLBLOCK_MAGIC		0x981bd112 /**< ???? */
+include/bu/magic.h: #define BG_VLIST_MAGIC			0x98237474 /**< ?\#tt */
+include/bu/magic.h: #define BV_VLBLOCK_MAGIC		BG_VLBLOCK_MAGIC
+include/bu/magic.h: #define BV_VLIST_MAGIC			BG_VLIST_MAGIC
 include/bu/magic.h: #define RT_ARBN_INTERNAL_MAGIC		0x18236461 /**< ?\#da */
 include/bu/magic.h: #define RT_ARB_INTERNAL_MAGIC		0x9befd010 /**< ???? */
 include/bu/magic.h: #define RT_ARS_INTERNAL_MAGIC		0x77ddbbe3 /**< w??? */
@@ -2096,6 +2147,9 @@ include/bv/defines.h: #define BV_DB_OBJS 0x01
 include/bv/defines.h: #define BV_VIEW_OBJS 0x02
 include/bv/defines.h: #define BV_LOCAL_OBJS 0x04
 include/bv/defines.h: #define BV_CHILD_OBJS 0x08
+include/bv/defines.h: #define BV_DISP_NONE BG_DISP_NONE
+include/bv/defines.h: #define BV_DISP_MAT BG_DISP_MAT /**< @brief screen-space geometry anchored to a 3d point */
+include/bv/defines.h: #define BV_DISP_POINT BG_DISP_POINT /**< @brief model-space points with fixed pixel size */
 include/bv/defines.h: #define bv_scene_group bv_scene_obj
 include/bv/defines.h: #define BV_SNAP_SHARED 0x1
 include/bv/defines.h: #define BV_SNAP_LOCAL  0x2
@@ -2238,37 +2292,40 @@ include/bv/view_sets.h: BV_EXPORT void bv_set_rm_view(struct bview_set *s, struc
 include/bv/view_sets.h: BV_EXPORT struct bu_ptbl * bv_set_views(struct bview_set *s);
 include/bv/view_sets.h: BV_EXPORT struct bview * bv_set_find_view(struct bview_set *s, const char *vname);
 include/bv/view_sets.h: BV_EXPORT struct bv_scene_obj * bv_set_fsos(struct bview_set *s);
-include/bv/vlist.h: #define BV_VLIST_CHUNK 35		/**< @brief 32-bit mach => just less than 1k */
-include/bv/vlist.h: #define BV_VLIST_NULL	((struct bv_vlist *)0)
-include/bv/vlist.h: #define BV_CK_VLIST(_p) BU_CKMAG((_p), BV_VLIST_MAGIC, "bv_vlist")
-include/bv/vlist.h: #define BV_VLIST_LINE_MOVE		0	/**< @brief specify new line */
-include/bv/vlist.h: #define BV_VLIST_LINE_DRAW		1	/**< @brief subsequent line vertex */
-include/bv/vlist.h: #define BV_VLIST_POLY_START		2	/**< @brief pt[] has surface normal */
-include/bv/vlist.h: #define BV_VLIST_POLY_MOVE		3	/**< @brief move to first poly vertex */
-include/bv/vlist.h: #define BV_VLIST_POLY_DRAW		4	/**< @brief subsequent poly vertex */
-include/bv/vlist.h: #define BV_VLIST_POLY_END		5	/**< @brief last vert (repeats 1st), draw poly */
-include/bv/vlist.h: #define BV_VLIST_POLY_VERTNORM		6	/**< @brief per-vertex normal, for interpolation */
-include/bv/vlist.h: #define BV_VLIST_TRI_START		7	/**< @brief pt[] has surface normal */
-include/bv/vlist.h: #define BV_VLIST_TRI_MOVE		8	/**< @brief move to first triangle vertex */
-include/bv/vlist.h: #define BV_VLIST_TRI_DRAW		9	/**< @brief subsequent triangle vertex */
-include/bv/vlist.h: #define BV_VLIST_TRI_END		10	/**< @brief last vert (repeats 1st), draw poly */
-include/bv/vlist.h: #define BV_VLIST_TRI_VERTNORM		11	/**< @brief per-vertex normal, for interpolation */
-include/bv/vlist.h: #define BV_VLIST_POINT_DRAW		12	/**< @brief Draw a single point */
-include/bv/vlist.h: #define BV_VLIST_POINT_SIZE		13	/**< @brief specify point pixel size */
-include/bv/vlist.h: #define BV_VLIST_LINE_WIDTH		14	/**< @brief specify line pixel width */
-include/bv/vlist.h: #define BV_VLIST_DISPLAY_MAT		15	/**< @brief specify the model matrix */
-include/bv/vlist.h: #define BV_VLIST_MODEL_MAT		16	/**< @brief specify the display matrix */
-include/bv/vlist.h: #define BV_VLIST_CMD_MAX		16	/**< @brief Max command number */
-include/bv/vlist.h: #define BV_GET_VLIST(_free_hd, p) do {\
-include/bv/vlist.h: #define BV_FREE_VLIST(_free_hd, hd) do { \
-include/bv/vlist.h: #define BV_ADD_VLIST(_free_hd, _dest_hd, pnt, draw) do { \
-include/bv/vlist.h: #define BV_VLIST_SET_DISP_MAT(_free_hd, _dest_hd, _ref_pt) do { \
-include/bv/vlist.h: #define BV_VLIST_SET_MODEL_MAT(_free_hd, _dest_hd) do { \
-include/bv/vlist.h: #define BV_VLIST_SET_POINT_SIZE(_free_hd, _dest_hd, _size) do { \
-include/bv/vlist.h: #define BV_VLIST_SET_LINE_WIDTH(_free_hd, _dest_hd, _width) do { \
+include/bv/vlist.h: #define bv_vlist bg_vlist
+include/bv/vlist.h: #define bv_vlblock bg_vlblock
+include/bv/vlist.h: #define BV_VLIST_CHUNK BG_VLIST_CHUNK
+include/bv/vlist.h: #define BV_VLIST_NULL BG_VLIST_NULL
+include/bv/vlist.h: #define BV_CK_VLIST BG_CK_VLIST
+include/bv/vlist.h: #define BV_VLIST_LINE_MOVE BG_VLIST_LINE_MOVE
+include/bv/vlist.h: #define BV_VLIST_LINE_DRAW BG_VLIST_LINE_DRAW
+include/bv/vlist.h: #define BV_VLIST_POLY_START BG_VLIST_POLY_START
+include/bv/vlist.h: #define BV_VLIST_POLY_MOVE BG_VLIST_POLY_MOVE
+include/bv/vlist.h: #define BV_VLIST_POLY_DRAW BG_VLIST_POLY_DRAW
+include/bv/vlist.h: #define BV_VLIST_POLY_END BG_VLIST_POLY_END
+include/bv/vlist.h: #define BV_VLIST_POLY_VERTNORM BG_VLIST_POLY_VERTNORM
+include/bv/vlist.h: #define BV_VLIST_TRI_START BG_VLIST_TRI_START
+include/bv/vlist.h: #define BV_VLIST_TRI_MOVE BG_VLIST_TRI_MOVE
+include/bv/vlist.h: #define BV_VLIST_TRI_DRAW BG_VLIST_TRI_DRAW
+include/bv/vlist.h: #define BV_VLIST_TRI_END BG_VLIST_TRI_END
+include/bv/vlist.h: #define BV_VLIST_TRI_VERTNORM BG_VLIST_TRI_VERTNORM
+include/bv/vlist.h: #define BV_VLIST_POINT_DRAW BG_VLIST_POINT_DRAW
+include/bv/vlist.h: #define BV_VLIST_POINT_SIZE BG_VLIST_POINT_SIZE
+include/bv/vlist.h: #define BV_VLIST_LINE_WIDTH BG_VLIST_LINE_WIDTH
+include/bv/vlist.h: #define BV_VLIST_DISPLAY_MAT BG_VLIST_DISPLAY_MAT
+include/bv/vlist.h: #define BV_VLIST_MODEL_MAT BG_VLIST_MODEL_MAT
+include/bv/vlist.h: #define BV_VLIST_TRI_UV BG_VLIST_TRI_UV
+include/bv/vlist.h: #define BV_VLIST_CMD_MAX BG_VLIST_CMD_MAX
+include/bv/vlist.h: #define BV_GET_VLIST BG_GET_VLIST
+include/bv/vlist.h: #define BV_FREE_VLIST BG_FREE_VLIST
+include/bv/vlist.h: #define BV_ADD_VLIST BG_ADD_VLIST
+include/bv/vlist.h: #define BV_VLIST_SET_DISP_MAT BG_VLIST_SET_DISP_MAT
+include/bv/vlist.h: #define BV_VLIST_SET_MODEL_MAT BG_VLIST_SET_MODEL_MAT
+include/bv/vlist.h: #define BV_VLIST_SET_POINT_SIZE BG_VLIST_SET_POINT_SIZE
+include/bv/vlist.h: #define BV_VLIST_SET_LINE_WIDTH BG_VLIST_SET_LINE_WIDTH
+include/bv/vlist.h: #define BV_CK_VLBLOCK BG_CK_VLBLOCK
 include/bv/vlist.h: BV_EXPORT extern size_t bv_vlist_cmd_cnt(struct bv_vlist *vlist);
 include/bv/vlist.h: BV_EXPORT extern int bv_vlist_bbox(struct bu_list *vlistp, point_t *bmin, point_t *bmax, size_t *length, int *dispmode);
-include/bv/vlist.h: #define BV_CK_VLBLOCK(_p)	BU_CKMAG((_p), BV_VLBLOCK_MAGIC, "bv_vlblock")
 include/bv/vlist.h: BV_EXPORT extern void bv_vlist_3string(struct bu_list *vhead, struct bu_list *free_hd, const char *string, const point_t origin, const mat_t rot, double scale);
 include/bv/vlist.h: BV_EXPORT extern void bv_vlist_2string(struct bu_list *vhead, struct bu_list *free_hd, const char *string, double x, double y, double scale, double theta);
 include/bv/vlist.h: BV_EXPORT extern const char *bv_vlist_get_cmd_description(int cmd);

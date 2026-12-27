@@ -81,6 +81,64 @@ done:
     return ret;
 }
 
+static int
+vlist_ownership_test(void)
+{
+    struct bu_list classic_pool;
+    struct bu_list local_pool;
+    struct bu_list classic;
+    struct bu_list local;
+    point_t uv = {0.25, 0.75, 0.0};
+    int result = 1;
+
+    BU_LIST_INIT(&classic_pool);
+    BU_LIST_INIT(&local_pool);
+    BU_LIST_INIT(&classic);
+    BU_LIST_INIT(&local);
+
+    BV_ADD_VLIST(&classic_pool, &classic, uv, BV_VLIST_TRI_UV);
+    struct bv_vlist *original = BU_LIST_FIRST(bv_vlist, &classic);
+    BV_FREE_VLIST(&classic_pool, &classic);
+
+    /* A different owner must allocate its own chunk even when there is
+     * reusable storage in the classic pool. */
+    BG_ADD_VLIST(&local_pool, &local, uv, BG_VLIST_TRI_UV);
+    struct bg_vlist *copy = BU_LIST_FIRST(bg_vlist, &local);
+    if (copy == original || BU_LIST_FIRST(bv_vlist, &classic_pool) != original)
+	goto done;
+
+    bv_vlist_copy(&classic_pool, &classic, &local);
+    if (BU_LIST_FIRST(bv_vlist, &classic) != original ||
+	    original->nused != 1 || original->cmd[0] != BV_VLIST_TRI_UV ||
+	    !VEQUAL(original->pt[0], uv))
+	goto done;
+
+    BG_FREE_VLIST(&local_pool, &local);
+    /* A black entry is valid even though its packed color is zero.
+     * Force growth beyond the two default colors and check recycling. */
+    struct bg_vlblock *block = bg_vlblock_init(&local_pool, 1);
+    if (!block)
+	goto done;
+    struct bu_list *black = bg_vlblock_find(block, 0, 0, 0);
+    BG_ADD_VLIST(&local_pool, black, uv, BG_VLIST_LINE_MOVE);
+    bg_vlblock_free(block);
+    if (BU_LIST_FIRST(bg_vlist, &local_pool) != copy)
+	goto done;
+
+    bg_vlist_cleanup(&local_pool);
+    if (bv_ck_vlist(&classic) != 1 || !BU_LIST_IS_EMPTY(&local_pool))
+	goto done;
+    result = 0;
+
+done:
+    bv_vlist_cleanup(&classic);
+    bv_vlist_cleanup(&classic_pool);
+    bg_vlist_cleanup(&local);
+    bg_vlist_cleanup(&local_pool);
+    return result;
+}
+
+
 int
 vlist_main(int argc, char* argv[])
 {
@@ -93,6 +151,8 @@ vlist_main(int argc, char* argv[])
     if (argc < 2) {
 	bu_exit(1, "ERROR: input format is test_args [%s]\n", argv[0]);
     }
+    if (BU_STR_EQUAL(argv[1], "ownership"))
+	return vlist_ownership_test();
     if (BU_STR_EQUAL(argv[1], "dispmode")) {
 	return vlist_dispmode_test();
     }
@@ -111,6 +171,7 @@ vlist_main(int argc, char* argv[])
 
     cmd_cnt_length = bv_vlist_cmd_cnt((struct bv_vlist*) & head);
 
+    bv_vlist_cleanup(&head);
     return !((size_t)expected_length == cmd_cnt_length);
 }
 

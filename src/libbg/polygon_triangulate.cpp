@@ -48,6 +48,7 @@ BRLCAD_DIAGNOSTIC_POP
 
 #include "delaunator.hpp"
 
+#include "bu/log.h"
 #include "bu/malloc.h"
 #include "bu/str.h"
 #include "bg/plot3.h"

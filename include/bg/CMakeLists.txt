@@ -19,6 +19,7 @@ set(
   tri_tri.h
   trimesh.h
   vert_tree.h
+  vlist.h
 )
 brlcad_manage_files(bg_headers ${INCLUDE_DIR}/brlcad/bg REQUIRED libbg)
 
