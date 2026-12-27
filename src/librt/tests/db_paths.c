@@ -25,6 +25,36 @@
 #include "wdb.h"
 
 
+struct instance_check {
+    struct directory *child;
+    fastf_t offset;
+    int original;
+    int translated;
+};
+
+
+static union tree *
+check_instance(struct db_tree_state *state, const struct db_full_path *path,
+	struct directory *dp, void *data)
+{
+    struct instance_check *check = (struct instance_check *)data;
+    if (path->fp_len != 2 || dp != check->child || DB_FULL_PATH_CUR_DIR(path) != dp)
+	bu_exit(1, "unexpected leaf instance path\n");
+    if (ZERO(state->ts_mat[MDX]))
+	check->original++;
+    else if (EQUAL(state->ts_mat[MDX], check->offset))
+	check->translated++;
+    else
+	bu_exit(1, "unexpected leaf instance transform\n");
+
+    union tree *leaf;
+    BU_GET(leaf, union tree);
+    RT_TREE_INIT(leaf);
+    leaf->tr_op = OP_NOP;
+    return leaf;
+}
+
+
 int
 main(int UNUSED(argc), const char **argv)
 {
@@ -77,6 +107,25 @@ main(int UNUSED(argc), const char **argv)
     }
     db_free_full_path(&path);
 
+    /* Two references share the same directory entry but have distinct
+     * accumulated transforms before the primitive is imported. */
+    struct instance_check check = {db_lookup(dbip, "child.s", LOOKUP_QUIET), 5.0, 0, 0};
+    mat_t translation;
+    MAT_IDN(translation);
+    translation[MDX] = check.offset;
+    BU_LIST_INIT(&members.l);
+    if (!mk_addmember("child.s", &members.l, NULL, WMOP_UNION) ||
+	!mk_addmember("child.s", &members.l, translation, WMOP_UNION) ||
+	mk_lcomb(wdbp, "instances", &members, 1, NULL, NULL, NULL, 0))
+	goto done;
+
+    struct db_tree_state state;
+    RT_DBTS_INIT(&state);
+    state.ts_dbip = dbip;
+    const char *roots[] = {"instances"};
+    if (db_walk_tree_leaf_instances(dbip, 1, roots, 1, &state, NULL, NULL,
+		check_instance, &check) || check.original != 1 || check.translated != 1)
+	goto done;
     ret = 0;
 
 done:
