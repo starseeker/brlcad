@@ -183,6 +183,8 @@ struct db_full_path;
 
 
 struct rt_edit_map;
+struct rt_edit_view;
+struct bvs_view;
 
 struct rt_edit {
 
@@ -226,9 +228,7 @@ struct rt_edit {
     const struct bn_tol *tol;
     struct db_i *dbip;          /**< @brief database instance (for checkpoint/revert) */
 
-    // Main view associated with the edit.  This may not be the only view in
-    // which the edit is *visible*, but this should hold the pointer to the
-    // view which will be used to drive any view dependent edit ops.
+    /* Classic callers borrow a live view for the duration of the edit. */
     struct bview *vp;
     // Knob based editing data
     struct bview_knobs k;
@@ -365,11 +365,24 @@ struct rt_edit {
 
     /* User pointer */
     void *u_ptr;
+
+    /* Owned by the session. Use rt_edit_set_view to replace or release it. */
+    struct rt_edit_view *view_snapshot;
 };
 
 /** Create and initialize an rt_edit struct */
 RT_EXPORT extern struct rt_edit *
 rt_edit_create(struct db_full_path *dfp, struct db_i *dbip, struct bn_tol *, struct bview *v);
+
+/**
+ * Copy the transforms, units and coordinate settings needed for editing.
+ * Pass NULL as the classic view to create or reinit, then call this after
+ * each view change. The source view can be destroyed immediately.
+ * Setting a snapshot detaches any live view. NULL clears both sources.
+ * Reset and reinit discard the snapshot. Returns BRLCAD_OK on success.
+ */
+RT_EXPORT extern int
+rt_edit_set_view(struct rt_edit *s, const struct bvs_view *view);
 
 /** Free a rt_edit struct */
 RT_EXPORT extern void
@@ -486,6 +499,7 @@ rt_edit_set_edflag(struct rt_edit *s, int edflag);
 RT_EXPORT extern void
 rt_edit_set_translation_target(struct rt_edit *s, const point_t target);
 
+/** Pass NULL for v to use a snapshot installed by rt_edit_set_view. */
 RT_EXPORT extern int
 rt_edit_knob_cmd_process(
 	struct rt_edit *s,

@@ -186,17 +186,18 @@ edit_file_has_samples(intmax_t file_size, const uint32_t *dims,
 void
 edit_abs_tra(struct rt_edit *s, vect_t view_pos)
 {
+    const struct rt_edit_view ev = edit_view_get(s);
     vect_t model_pos;
     vect_t ea_view_pos;
     vect_t diff;
-    fastf_t inv_Viewscale = 1/s->vp->gv_scale;
+    fastf_t inv_Viewscale = 1/ev.scale;
 
-    MAT4X3PNT(model_pos, s->vp->gv_view2model, view_pos);
+    MAT4X3PNT(model_pos, ev.view2model, view_pos);
     VSUB2(diff, model_pos, s->e_axes_pos);
     VSCALE(s->k.tra_m_abs, diff, inv_Viewscale);
     VMOVE(s->k.tra_m_abs_last, s->k.tra_m_abs);
 
-    MAT4X3PNT(ea_view_pos, s->vp->gv_model2view, s->e_axes_pos);
+    MAT4X3PNT(ea_view_pos, ev.model2view, s->e_axes_pos);
     VSUB2(s->k.tra_v_abs, view_pos, ea_view_pos);
     VMOVE(s->k.tra_v_abs_last, s->k.tra_v_abs);
 }
@@ -406,6 +407,7 @@ edit_stra(struct rt_edit *s)
 void
 edit_srot(struct rt_edit *s)
 {
+    const struct rt_edit_view ev = edit_view_get(s);
     static vect_t work;
     point_t rot_point;
     mat_t mat, mat1, edit;
@@ -438,14 +440,14 @@ edit_srot(struct rt_edit *s)
     }
     /* Apply changes to solid */
     /* xlate keypoint to origin, rotate, then put back. */
-    switch (s->vp->gv_rotate_about) {
+    switch (ev.rotate_about) {
 	case 'v':       /* View Center */
 	    VSET(work, 0.0, 0.0, 0.0);
-	    MAT4X3PNT(rot_point, s->vp->gv_view2model, work);
+	    MAT4X3PNT(rot_point, ev.view2model, work);
 	    break;
 	case 'e':       /* Eye */
 	    VSET(work, 0.0, 0.0, 1.0);
-	    MAT4X3PNT(rot_point, s->vp->gv_view2model, work);
+	    MAT4X3PNT(rot_point, ev.view2model, work);
 	    break;
 	case 'm':       /* Model Center */
 	    VSETALL(rot_point, 0.0);
@@ -505,6 +507,7 @@ edit_generic(
 	struct rt_edit *s
 	)
 {
+    const struct rt_edit_view ev = edit_view_get(s);
     if (!s)
 	return BRLCAD_ERROR;
 
@@ -619,7 +622,7 @@ edit_generic(
 	    bn_mat_mul2(t, s->model_changes);
 
 	    /* Update the model2objview matrix. */
-	    bn_mat_mul(s->model2objview, s->vp->gv_model2view, s->model_changes);
+	    bn_mat_mul(s->model2objview, ev.model2view, s->model_changes);
 
 	    return BRLCAD_OK;
 	}
@@ -645,7 +648,7 @@ edit_generic(
 	    edit_mtra(s, new_vertex);
 
 	    /* Update the model2objview matrix. */
-	    bn_mat_mul(s->model2objview, s->vp->gv_model2view, s->model_changes);
+	    bn_mat_mul(s->model2objview, ev.model2view, s->model_changes);
 
 	    return BRLCAD_OK;
 	}
@@ -696,16 +699,17 @@ edit_stra_xy(vect_t *pos_view,
 	const vect_t mousevec
 	)
 {
+    const struct rt_edit_view ev = edit_view_get(s);
     point_t pt;
     vect_t delta;
     vect_t raw_kp = VINIT_ZERO;         /* s->e_keypoint with s->e_invmat applied */
     vect_t raw_mp = VINIT_ZERO;         /* raw model position */
     mat_t mat;
 
-    MAT4X3PNT((*pos_view), s->vp->gv_model2view, s->curr_e_axes_pos);
+    MAT4X3PNT((*pos_view), ev.model2view, s->curr_e_axes_pos);
     (*pos_view)[X] = mousevec[X];
     (*pos_view)[Y] = mousevec[Y];
-    MAT4X3PNT(pt, s->vp->gv_view2model, (*pos_view));
+    MAT4X3PNT(pt, ev.view2model, (*pos_view));
 
     /* Need vector from current vertex/keypoint
      * to desired new location.
@@ -806,6 +810,7 @@ edit_tra_xy(vect_t *pos_view,
 	const vect_t mousevec
 	)
 {
+    const struct rt_edit_view ev = edit_view_get(s);
     mat_t incr_mat;
     MAT_IDN(incr_mat);
 
@@ -835,7 +840,7 @@ edit_tra_xy(vect_t *pos_view,
 	    (*pos_view)[Y] = mousevec[Y];
     }
 
-    MAT4X3PNT(pos_model, s->vp->gv_view2model, *pos_view);/* NOT objview */
+    MAT4X3PNT(pos_model, ev.view2model, *pos_view);/* NOT objview */
 
     edit_mtra(s, pos_model);
 }
@@ -878,6 +883,7 @@ edit_mtra(
 static void
 edit_mrot_xy(struct rt_edit *s, const vect_t mousevec, int matrix_edit)
 {
+    const struct rt_edit_view ev = edit_view_get(s);
     vect_t rvec = VINIT_ZERO;
     vect_t tvec = VINIT_ZERO;
     int do_rot = 0;
@@ -886,20 +892,20 @@ edit_mrot_xy(struct rt_edit *s, const vect_t mousevec, int matrix_edit)
 
     if (!NEAR_ZERO(mousevec[X], SMALL_FASTF)) {
 	fastf_t x = mousevec[X] / INV_BV;
-	rt_edit_knob_cmd_process(s, &rvec, &do_rot, &tvec, &do_tran, &do_sca,
-		s->vp, "ay", x, s->vp->gv_rotate_about, 1, NULL);
+	edit_knob_cmd_process(s, &rvec, &do_rot, &tvec, &do_tran, &do_sca,
+		&ev, "ay", x, ev.rotate_about, 1, NULL);
     }
     if (!NEAR_ZERO(mousevec[Y], SMALL_FASTF)) {
 	fastf_t y = mousevec[Y] / INV_BV;
-	rt_edit_knob_cmd_process(s, &rvec, &do_rot, &tvec, &do_tran, &do_sca,
-		s->vp, "ax", y, s->vp->gv_rotate_about, 1, NULL);
+	edit_knob_cmd_process(s, &rvec, &do_rot, &tvec, &do_tran, &do_sca,
+		&ev, "ax", y, ev.rotate_about, 1, NULL);
     }
 
     if (do_rot) {
 	mat_t newrot;
 	MAT_IDN(newrot);
 	bn_mat_angles(newrot, rvec[X], rvec[Y], rvec[Z]);
-	rt_knob_edit_rot(s, s->vp->gv_coord, s->vp->gv_rotate_about,
+	rt_knob_edit_rot(s, ev.coord, ev.rotate_about,
 			 matrix_edit, newrot);
     }
 }
@@ -910,6 +916,7 @@ edit_generic_xy(
 	const vect_t mousevec
 	)
 {
+    const struct rt_edit_view ev = edit_view_get(s);
     if (!s)
 	return BRLCAD_ERROR;
 
@@ -931,7 +938,7 @@ edit_generic_xy(
 	     * cursor delta to "ax"/"ay" knob increments and accumulate via
 	     * rt_knob_edit_rot with matrix_edit=0.  This matches MGED's
 	     * interactive mouse-rotation path in doevent.c / f_knob. */
-	    if (!s->vp)
+	    if (!ev.valid)
 		return BRLCAD_ERROR;
 	    edit_mrot_xy(s, mousevec, 0);
 	    return BRLCAD_OK;
@@ -950,7 +957,7 @@ edit_generic_xy(
 	case RT_MATRIX_EDIT_ROT:
 	    /* Matrix (object) rotation via XY mouse displacement: same knob
 	     * path as solid rotation but with matrix_edit=1. */
-	    if (!s->vp)
+	    if (!ev.valid)
 		return BRLCAD_ERROR;
 	    edit_mrot_xy(s, mousevec, 1);
 	    return BRLCAD_OK;

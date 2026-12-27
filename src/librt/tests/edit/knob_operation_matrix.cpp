@@ -26,6 +26,7 @@
 #include "common.h"
 
 #include "bu/log.h"
+#include "bvs/view.h"
 #include "raytrace.h"
 #include "rt/rt_ecmds.h"
 
@@ -216,6 +217,24 @@ check_translation(struct db_full_path *path, struct db_i *dbip,
     struct rt_edit *edit = rt_edit_create(path, dbip, tol, view);
     if (!edit)
 	return 1;
+    if (!view) {
+	struct bvs_view *source = bvs_view_create();
+	/* A quarter-turn puts view X along model Y. */
+	mat_t rotation;
+	bn_mat_angles(rotation, 0, 0, -90);
+	bool installed = source &&
+	    bvs_view_rotation_set(source, rotation) &&
+	    bvs_view_unit_conversion_set(source, local2base, 1.0 / local2base) &&
+	    bvs_view_scale_set(source, view_size / 2.0) &&
+	    bvs_view_coord_set(source, 'v') &&
+	    rt_edit_set_view(edit, source) == BRLCAD_OK;
+	/* All operations below must survive the source going away. */
+	bvs_view_destroy(source);
+	if (!installed || edit->vp) {
+	    rt_edit_destroy(edit);
+	    return 1;
+	}
+    }
     edit->mv_context = 1;
 
     int failures = 0;
@@ -236,10 +255,9 @@ check_translation(struct db_full_path *path, struct db_i *dbip,
 	    ++failures;
 	    continue;
 	}
-	rt_knob_edit_tran(edit, 'm', 0, translation);
-	point_t expected_center = {
-	    10.0 + translation_values[i] * local2base, 5.0, 20.0
-	};
+	rt_knob_edit_tran(edit, view ? 'm' : 'v', 0, translation);
+	point_t expected_center = {10.0, 5.0, 20.0};
+	expected_center[view ? X : Y] += translation_values[i] * local2base;
 	vect_t expected_a = {4, 0, 0};
 	vect_t expected_b = {0, 3, 0};
 	vect_t expected_c = {0, 0, 2};
@@ -253,6 +271,9 @@ check_translation(struct db_full_path *path, struct db_i *dbip,
 	}
     }
 
+    rt_edit_reset(edit);
+    if (edit->vp || edit->view_snapshot)
+	++failures;
     rt_edit_destroy(edit);
     return failures;
 }
@@ -302,6 +323,8 @@ check_unit(fastf_t local2base, const char *unit)
 	failures += check_matrix(&path, dbip, &tol, view,
 		axis_scale_commands[i], unit);
     failures += check_translation(&path, dbip, &tol, view,
+	local2base, unit);
+    failures += check_translation(&path, dbip, &tol, NULL,
 	local2base, unit);
 
     bv_free(view);

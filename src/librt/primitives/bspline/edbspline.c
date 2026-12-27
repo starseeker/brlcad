@@ -336,10 +336,11 @@ nurb_closest2d(
 void
 sedit_vpick(struct rt_edit *s)
 {
+    const struct rt_edit_view ev = edit_view_get(s);
     struct rt_bspline_edit *b = (struct rt_bspline_edit *)s->ipe_ptr;
     int surfno, u, v;
 
-    if (!s->vp) {
+    if (!ev.valid) {
 	bu_vls_printf(s->log_str,
 		"ERROR: ECMD_SPLINE_VPICK: no view attached\n");
 	return;
@@ -354,7 +355,7 @@ sedit_vpick(struct rt_edit *s)
      * in MGED's view_state.
      */
     mat_t model2objview, objview2model;
-    bn_mat_mul(model2objview, s->vp->gv_model2view, s->model_changes);
+    bn_mat_mul(model2objview, ev.model2view, s->model_changes);
     bn_mat_inv(objview2model, model2objview);
 
     /*
@@ -724,6 +725,7 @@ rt_edit_bspline_edit_xy(
 	const vect_t mousevec
 	)
 {
+    const struct rt_edit_view ev = edit_view_get(s);
     vect_t pos_view = VINIT_ZERO;       /* Unrotated view space pos */
     vect_t temp = VINIT_ZERO;
 
@@ -753,10 +755,10 @@ rt_edit_bspline_edit_xy(
 	     * project result back to model space.
 	     * Leave desired location in s->e_mparam.
 	     */
-	    MAT4X3PNT(pos_view, s->vp->gv_model2view, s->curr_e_axes_pos);
+	    MAT4X3PNT(pos_view, ev.model2view, s->curr_e_axes_pos);
 	    pos_view[X] = mousevec[X];
 	    pos_view[Y] = mousevec[Y];
-	    MAT4X3PNT(temp, s->vp->gv_view2model, pos_view);
+	    MAT4X3PNT(temp, ev.view2model, pos_view);
 	    VMOVE(s->e_mparam, temp);
 	    s->e_mvalid = 1;      /* s->e_mparam is valid */
 	    /* Leave the rest to code in ft_edit */

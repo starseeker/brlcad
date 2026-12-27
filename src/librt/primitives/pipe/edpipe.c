@@ -735,6 +735,7 @@ pipe_point_from_edit(struct rt_edit *s, point_t point, const char *operation)
 static int
 ecmd_pipe_pick(struct rt_edit *s)
 {
+    struct rt_edit_view ev = edit_view_get(s);
     struct rt_pipe_internal *pipeip =
 	(struct rt_pipe_internal *)s->es_int.idb_ptr;
     struct rt_pipe_edit *p = (struct rt_pipe_edit *)s->ipe_ptr;
@@ -748,7 +749,7 @@ ecmd_pipe_pick(struct rt_edit *s)
 	return input == PIPE_POINT_INPUT_NONE ? BRLCAD_OK : BRLCAD_ERROR;
 
     p->es_pipe_pnt = rt_pipe_find_pnt_nearest_pnt(
-	&pipeip->pipe_segs_head, new_pt, s->vp->gv_view2model);
+	&pipeip->pipe_segs_head, new_pt, ev.view2model);
     if (!p->es_pipe_pnt) {
 	bu_vls_printf(s->log_str, "No PIPE segment selected\n");
 	return BRLCAD_ERROR;
@@ -1009,6 +1010,7 @@ rt_edit_pipe_edit_xy(
 	const vect_t mousevec
 	)
 {
+    const struct rt_edit_view ev = edit_view_get(s);
     vect_t pos_view = VINIT_ZERO;       /* Unrotated view space pos */
     vect_t temp = VINIT_ZERO;
 
@@ -1033,10 +1035,10 @@ rt_edit_pipe_edit_xy(
 	case ECMD_PIPE_PT_ADD:
 	case ECMD_PIPE_PT_INS:
 	case ECMD_PIPE_PT_MOVE:
-	    MAT4X3PNT(pos_view, s->vp->gv_model2view, s->curr_e_axes_pos);
+	    MAT4X3PNT(pos_view, ev.model2view, s->curr_e_axes_pos);
 	    pos_view[X] = mousevec[X];
 	    pos_view[Y] = mousevec[Y];
-	    MAT4X3PNT(temp, s->vp->gv_view2model, pos_view);
+	    MAT4X3PNT(temp, ev.view2model, pos_view);
 	    MAT4X3PNT(s->e_mparam, s->e_invmat, temp);
 	    s->e_mvalid = 1;
 	    break;

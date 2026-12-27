@@ -2161,6 +2161,7 @@ edarb_select_element(struct rt_edit *s, int command_id)
 static int
 arb_mouse_move_element(struct rt_edit *s, const vect_t mousevec)
 {
+    const struct rt_edit_view ev = edit_view_get(s);
     static const int clamp_iterations = 32;
     struct rt_arb8_edit *edit = (struct rt_arb8_edit *)s->ipe_ptr;
     struct rt_arb_internal *arb = (struct rt_arb_internal *)s->es_int.idb_ptr;
@@ -2185,14 +2186,14 @@ arb_mouse_move_element(struct rt_edit *s, const vect_t mousevec)
 
     memcpy(original_planes, edit->es_peqn, sizeof(original_planes));
     memcpy(best_planes, original_planes, sizeof(best_planes));
-    MAT4X3PNT(pos_view, s->vp->gv_model2view, s->curr_e_axes_pos);
+    MAT4X3PNT(pos_view, ev.model2view, s->curr_e_axes_pos);
     VMOVE(start_view, pos_view);
-    MAT4X3PNT(temp, s->vp->gv_view2model, start_view);
+    MAT4X3PNT(temp, ev.view2model, start_view);
     MAT4X3PNT(start_model, s->e_invmat, temp);
     pos_view[X] = mousevec[X];
     pos_view[Y] = mousevec[Y];
     VSUB2(delta_view, pos_view, start_view);
-    MAT4X3PNT(temp, s->vp->gv_view2model, pos_view);
+    MAT4X3PNT(temp, ev.view2model, pos_view);
     MAT4X3PNT(pos_model, s->e_invmat, temp);
     if (editarb(s, pos_model) != BRLCAD_OK) {
 	if (original_edit_flag != PTARB)
@@ -2251,13 +2252,14 @@ arb_mouse_move_element(struct rt_edit *s, const vect_t mousevec)
 static int
 edarb_move_face_mousevec(struct rt_edit *s, const vect_t mousevec)
 {
+    const struct rt_edit_view ev = edit_view_get(s);
     vect_t pos_view = VINIT_ZERO;	/* Unrotated view space pos */
     vect_t temp = VINIT_ZERO;
     vect_t pos_model = VINIT_ZERO;	/* Rotated screen space pos */
-    MAT4X3PNT(pos_view, s->vp->gv_model2view, s->curr_e_axes_pos);
+    MAT4X3PNT(pos_view, ev.model2view, s->curr_e_axes_pos);
     pos_view[X] = mousevec[X];
     pos_view[Y] = mousevec[Y];
-    MAT4X3PNT(temp, s->vp->gv_view2model, pos_view);
+    MAT4X3PNT(temp, ev.view2model, pos_view);
     MAT4X3PNT(pos_model, s->e_invmat, temp);
     if (arb_move_face_to_point(s, pos_model) != BRLCAD_OK)
 	return BRLCAD_ERROR;

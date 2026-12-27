@@ -383,6 +383,7 @@ ars_numeric_target(point_t target, struct rt_edit *s)
 void
 ecmd_ars_pick(struct rt_edit *s)
 {
+    const struct rt_edit_view ev = edit_view_get(s);
     struct rt_ars_internal *ars=
 	(struct rt_ars_internal *)s->es_int.idb_ptr;
     struct rt_ars_edit *a = (struct rt_ars_edit *)s->ipe_ptr;
@@ -411,7 +412,7 @@ ecmd_ars_pick(struct rt_edit *s)
 
     /* Get view direction vector */
     VSET(z_dir, 0.0, 0.0, 1.0);
-    MAT4X3VEC(view_dir, s->vp->gv_view2model, z_dir);
+    MAT4X3VEC(view_dir, ev.view2model, z_dir);
     find_ars_nearest_pnt(&a->es_ars_crv, &a->es_ars_col, ars, pick_pt, view_dir);
     VMOVE(a->es_pt, &ars->curves[a->es_ars_crv][a->es_ars_col*3]);
     VSCALE(selected_pt, a->es_pt, s->base2local);
@@ -898,6 +899,7 @@ ecmd_ars_del_col(struct rt_edit *s)
 void
 ecmd_ars_move_col(struct rt_edit *s)
 {
+    const struct rt_edit_view ev = edit_view_get(s);
     struct rt_ars_internal *ars=
 	(struct rt_ars_internal *)s->es_int.idb_ptr;
     struct rt_ars_edit *a = (struct rt_ars_edit *)s->ipe_ptr;
@@ -922,7 +924,7 @@ ecmd_ars_move_col(struct rt_edit *s)
 	 * that passes through ARS point being moved
 	 */
 	VSET(view_dir, 0.0, 0.0, 1.0);
-	MAT4X3VEC(view_pl, s->vp->gv_view2model, view_dir);
+	MAT4X3VEC(view_pl, ev.view2model, view_dir);
 	VUNITIZE(view_pl);
 	view_pl[W] = VDOT(view_pl, &ars->curves[a->es_ars_crv][a->es_ars_col*3]);
 
@@ -952,6 +954,7 @@ ecmd_ars_move_col(struct rt_edit *s)
 void
 ecmd_ars_move_crv(struct rt_edit *s)
 {
+    const struct rt_edit_view ev = edit_view_get(s);
     struct rt_ars_internal *ars=
 	(struct rt_ars_internal *)s->es_int.idb_ptr;
     struct rt_ars_edit *a = (struct rt_ars_edit *)s->ipe_ptr;
@@ -976,7 +979,7 @@ ecmd_ars_move_crv(struct rt_edit *s)
 	 * that passes through ARS point being moved
 	 */
 	VSET(view_dir, 0.0, 0.0, 1.0);
-	MAT4X3VEC(view_pl, s->vp->gv_view2model, view_dir);
+	MAT4X3VEC(view_pl, ev.view2model, view_dir);
 	VUNITIZE(view_pl);
 	view_pl[W] = VDOT(view_pl, &ars->curves[a->es_ars_crv][a->es_ars_col*3]);
 
@@ -1006,6 +1009,7 @@ ecmd_ars_move_crv(struct rt_edit *s)
 void
 ecmd_ars_move_pt(struct rt_edit *s)
 {
+    const struct rt_edit_view ev = edit_view_get(s);
     struct rt_ars_internal *ars=
 	(struct rt_ars_internal *)s->es_int.idb_ptr;
     struct rt_ars_edit *a = (struct rt_ars_edit *)s->ipe_ptr;
@@ -1029,7 +1033,7 @@ ecmd_ars_move_pt(struct rt_edit *s)
 	 * that passes through ARS point being moved
 	 */
 	VSET(view_dir, 0.0, 0.0, 1.0);
-	MAT4X3VEC(view_pl, s->vp->gv_view2model, view_dir);
+	MAT4X3VEC(view_pl, ev.view2model, view_dir);
 	VUNITIZE(view_pl);
 	view_pl[W] = VDOT(view_pl, &ars->curves[a->es_ars_crv][a->es_ars_col*3]);
 
@@ -1149,6 +1153,7 @@ rt_edit_ars_edit_xy(
 	const vect_t mousevec
 	)
 {
+    const struct rt_edit_view ev = edit_view_get(s);
     vect_t pos_view = VINIT_ZERO;       /* Unrotated view space pos */
     vect_t temp = VINIT_ZERO;
 
@@ -1176,10 +1181,10 @@ rt_edit_ars_edit_xy(
 	case ECMD_ARS_MOVE_PT:
 	case ECMD_ARS_MOVE_CRV:
 	case ECMD_ARS_MOVE_COL:
-	    MAT4X3PNT(pos_view, s->vp->gv_model2view, s->curr_e_axes_pos);
+	    MAT4X3PNT(pos_view, ev.model2view, s->curr_e_axes_pos);
 	    pos_view[X] = mousevec[X];
 	    pos_view[Y] = mousevec[Y];
-	    MAT4X3PNT(temp, s->vp->gv_view2model, pos_view);
+	    MAT4X3PNT(temp, ev.view2model, pos_view);
 	    MAT4X3PNT(s->e_mparam, s->e_invmat, temp);
 	    s->e_mvalid = 1;
 	    break;

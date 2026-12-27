@@ -1070,6 +1070,7 @@ ecmd_bot_movet(struct rt_edit *s)
 int
 ecmd_bot_pickv(struct rt_edit *s, const vect_t mousevec)
 {
+    const struct rt_edit_view ev = edit_view_get(s);
     struct rt_bot_edit *b = (struct rt_bot_edit *)s->ipe_ptr;
     vect_t pos_view = VINIT_ZERO;	/* Unrotated view space pos */
     struct rt_bot_internal *bot = (struct rt_bot_internal *)s->es_int.idb_ptr;
@@ -1081,11 +1082,11 @@ ecmd_bot_pickv(struct rt_edit *s, const vect_t mousevec)
 
     RT_BOT_CK_MAGIC(bot);
 
-    MAT4X3PNT(pos_view, s->vp->gv_model2view, s->curr_e_axes_pos);
+    MAT4X3PNT(pos_view, ev.model2view, s->curr_e_axes_pos);
     pos_view[X] = mousevec[X];
     pos_view[Y] = mousevec[Y];
 
-    tmp_vert = rt_bot_find_v_nearest_pt2(bot, pos_view, s->vp->gv_model2view);
+    tmp_vert = rt_bot_find_v_nearest_pt2(bot, pos_view, ev.model2view);
     if (tmp_vert < 0) {
 	bu_vls_printf(s->log_str, "ECMD_BOT_PICKV: unable to find a vertex!\n");
 	rt_edit_map_clbk_get(&f, &d, s->m, ECMD_PRINT_RESULTS, BU_CLBK_DURING);
@@ -1111,6 +1112,7 @@ ecmd_bot_pickv(struct rt_edit *s, const vect_t mousevec)
 int
 ecmd_bot_picke(struct rt_edit *s, const vect_t mousevec)
 {
+    const struct rt_edit_view ev = edit_view_get(s);
     struct rt_bot_edit *b = (struct rt_bot_edit *)s->ipe_ptr;
     vect_t pos_view = VINIT_ZERO;	/* Unrotated view space pos */
     struct rt_bot_internal *bot = (struct rt_bot_internal *)s->es_int.idb_ptr;
@@ -1122,11 +1124,11 @@ ecmd_bot_picke(struct rt_edit *s, const vect_t mousevec)
 
     RT_BOT_CK_MAGIC(bot);
 
-    MAT4X3PNT(pos_view, s->vp->gv_model2view, s->curr_e_axes_pos);
+    MAT4X3PNT(pos_view, ev.model2view, s->curr_e_axes_pos);
     pos_view[X] = mousevec[X];
     pos_view[Y] = mousevec[Y];
 
-    if (rt_bot_find_e_nearest_pt2(&vert1, &vert2, bot, pos_view, s->vp->gv_model2view)) {
+    if (rt_bot_find_e_nearest_pt2(&vert1, &vert2, bot, pos_view, ev.model2view)) {
 	bu_vls_printf(s->log_str, "ECMD_BOT_PICKE: unable to find an edge!\n");
 	rt_edit_map_clbk_get(&f, &d, s->m, ECMD_PRINT_RESULTS, BU_CLBK_DURING);
 	if (f)
@@ -1152,6 +1154,7 @@ ecmd_bot_picke(struct rt_edit *s, const vect_t mousevec)
 void
 ecmd_bot_pickt(struct rt_edit *s, const vect_t mousevec)
 {
+    const struct rt_edit_view ev = edit_view_get(s);
     struct rt_bot_internal *bot = (struct rt_bot_internal *)s->es_int.idb_ptr;
     struct rt_bot_edit *b = (struct rt_bot_edit *)s->ipe_ptr;
     point_t start_pt, tmp;
@@ -1165,9 +1168,9 @@ ecmd_bot_pickt(struct rt_edit *s, const vect_t mousevec)
     RT_BOT_CK_MAGIC(bot);
 
     VSET(tmp, mousevec[X], mousevec[Y], 0.0);
-    MAT4X3PNT(start_pt, s->vp->gv_view2model, tmp);
+    MAT4X3PNT(start_pt, ev.view2model, tmp);
     VSET(tmp, 0, 0, 1);
-    MAT4X3VEC(dir, s->vp->gv_view2model, tmp);
+    MAT4X3VEC(dir, ev.view2model, tmp);
 
     bu_vls_strcat(&vls, " {");
     hits = 0;
@@ -1353,6 +1356,7 @@ rt_edit_bot_edit_xy(
 	const vect_t mousevec
 	)
 {
+    const struct rt_edit_view ev = edit_view_get(s);
     vect_t pos_view = VINIT_ZERO;       /* Unrotated view space pos */
     vect_t temp = VINIT_ZERO;
 
@@ -1385,10 +1389,10 @@ rt_edit_bot_edit_xy(
 	case ECMD_BOT_MOVEV:
 	case ECMD_BOT_MOVEE:
 	case ECMD_BOT_MOVET:
-	    MAT4X3PNT(pos_view, s->vp->gv_model2view, s->curr_e_axes_pos);
+	    MAT4X3PNT(pos_view, ev.model2view, s->curr_e_axes_pos);
 	    pos_view[X] = mousevec[X];
 	    pos_view[Y] = mousevec[Y];
-	    MAT4X3PNT(temp, s->vp->gv_view2model, pos_view);
+	    MAT4X3PNT(temp, ev.view2model, pos_view);
 	    MAT4X3PNT(s->e_mparam, s->e_invmat, temp);
 	    s->e_mvalid = 1;
 	    break;

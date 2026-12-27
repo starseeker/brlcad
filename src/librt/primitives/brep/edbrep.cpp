@@ -355,11 +355,12 @@ ecmd_brep_srf_cv_set(struct rt_edit *s)
 static int
 brep_mouse_target_selected_cv(struct rt_edit *s, const vect_t mousevec)
 {
+    const struct rt_edit_view ev = edit_view_get(s);
     struct rt_brep_internal *bip = (struct rt_brep_internal *)s->es_int.idb_ptr;
     struct rt_brep_edit *b = (struct rt_brep_edit *)s->ipe_ptr;
     RT_BREP_CK_MAGIC(bip);
     ON_BrepFace *face = brep_selected_face(s);
-    if (!s->vp || !face) {
+    if (!ev.valid || !face) {
 	bu_vls_printf(s->log_str, "BREP mouse CV edit requires a selected CV\n");
 	return BRLCAD_ERROR;
     }
@@ -375,10 +376,10 @@ brep_mouse_target_selected_cv(struct rt_edit *s, const vect_t mousevec)
     point_t cv_local, cv_model, pos_view, target_model, target_local;
     VSET(cv_local, cv.x, cv.y, cv.z);
     MAT4X3PNT(cv_model, s->e_mat, cv_local);
-    MAT4X3PNT(pos_view, s->vp->gv_model2view, cv_model);
+    MAT4X3PNT(pos_view, ev.model2view, cv_model);
     pos_view[X] = mousevec[X];
     pos_view[Y] = mousevec[Y];
-    MAT4X3PNT(target_model, s->vp->gv_view2model, pos_view);
+    MAT4X3PNT(target_model, ev.view2model, pos_view);
     MAT4X3PNT(target_local, s->e_invmat, target_model);
 
     VMOVE(s->e_mparam, target_local);

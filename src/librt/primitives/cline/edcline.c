@@ -254,6 +254,7 @@ ecmd_cline_move_h(struct rt_edit *s)
 static int
 ecmd_cline_move_h_mousevec(struct rt_edit *s, const vect_t mousevec)
 {
+    const struct rt_edit_view ev = edit_view_get(s);
     vect_t pos_view = VINIT_ZERO;	/* Unrotated view space pos */
     vect_t tr_temp = VINIT_ZERO;	/* temp translation vector */
     vect_t temp = VINIT_ZERO;
@@ -262,11 +263,11 @@ ecmd_cline_move_h_mousevec(struct rt_edit *s, const vect_t mousevec)
 
     RT_CLINE_CK_MAGIC(cli);
 
-    MAT4X3PNT(pos_view, s->vp->gv_model2view, s->curr_e_axes_pos);
+    MAT4X3PNT(pos_view, ev.model2view, s->curr_e_axes_pos);
     pos_view[X] = mousevec[X];
     pos_view[Y] = mousevec[Y];
     /* Do NOT change pos_view[Z] ! */
-    MAT4X3PNT(temp, s->vp->gv_view2model, pos_view);
+    MAT4X3PNT(temp, ev.view2model, pos_view);
     MAT4X3PNT(tr_temp, s->e_invmat, temp);
     vect_t height;
     VSUB2(height, tr_temp, cli->v);

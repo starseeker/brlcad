@@ -848,6 +848,7 @@ ecmd_metaball_pt_fldstr(struct rt_edit *s)
 int
 ecmd_metaball_pt_pick(struct rt_edit *s)
 {
+    const struct rt_edit_view ev = edit_view_get(s);
     struct rt_metaball_internal *metaball=
 	(struct rt_metaball_internal *)s->es_int.idb_ptr;
     struct rt_metaball_edit *m = (struct rt_metaball_edit *)s->ipe_ptr;
@@ -877,8 +878,8 @@ ecmd_metaball_pt_pick(struct rt_edit *s)
 
     /* Without a view, numeric picking projects along model Z. */
     VSET(work, 0.0, 0.0, 1.0);
-    if (s->vp)
-	MAT4X3VEC(dir, s->vp->gv_view2model, work);
+    if (ev.valid)
+	MAT4X3VEC(dir, ev.view2model, work);
     else
 	VMOVE(dir, work);
 
@@ -1064,6 +1065,7 @@ rt_edit_metaball_edit_xy(
 	const vect_t mousevec
 	)
 {
+    const struct rt_edit_view ev = edit_view_get(s);
     vect_t pos_view = VINIT_ZERO;       /* Unrotated view space pos */
     vect_t temp = VINIT_ZERO;
 
@@ -1086,10 +1088,10 @@ rt_edit_metaball_edit_xy(
 	case ECMD_METABALL_PT_PICK:
 	case ECMD_METABALL_PT_MOV:
 	case ECMD_METABALL_PT_ADD:
-	    MAT4X3PNT(pos_view, s->vp->gv_model2view, s->curr_e_axes_pos);
+	    MAT4X3PNT(pos_view, ev.model2view, s->curr_e_axes_pos);
 	    pos_view[X] = mousevec[X];
 	    pos_view[Y] = mousevec[Y];
-	    MAT4X3PNT(temp, s->vp->gv_view2model, pos_view);
+	    MAT4X3PNT(temp, ev.view2model, pos_view);
 	    MAT4X3PNT(s->e_mparam, s->e_invmat, temp);
 	    s->e_mvalid = 1;
 	    break;

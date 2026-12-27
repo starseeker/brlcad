@@ -36,6 +36,28 @@ struct bu_opt_desc;
 
 __BEGIN_DECLS
 
+/* Only the edit interface knows how to read a live classic view.
+ * Primitive operations work with a consistent set of values per call. */
+struct rt_edit_view {
+    int valid;
+    fastf_t scale;
+    fastf_t base2local;
+    fastf_t local2base;
+    char coord;
+    char rotate_about;
+    mat_t rotation;
+    mat_t center;
+    mat_t model2view;
+    mat_t view2model;
+};
+
+struct rt_edit_view edit_view_get(const struct rt_edit *s);
+
+int edit_knob_cmd_process(struct rt_edit *s, vect_t *rvec, int *do_rot,
+	vect_t *tvec, int *do_tran, int *do_sca, const struct rt_edit_view *view,
+	const char *cmd, fastf_t f, char origin, int incr_flag, void *u_data);
+
+
 void
 edit_abs_tra(
 	struct rt_edit *s,

@@ -791,6 +791,7 @@ sketch_closest_vertex(const struct rt_sketch_internal *skt,
 static int
 ecmd_sketch_pick_vertex(struct rt_edit *s)
 {
+    const struct rt_edit_view ev = edit_view_get(s);
     struct rt_sketch_edit *se = (struct rt_sketch_edit *)s->ipe_ptr;
     struct rt_sketch_internal *skt =
 	(struct rt_sketch_internal *)s->es_int.idb_ptr;
@@ -798,7 +799,7 @@ ecmd_sketch_pick_vertex(struct rt_edit *s)
 
     /* Mouse-proximity path: view cursor was stored by ft_edit_xy */
     if (!s->e_inpara && se->v_pos_valid) {
-	if (!s->vp) {
+	if (!ev.valid) {
 	    bu_vls_printf(s->log_str,
 		    "ERROR: ECMD_SKETCH_PICK_VERTEX proximity: no view attached\n");
 	    se->v_pos_valid = 0;
@@ -811,7 +812,7 @@ ecmd_sketch_pick_vertex(struct rt_edit *s)
 	    return BRLCAD_ERROR;
 	}
 	mat_t model2objview;
-	bn_mat_mul(model2objview, s->vp->gv_model2view, s->model_changes);
+	bn_mat_mul(model2objview, ev.model2view, s->model_changes);
 
 	int vi = sketch_closest_vertex(skt, model2objview, se->v_pos);
 	se->v_pos_valid = 0;

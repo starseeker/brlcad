@@ -5350,6 +5350,7 @@ include/rt/edit.h: #define RT_MATRIX_EDIT_SCALE_X  11
 include/rt/edit.h: #define RT_MATRIX_EDIT_SCALE_Y  12
 include/rt/edit.h: #define RT_MATRIX_EDIT_SCALE_Z  13
 include/rt/edit.h: RT_EXPORT extern struct rt_edit * rt_edit_create(struct db_full_path *dfp, struct db_i *dbip, struct bn_tol *, struct bview *v);
+include/rt/edit.h: RT_EXPORT extern int rt_edit_set_view(struct rt_edit *s, const struct bvs_view *view);
 include/rt/edit.h: RT_EXPORT extern void rt_edit_destroy(struct rt_edit *s);
 include/rt/edit.h: RT_EXPORT extern int rt_edit_comb_instance_matrix_get(struct rt_edit *s, const char *name, int instance, mat_t matrix);
 include/rt/edit.h: RT_EXPORT extern int rt_edit_comb_instance_matrix_set(struct rt_edit *s, const char *name, int instance, const mat_t matrix);

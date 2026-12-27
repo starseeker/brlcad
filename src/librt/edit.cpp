@@ -49,6 +49,7 @@ extern "C" {
 #include "bu/malloc.h"
 #include "bu/str.h"
 #include "bu/vls.h"
+#include "bvs/view.h"
 #include "rt/edit.h"
 #include "rt/func.h"
 #include "rt/functab.h"
@@ -102,6 +103,73 @@ rt_edit_map_destroy(struct rt_edit_map *o)
     BU_PUT(o, struct rt_edit_map);
 }
 
+static struct rt_edit_view
+edit_classic_view(const struct bview *v)
+{
+    struct rt_edit_view ev = {};
+    ev.valid = 1;
+    ev.scale = v->gv_scale;
+    ev.base2local = v->gv_base2local;
+    ev.local2base = v->gv_local2base;
+    ev.coord = v->gv_coord;
+    ev.rotate_about = v->gv_rotate_about;
+    MAT_COPY(ev.rotation, v->gv_rotation);
+    MAT_COPY(ev.center, v->gv_center);
+    MAT_COPY(ev.model2view, v->gv_model2view);
+    MAT_COPY(ev.view2model, v->gv_view2model);
+    return ev;
+}
+
+struct rt_edit_view
+edit_view_get(const struct rt_edit *s)
+{
+    if (s && s->vp)
+	return edit_classic_view(s->vp);
+    if (s && s->view_snapshot)
+	return *s->view_snapshot;
+    /* Headless edits can still operate in model coordinates. Keep valid
+     * clear so operations needing an actual viewport can reject them. */
+    struct rt_edit_view ev = {};
+    ev.scale = ev.local2base = ev.base2local = 1.0;
+    ev.coord = 'm';
+    ev.rotate_about = 'k';
+    MAT_IDN(ev.center);
+    MAT_IDN(ev.rotation);
+    MAT_IDN(ev.model2view);
+    MAT_IDN(ev.view2model);
+    return ev;
+}
+
+int
+rt_edit_set_view(struct rt_edit *s, const struct bvs_view *view)
+{
+    if (!s || (view && !bvs_view_is_valid(view)))
+	return BRLCAD_ERROR;
+
+    s->vp = NULL;
+    if (!view) {
+	if (s->view_snapshot)
+	    BU_PUT(s->view_snapshot, struct rt_edit_view);
+	s->view_snapshot = NULL;
+	return BRLCAD_OK;
+    }
+
+    if (!s->view_snapshot)
+	BU_GET(s->view_snapshot, struct rt_edit_view);
+    struct rt_edit_view *ev = s->view_snapshot;
+    ev->valid = 1;
+    ev->scale = bvs_view_scale_get(view);
+    ev->base2local = bvs_view_base2local_get(view);
+    ev->local2base = bvs_view_local2base_get(view);
+    ev->coord = bvs_view_coord_get(view);
+    ev->rotate_about = bvs_view_rotate_about_get(view);
+    bvs_view_rotation_get(ev->rotation, view);
+    bvs_view_center_mat_get(ev->center, view);
+    bvs_view_model2view_get(ev->model2view, view);
+    bvs_view_view2model_get(ev->view2model, view);
+    return BRLCAD_OK;
+}
+
 struct rt_edit *
 rt_edit_create(struct db_full_path *dfp, struct db_i *dbip, struct bn_tol *tol, struct bview *v)
 {
@@ -129,16 +197,7 @@ rt_edit_create(struct db_full_path *dfp, struct db_i *dbip, struct bn_tol *tol, 
     memset(s->e_para, 0, sizeof(s->e_para));
     memset(s->e_str,  0, sizeof(s->e_str));
 
-    bv_knobs_reset(&s->k, 0);
-    s->k.origin_m = '\0';
-    s->k.origin_o = '\0';
-    s->k.origin_v = '\0';
-    s->k.rot_m_udata = NULL;
-    s->k.rot_o_udata = NULL;
-    s->k.rot_v_udata = NULL;
-    s->k.sca_udata = NULL;
-    s->k.tra_m_udata = NULL;
-    s->k.tra_v_udata = NULL;
+    s->k = {};
 
     s->acc_sc_sol = 1.0;
     s->acc_sc_obj = 1.0;
@@ -162,6 +221,7 @@ rt_edit_create(struct db_full_path *dfp, struct db_i *dbip, struct bn_tol *tol, 
     s->u_ptr = NULL;
     s->update_views = 0;
     s->vlfree = NULL;
+    s->view_snapshot = NULL;
     s->vp = v;
     s->dbip = NULL;
 
@@ -231,6 +291,7 @@ rt_edit_destroy(struct rt_edit *s)
     bu_vls_free(s->log_str);
     BU_PUT(s->log_str, struct bu_vls);
 
+    rt_edit_set_view(s, NULL);
     delete s->m->i;
     BU_PUT(s->m, struct rt_edit_map);
     BU_PUT(s, struct rt_edit);
@@ -281,18 +342,7 @@ rt_edit_reset(struct rt_edit *s)
     memset(s->e_para, 0, sizeof(s->e_para));
     memset(s->e_str, 0, sizeof(s->e_str));
 
-    bv_knobs_reset(&s->k, 0);
-    /* bv_knobs_reset() clears numeric knob fields (rates + absolutes) but
-     * does NOT touch origin_m/o/v or *_udata pointers; clear those here. */
-    s->k.origin_m = '\0';
-    s->k.origin_o = '\0';
-    s->k.origin_v = '\0';
-    s->k.rot_m_udata = NULL;
-    s->k.rot_o_udata = NULL;
-    s->k.rot_v_udata = NULL;
-    s->k.sca_udata = NULL;
-    s->k.tra_m_udata = NULL;
-    s->k.tra_v_udata = NULL;
+    s->k = {};
 
     s->acc_sc_sol = 1.0;
     s->acc_sc_obj = 1.0;
@@ -315,7 +365,7 @@ rt_edit_reset(struct rt_edit *s)
     s->u_ptr = NULL;
     s->update_views = 0;
     s->vlfree = NULL;
-    s->vp = NULL;
+    rt_edit_set_view(s, NULL);
 
     bu_vls_trunc(s->log_str, 0);
 }
@@ -703,7 +753,19 @@ rt_edit_knob_cmd_process(
 	struct bview *v, const char *cmd, fastf_t f,
 	char origin, int incr_flag, void *u_data)
 {
-    if (!s || !rvec || !do_rot || !tvec || !do_tran || !do_sca || !v ||
+    if (!s || (!v && !s->view_snapshot))
+	return BRLCAD_ERROR;
+    const struct rt_edit_view ev = v ? edit_classic_view(v) : *s->view_snapshot;
+    return edit_knob_cmd_process(s, rvec, do_rot, tvec, do_tran, do_sca,
+	    &ev, cmd, f, origin, incr_flag, u_data);
+}
+
+int
+edit_knob_cmd_process(struct rt_edit *s, vect_t *rvec, int *do_rot,
+	vect_t *tvec, int *do_tran, int *do_sca, const struct rt_edit_view *v,
+	const char *cmd, fastf_t f, char origin, int incr_flag, void *u_data)
+{
+    if (!s || !rvec || !do_rot || !tvec || !do_tran || !do_sca || !v || !v->valid ||
 	!cmd || !cmd[0] || !std::isfinite(f))
 	return BRLCAD_ERROR;
 
@@ -739,7 +801,7 @@ rt_edit_knob_cmd_process(
 	    char *orig;
 	    void **edm;
 
-	    switch (v->gv_coord) {
+	    switch (v->coord) {
 		case 'm':
 		    rot = &s->k.rot_m[ind];
 		    orig = &s->k.origin_m;
@@ -774,7 +836,7 @@ rt_edit_knob_cmd_process(
 	    fastf_t *tra;
 	    void **edm;
 
-	    switch (v->gv_coord) {
+	    switch (v->coord) {
 		case 'm':
 		case 'o':
 		    tra = &s->k.tra_m[ind];
@@ -821,7 +883,7 @@ rt_edit_knob_cmd_process(
 
 	    rvec_c = &(*rvec)[ind];
 
-	    switch (v->gv_coord) {
+	    switch (v->coord) {
 		case 'm':
 		    rot_c = &s->k.rot_m_abs[ind];
 		    rot_lc = &s->k.rot_m_abs_last[ind];
@@ -850,7 +912,7 @@ rt_edit_knob_cmd_process(
 	    fastf_t *arp;
 	    fastf_t *larp;
 
-	    switch (v->gv_coord) {
+	    switch (v->coord) {
 		case 'm':
 		    arp = s->k.rot_m_abs;
 		    larp = s->k.rot_m_abs_last;
@@ -886,11 +948,11 @@ rt_edit_knob_cmd_process(
 	    fastf_t *eamt = NULL;
 	    fastf_t *leamt = NULL;
 	    fastf_t *tvec_c;
-	    fastf_t sf = f * v->gv_local2base / v->gv_scale;
+	    fastf_t sf = f * v->local2base / v->scale;
 
 	    tvec_c = &(*tvec)[ind];
 
-	    switch (v->gv_coord) {
+	    switch (v->coord) {
 		case 'm':
 		case 'o':
 		    eamt = &s->k.tra_m_abs[ind];
@@ -910,7 +972,7 @@ rt_edit_knob_cmd_process(
 		*tvec_c = f;
 	    } else {
 		*eamt = sf;
-		*tvec_c = f - *leamt * v->gv_scale * v->gv_base2local;
+		*tvec_c = f - *leamt * v->scale * v->base2local;
 	    }
 	    *leamt = *eamt;
 
@@ -955,6 +1017,9 @@ rt_knob_edit_rot(struct rt_edit *s,
 	int matrix_edit,
 	mat_t newrot)
 {
+    const struct rt_edit_view ev = edit_view_get(s);
+    if (!ev.valid)
+	return;
     mat_t temp1, temp2;
 
     s->update_views = 1;
@@ -970,11 +1035,11 @@ rt_knob_edit_rot(struct rt_edit *s,
 	    bn_mat_mul(newrot, temp2, temp1);
 	    break;
 	case 'v':
-	    bn_mat_inv(temp1, s->vp->gv_rotation);
+	    bn_mat_inv(temp1, ev.rotation);
 
 	    /* transform into model rotations */
 	    bn_mat_mul(temp2, temp1, newrot);
-	    bn_mat_mul(newrot, temp2, s->vp->gv_rotation);
+	    bn_mat_mul(newrot, temp2, ev.rotation);
 	    break;
     }
 
@@ -987,8 +1052,12 @@ rt_knob_edit_rot(struct rt_edit *s,
 	// Stash state to temporarily put things in the
 	// solid edit rotate state (it may already have
 	// been there but we're not counting on it)
-	char save_rotate_about = s->vp->gv_rotate_about;
-	s->vp->gv_rotate_about = rotate_about;
+	struct bview *live = s->vp;
+	struct rt_edit_view *snapshot = s->view_snapshot;
+	if (live)
+	    live->gv_rotate_about = rotate_about;
+	else
+	    snapshot->rotate_about = rotate_about;
 
 	int save_edflag = s->edit_flag;
 	int save_mode = s->edit_mode;
@@ -997,8 +1066,11 @@ rt_knob_edit_rot(struct rt_edit *s,
 
 	rt_edit_process(s);
 
-	// Restore previous state
-	s->vp->gv_rotate_about = save_rotate_about;
+	/* An edit callback may have detached the original view. */
+	if (live && live == s->vp)
+	    live->gv_rotate_about = ev.rotate_about;
+	else if (!live && snapshot == s->view_snapshot)
+	    snapshot->rotate_about = ev.rotate_about;
 	s->edit_flag = save_edflag;
 	s->edit_mode = save_mode;
 
@@ -1013,11 +1085,11 @@ rt_knob_edit_rot(struct rt_edit *s,
 	switch (rotate_about) {
 	    case 'v':       /* View Center */
 		VSET(work, 0.0, 0.0, 0.0);
-		MAT4X3PNT(point, s->vp->gv_view2model, work);
+		MAT4X3PNT(point, ev.view2model, work);
 		break;
 	    case 'e':       /* Eye */
 		VSET(work, 0.0, 0.0, 1.0);
-		MAT4X3PNT(point, s->vp->gv_view2model, work);
+		MAT4X3PNT(point, ev.view2model, work);
 		break;
 	    case 'm':       /* Model Center */
 		VSETALL(point, 0.0);
@@ -1034,7 +1106,7 @@ rt_knob_edit_rot(struct rt_edit *s,
 	MAT_COPY(s->model_changes, out);
 
 	/* Update the model2objview matrix */
-	bn_mat_mul(s->model2objview, s->vp->gv_model2view, s->model_changes);
+	bn_mat_mul(s->model2objview, ev.model2view, s->model_changes);
     }
 }
 
@@ -1044,6 +1116,7 @@ rt_knob_edit_tran(struct rt_edit *s,
         int matrix_edit,
         const vect_t tvec)
 {
+    const struct rt_edit_view ev = edit_view_get(s);
     point_t p2;
     point_t delta;
     point_t vcenter;
@@ -1060,9 +1133,9 @@ rt_knob_edit_tran(struct rt_edit *s,
 	    break;
 	case 'v':
 	default:
-	    VSCALE(p2, tvec, s->local2base / s->vp->gv_scale);
-	    MAT4X3PNT(work, s->vp->gv_view2model, p2);
-	    MAT_DELTAS_GET_NEG(vcenter, s->vp->gv_center);
+	    VSCALE(p2, tvec, s->local2base / ev.scale);
+	    MAT4X3PNT(work, ev.view2model, p2);
+	    MAT_DELTAS_GET_NEG(vcenter, ev.center);
 	    VSUB2(delta, work, vcenter);
 
 	    break;
@@ -1090,7 +1163,7 @@ rt_knob_edit_tran(struct rt_edit *s,
 	bn_mat_mul2(xlatemat, s->model_changes);
 
 	/* Update the model2objview matrix */
-	bn_mat_mul(s->model2objview, s->vp->gv_model2view, s->model_changes);
+	bn_mat_mul(s->model2objview, ev.model2view, s->model_changes);
     }
 }
 
@@ -1098,6 +1171,7 @@ rt_knob_edit_tran(struct rt_edit *s,
 void
 rt_knob_edit_sca(struct rt_edit *s, int matrix_edit)
 {
+    const struct rt_edit_view ev = edit_view_get(s);
    if (!matrix_edit) {
 
         fastf_t old_acc_sc_sol;
@@ -1199,7 +1273,7 @@ rt_knob_edit_sca(struct rt_edit *s, int matrix_edit)
        MAT_COPY(s->model_changes, out);
 
        /* Update the model2objview matrix */
-       bn_mat_mul(s->model2objview, s->vp->gv_model2view, s->model_changes);
+       bn_mat_mul(s->model2objview, ev.model2view, s->model_changes);
    }
 }
 
