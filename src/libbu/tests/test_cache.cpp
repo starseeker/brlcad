@@ -289,8 +289,20 @@ basic_test(int item_cnt)
 
     // Reopen the cache and repeat the key test
     bu_log("Reopen and repeat key read...\n");
-    c = bu_cache_open(cfile, 0, 0);
+    c = bu_cache_open_with_options(cfile, 0, 0,
+	    BU_CACHE_OPEN_DEFER_SYNC | BU_CACHE_OPEN_NORDAHEAD);
+    if (!c)
+	bu_exit(1, "Failed to reopen cache with options\n");
     print_keys(c, kcnt_expected, item_cnt);
+    if (bu_cache_clear_all(c) != BRLCAD_OK)
+	bu_exit(1, "Failed to clear cache\n");
+    print_keys(c, 0, item_cnt);
+    if (bu_cache_close(c) != BRLCAD_OK)
+	bu_exit(1, "Failed to close cleared cache\n");
+    c = bu_cache_open(cfile, 0, 0);
+    if (!c)
+	bu_exit(1, "Failed to reopen cleared cache\n");
+    print_keys(c, 0, item_cnt);
     if (bu_cache_close(c) != BRLCAD_OK) {
 	bu_log("Failed to close cache!\n");
 	ret = 1;
