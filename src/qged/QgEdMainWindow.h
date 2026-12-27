@@ -94,6 +94,8 @@ class QgEdMainWindow : public QMainWindow
 	int InteractionMode(QPoint &gpos);
 	void setActiveView(QgView *view);
 
+	QString windowStateKey() const;
+
 	// Utility wrapper for the closeEvent to save windowing dimensions
 	void closeEvent(QCloseEvent* e) override;
 

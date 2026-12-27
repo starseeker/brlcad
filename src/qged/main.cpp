@@ -72,6 +72,7 @@ main(int argc, char **argv)
     int console_mode = 0;
     int swrast_mode = 0;
     int quad_mode = 0;
+    int obol_mode = 0;
     int print_help = 0;
     struct bu_vls msg = BU_VLS_INIT_ZERO;
     const char *exec_name = argv[0];
@@ -88,13 +89,14 @@ main(int argc, char **argv)
     argc-=(argc>0); argv+=(argc>0);
 
     /* Handle top level application options */
-    struct bu_opt_desc d[6];
+    struct bu_opt_desc d[7];
     BU_OPT(d[0],  "h", "help",   "", NULL, &print_help,    "Print help and exit");
     BU_OPT(d[1],  "?", "",       "", NULL, &print_help,    "");
     BU_OPT(d[2],  "c", "no-gui", "", NULL, &console_mode,  "Run without GUI");
     BU_OPT(d[3],  "s", "swrast", "", NULL, &swrast_mode,   "Use software rendering for 3D view");
     BU_OPT(d[4],  "4", "quad",   "", NULL, &quad_mode,     "Launch using quad view");
-    BU_OPT_NULL(d[5]);
+    BU_OPT(d[5],  "", "obol",    "", NULL, &obol_mode,     "Use the optional Obol software viewport");
+    BU_OPT_NULL(d[6]);
 
     // High level options are only defined prior to the file argument (if there
     // is one).  See if we need to limit our processing
@@ -145,9 +147,22 @@ main(int argc, char **argv)
 	return BRLCAD_ERROR;
     }
 
+    if (obol_mode && swrast_mode) {
+	bu_log("Choose either --obol or --swrast for the viewport.\n");
+	return BRLCAD_ERROR;
+    }
+#ifndef QGED_OBOL_MODULE
+    if (obol_mode) {
+	bu_log("This qged build lacks Obol support. Configure with BRLCAD_ENABLE_OBOL=ON.\n");
+	return BRLCAD_ERROR;
+    }
+#endif
+
     // We derive our own app type from QApplication.
     const char *g_file = argc ? argv[0] : NULL;
-    QgEdApp app(qt_argc, qt_argv, g_file, swrast_mode, quad_mode);
+    const auto type = obol_mode ? QgViewType::Hosted :
+	(swrast_mode ? QgViewType::SW : QgViewType::Auto);
+    QgEdApp app(qt_argc, qt_argv, g_file, type, quad_mode);
 
     // Setup complete - time to enter the interactive event loop
     return app.exec();

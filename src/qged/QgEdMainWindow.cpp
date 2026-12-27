@@ -23,8 +23,12 @@
  *
  */
 
+#include "common.h"
+
+#include <QLibrary>
 #include <QTimer>
-#include <QMessageBox>
+
+#include "bu/file.h"
 #include "qtcad/QgPaletteController.h"
 #include "qtcad/QgSession.h"
 #include "qtcad/QgToolPalette.h"
@@ -122,38 +126,58 @@ QgEdMainWindow::CreateWidgets(QgViewType canvas_type)
     // of either a single display or showing 4 views in a grid arrangement
     // (the "quad" view).  By default it displays a single view, unless
     // overridden by a user option.
-    c4 = new QgQuadView(cw, gedp, canvas_type);
-    if (!c4) {
-	QMessageBox *msgbox = new QMessageBox();
-	msgbox->setText("Fatal error: unable to create QgQuadView widget");
-	msgbox->exec();
-	bu_exit(EXIT_FAILURE, "Unable to create QgQuadView widget\n");
+    if (canvas_type == QgViewType::Hosted) {
+#ifdef QGED_OBOL_MODULE
+	char path[MAXPATHLEN] = {};
+	bu_dir(path, sizeof(path), BU_DIR_LIBEXEC, "qged", QGED_OBOL_MODULE, NULL);
+	QLibrary module(QString::fromLocal8Bit(path));
+	// The session's GED factory outlives its widgets.
+	module.setLoadHints(QLibrary::PreventUnloadHint);
+	using Create = QgQuadView *(*)(QWidget *, QgSession *);
+	auto create = reinterpret_cast<Create>(module.resolve("qged_obol_create"));
+	if (!create)
+	    bu_exit(EXIT_FAILURE, "Cannot load the Obol viewport: %s\n",
+		    module.errorString().toLocal8Bit().constData());
+	c4 = create(cw, m->session());
+#endif
+	if (!c4)
+	    bu_exit(EXIT_FAILURE, "Cannot initialize the Obol viewport and session\n");
+    } else {
+	c4 = new QgQuadView(cw, gedp, canvas_type);
     }
     c4->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Minimum);
 
     // Define a graphical toolbar with control widgets
     vcw = new QgViewCtrl(cw, gedp);
+    if (canvas_type == QgViewType::Hosted) {
+	vcw->raytrace->setEnabled(false);
+	vcw->fb_mode->setEnabled(false);
+	vcw->fb_clear->setEnabled(false);
+    }
     vcw->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Minimum);
 
     // Having set up the central widget's components, we now define dockable
     // control widgets.  These are the console, controls, etc. that can be
     // attached and detached from the main window.
 
-    // Palettes and their associated dock widgets
-    vc = new QgToolPalette(this);
-    vcd = new QDockWidget("View Controls", this);
-    vcd->setObjectName("View_Controls");
-    vcd->setWidget(vc);
-    oc = new QgToolPalette(this);
-    oc->setAlwaysSelected(0);
-    ocd = new QDockWidget("Object Editing", this);
-    ocd->setObjectName("Object_Editing");
-    ocd->setWidget(oc);
+    if (canvas_type != QgViewType::Hosted) {
+	// These tools inspect classic scene objects and edit bview settings.
+	// They cannot describe or manipulate a hosted camera.
+	vc = new QgToolPalette(this);
+	vcd = new QDockWidget("View Controls", this);
+	vcd->setObjectName("View_Controls");
+	vcd->setWidget(vc);
+	oc = new QgToolPalette(this);
+	oc->setAlwaysSelected(0);
+	ocd = new QDockWidget("Object Editing", this);
+	ocd->setObjectName("Object_Editing");
+	ocd->setWidget(oc);
 
-    vc_ctrl = new QgPaletteController(vc, ap->pluginManager(),
+	vc_ctrl = new QgPaletteController(vc, ap->pluginManager(),
 	QStringLiteral(QGED_CATEGORY_VIEW), ap->pluginContext(), this);
-    oc_ctrl = new QgPaletteController(oc, ap->pluginManager(),
+	oc_ctrl = new QgPaletteController(oc, ap->pluginManager(),
 	QStringLiteral(QGED_CATEGORY_OBJECT), ap->pluginContext(), this);
+    }
 
     // Command console
     console = new QgConsole(console_dock);
@@ -223,13 +247,15 @@ QgEdMainWindow::LocateWidgets()
     console_dock->setAllowedAreas(Qt::BottomDockWidgetArea);
     vm_panels->addAction(console_dock->toggleViewAction());
 
-    addDockWidget(Qt::RightDockWidgetArea, vcd);
-    vcd->setAllowedAreas(Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea);
-    vm_panels->addAction(vcd->toggleViewAction());
+    if (vcd && ocd) {
+	addDockWidget(Qt::RightDockWidgetArea, vcd);
+	vcd->setAllowedAreas(Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea);
+	vm_panels->addAction(vcd->toggleViewAction());
 
-    addDockWidget(Qt::RightDockWidgetArea, ocd);
-    ocd->setAllowedAreas(Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea);
-    vm_panels->addAction(ocd->toggleViewAction());
+	addDockWidget(Qt::RightDockWidgetArea, ocd);
+	ocd->setAllowedAreas(Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea);
+	vm_panels->addAction(ocd->toggleViewAction());
+    }
 
     addDockWidget(Qt::LeftDockWidgetArea, tree_dock);
     tree_dock->setAllowedAreas(Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea);
@@ -276,16 +302,26 @@ QgEdMainWindow::ConnectWidgets()
     // Make the connection so the view control can change the mouse mode of the Quad View
     QObject::connect(vcw, &QgViewCtrl::lmouse_mode, c4, &QgQuadView::set_lmouse_move_default);
 
-    // Palette selections update application-level view dimensions.  Tool
-    // activation and view event filters are owned by QgPaletteController.
-    QObject::connect(vc, &QgToolPalette::palette_element_selected, ap, &QgEdApp::element_selected);
-    QObject::connect(oc, &QgToolPalette::palette_element_selected, ap, &QgEdApp::element_selected);
+    if (vc_ctrl && oc_ctrl) {
+	// Palette selections update application-level view dimensions.  Tool
+	// activation and view event filters are owned by QgPaletteController.
+	QObject::connect(vc, &QgToolPalette::palette_element_selected, ap, &QgEdApp::element_selected);
+	QObject::connect(oc, &QgToolPalette::palette_element_selected, ap, &QgEdApp::element_selected);
 
-    QgView *active_view = c4->curr_view();
-    vc_ctrl->setActiveView(active_view);
-    oc_ctrl->setActiveView(active_view);
-    vc_ctrl->populate();
-    oc_ctrl->populate();
+	QgView *active_view = c4->curr_view();
+	vc_ctrl->setActiveView(active_view);
+	oc_ctrl->setActiveView(active_view);
+	vc_ctrl->populate();
+	oc_ctrl->populate();
+
+	// The tools in the view and edit panels may have consequences for the view.
+	// Connect to the palette signals and slots (the individual tool connections
+	// are handled by the palette container.)
+	QObject::connect(ap, &QgEdApp::view_update, vc, &QgToolPalette::do_view_update);
+	QObject::connect(vc, &QgToolPalette::view_changed, ap, &QgEdApp::do_view_changed);
+	QObject::connect(ap, &QgEdApp::view_update, oc, &QgToolPalette::do_view_update);
+	QObject::connect(oc, &QgToolPalette::view_changed, ap, &QgEdApp::do_view_changed);
+    }
 
     extension_ctrl = std::make_unique<QgWindowExtensionController>(this,
 	ap->pluginManager(), ap->pluginContext());
@@ -294,14 +330,6 @@ QgEdMainWindow::ConnectWidgets()
     extension_ctrl->setDialogMenu(tm_dialogs,
 	QStringLiteral(QGED_CATEGORY_DIALOG));
     extension_ctrl->rebuild();
-
-    // The tools in the view and edit panels may have consequences for the view.
-    // Connect to the palette signals and slots (the individual tool connections
-    // are handled by the palette container.)
-    QObject::connect(ap, &QgEdApp::view_update, vc, &QgToolPalette::do_view_update);
-    QObject::connect(vc, &QgToolPalette::view_changed, ap, &QgEdApp::do_view_changed);
-    QObject::connect(ap, &QgEdApp::view_update, oc, &QgToolPalette::do_view_update);
-    QObject::connect(oc, &QgToolPalette::view_changed, ap, &QgEdApp::do_view_changed);
 
     // Console
     connect(console_dock, &QgDockWidget::topLevelChanged, console_dock, &QgDockWidget::toWindow);
@@ -438,13 +466,21 @@ QgEdMainWindow::close()
     QMainWindow::close();
 }
 
+QString
+QgEdMainWindow::windowStateKey() const
+{
+    // The palette docks differ. Keep a separate layout for each mode.
+    return c4->curr_view()->view_type() == QgViewType::Hosted ?
+	QStringLiteral("obol/windowState") : QStringLiteral("windowState");
+}
+
 void
 QgEdMainWindow::closeEvent(QCloseEvent* e)
 {
     QSettings settings("BRL-CAD", "QGED");
     // https://bugreports.qt.io/browse/QTBUG-16252?focusedCommentId=250562&page=com.atlassian.jira.plugin.system.issuetabpanels%3Acomment-tabpanel#comment-250562
     settings.setValue("geometry", QVariant(geometry()));
-    settings.setValue("windowState", saveState());
+    settings.setValue(windowStateKey(), saveState());
     bu_log("mainwindow write settings\n");
     if (!e)
 	return;
@@ -477,13 +513,13 @@ QgEdMainWindow::isDisplayActive()
 QgView *
 QgEdMainWindow::CurrentDisplay()
 {
-    return c4->get();
+    return c4->curr_view();
 }
 
 struct bview *
 QgEdMainWindow::CurrentView()
 {
-    return c4->view();
+    return CurrentDisplay()->view();
 }
 
 void

@@ -132,7 +132,33 @@ struct qged_qcmd_cleanup {
 };
 
 
-QgEdApp::QgEdApp(int &argc, char *argv[], const char *g_file, int swrast_mode, int quad_mode) :QApplication(argc, argv)
+static void
+configure_framebuffer(struct ged *gedp, QgViewType type)
+{
+    // Set up the connections needed for embedded raytracing
+    gedp->ged_fbs->fbs_is_listening = &qdm_is_listening;
+    gedp->ged_fbs->fbs_listen_on_port = &qdm_listen_on_port;
+    gedp->ged_fbs->fbs_open_server_handler = &qdm_open_server_handler;
+    gedp->ged_fbs->fbs_close_server_handler = &qdm_close_server_handler;
+
+    // Unfortunately, there are technical differences involved with
+    // the embedded fb mechanisms depending on whether we are using
+    // the system native OpenGL or our fallback software rasterizer
+#ifdef BRLCAD_OPENGL
+    if (type == QgViewType::GL) {
+	gedp->ged_fbs->fbs_open_client_handler     = &qdm_open_client_handler;
+	gedp->ged_fbs->fbs_open_ipc_client_handler = &qdm_open_ipc_client_handler;
+    }
+#endif
+    if (type == QgViewType::SW) {
+	gedp->ged_fbs->fbs_open_client_handler     = &qdm_open_sw_client_handler;
+	gedp->ged_fbs->fbs_open_ipc_client_handler = &qdm_open_ipc_sw_client_handler;
+    }
+    gedp->ged_fbs->fbs_close_client_handler     = &qdm_close_client_handler;
+    gedp->ged_fbs->fbs_close_ipc_client_handler = &qdm_close_ipc_client_handler;
+}
+
+QgEdApp::QgEdApp(int &argc, char *argv[], const char *g_file, QgViewType canvas_type, int quad_mode) :QApplication(argc, argv)
 {
     setOrganizationName("BRL-CAD");
     setOrganizationDomain("brlcad.org");
@@ -200,7 +226,6 @@ QgEdApp::QgEdApp(int &argc, char *argv[], const char *g_file, int swrast_mode, i
     setStyleSheet(stream.readAll());
 
     // Create the windows
-    QgViewType canvas_type = swrast_mode ? QgViewType::SW : QgViewType::Auto;
     w = new QgEdMainWindow(canvas_type, quad_mode);
 
     /* GED needs some information and methods from QGED - make
@@ -210,28 +235,8 @@ QgEdApp::QgEdApp(int &argc, char *argv[], const char *g_file, int swrast_mode, i
     // Let GED know to use the QgQuadView view as its current view
     gedp->ged_gvp = w->CurrentView();
 
-    // Set up the connections needed for embedded raytracing
-    gedp->ged_fbs->fbs_is_listening = &qdm_is_listening;
-    gedp->ged_fbs->fbs_listen_on_port = &qdm_listen_on_port;
-    gedp->ged_fbs->fbs_open_server_handler = &qdm_open_server_handler;
-    gedp->ged_fbs->fbs_close_server_handler = &qdm_close_server_handler;
-
-    // Unfortunately, there are technical differences involved with
-    // the embedded fb mechanisms depending on whether we are using
-    // the system native OpenGL or our fallback software rasterizer
-    QgViewType type = w->CurrentDisplay()->view_type();
-#ifdef BRLCAD_OPENGL
-    if (type == QgViewType::GL) {
-	gedp->ged_fbs->fbs_open_client_handler     = &qdm_open_client_handler;
-	gedp->ged_fbs->fbs_open_ipc_client_handler = &qdm_open_ipc_client_handler;
-    }
-#endif
-    if (type == QgViewType::SW) {
-	gedp->ged_fbs->fbs_open_client_handler     = &qdm_open_sw_client_handler;
-	gedp->ged_fbs->fbs_open_ipc_client_handler = &qdm_open_ipc_sw_client_handler;
-    }
-    gedp->ged_fbs->fbs_close_client_handler     = &qdm_close_client_handler;
-    gedp->ged_fbs->fbs_close_ipc_client_handler = &qdm_close_ipc_client_handler;
+    if (canvas_type != QgViewType::Hosted)
+	configure_framebuffer(gedp, w->CurrentDisplay()->view_type());
 
     // Read the saved window size, if any
     QSettings settings("BRL-CAD", "QGED");
@@ -246,7 +251,7 @@ QgEdApp::QgEdApp(int &argc, char *argv[], const char *g_file, int swrast_mode, i
 	//https://bugreports.qt.io/browse/QTBUG-16252?focusedCommentId=250562&page=com.atlassian.jira.plugin.system.issuetabpanels%3Acomment-tabpanel#comment-250562
 	if(settings.contains("geometry"))
 	    w->setGeometry(settings.value("geometry").value<QRect>());
-	w->restoreState(settings.value("windowState").toByteArray());
+	w->restoreState(settings.value(w->windowStateKey()).toByteArray());
     }
 
     // This is when the window and widgets are actually drawn (do this after

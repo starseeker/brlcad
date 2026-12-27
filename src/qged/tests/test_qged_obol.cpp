@@ -1,0 +1,145 @@
+/*               T E S T _ Q G E D _ O B O L . C P P
+ * BRL-CAD
+ *
+ * Copyright (c) 2026 United States Government as represented by
+ * the U.S. Army Research Laboratory.
+ *
+ * This library is free software; you can redistribute it and/or modify it
+ * under the terms of the GNU Lesser General Public License version 2.1.
+ */
+/** @file test_qged_obol.cpp */
+
+#include "common.h"
+
+#include <cstdio>
+
+#include <QTest>
+
+#include "bu/app.h"
+#include "bu/file.h"
+#include "bvs/context.h"
+#include "bvs/view.h"
+#include "ged/obol.h"
+#include "ged/scene.h"
+#include "wdb.h"
+#include "QgEdApp.h"
+#include "QgEdMainWindow.h"
+
+#define CHECK(condition) do { \
+    if (!(condition)) { \
+	bu_log("FAIL at line %d: %s\n", __LINE__, #condition); \
+	return false; \
+    } \
+} while (0)
+
+static bool
+visible_geometry(QgView *display)
+{
+    QImage frame;
+    display->get_viewport_image(frame);
+    if (frame.isNull())
+	return false;
+    const QRgb background = frame.pixel(0, 0);
+    for (int y = 0; y < frame.height(); ++y)
+	for (int x = 0; x < frame.width(); ++x)
+	    if (frame.pixel(x, y) != background)
+		return true;
+    return false;
+}
+
+static bool
+exercise(QgEdApp &app, const char *path)
+{
+    auto *window = app.w;
+    auto *gedp = app.mdl->ged();
+    auto *display = window->CurrentDisplay();
+    auto *quad = window->findChild<QgQuadView *>();
+    CHECK(quad && display && display->view_type() == QgViewType::Hosted);
+    CHECK(!display->dmp() && !display->ifp());
+    CHECK(!window->findChild<QDockWidget *>("View_Controls"));
+    CHECK(!window->findChild<QDockWidget *>("Object_Editing"));
+    CHECK(!gedp->dbip && !ged_obol_view_controller(gedp, nullptr));
+    const char *open[] = {"opendb", path};
+    CHECK(app.run_cmd(nullptr, 2, open) == BRLCAD_OK);
+    CHECK(ged_obol_view_controller(gedp, nullptr));
+    const char *draw[] = {"draw", "ball.s"};
+    CHECK(app.run_cmd(nullptr, 2, draw) == BRLCAD_OK);
+    app.processEvents();
+    CHECK(visible_geometry(display));
+    CHECK(BU_PTBL_LEN(bv_view_objs(display->view(), BV_DB_OBJS)) == 0);
+
+    auto *canvas = display->findChild<QgViewCanvas *>();
+    CHECK(canvas);
+    auto *view = bvs_context_view(ged_obol_view_context(gedp, nullptr));
+    CHECK(view);
+    point_t center;
+    CHECK(bvs_view_center_get(center, view) && EQUAL(center[X], 100.0));
+    const auto revision = bvs_view_frame_revision_get(view);
+    QTest::keyClick(canvas, Qt::Key_F);
+    CHECK(bvs_view_frame_revision_get(view) > revision);
+    const char *fit[] = {"autoview"};
+    CHECK(app.run_cmd(nullptr, 1, fit) == BRLCAD_OK);
+    const auto scale = bvs_view_scale_get(view);
+    QTest::mouseClick(canvas, Qt::RightButton);
+    CHECK(bvs_view_scale_get(view) < scale);
+
+    CHECK(app.run_cmd(nullptr, 1, fit) == BRLCAD_OK && EQUAL(bvs_view_scale_get(view), scale));
+
+    window->QuadDisplay();
+    app.processEvents();
+    CHECK(quad->findChildren<QgViewCanvas *>().size() == 4);
+    auto *peer = quad->get(QgQuadrantId::LowerLeft);
+    CHECK(peer && peer != display);
+    for (auto *quadrant : quad->findChildren<QgView *>()) {
+	auto *ctx = ged_obol_view_context(gedp, quadrant->view());
+	CHECK(ctx && bvs_view_center_get(center, bvs_context_view(ctx)) && EQUAL(center[X], 100.0));
+	CHECK(visible_geometry(quadrant));
+    }
+    auto *peerCanvas = peer->findChild<QgViewCanvas *>();
+    CHECK(peerCanvas);
+    QTest::mouseClick(peerCanvas, Qt::LeftButton);
+    CHECK(window->CurrentDisplay() == peer && gedp->ged_gvp == peer->view());
+    CHECK(bvs_context_view(ged_obol_view_context(gedp, nullptr)) != view);
+    window->SingleDisplay();
+    app.processEvents();
+    CHECK(window->CurrentDisplay() == display && gedp->ged_gvp == display->view());
+    CHECK(quad->findChildren<QgViewCanvas *>().size() == 1);
+
+    const char *zap[] = {"zap"};
+    CHECK(app.run_cmd(nullptr, 1, zap) == BRLCAD_OK);
+    CHECK(!visible_geometry(display));
+    CHECK(app.mdl->draw("ball.s") == BRLCAD_OK && visible_geometry(display));
+    const char *close[] = {"closedb"};
+    CHECK(app.run_cmd(nullptr, 1, close) == BRLCAD_OK);
+    app.processEvents();
+    CHECK(!ged_obol_view_controller(gedp, nullptr) && !visible_geometry(display));
+    CHECK(app.run_cmd(nullptr, 2, open) == BRLCAD_OK);
+    CHECK(!visible_geometry(display));
+    CHECK(app.run_cmd(nullptr, 2, draw) == BRLCAD_OK && visible_geometry(display));
+    return true;
+}
+
+int
+main(int argc, char **argv)
+{
+    bu_setprogname(argv[0]);
+    char path[MAXPATHLEN] = {};
+    FILE *temp = bu_temp_file(path, MAXPATHLEN);
+    if (!temp)
+	return 1;
+    std::fclose(temp);
+    auto *writer = wdb_fopen(path);
+    bool ok = false;
+    if (writer) {
+	// A distant sphere is invisible in a fresh viewport without autoview.
+	point_t center = {100.0, 200.0, 300.0};
+	ok = mk_sph(writer, "ball.s", center, 1.0) == 0;
+	db_close(writer->dbip);
+    }
+    if (ok) {
+	QgEdApp app(argc, argv, nullptr, QgViewType::Hosted);
+	ok = exercise(app, path);
+    }
+    bu_file_delete(path);
+    return ok ? 0 : 1;
+}
