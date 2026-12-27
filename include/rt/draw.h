@@ -27,11 +27,12 @@
 #include "common.h"
 
 #include <stdint.h>
-#include "vmath.h"
+#include "bg/vlist.h"
 #include "rt/defines.h"
 
 struct bg_tess_tol;
 struct bn_tol;
+struct bvs_view_info;
 struct rt_db_internal;
 
 __BEGIN_DECLS
@@ -77,6 +78,42 @@ rt_obj_indexed_face_set(struct rt_primitive_indexed_face_set *out,
 /** Release arrays in the allocating library and reset the result. */
 RT_EXPORT extern void
 rt_primitive_indexed_face_set_free(struct rt_primitive_indexed_face_set *face_set);
+
+/* Keep command encodings aligned with BG line-layer and vlist streams. */
+enum rt_primitive_line_command {
+    RT_PRIMITIVE_LINE_MOVE = BG_VLIST_LINE_MOVE,
+    RT_PRIMITIVE_LINE_DRAW = BG_VLIST_LINE_DRAW,
+    RT_PRIMITIVE_POINT_DRAW = BG_VLIST_POINT_DRAW
+};
+
+struct rt_primitive_lod_realization {
+    point_t *line_points;
+    int *line_commands;
+    size_t line_count;
+    size_t line_capacity;
+    int has_line_set;
+    uint64_t source_identity;
+    uint64_t geometry_revision;
+};
+
+/**
+ * Return model-space line and point commands. The same initialization
+ * and replacement rules as rt_obj_indexed_face_set apply. A plot needing
+ * additional vlist state cannot be represented and returns -4.
+ */
+RT_EXPORT extern int
+rt_obj_wireframe_line_set(struct rt_primitive_lod_realization *out,
+	struct rt_db_internal *ip, const struct bg_tess_tol *ttol,
+	const struct bn_tol *tol);
+
+/** Use the primitive's adaptive plot with an independent view snapshot. */
+RT_EXPORT extern int
+rt_obj_lod_realize(struct rt_primitive_lod_realization *out,
+	struct rt_db_internal *ip, const struct bn_tol *tol,
+	const struct bvs_view_info *info, fastf_t s_size);
+
+RT_EXPORT extern void
+rt_primitive_lod_realization_free(struct rt_primitive_lod_realization *out);
 
 __END_DECLS
 

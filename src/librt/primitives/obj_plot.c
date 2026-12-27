@@ -219,6 +219,97 @@ rt_obj_plot_poly_vlist(struct bu_list *vhead, struct bu_list *vlfree,
 }
 
 
+void
+rt_primitive_lod_realization_free(struct rt_primitive_lod_realization *out)
+{
+    if (!out)
+	return;
+    bu_free(out->line_points, "primitive line points");
+    bu_free(out->line_commands, "primitive line commands");
+    memset(out, 0, sizeof(*out));
+}
+
+
+static int
+rt_draw_lines(struct rt_primitive_lod_realization *out,
+	struct rt_db_internal *ip, const struct bg_tess_tol *ttol,
+	const struct bn_tol *tol, const struct bvs_view_info *info, fastf_t s_size)
+{
+    struct bu_list head, pool;
+    struct bg_vlist *vp;
+    struct rt_primitive_lod_realization lines = {0};
+    size_t count = 0;
+    if (!out || !ip || !ip->idb_ptr)
+	return -1;
+
+    /* The plotters may recycle intermediate chunks. Keep their storage
+     * local even on errors or when a command cannot be represented. */
+    BU_LIST_INIT(&head);
+    BU_LIST_INIT(&pool);
+    int ret = info ?
+	rt_obj_adaptive_plot_vlist(&head, &pool, ip, tol, info, s_size) :
+	rt_obj_plot_vlist(&head, &pool, ip, ttol, tol, NULL);
+    if (ret) {
+	if (ret > 0)
+	    ret = -1;
+	goto cleanup;
+    }
+
+    for (BU_LIST_FOR(vp, bg_vlist, &head)) {
+	for (size_t i = 0; i < vp->nused; i++) {
+	    if (vp->cmd[i] != BG_VLIST_LINE_MOVE && vp->cmd[i] != BG_VLIST_LINE_DRAW &&
+		vp->cmd[i] != BG_VLIST_POINT_DRAW) {
+		ret = -4;
+		goto cleanup;
+	    }
+	}
+	count += vp->nused;
+    }
+    if (!count) {
+	ret = -1;
+	goto cleanup;
+    }
+    lines.line_points = (point_t *)bu_calloc(count, sizeof(point_t), "primitive line points");
+    lines.line_commands = (int *)bu_calloc(count, sizeof(int), "primitive line commands");
+    for (BU_LIST_FOR(vp, bg_vlist, &head)) {
+	memcpy(lines.line_points + lines.line_count, vp->pt, vp->nused * sizeof(point_t));
+	memcpy(lines.line_commands + lines.line_count, vp->cmd, vp->nused * sizeof(int));
+	lines.line_count += vp->nused;
+    }
+    lines.line_capacity = count;
+    lines.has_line_set = 1;
+    lines.source_identity = (uint64_t)(uintptr_t)ip->idb_ptr;
+    lines.geometry_revision = out->geometry_revision + 1;
+    rt_primitive_lod_realization_free(out);
+    *out = lines;
+
+cleanup:
+    bg_vlist_cleanup(&head);
+    bg_vlist_cleanup(&pool);
+    return ret;
+}
+
+
+int
+rt_obj_wireframe_line_set(struct rt_primitive_lod_realization *out,
+	struct rt_db_internal *ip, const struct bg_tess_tol *ttol,
+	const struct bn_tol *tol)
+{
+    return rt_draw_lines(out, ip, ttol, tol, NULL, 0.0);
+}
+
+
+int
+rt_obj_lod_realize(struct rt_primitive_lod_realization *out,
+	struct rt_db_internal *ip, const struct bn_tol *tol,
+	const struct bvs_view_info *info, fastf_t s_size)
+{
+    if (!info)
+	return -1;
+    return rt_draw_lines(out, ip, NULL, tol, info, s_size);
+}
+
+
 int
 rt_obj_plot(struct bu_list *vhead, struct rt_db_internal *ip, const struct bg_tess_tol *ttol, const struct bn_tol *tol)
 {
