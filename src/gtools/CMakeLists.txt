@@ -21,7 +21,7 @@ if(TARGET ged_draw_perf)
     COMMAND ${SH_EXEC} "${CMAKE_SOURCE_DIR}/misc/tools/obol_draw_perf.sh"
       "${CMAKE_BINARY_DIR}"
       "${CMAKE_BINARY_DIR}/Testing/obol-performance"
-      1 quick "${CMAKE_BINARY_DIR}"
+      3 full "${CMAKE_BINARY_DIR}"
     DEPENDS ged_draw_perf
     USES_TERMINAL)
   set_target_properties(bobol_performance_qualification PROPERTIES

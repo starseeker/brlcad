@@ -931,6 +931,18 @@ nmg_invert_shell(struct shell *s)
  ************************************************************************/
 
 
+/* Only the new topology refers to this provisional edge.  nmg_je leaves
+ * disposal to the caller since other callers may still be walking it. */
+static void
+join_provisional_edge(struct edgeuse *existing, struct edgeuse *created)
+{
+    struct edge *edge = created->e_p;
+    nmg_je(existing, created);
+    if (!edge->magic && edge->eu_p == (struct edgeuse *)edge)
+	FREE_EDGE(edge);
+}
+
+
 /**
  * Create a face with exactly one exterior loop (and no holes), given
  * an array of pointers to struct vertex pointers.  Intended to help
@@ -1050,7 +1062,7 @@ nmg_cmface(struct shell *s, struct vertex ***verts, int n)
 	    eur = nmg_findeu(*verts[(i+1)%n], *verts[i], s, euold, 1);
 	    eu = nmg_eusplit(*verts[i], euold, 0);
 	    if (eur) {
-		nmg_je(eur, eu);
+		join_provisional_edge(eur, eu);
 
 		if (nmg_debug & NMG_DEBUG_CMFACE)
 		    bu_log("nmg_cmface() found another edgeuse (%8p) between %8p and %8p\n",
@@ -1075,7 +1087,7 @@ nmg_cmface(struct shell *s, struct vertex ***verts, int n)
     if (n > 1) {
 	eur = nmg_findeu(*verts[0], *verts[1], s, euold, 1);
 	if (eur) {
-	    nmg_je(eur, euold);
+	    join_provisional_edge(eur, euold);
 	} else {
 	    if (nmg_debug & NMG_DEBUG_CMFACE)
 		bu_log("nmg_cmface() didn't find edge from verts[%d]%8p to verts[%d]%8p\n",
@@ -2067,7 +2079,7 @@ nmg_join_2loops(struct vertexuse *vu1, struct vertexuse *vu2)
 	first_new_eu = BU_LIST_PPREV_CIRC(edgeuse, second_new_eu);
 
 	/* Make the two new edgeuses share just one edge */
-	nmg_je(second_new_eu, first_new_eu);
+	join_provisional_edge(second_new_eu, first_new_eu);
 
 	/* first_new_eu is eu that enters shared vertex */
 	vu1 = second_new_eu->vu_p;
@@ -2138,7 +2150,7 @@ nmg_join_singvu_loop(struct vertexuse *vu1, struct vertexuse *vu2)
     second_new_eu = nmg_eusplit(vu2->v_p, first_new_eu, 0);
     first_new_eu = BU_LIST_PPREV_CIRC(edgeuse, second_new_eu);
     /* Make the two new edgeuses share just one edge */
-    nmg_je(second_new_eu, first_new_eu);
+    join_provisional_edge(second_new_eu, first_new_eu);
 
     /* Kill loop lu2 associated with vu2 */
     lu2 = vu2->up.lu_p;
@@ -2174,7 +2186,7 @@ nmg_join_2singvu_loops(struct vertexuse *vu1, struct vertexuse *vu2)
     second_new_eu = nmg_eusplit(vu2->v_p, first_new_eu, 0);
     first_new_eu = BU_LIST_PPREV_CIRC(edgeuse, second_new_eu);
     /* Make the two new edgeuses share just one edge */
-    nmg_je(second_new_eu, first_new_eu);
+    join_provisional_edge(second_new_eu, first_new_eu);
 
     /* Kill loop lu2 associated with vu2 */
     lu2 = vu2->up.lu_p;
@@ -2296,7 +2308,7 @@ nmg_cut_loop(struct vertexuse *vu1, struct vertexuse *vu2, struct bu_list *vlfre
     eunext->eumate_p->up.lu_p = eu1->eumate_p->up.lu_p;
 
     /* make new edgeuses radial to each other, sharing the new edge */
-    nmg_je(neweu, eunext);
+    join_provisional_edge(neweu, eunext);
 
     nmg_ck_lueu(oldlu, "oldlu");
     nmg_ck_lueu(lu, "lu");	/*LABLABLAB*/

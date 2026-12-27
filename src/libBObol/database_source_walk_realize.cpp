@@ -73,6 +73,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <exception>
 #include <limits.h>
 #include <limits>
 #include <memory>
@@ -842,12 +843,10 @@ set_walk_diagnostic(struct realize_walk_data *data,
     if (!data || data->diagnostic.getLength() > 0)
 	return;
 
-    char *path = pathp ? db_path_to_string(pathp) : NULL;
+    CompactPath path(pathp ? db_path_to_string(pathp) : NULL);
     SbString msg;
-    msg.sprintf("%s: %s", path ? path : "<unknown>", reason ? reason : "realization failed");
+    msg.sprintf("%s: %s", path ? path.get() : "<unknown>", reason ? reason : "realization failed");
     data->diagnostic = msg;
-    if (path)
-	bu_free(path, "db_path_to_string");
 }
 
 const char *
@@ -1614,15 +1613,13 @@ static union tree *
 		    "material object realization failed");
 		return TREE_NULL;
 	    }
-	    char *path = db_path_to_string(pathp);
+	    CompactPath path(db_path_to_string(pathp));
 	    SoSeparator *leaf = new SoSeparator;
-	    assign_material_identity(materialObject, path, dp->d_namep,
+	    assign_material_identity(materialObject, path.get(), dp->d_namep,
 		typeLabel, data->revision);
 	    leaf->addChild(materialObject);
 	    database_source_add_realized_child(data->source, leaf);
 	    data->realized_shapes++;
-	    if (path)
-		bu_free(path, "db_path_to_string");
 	    return make_nop_tree();
 	}
 
@@ -1656,14 +1653,14 @@ static union tree *
 	    viewDependentCsgGeometry);
     }
 
-    char *path = db_path_to_string(pathp);
+    CompactPath path(db_path_to_string(pathp));
     compact_occurrence_build input;
     input.occurrence.geometry = cadGeometry;
     input.occurrence.viewDependentCsgGeometry =
 	viewDependentCsgGeometry ? TRUE : FALSE;
     input.occurrence.localTransform = mat_to_sbmatrix(tsp->ts_mat);
     input.occurrence.summary = compact_occurrence_database_summary(
-	data->source, tsp, pathp, path, dp->d_namep,
+	data->source, tsp, pathp, path.get(), dp->d_namep,
 	geometryKind && BU_STR_EQUAL(geometryKind, "annotation") ?
 	"annotation" : typeLabel,
 	geometryKind, data->revision,
@@ -1688,8 +1685,6 @@ static union tree *
 	input.occurrence.localTransform);
     realize_walk_extend_bounds(data, bounds);
     data->realized_shapes++;
-    if (path)
-	bu_free(path, "db_path_to_string");
     return make_nop_tree();
 }
 
@@ -3062,15 +3057,13 @@ static union tree *
 		    "material object realization failed");
 		return TREE_NULL;
 	    }
-	    char *path = db_path_to_string(pathp);
+	    CompactPath path(db_path_to_string(pathp));
 	    SoSeparator *leaf = new SoSeparator;
-	    assign_material_identity(materialObject, path, dp->d_namep,
+	    assign_material_identity(materialObject, path.get(), dp->d_namep,
 		missTypeLabel, data->revision);
 	    leaf->addChild(materialObject);
 	    database_source_add_realized_child(data->source, leaf);
 	    data->realized_shapes++;
-	    if (path)
-		bu_free(path, "db_path_to_string");
 	    return make_nop_tree();
 	}
 
@@ -3132,9 +3125,9 @@ static union tree *
 		    generated)) {
 		generatedGeometry = 1;
 		lodBacked = true;
-		char *assetPath = db_path_to_string(pathp);
+		CompactPath assetPath(db_path_to_string(pathp));
 		sourceMeshRequest.meshAssetPath =
-		    assetPath ? assetPath : dp->d_namep;
+		    assetPath ? assetPath.get() : dp->d_namep;
 		sourceMeshRequest.meshAssetName = dp->d_namep;
 		/*
 		 * The AABB is already useful drawing data.  Publish it before
@@ -3152,7 +3145,7 @@ static union tree *
 		    if (provisional.geometry) {
 			provisional.localTransform =
 			    mat_to_sbmatrix(tsp->ts_mat);
-			const char *provisionalPath = assetPath ? assetPath :
+			const char *provisionalPath = assetPath ? assetPath.get() :
 			    (dp->d_namep ? dp->d_namep : "");
 			provisional.summary =
 			    compact_occurrence_database_summary(
@@ -3183,8 +3176,6 @@ static union tree *
 			tsp->ts_dbip, dp,
 			sourceMeshRequest.meshAssetPath.getString(),
 			cacheKey, bot, sourceMeshRequest);
-		if (assetPath)
-		    bu_free(assetPath, "stream LoD asset path");
 	    } else {
 		generatedGeometry = cad_mesh_part_geometry_from_internal(
 		    localIntern, data->source, generated);
@@ -3217,7 +3208,7 @@ static union tree *
 	return TREE_NULL;
     }
 
-    char *path = db_path_to_string(pathp);
+    CompactPath path(db_path_to_string(pathp));
     const SbMatrix localMatrix = mat_to_sbmatrix(tsp->ts_mat);
     const size_t entryCount = data->compact_index->entries.size();
     compact_occurrence_build input;
@@ -3235,7 +3226,7 @@ static union tree *
 	input.occurrence.viewDependentCsgGeometry =
 	    cachedWire->viewDependentCsgGeometry ? TRUE : FALSE;
 	input.occurrence.summary = compact_occurrence_database_summary(
-	    data->source, tsp, pathp, path, dp->d_namep,
+	    data->source, tsp, pathp, path.get(), dp->d_namep,
 	    BU_STR_EQUAL(geometryKind, "annotation") ? "annotation" : typeLabel,
 	    geometryKind, data->revision,
 	    BObolRealizedShapeSummary::SHAPE_VLIST,
@@ -3254,7 +3245,7 @@ static union tree *
 	    input.occurrence.sourceMeshRequest = cachedMesh->sourceMeshRequest;
 	}
 	input.occurrence.summary = compact_occurrence_database_summary(
-	    data->source, tsp, pathp, path, dp->d_namep, typeLabel,
+	    data->source, tsp, pathp, path.get(), dp->d_namep, typeLabel,
 	    geometryKind, data->revision,
 	    BObolRealizedShapeSummary::SHAPE_MESH,
 	    static_cast<BObolMaterialColorSweep *>(data->material_sweep));
@@ -3291,8 +3282,6 @@ static union tree *
 	SbBox3f();
     realize_walk_extend_bounds(data, bounds);
     data->realized_shapes++;
-    if (path)
-	bu_free(path, "db_path_to_string");
 
     return make_nop_tree();
 }
@@ -3494,6 +3483,8 @@ comb_tree_has_missing_member(struct db_i *dbip, const union tree *tp,
 	    RT_DB_INTERNAL_INIT(&intern);
 	    if (rt_db_get_internal(&intern, dp, dbip, NULL) < 0)
 		return true;
+	    std::unique_ptr<rt_db_internal, decltype(&rt_db_free_internal)> guard(
+	        &intern, rt_db_free_internal);
 	    bool missing = false;
 	    if (intern.idb_minor_type == DB5_MINORTYPE_BRLCAD_COMBINATION &&
 		intern.idb_ptr) {
@@ -3503,7 +3494,6 @@ comb_tree_has_missing_member(struct db_i *dbip, const union tree *tp,
 		missing = comb_tree_has_missing_member(dbip, comb->tree,
 		    visited);
 	    }
-	    rt_db_free_internal(&intern);
 	    return missing;
 	}
 	case OP_UNION:
@@ -3545,6 +3535,8 @@ database_path_has_missing_member(struct db_i *dbip, const char *treeName)
     RT_DB_INTERNAL_INIT(&intern);
     if (rt_db_get_internal(&intern, dp, dbip, NULL) < 0)
 	return true;
+    std::unique_ptr<rt_db_internal, decltype(&rt_db_free_internal)> guard(
+        &intern, rt_db_free_internal);
     bool missing = false;
     if (intern.idb_minor_type == DB5_MINORTYPE_BRLCAD_COMBINATION &&
 	intern.idb_ptr) {
@@ -3554,9 +3546,47 @@ database_path_has_missing_member(struct db_i *dbip, const char *treeName)
 	    static_cast<const struct rt_comb_internal *>(intern.idb_ptr);
 	missing = comb_tree_has_missing_member(dbip, comb->tree, visited);
     }
-    rt_db_free_internal(&intern);
     return missing;
 }
+
+/* Keep exceptions inside the serial leaf callback until librt has released
+ * its paths, region trees and traversal state.  Skip subsequent leaves after
+ * the first failure so a partial stream cannot keep publishing. */
+int
+walk_compact_leaves(struct db_i *dbip, const char *treeName,
+    void *data, decltype(&realize_leaf) leaf)
+{
+    struct Walk {
+	void *data;
+	decltype(&realize_leaf) leaf;
+	std::exception_ptr failure;
+    } walk{data, leaf, nullptr};
+
+    auto visit = [](struct db_tree_state *state, const struct db_full_path *path,
+	    struct directory *dp, void *context) -> union tree * {
+	Walk &w = *static_cast<Walk *>(context);
+	if (!w.failure) {
+	    try {
+		return w.leaf(state, path, dp, w.data);
+	    } catch (...) {
+		w.failure = std::current_exception();
+	    }
+	}
+	return make_nop_tree();
+    };
+
+    struct db_tree_state initial;
+    db_init_db_tree_state(&initial, dbip);
+    initial.ts_stop_at_regions = 0;
+    const char *av[] = {treeName};
+    const int ret = db_walk_tree_leaf_instances(dbip, 1, av, 1,
+	&initial, NULL, NULL, visit, &walk);
+    db_free_db_tree_state(&initial);
+    if (walk.failure)
+	std::rethrow_exception(walk.failure);
+    return ret;
+}
+
 
 static int
 finish_empty_compact_realization(SoBRLDatabaseSource *source,
@@ -3648,10 +3678,6 @@ bobol_database_source_construct_wireframe_compact_with_cache(
 	return -1;
     }
 
-    struct db_tree_state init_state;
-    db_init_db_tree_state(&init_state, source->d->dbip);
-    init_state.ts_stop_at_regions = 0;
-
     BObolMaterialColorSweep materialSweep(source->d->dbip, treeName);
     realize_walk_data data;
     data.source = source;
@@ -3661,10 +3687,7 @@ bobol_database_source_construct_wireframe_compact_with_cache(
     data.stream_sink = stream;
     data.material_sweep = &materialSweep;
 
-    const char *av[1] = {treeName};
-    const int ret = db_walk_tree_leaf_instances(source->d->dbip, 1, av, 1,
-	&init_state, NULL, NULL, realize_leaf, &data);
-    db_free_db_tree_state(&init_state);
+    const int ret = walk_compact_leaves(source->d->dbip, treeName, &data, realize_leaf);
 
     const bool emptyWalk = ret >= 0 && data.realized_shapes == 0 &&
 	data.failed_shapes == 0 && !data.compact_unsupported &&
@@ -3944,10 +3967,6 @@ bobol_database_source_construct_mesh_compact_with_cache(
 	return -1;
     }
 
-    struct db_tree_state init_state;
-    db_init_db_tree_state(&init_state, source->d->dbip);
-    init_state.ts_stop_at_regions = 0;
-
     BObolMaterialColorSweep materialSweep(source->d->dbip, treeName);
     realize_walk_data data;
     data.source = source;
@@ -3957,10 +3976,7 @@ bobol_database_source_construct_mesh_compact_with_cache(
     data.stream_sink = stream;
     data.material_sweep = &materialSweep;
 
-    const char *av[1] = {treeName};
-    const int ret = db_walk_tree_leaf_instances(source->d->dbip, 1, av, 1,
-	&init_state, NULL, NULL, realize_mesh_leaf, &data);
-    db_free_db_tree_state(&init_state);
+    const int ret = walk_compact_leaves(source->d->dbip, treeName, &data, realize_mesh_leaf);
     if (getenv("BOBOL_DRAW_TIMING") &&
 	source->lodBotThreshold.getValue() > 0)
 	bu_log("[obol-timing] stream LoD reuse: cache=%zu deferred=%zu "

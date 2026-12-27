@@ -99,6 +99,14 @@ namespace brlcad {
 
 	BBNode *getRootNode() const;
 
+	/** Transfer the root to a parent BVH.  Its nodes still borrow the
+	 * curve tree, so destroy the parent before this SurfaceTree. */
+	BBNode *releaseRootNode() {
+	    BBNode *root = m_root;
+	    m_root = nullptr;
+	    return root;
+	}
+
 	/**
 	 * Calculate, using the surface bounding volume hierarchy, a uv
 	 * estimate for the closest point on the surface to the point in

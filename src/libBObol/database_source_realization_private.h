@@ -78,6 +78,15 @@ struct owned_leaf_internal {
 
 /* Shared realization helpers across database_source*.cpp (hidden linkage). */
 union tree *make_nop_tree(void);
+
+int walk_compact_leaves(struct db_i *dbip, const char *treeName,
+    void *data, union tree *(*leaf)(struct db_tree_state *,
+	const struct db_full_path *, struct directory *, void *));
+
+struct CompactPathDeleter {
+    void operator()(char *path) const { bu_free(path, "db_path_to_string"); }
+};
+using CompactPath = std::unique_ptr<char, CompactPathDeleter>;
 int source_record_draw_mode(const SoBRLDatabaseSource *source);
 SbBox3f database_source_box_from_minmax(const SbVec3f &bmin,
     const SbVec3f &bmax);

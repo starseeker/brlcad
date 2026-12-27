@@ -29,6 +29,7 @@
 #include <functional>
 #include <memory>
 #include <new>
+#include <set>
 #include <string>
 #include <system_error>
 #include <thread>
@@ -904,20 +905,37 @@ test_cancelled_frontier_wakeup(BObolSourceRealizationCoordinator &coordinator,
     return failures;
 }
 
-static size_t
-process_thread_count(void)
+static std::set<std::string>
+process_thread_ids(void)
 {
-    return bu_file_list("/proc/self/task", "[0-9]*", NULL);
+    char **names = nullptr;
+    const size_t count = bu_file_list("/proc/self/task", "[0-9]*", &names);
+    std::set<std::string> ids;
+    if (names) {
+	ids.insert(names, names + count);
+	bu_argv_free(count, names);
+    }
+    return ids;
 }
 
 static int
 test_pool_construction_failure(void)
 {
-    const size_t baselineThreads = process_thread_count();
-    if (!baselineThreads) {
+    const auto baseline = process_thread_ids();
+    if (baseline.empty()) {
 	std::fprintf(stderr, "FAIL: construction test requires Linux thread enumeration\n");
 	return 1;
     }
+    // A startup thread can disappear during construction. Comparing totals
+    // would then both reject clean teardown and mask one leaked worker.
+    auto workers_match = [&](size_t expected) {
+	auto current = process_thread_ids();
+	if (current.empty())
+	    return false;
+	for (const auto &id : baseline)
+	    current.erase(id);
+	return current.size() == expected;
+    };
     constexpr size_t retryAttempts = 3;
     for (size_t attempt = 0; attempt < retryAttempts; ++attempt) {
 	bool rejected = false;
@@ -930,12 +948,12 @@ test_pool_construction_failure(void)
 		rejected = error.code() == std::errc::resource_unavailable_try_again;
 	    }
 	}
-	if (!rejected || !wait_until([&]() {
-		return process_thread_count() == baselineThreads;
-	    }, std::chrono::seconds(2))) {
-	    std::fprintf(stderr,
-		"FAIL: partial source pool retained threads (rejected=%d threads=%zu/%zu)\n",
-		rejected, process_thread_count(), baselineThreads);
+	if (!rejected) {
+	    std::fprintf(stderr, "FAIL: expected worker start failure on attempt %zu\n", attempt + 1);
+	    return 1;
+	}
+	if (!wait_until([&]() { return workers_match(0); }, std::chrono::seconds(2))) {
+	    std::fprintf(stderr, "FAIL: partial source pool retained workers on attempt %zu\n", attempt + 1);
 	    return 1;
 	}
     }
@@ -943,7 +961,7 @@ test_pool_construction_failure(void)
 	BObolSourceRealizationCoordinator::global();
     if (coordinator.workerCountForDiagnostics() != pool_test_worker_count ||
 	!wait_until([&]() {
-	    return process_thread_count() == baselineThreads + pool_test_worker_count;
+	    return workers_match(pool_test_worker_count);
 	}, std::chrono::seconds(2))) {
 	std::fprintf(stderr, "FAIL: source pool could not recover after failed construction\n");
 	return 1;

@@ -29,6 +29,7 @@
 #include "common.h"
 
 #include <string>
+#include <memory>
 #include <unordered_map>
 
 #include <math.h>
@@ -1004,6 +1005,8 @@ _db_recurse_subtree2(union tree *tp,
     RT_CK_TREE(tp);
     RT_CK_DBTS(msp);
     db_dup_db_tree_state(&memb_state, msp);
+    std::unique_ptr<db_tree_state, decltype(&db_free_db_tree_state)> memberGuard(
+	&memb_state, db_free_db_tree_state);
 
     switch (tp->tr_op) {
 
@@ -1092,7 +1095,6 @@ _db_recurse_subtree2(union tree *tp,
 	    bu_bomb("_db_recurse_subtree2\n");
     }
 out:
-    db_free_db_tree_state(&memb_state);
     RT_CK_TREE(tp);
     return;
 }
@@ -1151,13 +1153,14 @@ db_recurse2_impl(struct db_tree_state *tsp,
 
 	/* Handle inheritance of material property. */
 	db_dup_db_tree_state(&nts, tsp);
+	std::unique_ptr<db_tree_state, decltype(&db_free_db_tree_state)> stateGuard(
+	    &nts, db_free_db_tree_state);
 
 	comb = (struct rt_comb_internal *)intern.idb_ptr;
 	RT_CK_COMB(comb);
 
 	db_sync_combination_attributes_for_walk(comb, &intern.idb_avs, dp);
 	if ((is_region = db_apply_state_from_comb(&nts, pathp, comb)) < 0) {
-	    db_free_db_tree_state(&nts);
 	    curtree = TREE_NULL;		/* FAIL */
 	    goto out;
 	}
@@ -1181,7 +1184,6 @@ db_recurse2_impl(struct db_tree_state *tsp,
 			   sofar);
 		    bu_free(sofar, "path string");
 		}
-		db_free_db_tree_state(&nts);
 		curtree = TREE_NULL;		/* FAIL */
 		goto out;
 	    }
@@ -1194,7 +1196,6 @@ db_recurse2_impl(struct db_tree_state *tsp,
 	    if (*region_start_statepp != (struct combined_tree_state *)0) {
 		bu_log("db_recurse() ERROR at start of a region, *region_start_statepp = %p\n",
 		       (void *)*region_start_statepp);
-		db_free_db_tree_state(&nts);
 		curtree = TREE_NULL;		/* FAIL */
 		goto out;
 	    }
@@ -1217,8 +1218,13 @@ db_recurse2_impl(struct db_tree_state *tsp,
 	    rt_db_free_internal(&intern);
 	    comb = NULL;
 
+	    /* Instance bookkeeping can throw after the tree is detached
+	     * from the combination but before the caller owns it. */
+	    std::unique_ptr<union tree, decltype(&db_free_tree)> subtree(
+		curtree, db_free_tree);
 	    _db_recurse_subtree2(curtree, &nts, pathp, region_start_statepp,
 		    client_data, leaf_funcs, cmap);
+	    subtree.release();
 	    if (curtree)
 		RT_CK_TREE(curtree);
 	} else {
@@ -1241,7 +1247,6 @@ db_recurse2_impl(struct db_tree_state *tsp,
 		if (curtree) RT_CK_TREE(curtree);
 	    }
 	}
-	db_free_db_tree_state(&nts);
 	if (curtree) RT_CK_TREE(curtree);
     } else if (dp->d_flags & RT_DIR_SOLID) {
 
@@ -2196,6 +2201,8 @@ db_walk_tree_impl(struct db_i *dbip,
 	ts = *init_state;	/* struct copy */
 	ts.ts_dbip = dbip;
 	db_full_path_init(&path);
+	std::unique_ptr<db_full_path, decltype(&db_free_full_path)> pathGuard(
+	    &path, db_free_full_path);
 
 	/* First, establish context from given path */
 	if (db_follow_path_for_state(&ts, &path, argv[i],
@@ -2237,7 +2244,6 @@ db_walk_tree_impl(struct db_i *dbip,
 	}
 	if (region_start_statep)
 	    db_free_combined_tree_state(region_start_statep);
-	db_free_full_path(&path);
 	if (curtree == TREE_NULL)
 	    continue;	/* ERROR */
 

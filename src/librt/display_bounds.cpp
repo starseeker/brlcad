@@ -16,6 +16,7 @@
 #include "rt/primitives/brep.h"
 
 #include <cmath>
+#include <memory>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -321,11 +322,12 @@ rt_display_bounds_cancellable(struct bu_vls *messages, struct db_i *dbip,
 	    return BRLCAD_ERROR;
 	struct db_full_path path;
 	db_full_path_init(&path);
+	std::unique_ptr<db_full_path, decltype(&db_free_full_path)> pathGuard(
+	    &path, db_free_full_path);
 	if (db_string_to_path(&path, dbip, argv[index]) || !path.fp_len) {
 	    if (messages)
 		bu_vls_printf(messages, "invalid database path %s\n",
 		    argv[index]);
-	    db_free_full_path(&path);
 	    return BRLCAD_ERROR;
 	}
 	mat_t pathMatrix;
@@ -335,7 +337,6 @@ rt_display_bounds_cancellable(struct bu_vls *messages, struct db_i *dbip,
 	display_bound pathBounds;
 	const bool bounded = matrixValid && target &&
 	    display_bound_object(context, target, pathMatrix, pathBounds);
-	db_free_full_path(&path);
 	if (!bounded)
 	    return BRLCAD_ERROR;
 	display_bound_union(aggregate, pathBounds);

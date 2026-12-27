@@ -25,14 +25,21 @@
 #ifndef LIBRT_PRIMITIVES_BREP_BREP_LOCAL_H
 #define LIBRT_PRIMITIVES_BREP_BREP_LOCAL_H
 
+#include <memory>
+#include <vector>
+
 
 /**
  * The b-rep specific data structure for caching the prepared
  * acceleration data structure.
  */
 struct brep_specific {
-    ON_Brep* brep;
-    BrepBoundingVolume* bvh;
+    // Destruction order matters. BVH nodes borrow curve data from prepared
+    // surfaces or the prep cache, and the curves reference faces in the BREP.
+    std::unique_ptr<ON_Brep> brep;
+    std::vector<std::unique_ptr<brlcad::SurfaceTree>> surfaces;
+    std::vector<std::unique_ptr<brlcad::CurveTree>> cached_curves;
+    std::unique_ptr<BrepBoundingVolume> bvh;
     int is_solid;
     int plate_mode;
     int plate_mode_nocos;

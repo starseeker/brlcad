@@ -38,6 +38,7 @@
 #include "nmg.h"
 #include "raytrace.h"
 #include "rt/func.h"
+#include "rt/primitives/bot.h"
 #include "rt/primitives/brep.h"
 
 #include <algorithm>
@@ -174,11 +175,10 @@ cad_points_part_geometry_from_pnts(const struct rt_pnts_internal *pnts,
 }
 
 
-static void
-primitive_indexed_face_set_free(struct rt_primitive_indexed_face_set *faceSet)
-{
-    rt_primitive_indexed_face_set_free(faceSet);
-}
+// The primitive owns the allocation convention for the arrays. Guard them
+// before any triangulation or geometry builder can throw.
+using IndexedFaceSetGuard = std::unique_ptr<rt_primitive_indexed_face_set,
+    decltype(&rt_primitive_indexed_face_set_free)>;
 
 static int
 indexed_face_finish(std::vector<int32_t> &face,
@@ -478,9 +478,9 @@ cad_staged_mesh_from_primitive_face_set(
 	!intern->idb_meth->ft_indexed_face_set || !ttol || !tol)
 	return std::shared_ptr<BObolStagedSourceMesh>();
 
-    struct rt_primitive_indexed_face_set faceSet;
+    rt_primitive_indexed_face_set faceSet{};
+    IndexedFaceSetGuard owner(&faceSet, rt_primitive_indexed_face_set_free);
     struct bv_view_info viewInfo = BV_VIEW_INFO_INIT;
-    memset(&faceSet, 0, sizeof(faceSet));
     int result;
     if (cancel && intern->idb_type == ID_BREP) {
 	result = rt_brep_indexed_face_set_cancellable(&faceSet, intern, ttol, tol,
@@ -489,10 +489,8 @@ cad_staged_mesh_from_primitive_face_set(
 	result = intern->idb_meth->ft_indexed_face_set(&faceSet, intern, ttol, tol,
 	    &viewInfo);
     }
-    if (result != BRLCAD_OK || (cancel && cancel(cancelData))) {
-	primitive_indexed_face_set_free(&faceSet);
+    if (result != BRLCAD_OK || (cancel && cancel(cancelData)))
 	return std::shared_ptr<BObolStagedSourceMesh>();
-    }
 
     size_t cornerCount = 0;
     for (size_t i = 0; i < faceSet.index_count; ++i)
@@ -507,19 +505,15 @@ cad_staged_mesh_from_primitive_face_set(
 	    haveNormals ? faceSet.normals : NULL,
 	    haveNormals ? faceSet.normal_count : 0,
 	    haveNormals ? &triangleNormals : NULL) ||
-	triangles.size() / 3 > static_cast<size_t>(INT_MAX)) {
-	primitive_indexed_face_set_free(&faceSet);
+	triangles.size() / 3 > static_cast<size_t>(INT_MAX))
 	return std::shared_ptr<BObolStagedSourceMesh>();
-    }
 
     std::shared_ptr<BObolOwnedStagedTriangleMesh> owned =
 	std::make_shared<BObolOwnedStagedTriangleMesh>();
     SbBox3f bounds;
     if (!compact_triangle_points(faceSet.points, faceSet.point_count, triangles,
-	    owned->points, bounds)) {
-	primitive_indexed_face_set_free(&faceSet);
+	    owned->points, bounds))
 	return std::shared_ptr<BObolStagedSourceMesh>();
-    }
     owned->faces.reserve(triangles.size());
     for (const int32_t index : triangles)
 	owned->faces.push_back(static_cast<int>(index));
@@ -553,7 +547,7 @@ cad_staged_mesh_from_primitive_face_set(
 		static_cast<float>(faceSet.points[b][Z]));
 	}
     }
-    primitive_indexed_face_set_free(&faceSet);
+    owner.reset();
     if (bounds.isEmpty() || owned->faces.empty())
 	return std::shared_ptr<BObolStagedSourceMesh>();
 
@@ -631,15 +625,13 @@ cad_mesh_part_geometry_from_primitive_face_set(
 	!intern->idb_meth->ft_indexed_face_set || !ttol || !tol)
 	return 0;
 
-    struct rt_primitive_indexed_face_set faceSet;
+    rt_primitive_indexed_face_set faceSet{};
+    IndexedFaceSetGuard owner(&faceSet, rt_primitive_indexed_face_set_free);
     struct bv_view_info viewInfo = BV_VIEW_INFO_INIT;
-    memset(&faceSet, 0, sizeof(faceSet));
     const int ret = intern->idb_meth->ft_indexed_face_set(&faceSet, intern,
 	ttol, tol, &viewInfo);
-    const int converted = ret == BRLCAD_OK ?
+    return ret == BRLCAD_OK ?
 	cad_mesh_part_geometry_from_indexed_face_set(&faceSet, geometry) : 0;
-    primitive_indexed_face_set_free(&faceSet);
-    return converted;
 }
 
 SoBRLMeshShape *
@@ -727,23 +719,20 @@ cad_mesh_part_geometry_from_tessellated_internal(
 	if (!BU_SETJUMP) {
 	    bot = nmg_mdl_to_bot(region->m_p, &vlfree, tol);
 	} else {
-	    BU_UNSETJUMP;
 	    bot = NULL;
 	}
 	BU_UNSETJUMP;
     }
-    const int converted = bot ?
-	cad_mesh_part_geometry_from_bot(bot, geometry) : 0;
-    if (bot) {
-	if (bot->vertices)
-	    bu_free(bot->vertices, "prefill tessellation BOT vertices");
-	if (bot->faces)
-	    bu_free(bot->faces, "prefill tessellation BOT faces");
-	bu_free(bot, "prefill tessellation BOT");
-    }
     nmg_km(model);
     bu_list_free(&vlfree);
-    return converted;
+    if (!bot)
+	return 0;
+    auto releaseBot = [](rt_bot_internal *mesh) {
+	rt_bot_internal_free(mesh);
+	bu_free(mesh, "prefill tessellation BOT");
+    };
+    std::unique_ptr<rt_bot_internal, decltype(releaseBot)> owner(bot, releaseBot);
+    return cad_mesh_part_geometry_from_bot(owner.get(), geometry);
 }
 
 

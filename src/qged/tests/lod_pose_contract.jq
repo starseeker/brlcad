@@ -20,7 +20,10 @@ checkpoint("zoom-return-stable") as $before |
 checkpoint("zoom-out-motion") as $zoom_out |
 checkpoint("rotate-held-end") as $held |
 checkpoint("rotate-motion") as $motion |
-(first(.samples[] | select(.action == "wheel")) // null) as $zoom_in |
+# Read the interaction flag at dispatch. By the time a screenshot finishes
+# the quiet interval may already have expired, particularly on software GL.
+[.samples[] | select(.action == "wheel" and
+  .event_index < $zoom_out.event_index)] as $wheels |
 (first(.samples[] | select(.action == "mouse_press")) // null) as $press |
 (first(.samples[] | select(.action == "mouse_release" and
   .event_index > $press.event_index)) // null) as $release |
@@ -46,12 +49,15 @@ checkpoint("rotate-motion") as $motion |
 [
   check("mode"; $mode == "shaded" or $mode == "wire"),
   check("checkpoints"; all([$before, $zoom_out, $held, $motion,
-    $zoom_in, $press, $release][]; . != null)),
+    $press, $release][]; . != null)),
   check("event_order"; $before.event_index < $press.event_index and
     $press.event_index < $held.event_index and
     $held.event_index < $release.event_index),
-  check("zoom_scale"; $zoom_in.lod_scale_changing_interaction == true and
-    $zoom_out.lod_scale_changing_interaction == true),
+  check("zoom_scale"; ($wheels | length) == 2 and
+    all($wheels[]; .lod_scale_changing_interaction == true and
+      (.model_view_size | nonnegative_number) and .model_view_size > 0) and
+    $wheels[1].model_view_size > $wheels[0].model_view_size and
+    $zoom_out.model_view_size == $wheels[1].model_view_size),
   check("pose_scale"; $held.lod_scale_changing_interaction == false and
     $motion.lod_scale_changing_interaction == false),
   (if .backend == "system_gl" then

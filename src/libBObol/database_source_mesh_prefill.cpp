@@ -132,11 +132,9 @@ compact_mesh_prefill_collect_leaf(struct db_tree_state *tsp,
 	new compact_mesh_prefill_job);
     job->dp = dp;
     job->cacheKey = cacheKey;
-    char *path = db_path_to_string(pathp);
-    if (path) {
-	job->path = path;
-	bu_free(path, "compact mesh prefill path");
-    }
+    CompactPath path(db_path_to_string(pathp));
+    if (path)
+	job->path = path.get();
     collect->jobs.push_back(std::move(job));
     return make_nop_tree();
 }
@@ -854,13 +852,8 @@ compact_mesh_prefill_cache(SoBRLDatabaseSource *source,
     collect.source = source;
     collect.cache = cache;
     collect.cancel = cancel;
-    struct db_tree_state initState;
-    db_init_db_tree_state(&initState, dbip);
-    initState.ts_stop_at_regions = 0;
-    const char *av[1] = {treeName};
-    const int walkRet = db_walk_tree_leaf_instances(dbip, 1, av, 1,
-	&initState, NULL, NULL, compact_mesh_prefill_collect_leaf, &collect);
-    db_free_db_tree_state(&initState);
+    const int walkRet = walk_compact_leaves(dbip, treeName, &collect,
+	compact_mesh_prefill_collect_leaf);
     if (walkRet < 0) {
 	SbString diagnostic;
 	diagnostic.sprintf("%s: compact mesh occurrence discovery failed",

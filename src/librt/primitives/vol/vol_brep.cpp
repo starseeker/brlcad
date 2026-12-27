@@ -58,7 +58,7 @@ rt_vol_brep(ON_Brep **b, const struct rt_db_internal *ip, const struct bn_tol *t
     tmp_internal->idb_ptr = (void *)volm;
     rt_nmg_brep(b, tmp_internal, tol);
 
-    FREE_MODEL(volm);
+    nmg_km(volm);
     bu_free(tmp_internal, "free temporary rt_db_internal");
 }
 

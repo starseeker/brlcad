@@ -7,6 +7,7 @@
 
 #include "common.h"
 #include "view_store_private.h"
+#include <Inventor/tools/SbModernUtils.h>
 
 
 static SoNode *store_rebuild_node_for_feature(
@@ -1471,10 +1472,21 @@ store_primitive_subset_for_layer(const std::vector<int32_t> &primitives,
     return out;
 }
 
+/* Feature builders return an unreferenced node. Hold the construction
+ * reference until every field and child is ready. */
+template <typename T>
+static T *
+store_finish_node(SbModernUtils::RefCountedPtr<T> &owner)
+{
+    T *node = owner.release();
+    node->unrefNoDelete();
+    return node;
+}
+
 SoBRLVListShape *
 store_vlist_node(const BObolFeatureStoreRecord &rec)
 {
-    SoBRLVListShape *shape = new SoBRLVListShape;
+    SbModernUtils::RefCountedPtr<SoBRLVListShape> shape(new SoBRLVListShape);
     shape->sourcePath = rec.identity.getLength() > 0 ? rec.identity : rec.name;
     shape->sourceName = rec.name;
     switch (rec.kind) {
@@ -1518,8 +1530,8 @@ store_vlist_node(const BObolFeatureStoreRecord &rec)
     shape->drawMode = BOBOL_LOD_DRAW_DIAGNOSTIC;
     shape->recordRole = "view-feature";
     shape->sourceId = rec.sourceRevision;
-    store_apply_vlist_style(shape, rec.style);
-    store_apply_vlist_primitives(shape, rec);
+    store_apply_vlist_style(shape.get(), rec.style);
+    store_apply_vlist_primitives(shape.get(), rec);
 
     std::vector<int32_t> commands =
 	store_normalized_line_commands(rec.points, rec.commands);
@@ -1528,7 +1540,7 @@ store_vlist_node(const BObolFeatureStoreRecord &rec)
     if (!rec.points.empty())
 	shape->setLineSet(&rec.points[0], &shapeCommands[0],
 			  static_cast<int>(rec.points.size()));
-    return shape;
+    return store_finish_node(shape);
 }
 
 /* Wrap a HUD (screen-locked) line shape in an SoHUDKit so its pixel-space
@@ -1546,22 +1558,23 @@ store_hud_wrap_if_needed(SoBRLVListShape *shape)
      * Express the HUD contract in the retained graph as well: screen lines
      * neither test nor write model depth, consistently across System GL and
      * OSMesa.  The separator scopes that override to this widget. */
-    SoSeparator *widget = new SoSeparator;
-    SoDepthBuffer *depth = new SoDepthBuffer;
+    SbModernUtils::SoNodeRef shapeOwner(shape);
+    SbModernUtils::RefCountedPtr<SoSeparator> widget(new SoSeparator);
+    SbModernUtils::RefCountedPtr<SoDepthBuffer> depth(new SoDepthBuffer);
     depth->test = FALSE;
     depth->write = FALSE;
-    widget->addChild(depth);
+    widget->addChild(depth.get());
     widget->addChild(shape);
 
-    SoHUDKit *hud = new SoHUDKit;
-    hud->addWidget(widget);
-    return hud;
+    SbModernUtils::RefCountedPtr<SoHUDKit> hud(new SoHUDKit);
+    hud->addWidget(widget.get());
+    return store_finish_node(hud);
 }
 
 static SoBRLEditPreview *
 store_edit_preview_node(const BObolFeatureStoreRecord &rec)
 {
-    SoBRLEditPreview *preview = new SoBRLEditPreview;
+    SbModernUtils::RefCountedPtr<SoBRLEditPreview> preview(new SoBRLEditPreview);
     preview->previewId = rec.name;
     preview->setEditIntent(rec.editIntentId, rec.editIntentRole);
     preview->sourceRevision = rec.sourceRevision;
@@ -1576,13 +1589,13 @@ store_edit_preview_node(const BObolFeatureStoreRecord &rec)
 	    static_cast<int>(rec.points.size()));
 	store_apply_vlist_style(shape, rec.style);
     }
-    return preview;
+    return store_finish_node(preview);
 }
 
-static SoBRLSceneGroup *
+static SbModernUtils::RefCountedPtr<SoBRLSceneGroup>
 store_feature_group_node(const BObolFeatureStoreRecord &rec)
 {
-    SoBRLSceneGroup *group = new SoBRLSceneGroup;
+    SbModernUtils::RefCountedPtr<SoBRLSceneGroup> group(new SoBRLSceneGroup);
     const SbString path =
 	rec.identity.getLength() > 0 ? rec.identity : rec.name;
     group->groupPath = path;
@@ -1675,7 +1688,7 @@ store_indexed_faces_to_triangles(const std::vector<SbVec3f> &points,
 static SoNode *
 store_indexed_face_node(const BObolFeatureStoreRecord &rec)
 {
-    SoBRLMeshShape *shape = new SoBRLMeshShape;
+    SbModernUtils::RefCountedPtr<SoBRLMeshShape> shape(new SoBRLMeshShape);
     shape->sourcePath = rec.identity.getLength() > 0 ? rec.identity : rec.name;
     shape->sourceName = rec.name;
     shape->sourceType = "indexed-face-set";
@@ -1693,7 +1706,7 @@ store_indexed_face_node(const BObolFeatureStoreRecord &rec)
     shape->recordRole = "view-feature";
     shape->geometryKind = "surface";
     shape->sourceId = rec.sourceRevision;
-    store_apply_mesh_style(shape, rec.style);
+    store_apply_mesh_style(shape.get(), rec.style);
 
     std::vector<int32_t> triangles =
 	store_indexed_faces_to_triangles(rec.points, rec.indices);
@@ -1702,13 +1715,13 @@ store_indexed_face_node(const BObolFeatureStoreRecord &rec)
 				   static_cast<int>(rec.points.size()),
 				   &triangles[0],
 				   static_cast<int>(triangles.size()));
-    return shape;
+    return store_finish_node(shape);
 }
 
 static SoNode *
 store_line_layers_node(const BObolFeatureStoreRecord &rec)
 {
-    SoBRLSceneGroup *sep = store_feature_group_node(rec);
+    auto sep = store_feature_group_node(rec);
     size_t primitiveOffset = 0;
     for (size_t i = 0; i < rec.layers.size(); i++) {
 	BObolFeatureStoreRecord layerRec = rec;
@@ -1727,21 +1740,21 @@ store_line_layers_node(const BObolFeatureStoreRecord &rec)
 					     rec.highlightedPrimitives, primitiveOffset, primitiveCount);
 	primitiveOffset += primitiveCount;
 	layerRec.kind = BObolFeatureKind::Lines;
-	SoNode *layerNode = store_hud_wrap_if_needed(store_vlist_node(layerRec));
-	if (layerNode)
-	    sep->addChild(layerNode);
+	SbModernUtils::SoNodeRef layerNode(store_hud_wrap_if_needed(store_vlist_node(layerRec)));
+	if (layerNode.get())
+	    sep->addChild(layerNode.get());
     }
-    return sep;
+    return store_finish_node(sep);
 }
 
 static SoNode *
 store_axes_node(const BObolFeatureStoreRecord &rec)
 {
-    SoBRLSceneGroup *sep = store_feature_group_node(rec);
+    auto sep = store_feature_group_node(rec);
     const float size = rec.halfAxesSize > 0.0f ? rec.halfAxesSize : 1.0f;
 
     for (size_t i = 0; i < rec.axesCenters.size(); i++) {
-	SoBRLAxes *axes = new SoBRLAxes;
+	SbModernUtils::RefCountedPtr<SoBRLAxes> axes(new SoBRLAxes);
 	axes->overlayId = rec.name;
 	axes->origin = rec.axesCenters[i];
 	axes->size = size;
@@ -1749,16 +1762,16 @@ store_axes_node(const BObolFeatureStoreRecord &rec)
 	    axes->visible = rec.style.visible;
 	SoBRLVListShape *shape = axes->rebuildGeometry();
 	store_apply_vlist_style(shape, rec.style);
-	sep->addChild(axes);
+	sep->addChild(axes.get());
     }
 
-    return sep;
+    return store_finish_node(sep);
 }
 
 static SoNode *
 store_label_node(const BObolFeatureStoreRecord &rec)
 {
-    SoBRLSceneGroup *sep = store_feature_group_node(rec);
+    auto sep = store_feature_group_node(rec);
     const SbColor fallbackColor = rec.style.hasColor ?
 				  rec.style.color : SbColor(1.0f, 1.0f, 1.0f);
 
@@ -1779,44 +1792,44 @@ store_label_node(const BObolFeatureStoreRecord &rec)
 					  BObolLineCommand::Draw));
 	    leader.style.hasColor = TRUE;
 	    leader.style.color = color;
-	    SoBRLVListShape *shape = store_vlist_node(leader);
+	    SbModernUtils::RefCountedPtr<SoBRLVListShape> shape(store_vlist_node(leader));
 	    shape->sourceType = "label-leader";
 	    shape->geometryKind = "line";
-	    sep->addChild(shape);
+	    sep->addChild(shape.get());
 	}
 
 	if (label.text.getLength() == 0)
 	    continue;
 
-	SoSeparator *textSep = new SoSeparator;
-	SoTranslation *translation = new SoTranslation;
+	SbModernUtils::RefCountedPtr<SoSeparator> textSep(new SoSeparator);
+	SbModernUtils::RefCountedPtr<SoTranslation> translation(new SoTranslation);
 	translation->translation = label.point;
-	textSep->addChild(translation);
+	textSep->addChild(translation.get());
 
-	SoBaseColor *baseColor = new SoBaseColor;
+	SbModernUtils::RefCountedPtr<SoBaseColor> baseColor(new SoBaseColor);
 	baseColor->rgb = color;
-	textSep->addChild(baseColor);
+	textSep->addChild(baseColor.get());
 
-	SoFont *font = new SoFont;
+	SbModernUtils::RefCountedPtr<SoFont> font(new SoFont);
 	font->size = label.fontSize > 0.0f ? label.fontSize : 20.0f;
-	textSep->addChild(font);
+	textSep->addChild(font.get());
 
-	SoText2 *text = new SoText2;
+	SbModernUtils::RefCountedPtr<SoText2> text(new SoText2);
 	text->string.set1Value(0, label.text);
 	text->justification = label.anchor == 2 ? SoText2::RIGHT :
 			      label.anchor == 1 ? SoText2::CENTER : SoText2::LEFT;
 	text->depthTest = FALSE;
-	textSep->addChild(text);
+	textSep->addChild(text.get());
 
-	sep->addChild(textSep);
+	sep->addChild(textSep.get());
     }
-    return sep;
+    return store_finish_node(sep);
 }
 
 static SoNode *
 store_hud_label_node(const BObolFeatureStoreRecord &rec)
 {
-    SoBRLSceneGroup *sep = store_feature_group_node(rec);
+    auto sep = store_feature_group_node(rec);
     const SbColor fallbackColor = rec.style.hasColor ?
 				  rec.style.color : SbColor(1.0f, 1.0f, 1.0f);
     const SbBool visible = rec.style.hasVisible ? rec.style.visible : TRUE;
@@ -1827,7 +1840,7 @@ store_hud_label_node(const BObolFeatureStoreRecord &rec)
 	    continue;
 
 	const SbColor color = label.hasColor ? label.color : fallbackColor;
-	SoBRLHUDLabelOverlay *overlay = new SoBRLHUDLabelOverlay;
+	SbModernUtils::RefCountedPtr<SoBRLHUDLabelOverlay> overlay(new SoBRLHUDLabelOverlay);
 	overlay->labelId = rec.name;
 	overlay->sourceId = label.sourceId;
 	overlay->text = label.text;
@@ -1836,9 +1849,9 @@ store_hud_label_node(const BObolFeatureStoreRecord &rec)
 	overlay->fontSize = label.fontSize > 0.0f ? label.fontSize : 12.0f;
 	overlay->visible = visible;
 	overlay->rebuildGeometry();
-	sep->addChild(overlay);
+	sep->addChild(overlay.get());
     }
-    return sep;
+    return store_finish_node(sep);
 }
 
 static SoNode *

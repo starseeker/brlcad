@@ -258,6 +258,9 @@ add_subdirectory(edit)
 brlcad_addexec(rt_prim_tess prim_tess.c "librt;libnmg;libwdb;libbg;libbu;${M_LIBRARY}" TEST)
 brlcad_add_test(NAME rt_prim_tess COMMAND rt_prim_tess)
 
+brlcad_addexec(rt_eval_wireframe_edges eval_wireframe_edges.c "librt;libwdb;libbg;libbu;${M_LIBRARY}" TEST)
+brlcad_add_test(NAME rt_eval_wireframe_edges COMMAND rt_eval_wireframe_edges)
+
 # Solid primitive-to-BRep topology
 brlcad_addexec(rt_primitive_brep primitive_brep.cpp "librt;libbrep;libbu;${M_LIBRARY}" TEST)
 brlcad_add_test(NAME rt_primitive_brep COMMAND rt_primitive_brep)
@@ -320,6 +323,7 @@ set(
   dsp_raytrace_check.c
   dsp_sa_vol_check.c
   eto_wireframe.c
+  eval_wireframe_edges.c
   extrude_bench.c
   extrude_bbox.c
   fullpath_color.c

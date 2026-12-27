@@ -975,6 +975,7 @@ set(
   ged_bobol_private.hpp
   ged_obol_output_private.hpp
   draw_obol_bridge_private.hpp
+  draw_obol_manifest.hpp
   draw_obol_progressive_private.hpp
   ged_draw_private.h
   ged_draw_plugin_private.h

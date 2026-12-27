@@ -162,6 +162,8 @@ void QgSW::queued_update()
 {
     QTCAD_SLOT("QgSW::queued_update", 1);
     d->fb_update_queued = false;
+    if (qgcanvas_defer_queued_frame(*d, this))
+	return;
     update();
 }
 

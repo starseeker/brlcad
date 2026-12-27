@@ -72,25 +72,22 @@ SoBRLEditPreview::fieldSensorCB(void *data, SoSensor *UNUSED(sensor))
 void
 SoBRLEditPreview::attachFieldSensors(void)
 {
-    this->previewIdSensor = new SoFieldSensor(SoBRLEditPreview::fieldSensorCB, this);
-    this->previewIdSensor->setPriority(0);
-    this->previewIdSensor->attach(&this->previewId);
-
-    this->editIntentIdSensor = new SoFieldSensor(SoBRLEditPreview::fieldSensorCB, this);
-    this->editIntentIdSensor->setPriority(0);
-    this->editIntentIdSensor->attach(&this->editIntentId);
-
-    this->editIntentRoleSensor = new SoFieldSensor(SoBRLEditPreview::fieldSensorCB, this);
-    this->editIntentRoleSensor->setPriority(0);
-    this->editIntentRoleSensor->attach(&this->editIntentRole);
-
-    this->sourceRevisionSensor = new SoFieldSensor(SoBRLEditPreview::fieldSensorCB, this);
-    this->sourceRevisionSensor->setPriority(0);
-    this->sourceRevisionSensor->attach(&this->sourceRevision);
-
-    this->inputsRevisionSensor = new SoFieldSensor(SoBRLEditPreview::fieldSensorCB, this);
-    this->inputsRevisionSensor->setPriority(0);
-    this->inputsRevisionSensor->attach(&this->inputsRevision);
+    auto attach = [this](SoFieldSensor *&sensor, SoField &field) {
+	sensor = new SoFieldSensor(SoBRLEditPreview::fieldSensorCB, this);
+	sensor->setPriority(0);
+	sensor->attach(&field);
+    };
+    try {
+	attach(this->previewIdSensor, this->previewId);
+	attach(this->editIntentIdSensor, this->editIntentId);
+	attach(this->editIntentRoleSensor, this->editIntentRole);
+	attach(this->sourceRevisionSensor, this->sourceRevision);
+	attach(this->inputsRevisionSensor, this->inputsRevision);
+    } catch (...) {
+	/* A failed constructor never runs the preview destructor. */
+	this->detachFieldSensors();
+	throw;
+    }
 }
 
 void

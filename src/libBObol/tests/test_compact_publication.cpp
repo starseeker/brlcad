@@ -133,7 +133,10 @@ static constexpr bool allocationFailureInterceptsObol = false;
 static constexpr bool allocationFailureInterceptsObol = true;
 #endif
 
-#if defined(BOBOL_DLL_IMPORTS)
+/* CMake defines BOBOL_DLL_IMPORTS for ELF shared builds too. The executable's
+ * operator new still interposes on libBObol there, so require the observed
+ * rejection and retry paths just as in a static build. */
+#if defined(BOBOL_DLL_IMPORTS) && !defined(__ELF__)
 static constexpr bool allocationFailureInterceptsBObol = false;
 #else
 static constexpr bool allocationFailureInterceptsBObol = true;
@@ -870,7 +873,7 @@ struct ExternalFixture {
 	source.materialColor.setValue(0.2f, 0.6f, 0.8f);
 	SbMatrix placement;
 	placement.setTranslate(SbVec3f(20, 30, 40));
-	source.setPlacementState(TRUE, placement, FALSE, SbVec3f(), FALSE, 0);
+	source.setPlacementState(TRUE, placement, FALSE, SbVec3f(0, 0, 0), FALSE, 0);
 	BObolExternalLineSet initial;
 	initial.points = oldPoints.data(); initial.count = int(oldPoints.size());
 	require(source.publishExternalLineSet(initial) == 1, "external initial wire");
@@ -1867,7 +1870,7 @@ check_auxiliary_nested_placement()
     const SbVec3f translation(10, 20, 30);
     SbMatrix matrix;
     matrix.setTranslate(translation);
-    source.setPlacementState(TRUE, matrix, FALSE, SbVec3f(), FALSE, 0);
+    source.setPlacementState(TRUE, matrix, FALSE, SbVec3f(0, 0, 0), FALSE, 0);
     SbVec3f points[] = {SbVec3f(0, 0, 0), SbVec3f(1, 1, 1)};
     const int32_t commands[] = {SoBRLVListShape::MOVE, SoBRLVListShape::DRAW};
     for (bool replace : {false, true}) {
@@ -10329,7 +10332,7 @@ struct ClearRealizedGeometryFixture {
 	source.viewRevision = 13;
 	SbMatrix placement;
 	placement.setTranslate(SbVec3f(2, 3, 5));
-	require(source.setPlacementState(TRUE, placement, FALSE, SbVec3f(), FALSE, 0) == 1,
+	require(source.setPlacementState(TRUE, placement, FALSE, SbVec3f(0, 0, 0), FALSE, 0) == 1,
 	    "clear-realized placement fixture");
 	BObolCompactOccurrence occurrence;
 	occurrence.geometry = wire_geometry(4, false);

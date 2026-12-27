@@ -1532,7 +1532,10 @@ BObolViewController::endForegroundActivity(void)
 	    this->d->foregroundActivityActiveSerial = 0;
 	    this->d->foregroundActivityStartedMicroseconds = 0;
 	    bobol_identity_advance(this->d->hostWorkRevision);
-	    wakeEndpoint = this->d->progressiveWorkPending;
+	    /* A host may have coalesced an automatic repaint while serving
+	     * owner callbacks. A presentation-only change has no pump wake. */
+	    wakeEndpoint = this->d->progressiveWorkPending ||
+		this->d->renderRequest.pending();
 	}
     }
     if (serial && this->d->lodTelemetry)

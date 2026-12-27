@@ -692,9 +692,24 @@ test_progressive_status_contract(void)
 	  controller.getHostWorkSnapshot().pumpPending() &&
 	  foregroundWake.calls == wakesBeforeForeground + 1,
 	  "ending foreground activity wakes deferred progressive work");
-    controller.clearFrameRequestCallback(&foregroundWake);
     controller.unregisterProgressiveProvider(token);
     controller.clearProgressiveWorkPending();
+    controller.clearRenderRequest();
+    controller.beginForegroundActivity();
+    controller.beginForegroundActivity();
+    controller.requestPresentationRender("foreground-presentation");
+    const int presentationWakes = foregroundWake.calls;
+    const uint64_t presentationSerial = controller.getRenderRequestSerial();
+    controller.endForegroundActivity();
+    CHECK(foregroundWake.calls == presentationWakes,
+	  "nested foreground completion does not wake a retained frame");
+    controller.endForegroundActivity();
+    CHECK(foregroundWake.calls == presentationWakes + 1 &&
+	  controller.getRenderRequestSerial() == presentationSerial &&
+	  controller.getHostWorkSnapshot().renderPending() &&
+	  !controller.getHostWorkSnapshot().pumpPending(),
+	  "outer completion wakes the existing frame without a new request");
+    controller.clearFrameRequestCallback(&foregroundWake);
 
     /* Registration is conservatively pending only until one complete pass
      * observes the provider.  Keeping an idle provider registered must not

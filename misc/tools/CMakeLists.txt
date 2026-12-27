@@ -180,6 +180,7 @@ cmakefiles(
   inactvhdrs/CMakeLists.txt
   inactvhdrs/inactvhdrs.cpp
   obol_draw_perf.sh
+  obol_stress.py
 )
 
 # Locac Variables:

@@ -29,6 +29,8 @@
 #include <stdint.h>
 
 #include <memory>
+#include <string>
+#include <vector>
 
 #include <QApplication>
 #include <QObject>
@@ -112,7 +114,7 @@ class QgEdApp : public QApplication
 	QgEdMainWindow *w = NULL;
 
     private:
-	std::vector<char *> tmp_av;
+	std::vector<std::string> pending_arguments;
 	unsigned long long select_hash = 0;
 	long history_mark_start = -1;
 	long history_mark_end = -1;

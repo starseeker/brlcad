@@ -1,12 +1,274 @@
 # Obol production-readiness matrix
 
-Reviewed 2026-09-20. This document owns acceptance criteria and evidence status.
+Reviewed 2026-12-26. This document owns acceptance criteria and evidence status.
 The [guide](obol_simplification_guide.md) owns the roadmap and
 [active debt](libbobol_active_debt.md) owns implementation work. Production
 readiness remains open; neither historical passes nor test counts qualify the
 current checkout.
 
-## Current qualification status
+## December display qualification
+
+The December Linux run used BRL-CAD `874932392d` and Obol `b777cc01`, both
+with local changes. The Obol library changed from SHA-256 prefix
+`f428e2dc262368e8` to `8d5c2c5a50ac0e49` with the auditor and global-field
+ownership fixes. OSMesa was `89d20277409899ca`. The local evidence directory
+is `.build/obol-qualification/20261226-stress`. Use the library identities in
+its manifest to distinguish this run from a build with stock dependencies.
+The September results below apply only to the revision tested then.
+
+### Reproduce the checks
+
+Run from the source root with a configured build tree. The performance
+target requires the example databases, including FAA Generic Twin.
+
+```sh
+cmake --build build --target ged_test_obol_stress
+ctest --test-dir build --no-tests=error -L bobol_stress --output-on-failure
+python3 misc/tools/obol_stress.py build --seed 20261226
+cmake --build build --target bobol_performance_qualification
+```
+
+The stress label runs eleven cases separately and once together. Each
+process creates a private directory and checks the resolved cache location.
+The replay runner also starts two processes with a shared empty cache and
+the same database path. It checks a warm draw after both exit and another
+after truncating the format marker. It then tries a directory obstructing
+the marker, a read-only directory on POSIX and a regular file blocking
+creation of the draw cache. Accounts that can override permissions skip the
+read-only case. The draw must still
+converge, evict and reload meshes, and leave the file and fixture intact.
+Preserve the seed, trace, failing step and first diagnostic. The runner
+tries shorter traces only for repeatable failures. Use the printed trace
+to replay a case in the build directory.
+
+```sh
+cd build
+export BRLCAD_ROOT="$PWD"
+GED_STRESS_TRACE=apzrwcbsgv src/libged/tests/draw/ged_test_obol_stress incremental_redraw
+src/libged/tests/draw/ged_test_obol_stress --soak
+```
+
+The replay varies camera, selection, material, wire/shaded mode and a shared
+mesh edit. Both sessions finish with a fixed camera, cleared selection and
+full-detail shaded geometry. The reference reopens the edited database after
+invalidating its draw manifest. Compare all 240 paths, transforms, bounds,
+appearance and visibility, the model-to-view matrix and exact same-renderer
+pixels. Probe the original and reflected mesh at known locations for path
+and depth. Cross-renderer and cross-platform images still need the visual
+tolerances in the matrix below.
+
+On Linux, the lifetime check compares descriptors and threads after closing
+sessions and limits RSS growth to 64 MiB after warm-up. The eight-hour soak
+repeats the complete suite in one process and records per-case time and RSS.
+Run it on a quiet host. Keep the log and investigate sustained growth even
+below the limit. For performance, retain all three iterations of the four
+draw modes on each of the four models. Missing inputs and incomplete profiles
+fail the run. Compare the timings with a matched baseline before release.
+
+### Automation and release decision
+
+The ordinary drawing suite includes the deterministic cases. The Obol stress
+workflow builds AddressSanitizer and UndefinedBehaviorSanitizer nightly,
+and ThreadSanitizer separately on Saturdays. The Saturday soak requires the
+repository variable `OBOL_SOAK_RUNNER` to name a dedicated Linux runner with
+the build prerequisites. A skipped soak leaves the lifetime gate open.
+The scheduled Linux build exercises desktop resizing and interaction under
+Xvfb and collects the full performance profiles. Preserve the CI artifacts
+with the corresponding candidate manifest.
+
+### Observed results
+
+All 36 focused release checks passed, including every standalone stress case,
+the combined run and the 16 compact and state publication shards. All eight
+Moss resize cases passed under Xvfb. Seed `20261226` passed ten 24-operation
+replays and the shared cache sequence. The native Obol unit suite passed.
+With the rebuilt
+Obol library, the Linux address and undefined behavior sanitizer build passed
+the cache, source pool, source realization, LoD update, draw synchronization,
+delayed endpoint close, deferred result and incremental redraw checks with
+leak detection enabled.
+
+All 48 performance iterations completed. Other checks were running during
+profiling, so these timings are unsuitable as a release baseline. The final
+Generic Twin interaction run under Xvfb ran separately. OSMesa passed both
+modes cold and warm. System GL failed the cold shaded selection sequence
+with 536 ms for erase and 493 ms for redraw against the 250 ms command
+limit. The cold wireframe draw reached its ready checkpoint in 5,407 ms
+against a 5,000 ms limit. Both System GL warm runs were skipped because
+their cold prerequisites failed.
+
+The cached-wire retry mismatch came from an uninitialized center in the
+fixture. Its focused sweep passed all 207 allocation positions with explicit
+initialization. The instrumented compact publication shard 0 passed its
+functional assertions but reported 8,325,109 bytes of leaks at exit. Review
+exception cleanup for font and camera creation and database traversal.
+Instrumented state publication shard 0 reported 69,808 bytes of leaks,
+including allocations from `cc_storage_construct_etc`. These two shards
+do not establish sanitizer coverage for the other fourteen.
+The combined instrumented stress process completed all eleven scenarios but
+reported 1,636,672 bytes of leaks, primarily from NMG tessellation during
+evaluated wireframe drawing and BREP surface trees. The RSS check alone
+cannot detect this amount of retention in one round.
+
+### Follow-up qualification
+
+The follow-up uses Obol with SHA-256 prefix `3172af6785990c6e`. Its native
+unit tests passed. Both BRL-CAD configurations load this same local Obol
+library. Only BRL-CAD was built with sanitizer instrumentation. The local
+evidence directory is `.build/obol-qualification/20261227-lifetime`.
+Confirm the loaded library before comparing results. An unpatched dependency
+build lacks the fixes to thread storage, node construction, rendering state
+and string growth.
+
+All 43 focused release checks passed, including all 16 publication shards.
+Compact and state publication shard 0 both passed with leak detection after
+the exception cleanup fixes. The other fourteen shards still need sanitizer
+qualification. The draw synchronization, lifecycle and deferred-result
+tests passed with leak detection as well.
+
+The source pool construction test observed a transient startup thread
+disappearing between snapshots. It now tracks new thread IDs through three
+failed starts and a successful retry. All 25 release repetitions and the
+instrumented test passed.
+
+The mixed geometry case alone originally retained 1,032,512 bytes. It
+passed with leak detection after the temporary topology, ray-tracing
+resource and BREP tree ownership fixes. The geometry regressions exercise
+shared edges, coplanar cuts, primitive conversion and preparing a BREP
+twice on the same soltab. All seven geometry tests passed with leak
+detection. The combined eleven-scenario sanitizer test passed in 82.65
+seconds in isolation. Two runs alongside other work reached the 180-second
+timeout, one during long-session testing and one during mesh eviction and
+reload. Running the binary directly also completed all eleven scenarios
+without sanitizer findings. Keep both timeout logs for load comparisons.
+
+The draw cache now commits a manifest and its chunks together. A stream
+holds a single read snapshot until the final callback. The regression
+interrupts replacement after the first chunk, first by returning a provider
+error and then by exiting a separate writer process without cleanup. It
+verifies every old occurrence after each failure and admits a subsequent
+writer. Seed `20261227` passed ten 24-operation replays and all shared,
+interrupted-marker, read-only and obstructed cache cases on Linux.
+
+All eight Moss resize checks passed under Xvfb. Generic Twin passed all
+eight interactions on a quieter run before the geometry rebuild. On the
+final build, System GL wireframe and OSMesa shaded passed cold and warm.
+Cold System GL shaded reached full detail in 6,385 ms against the 5,000 ms
+limit. On repeat it reached full detail in 3,831 ms but selection erase
+and redraw took 313 and 350 ms against the 250 ms command limit. Both runs
+skipped the dependent warm case. Cold OSMesa wireframe redraw took 371 ms
+and skipped warm. The OSMesa wireframe repeat passed cold and warm.
+Keep the failed runs when comparing future measurements. Profile the
+selection commands on an idle host and a native GPU before sign-off.
+
+### Command dispatch and allocation failure checks
+
+The local evidence directory is
+`.build/obol-qualification/20261227-commands`. The Obol SHA-256 prefixes
+are `3172af6785990c6e` for the initial sweep, `d7ac57c4abf8e041` after
+the render manager constructor fix and `bed5cc25464a3cb3` after the
+bounding-box cache fix. The last build passed eight native Obol tests,
+including concurrent rendering, System GL and OSMesa.
+
+Profiling a slow selection command showed a queued traversal running inside
+the command's nested Qt event loop. The worker had to wait for that traversal
+before the next owner callback. Both canvases now defer automatic frames
+during foreground work when they already have a frame of the correct size.
+The outermost completion wakes the host even for a render-only request.
+Exercise nested activity and eventual presentation on both backends, and
+retain the 250 ms command limit and the 5,000 ms ready limit.
+
+The selection matrix now submits the three axis ranges of a box in separate
+commands. It checks the order of drag and release, selection counts, pixel
+changes and the stable highlight. The Generic Twin camera round trip requires
+a new history entry at the reference pose and a new recall on return. An
+earlier warm OSMesa wireframe run missed the first condition with a 169 ms
+render. The static history deadline was 120 ms. Keep that failure separate
+from a failure to retrieve an admitted pose.
+
+The new `rt_eval_wireframe_edges` regression checks the twelve edges of two
+intersecting boxes for both methods and the default. It rejects duplicate
+edges, diagonals and points outside the eight corners. A separate comparison
+of all 72 move and draw records matched the previous implementation exactly.
+The evaluated-points test exposed 6,656 bytes retained in 13 resource
+tables after a single sampling operation. It passed with leak detection
+after releasing the tables that ray-tracer destruction recreates for reuse.
+
+Linux shared builds define `BOBOL_DLL_IMPORTS` even though the executable's
+allocator intercepts allocations in libBObol. Correcting that distinction
+enabled the preservation and retry assertions. The routine sampled-points
+cases exercise the first allocation and both sides of the final publication.
+The scheduled job also runs the full sweeps separately. To reproduce them
+after building `test_bobol_compact_publication`, run
+
+```sh
+cd build/src/libBObol/tests
+./test_bobol_compact_publication cached-evaluated-points
+./test_bobol_compact_publication cached-action-evaluated-points
+```
+
+All 16 release publication checks passed. The separate release sweeps
+covered 246 direct and 421 action-based allocation positions. Ten consecutive
+runs of each of seven ThreadSanitizer tests passed, covering source
+realization, pool construction and shutdown, draw cache, window host,
+evaluated points and wireframe intersections. The Obol dependency was
+uninstrumented, so these checks cannot exclude races inside that library.
+
+The initial instrumented run found leaks in compact publication shards
+1, 2, 4, 5 and 6. The fixes cover mesh and line buffers, evaluated wire
+workers, deferred callbacks, scene and overlay nodes, and opening a window.
+Each affected shard passed on rerun. All seven remaining state shards
+passed. The exhaustive sampled-points paths in shards 3 and 7 exceeded
+1,200 seconds each under instrumentation. The separate full sweeps above
+have release coverage only. After splitting them out, shard 3 exposed
+1,484 bytes retained when bounding-box cache construction or traversal
+failed. Obol now publishes a cache after traversal and unwinds the state
+stack on failure. Both routine shards passed with leak detection in 244
+and 238 seconds. These were incremental checks across builds.
+
+The final dependency build passed 29 release checks, including the combined
+stress process in 55.17 seconds, eleven Qt, host and geometry checks, seven
+ThreadSanitizer checks and nine focused address and undefined behavior
+sanitizer checks with leak detection. The combined eleven-scenario stress
+process also passed with leak detection in 103.32 seconds. Some checks
+appear in multiple groups.
+
+Both selection runs and all eight Moss resize cases passed under Xvfb.
+On the first interaction run after the render manager change, six of eight
+cases passed. Cold System GL shaded
+failed the rotation pressure check after two interruptions and a 148 ms
+frame. The dependent warm run was skipped. All seven executed cases met
+both command and ready limits. Erase and redraw took 1.6 to 15.1 ms and
+the ready checkpoint took 1.37 to 2.41 seconds. The repeat passed the
+rotation check but took 6.63 seconds to reach ready in warm System GL
+wireframe. The other seven cases passed.
+
+After the bounding-box cache fix, System GL passed both modes cold and
+warm, as did OSMesa shaded. Cold OSMesa wireframe reached the 30-second
+idle timeout before the initial ready checkpoint. The report showed all
+2,249 leaves available and no queued or in-flight work. The controller
+still reported a pending submission, capacity allocation and stable
+handoff, with no pending render. The warm run was skipped. Two isolated
+cold and warm repeats passed, including a run with `BOBOL_LOD_TRACE_PASS`
+and `BOBOL_LOD_TRACE_BUDGET` enabled. Preserve the timeout report from
+`interaction33` and the successful `oswire-trace33` trace for comparison.
+The cause of this stall remains open.
+
+The full repeat in `interaction-clean33` passed all OSMesa cases and both
+System GL shaded cases. Cold System GL wireframe reached ready in 8.39
+seconds with three interrupted presentations. Its warm case was skipped.
+Erase and redraw in the seven executed cases took 1.8 to 5.7 ms. Neither
+full run qualified all eight interactions. Repeat on an idle host and
+collect the capacity and presentation trace if the stall recurs.
+
+S4 through S6 remain open. Require clean instrumented runs including
+ThreadSanitizer and a complete eight-hour soak, verify power loss and
+storage failure recovery, repeat the
+interaction and resize cases on native GPUs and supported platforms, and
+evaluate the large and mixed-model rows below. An Xvfb pass alone cannot
+qualify a native driver.
+
+## September 2026 baseline
 
 | Gate | Status | Evidence needed to close |
 |---|---|---|

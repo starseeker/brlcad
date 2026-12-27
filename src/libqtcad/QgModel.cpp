@@ -42,6 +42,7 @@
 #include <algorithm>
 #include <cstring>
 #include <set>
+#include <system_error>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -56,6 +57,7 @@
 
 #include "bu/env.h"
 #include "bu/hash.h"
+#include "bu/ptbl.h"
 #include "bu/sort.h"
 #include "bu/datetime.h"
 #include "bu/vls.h"
@@ -2787,20 +2789,33 @@ QgModel::run_cmd(struct bu_vls *msg, int argc, const char **argv)
 			bobol_display_endpoint_foreground_activity_begin(
 			    foreground_endpoint) : 0;
 		QEventLoop command_loop;
-		std::thread command_worker([&]() {
-			ret = ged_exec(gedp, argc, argv);
-			QMetaObject::invokeMethod(&command_loop, "quit",
-				Qt::QueuedConnection);
-		});
-		command_loop.exec();
-		command_worker.join();
-		struct ged_view_context *current_view =
-			ged_view_active_ctx(gedp);
-		if (foreground_deferred && current_view &&
-			ged_view_context_obol_endpoint_get(current_view) ==
-			foreground_endpoint)
-			(void)bobol_display_endpoint_foreground_activity_end(
-			    foreground_endpoint);
+		std::thread command_worker;
+		try {
+			command_worker = std::thread([&]() {
+				ret = ged_exec(gedp, argc, argv);
+				QMetaObject::invokeMethod(&command_loop, "quit",
+					Qt::QueuedConnection);
+			});
+		} catch (const std::system_error &error) {
+			bu_vls_sprintf(gedp->ged_result_str,
+				"Unable to start GED command worker: %s\n", error.what());
+		}
+		if (command_worker.joinable()) {
+			command_loop.exec();
+			command_worker.join();
+		}
+		if (foreground_deferred) {
+			/* The command may have switched, replaced or closed
+			 * the active view. Resume only the original live endpoint. */
+			struct bu_ptbl *views = ged_view_set_views_ctx(gedp);
+			const bool live = ged_view_active_ctx(gedp) == foreground_view ||
+				(views && bu_ptbl_locate(views,
+				    reinterpret_cast<const long *>(foreground_view)) >= 0);
+			if (live && ged_view_context_obol_endpoint_get(foreground_view) ==
+				foreground_endpoint)
+				(void)bobol_display_endpoint_foreground_activity_end(
+				    foreground_endpoint);
+		}
 	} else {
 		ret = ged_exec(gedp, argc, argv);
 	}

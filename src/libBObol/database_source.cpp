@@ -874,6 +874,7 @@ ensure_source_placement_transform(SoBRLDatabaseSource *source)
     SoMatrixTransform *transform = source_placement_transform(source);
     if (!transform) {
 	transform = new SoMatrixTransform;
+	SbModernUtils::SoNodeRef owner(transform);
 	transform->setName(SbName(database_source_placement_transform_name()));
 	source->insertChild(transform, 0);
 	return transform;
@@ -887,10 +888,9 @@ ensure_source_placement_transform(SoBRLDatabaseSource *source)
 	}
     }
     if (transformIndex > 0) {
-	transform->ref();
+	SbModernUtils::SoNodeRef owner(transform);
 	source->removeChild(transformIndex);
 	source->insertChild(transform, 0);
-	transform->unref();
     }
 
     return transform;

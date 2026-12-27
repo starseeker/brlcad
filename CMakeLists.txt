@@ -3871,6 +3871,7 @@ set(hidden_files
   .github/scripts/build-with-diagnostics.py
   .github/workflows/distcheck.yml
   .github/workflows/linux_interactive.yml
+  .github/workflows/obol.yml
   .github/workflows/push.yml
   .github/workflows/scheduled.yml
   .gitattributes

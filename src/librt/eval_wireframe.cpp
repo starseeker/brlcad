@@ -1198,13 +1198,14 @@ bigE_context_cleanup(struct bigE_data *dgcdp)
 	bu_ptbl_free(&dgcdp->leaf_list);
 	dgcdp->leaf_list_initialized = 0;
     }
-    if (dgcdp->resource_initialized) {
-	rt_clean_resource(dgcdp->rtip, &dgcdp->resource);
-	dgcdp->resource_initialized = 0;
-    }
     if (dgcdp->rtip) {
 	rt_i_destroy(dgcdp->rtip);
 	dgcdp->rtip = NULL;
+    }
+    if (dgcdp->resource_initialized) {
+	/* rt_i_destroy reinitializes registered resources for reuse. */
+	rt_clean_resource_basic(NULL, &dgcdp->resource);
+	dgcdp->resource_initialized = 0;
     }
     if (dgcdp->ap) {
 	bu_free(dgcdp->ap, "struct application");
@@ -1389,6 +1390,8 @@ bigE_region_evaluate(struct bigE_data *dgcdp,
 	bigE_profile_region_finish(dgcdp);
 	return BRLCAD_ERROR;
     }
+    auto release_tree = [dgcdp](union E_tree *tree) { free_etree(tree, dgcdp); };
+    std::unique_ptr<union E_tree, decltype(release_tree)> tree_owner(eptr, release_tree);
     if (dgcdp->profile_enabled)
 	dgcdp->profile_current.leaves = bigE_leaf_count(dgcdp);
 
@@ -1397,7 +1400,7 @@ bigE_region_evaluate(struct bigE_data *dgcdp,
     bigE_build_active_source_index(dgcdp);
 
     Eplot(eptr, dgcdp);
-    free_etree(eptr, dgcdp);
+    tree_owner.reset();
     bu_ptbl_reset(&dgcdp->leaf_list);
     dgcdp->active_region_soltabs.clear();
     dgcdp->active_soltab_local_index.clear();
@@ -1558,7 +1561,8 @@ build_etree(union tree *tp, struct bigE_data *dgcdp)
 	case OP_NOP:
 	    /* add a NULL solid */
 	    eptr = bigE_tree_create();
-	    eptr->l.m = (struct model *)NULL;
+	    eptr->l.op = OP_NOP;
+	    BU_LIST_INIT(&eptr->l.seghead);
 	    break;
 	default:
 	    bu_bomb("build_etree() Unknown tr_op\n");
@@ -2123,6 +2127,7 @@ eval_etree(union E_tree *eptr,
     CK_ETREE(eptr);
 
     switch (eptr->l.op) {
+	case OP_NOP:
 	case OP_DB_LEAF:
 	case OP_SOLID:
 	    BU_ALLOC(A, struct bu_list);
@@ -3685,8 +3690,6 @@ shoot_and_plot(point_t start_pt,
 }
 
 
-#define HITS_BLOCK 20
-
 static void
 Eplot(union E_tree *eptr,
       struct bigE_data *dgcdp)
@@ -3694,11 +3697,6 @@ Eplot(union E_tree *eptr,
     point_t start_pt;
     size_t leaf_no;
     union E_tree *leaf_ptr;
-    int hit_count1=0, hit_count2=0;
-    point_t *hits1=NULL, *hits2=NULL;
-    int hits_avail1=0, hits_avail2=0;
-    int i;
-    struct bu_list *result;
     const struct bn_tol *tol = dgcdp->tol;
     struct bu_list *vlfree = dgcdp->vlfree;
     int64_t stage_start = 0;
@@ -3776,10 +3774,56 @@ Eplot(union E_tree *eptr,
     if (dgcdp->profile_enabled)
 	dgcdp->profile_current.edge_candidate_usec += bu_gettime() - stage_start;
 
-    hits1 = (point_t *)bu_calloc(HITS_BLOCK, sizeof(point_t), "hits");
-    hits_avail1 = HITS_BLOCK;
-    hits2 = (point_t *)bu_calloc(HITS_BLOCK, sizeof(point_t), "hits");
-    hits_avail2 = HITS_BLOCK;
+    struct FaceHit {
+	point_t point;
+	fastf_t distance;
+    };
+    using HitPoints = std::vector<FaceHit>;
+    HitPoints hits1, hits2;
+    auto collect_hits = [tol](HitPoints &hits, const bigE_face_record &face, const fastf_t *plane) {
+	hits.clear();
+	for (const bigE_face_edge_record &edge : face.edges) {
+	    fastf_t dist;
+	    if (bigE_isect_cached_edge_plane(&dist, edge, plane, tol) < 1)
+		continue;
+	    if (dist < -tol->dist || dist > 1.0 + tol->dist)
+		continue;
+	    hits.emplace_back();
+	    VJOIN1(hits.back().point, edge.start, dist, edge.dir);
+	}
+    };
+
+    auto segments = [dgcdp, tol](HitPoints &hits) {
+	/* Preserve the order of coincident hits without allocating a sort
+	 * buffer for every face pair. */
+	for (size_t i = 1; i < hits.size(); ++i) {
+	    for (size_t j = i; j && hits[j].distance < hits[j-1].distance; --j)
+		std::swap(hits[j], hits[j-1]);
+	}
+
+	struct bu_list *head;
+	BU_ALLOC(head, struct bu_list);
+	BU_LIST_INIT(head);
+	for (size_t i = 1; i < hits.size(); i += 2) {
+	    const FaceHit &in = hits[i-1];
+	    const FaceHit &out = hits[i];
+	    if (NEAR_ZERO(out.distance - in.distance, tol->dist))
+		continue;
+	    struct seg *segment = bigE_seg_get(dgcdp);
+	    segment->l.magic = RT_SEG_MAGIC;
+	    segment->seg_stp = ON_INT;
+	    VMOVE(segment->seg_in.hit_point, in.point);
+	    segment->seg_in.hit_dist = in.distance;
+	    VMOVE(segment->seg_out.hit_point, out.point);
+	    segment->seg_out.hit_dist = out.distance;
+	    BU_LIST_APPEND(head, &segment->l);
+	}
+	return head;
+    };
+    auto release_segments = [dgcdp](struct bu_list *head) {
+	bigE_seg_list_free(head, dgcdp);
+	bu_free(head, "bu_list");
+    };
 
     /* Now draw solid intersection lines */
     if (dgcdp->profile_enabled)
@@ -3810,7 +3854,6 @@ Eplot(union E_tree *eptr,
 	    struct faceuse *fu1, *fu2;
 	    struct face *f1, *f2;
 	    plane_t pl1, pl2;
-	    struct bu_list *A, *B;
 
 	    leaf2_ptr = bigE_leaf_at(dgcdp, leaf2);
 	    if (!leaf2_ptr)
@@ -3864,14 +3907,7 @@ Eplot(union E_tree *eptr,
 	    for (size_t face_pair_no = 0;
 		    face_pair_no < face_pairs.size();
 		    face_pair_no++) {
-		fastf_t dist;
 		vect_t dir;
-		vect_t vdiff;
-		fastf_t *dists1, *dists2;
-		fastf_t min_dist, max_dist;
-		int min_hit, max_hit;
-		int done;
-		struct seg *aseg;
 		int face1_index = face_pairs[face_pair_no].first;
 		int face2_index = face_pairs[face_pair_no].second;
 
@@ -3903,196 +3939,57 @@ Eplot(union E_tree *eptr,
 
 		HMOVE(pl2, face2.plane);
 
-		    if (bg_coplanar(pl1, pl2, tol)) {
-			continue;
-		    }
-		    bigE_cache_face_edges(&face1);
-		    bigE_cache_face_edges(&face2);
+		if (bg_coplanar(pl1, pl2, tol))
+		    continue;
+		bigE_cache_face_edges(&face1);
+		bigE_cache_face_edges(&face2);
+		collect_hits(hits1, face1, pl2);
+		collect_hits(hits2, face2, pl1);
+		if (hits1.size() < 2 || hits2.size() < 2)
+		    continue;
 
-		    hit_count1=0;
-		    hit_count2=0;
-		    for (const bigE_face_edge_record &edge : face1.edges) {
-			if (bigE_isect_cached_edge_plane(&dist, edge, pl2, tol) < 1)
-			    continue;
-			if (dist < -tol->dist || dist > 1.0 + tol->dist)
-			    continue;
+		VMOVE(start_pt, hits1.front().point);
+		VSUB2(dir, hits1[1].point, start_pt);
+		hits1[0].distance = 0.0;
+		hits1[1].distance = MAGNITUDE(dir);
+		VUNITIZE(dir);
+		auto signed_distance = [&dir, &start_pt](const FaceHit &hit) {
+		    vect_t delta;
+		    VSUB2(delta, hit.point, start_pt);
+		    fastf_t distance = MAGNITUDE(delta);
+		    return VDOT(dir, delta) < 0.0 ? -distance : distance;
+		};
 
-			if (hit_count1 >= hits_avail1) {
-			    hits_avail1 += HITS_BLOCK;
-			    hits1 = (point_t *)bu_realloc(hits1,
-				    hits_avail1 * sizeof(point_t), "hits1");
-			}
-			VJOIN1(hits1[hit_count1], edge.start, dist, edge.dir);
-			hit_count1++;
-		    }
-		    for (const bigE_face_edge_record &edge : face2.edges) {
-			if (bigE_isect_cached_edge_plane(&dist, edge, pl1, tol) < 1)
-			    continue;
-			if (dist < -tol->dist || dist > 1.0 + tol->dist)
-			    continue;
-
-			if (hit_count2 >= hits_avail2) {
-			    hits_avail2 += HITS_BLOCK;
-			    hits2 = (point_t *)bu_realloc(hits2,
-				    hits_avail2 * sizeof(point_t), "hits2");
-			}
-			VJOIN1(hits2[hit_count2], edge.start, dist, edge.dir);
-			hit_count2++;
-		    }
-
-		    if (hit_count1 < 2 || hit_count2 < 2) {
-			/* nothing to plot */
-			continue;
-		    }
-
-		    /* sort the hits on face 1 */
-		    dists1 = (fastf_t *)bu_calloc(hit_count1,
-						  sizeof(fastf_t), "dists1");
-		    dists2 = (fastf_t *)bu_calloc(hit_count2,
-						  sizeof(fastf_t), "dists2");
-		    VMOVE(start_pt, hits1[0]);
-		    dists1[0] = 0.0;
-		    min_dist = 0.0;
-		    min_hit = 0;
-		    VSUB2(dir, hits1[1], hits1[0]);
-		    dists1[1] = MAGNITUDE(dir);
-		    VUNITIZE(dir);
-		    max_dist = dists1[1];
-		    max_hit = 1;
-		    for (i = 2; i < hit_count1; i++) {
-			VSUB2(vdiff, hits1[i], start_pt);
-			dists1[i] = MAGNITUDE(vdiff);
-			if (VDOT(dir, vdiff) < 0.0)
-			    dists1[i] = -dists1[i];
-			if (dists1[i] > max_dist) {
-			    max_dist = dists1[i];
-			    max_hit = i;
-			}
-			if (dists1[i] < min_dist) {
-			    min_dist = dists1[i];
-			    min_hit = i;
-			}
-		    }
-
-		    /* recalculate dir */
-		    VSUB2(dir, hits1[max_hit], hits1[min_hit]);
-		    VUNITIZE(dir);
-
-		    done = 0;
-		    while (!done) {
-			done = 1;
-			for (i = 1; i < hit_count1; i++) {
-			    if (dists1[i-1] > dists1[i]) {
-				fastf_t tmp;
-				point_t tmp_pt;
-
-				done = 0;
-				tmp = dists1[i];
-				VMOVE(tmp_pt, hits1[i]);
-				dists1[i] = dists1[i-1];
-				VMOVE(hits1[i], hits1[i-1]);
-				dists1[i-1] = tmp;
-				VMOVE(hits1[i-1], tmp_pt);
-			    }
-			}
-		    }
-
-		    /* sort the hits on face 2 */
-		    min_dist = MAX_FASTF;
-		    max_dist = -min_dist;
-		    for (i = 0; i < hit_count2; i++) {
-			VSUB2(vdiff, hits2[i], start_pt);
-			dists2[i] = MAGNITUDE(vdiff);
-			if (VDOT(dir, vdiff) < 0.0)
-			    dists2[i] = -dists2[i];
-			if (dists2[i] > max_dist) {
-			    max_dist = dists2[i];
-			}
-			if (dists2[i] < min_dist) {
-			    min_dist = dists2[i];
-			}
-		    }
-
-		    done = 0;
-		    while (!done) {
-			done = 1;
-			for (i = 1; i < hit_count2; i++) {
-			    if (dists2[i-1] > dists2[i]) {
-				fastf_t tmp;
-				point_t tmp_pt;
-
-				done = 0;
-				tmp = dists2[i];
-				VMOVE(tmp_pt, hits2[i]);
-				dists2[i] = dists2[i-1];
-				VMOVE(hits2[i], hits2[i-1]);
-				dists2[i-1] = tmp;
-				VMOVE(hits2[i-1], tmp_pt);
-			    }
-			}
-		    }
-
-		    /* build a segment list for each solid */
-		    BU_ALLOC(A, struct bu_list);
-		    BU_ALLOC(B, struct bu_list);
-		    BU_LIST_INIT(A);
-		    BU_LIST_INIT(B);
-
-		    for (i = 1; i < hit_count1; i += 2) {
-			fastf_t diff;
-
-			diff = dists1[i] - dists1[i-1];
-			if (NEAR_ZERO(diff, tol->dist)) {
-			    continue;
-			}
-			aseg = bigE_seg_get(dgcdp);
-			aseg->l.magic = RT_SEG_MAGIC;
-			aseg->seg_stp = ON_INT;
-			VMOVE(aseg->seg_in.hit_point, hits1[i-1]);
-			aseg->seg_in.hit_dist = dists1[i-1];
-			VMOVE(aseg->seg_out.hit_point, hits1[i]);
-			aseg->seg_out.hit_dist = dists1[i];
-
-			BU_LIST_APPEND(A, &aseg->l);
-		    }
-
-		    for (i = 1; i < hit_count2; i += 2) {
-			fastf_t diff;
-
-			diff = dists2[i] - dists2[i-1];
-			if (NEAR_ZERO(diff, tol->dist)) {
-			    continue;
-			}
-			aseg = bigE_seg_get(dgcdp);
-			aseg->l.magic = RT_SEG_MAGIC;
-			aseg->seg_stp = ON_INT;
-			VMOVE(aseg->seg_in.hit_point, hits2[i-1]);
-			aseg->seg_in.hit_dist = dists2[i-1];
-			VMOVE(aseg->seg_out.hit_point, hits2[i]);
-			aseg->seg_out.hit_dist = dists2[i];
-
-			BU_LIST_APPEND(B, &aseg->l);
-		    }
-
-		    result = eval_op(A, OP_INTERSECT, B, dgcdp);
-
-		    for (BU_LIST_FOR (aseg, seg, result)) {
-			point_t ray_start;
-			fastf_t seg_len = aseg->seg_out.hit_dist -
-			    aseg->seg_in.hit_dist;
-
-			if (seg_len <= tol->dist)
-			    continue;
-			VJOIN1(ray_start, start_pt, aseg->seg_in.hit_dist, dir);
-			shoot_and_plot(ray_start, dir, seg_len,
-				       (int)leaf_no, (int)leaf2, eptr, ON_INT, dgcdp);
-		    }
-		    bigE_seg_list_free(result, dgcdp);
-		    bu_free((char *)result, "bu_list");
-
-		    bu_free((char *)dists1, "dists1");
-		    bu_free((char *)dists2, "dists2");
+		/* Use the extreme hits on the first face to refine the line
+		 * direction before projecting the second face onto it. */
+		size_t min_hit = 0, max_hit = 1;
+		for (size_t i = 2; i < hits1.size(); ++i) {
+		    hits1[i].distance = signed_distance(hits1[i]);
+		    if (hits1[i].distance > hits1[max_hit].distance)
+			max_hit = i;
+		    if (hits1[i].distance < hits1[min_hit].distance)
+			min_hit = i;
 		}
+		VSUB2(dir, hits1[max_hit].point, hits1[min_hit].point);
+		VUNITIZE(dir);
+		for (FaceHit &hit : hits2)
+		    hit.distance = signed_distance(hit);
+
+		struct bu_list *a = segments(hits1);
+		struct bu_list *b = segments(hits2);
+		std::unique_ptr<struct bu_list, decltype(release_segments)> result(
+		    eval_op(a, OP_INTERSECT, b, dgcdp), release_segments);
+		struct seg *aseg;
+		for (BU_LIST_FOR (aseg, seg, result.get())) {
+		    point_t ray_start;
+		    fastf_t seg_len = aseg->seg_out.hit_dist - aseg->seg_in.hit_dist;
+		    if (seg_len <= tol->dist)
+			continue;
+		    VJOIN1(ray_start, start_pt, aseg->seg_in.hit_dist, dir);
+		    shoot_and_plot(ray_start, dir, seg_len,
+				   (int)leaf_no, (int)leaf2, eptr, ON_INT, dgcdp);
+		}
+	    }
 	    if (dgcdp->profile_enabled) {
 		int64_t pair_eval_usec = bu_gettime() - pair_eval_start;
 		dgcdp->profile_current.intersection_pair_eval_usec +=
@@ -4115,14 +4012,11 @@ Eplot(union E_tree *eptr,
 			    pair_eval_start_boolweave_segments);
 		}
 	    }
-	    }
 	}
+    }
     if (dgcdp->profile_enabled)
 	dgcdp->profile_current.intersection_candidate_usec +=
 	    bu_gettime() - stage_start;
-
-    bu_free((char *)hits1, "hits1");
-    bu_free((char *)hits2, "hits2");
 }
 
 
@@ -4140,6 +4034,7 @@ free_etree(union E_tree *eptr,
 	    free_etree(eptr->n.right, dgcdp);
 	    bu_free((char *)eptr, "node pointer");
 	    break;
+	case OP_NOP:
 	case OP_DB_LEAF:
 	case OP_SOLID:
 	    if (eptr->l.m && !eptr->l.do_not_free_model) {
@@ -4450,7 +4345,7 @@ bigE_skip_leading_slash(const char *path)
 struct bigE_region_parallel_state {
     size_t region_count;
     std::vector<bigE_region_result> *results;
-    std::vector<bigE_data *> *workers;
+    std::vector<bigE_data> *workers;
     std::atomic<size_t> next_index;
     std::atomic<int> failed;
 
@@ -4479,11 +4374,7 @@ bigE_region_parallel_worker(int cpu, void *data)
 	return;
     }
 
-    struct bigE_data *worker = (*state->workers)[worker_index];
-    if (!worker) {
-	state->failed.store(1);
-	return;
-    }
+    struct bigE_data *worker = &(*state->workers)[worker_index];
 
     while (!state->failed.load()) {
 	size_t index = state->next_index.fetch_add(1);
@@ -4539,12 +4430,10 @@ bigE_regions_evaluate(struct db_i *dbip,
      * jobs behind per-thread resources and deterministic merge.
      */
     (void)ncpu;
-    size_t nworkers = 1;
-    if (nworkers < 1)
-	nworkers = 1;
+    const size_t nworkers = 1;
 
     std::vector<bigE_region_result> results(region_count);
-    std::vector<bigE_data *> workers(nworkers, NULL);
+    std::vector<bigE_data> workers(nworkers);
     int ret = BRLCAD_OK;
     size_t merged_record_count = 0;
     const int profile_pipeline =
@@ -4557,8 +4446,7 @@ bigE_regions_evaluate(struct db_i *dbip,
     int64_t profile_worker_cleanup = profile_start;
 
     for (size_t i = 0; i < nworkers; i++) {
-	workers[i] = new bigE_data;
-	if (bigE_context_prepare(workers[i], dbip, path, tol, ttol,
+	if (bigE_context_prepare(&workers[i], dbip, path, tol, ttol,
 		eval_flags) != BRLCAD_OK) {
 	    ret = BRLCAD_ERROR;
 	    goto cleanup;
@@ -4570,12 +4458,12 @@ bigE_regions_evaluate(struct db_i *dbip,
     if (nworkers == 1) {
 	for (size_t i = 0; i < region_count; i++) {
 	    results[i].index = i;
-	    struct region *rp = bigE_region_at(workers[0]->rtip, i);
+	    struct region *rp = bigE_region_at(workers[0].rtip, i);
 	    const char *debug_name = bigE_region_debug_name(rp);
 	    if (debug_name)
 		results[i].debug_name = debug_name;
 	    if (!rp ||
-		bigE_region_evaluate(workers[0], rp, i, &results[i].lines) != BRLCAD_OK) {
+		bigE_region_evaluate(&workers[0], rp, i, &results[i].lines) != BRLCAD_OK) {
 		ret = BRLCAD_ERROR;
 		goto cleanup;
 	    }
@@ -4619,10 +4507,7 @@ bigE_regions_evaluate(struct db_i *dbip,
 	profile_merge = bu_gettime();
 
 cleanup:
-    for (size_t i = 0; i < workers.size(); i++) {
-	delete workers[i];
-	workers[i] = NULL;
-    }
+    workers.clear();
     if (profile_pipeline)
 	profile_worker_cleanup = bu_gettime();
     results.clear();

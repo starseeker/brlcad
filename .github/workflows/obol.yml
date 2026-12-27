@@ -1,0 +1,105 @@
+name: Obol stress
+on:
+  schedule:
+    - cron: '30 2 * * *'
+    - cron: '30 5 * * 6'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  headless:
+    runs-on: ubuntu-24.04
+    env:
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+      TSAN_OPTIONS: halt_on_error=1
+      LP_NUM_THREADS: 2
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: brlcad
+      - uses: lukka/get-cmake@latest
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build re2c xsltproc libxml2-utils libglu1-mesa-dev \
+            libeigen3-dev libgdal-dev libassimp-dev libopencv-dev tcl-dev tk-dev
+      - uses: ./brlcad/.github/actions/prepare-bext
+        id: dependencies
+        with:
+          platform-channel: ubuntu-24.04-${{ runner.arch }}-release
+          source-dir: ${{ github.workspace }}/brlcad
+          output-dir: ${{ runner.temp }}/bext_output
+          build-type: Release
+          artifact-token: ${{ secrets.BEXT_ARTIFACT_TOKEN }}
+      - name: Build instrumented display tests
+        run: |
+          flags=(-DBRLCAD_ENABLE_ADDRESS_SANITIZER=ON -DBRLCAD_ENABLE_UNDEFINED_SANITIZER=ON)
+          if [[ "${{ github.event.schedule }}" == "30 5 * * 6" ]]; then
+            flags=(-DBRLCAD_ENABLE_THREAD_SANITIZER=ON)
+          fi
+          cmake -S brlcad -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DBRLCAD_EXT_DIR="$RUNNER_TEMP/bext_output" -DBRLCAD_OPTIMIZED=OFF \
+            -DBRLCAD_ENABLE_QT=OFF -DBUILD_STATIC_LIBS=ON "${flags[@]}"
+          cmake --build build -j2 --target ged_test_obol_stress ged_test_obol_draw_sync \
+            test_bobol_source_realization test_bobol_compact_publication test_bobol_lod_update_action \
+            test_bobol_window_host test_bobol_evaluated_points test_bobol_draw_cache test_bobol_mesh_lod_cache \
+            nmg_test rt_brep_io rt_primitive_brep rt_eval_wireframe_edges
+          {
+            echo "brlcad=$GITHUB_SHA"
+            echo "bext=${{ steps.dependencies.outputs.bext-sha }}"
+            grep -E '^(CMAKE_BUILD_TYPE|BRLCAD_OPTIMIZED|BRLCAD_ENABLE_.*SANITIZER):' build/CMakeCache.txt
+            sha256sum build/lib/lib{Obol,osmesa,BObol,ged}.so build/src/libged/tests/draw/ged_test_obol_stress
+          } > build/display-stack.txt
+      - name: Run stress, publication and lifecycle checks
+        run: |
+          ctest --test-dir build --no-tests=error --output-on-failure --output-junit display.xml \
+            -R '^(nmg_(mk|coplanar_cut)|rt_(brep_io|primitive_brep|eval_wireframe_edges)|libBObol_((compact|state)_publication_[0-9]+|source_pool_.*|source_realization|window_host|evaluated_points|draw_cache|mesh_lod_cache|lod_update_action)|ged_test_obol_(stress.*|draw_sync|production_flow_lifecycle|deferred_.*))$'
+      - name: Sweep every sampled-geometry allocation
+        if: ${{ !cancelled() && hashFiles('build/src/libBObol/tests/test_bobol_compact_publication') != '' }}
+        shell: bash
+        working-directory: build/src/libBObol/tests
+        run: |
+          status=0
+          for scenario in cached-evaluated-points cached-action-evaluated-points; do
+            ./test_bobol_compact_publication "$scenario" 2>&1 | tee "$scenario.log" || status=1
+          done
+          exit "$status"
+      - name: Replay randomized sessions and simultaneous cold starts
+        if: ${{ !cancelled() && hashFiles('build/src/libged/tests/draw/ged_test_obol_stress') != '' }}
+        run: |
+          python3 brlcad/misc/tools/obol_stress.py build --seed "$GITHUB_RUN_ID" 2>&1 | tee build/replay.log
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: obol-stress
+          path: |
+            build/Testing/Temporary
+            build/display.xml
+            build/display-stack.txt
+            build/replay.log
+            build/src/libBObol/tests/cached-*.log
+
+  # A single process must survive the whole eight hours.  Use only a
+  # dedicated, pre-provisioned runner on the scheduled default branch.
+  soak:
+    if: github.event.schedule == '30 5 * * 6' && vars.OBOL_SOAK_RUNNER != ''
+    runs-on: ${{ vars.OBOL_SOAK_RUNNER }}
+    timeout-minutes: 720
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build and run the eight-hour display soak
+        shell: bash
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBRLCAD_ENABLE_QT=OFF
+          cmake --build build -j2 --target ged_test_obol_stress
+          cd build
+          BRLCAD_ROOT="$PWD" src/libged/tests/draw/ged_test_obol_stress --soak 2>&1 | tee soak.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: obol-soak
+          path: build/soak.log

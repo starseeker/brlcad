@@ -70,10 +70,10 @@ jobs:
           cmake --build build_linux --config Release --target package
 
       - name: Offscreen host qualification
-        run: ctest --test-dir build_linux -L bobol_graphics_offscreen --output-on-failure
+        run: ctest --test-dir build_linux --no-tests=error -L bobol_graphics_offscreen --output-on-failure
 
       - name: OSMesa qualification
-        run: ctest --test-dir build_linux -L bobol_graphics_osmesa --output-on-failure
+        run: ctest --test-dir build_linux --no-tests=error -L bobol_graphics_osmesa --output-on-failure
 
       - name: System GL qualification
         run: |
@@ -83,7 +83,33 @@ jobs:
             "$GITHUB_WORKSPACE/build_linux/bin/test_qtcad_obol_window_host" \
             --system-gl
 
+      - name: Desktop resize smoke
+        run: |
+          sudo apt-get install -y jq xdotool x11-utils imagemagick
+          xvfb-run -a bash brlcad/src/qged/tests/qged_resize_matrix.sh --build-dir "$PWD/build_linux" \
+            --cases moss --modes 0,1 --artifact-dir "$PWD/desktop/resize"
+
+      - name: Desktop selection and multiline commands
+        if: ${{ !cancelled() && hashFiles('build_linux/bin/qged') != '' }}
+        run: |
+          xvfb-run -a bash brlcad/src/qged/tests/qged_selection_ui_matrix.sh --build-dir "$PWD/build_linux" \
+            --artifact-dir "$PWD/desktop/selection"
+
+      - name: Desktop interaction smoke
+        if: ${{ !cancelled() && hashFiles('build_linux/bin/qged') != '' }}
+        run: |
+          xvfb-run -a bash brlcad/src/qged/tests/qged_gui_matrix.sh --build-dir "$PWD/build_linux" \
+            --cases generic_twin --no-baseline --artifact-dir "$PWD/desktop/interaction"
+
+      - name: Upload desktop evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: obol-desktop
+          path: desktop
+
       - name: Performance qualification
+        if: ${{ !cancelled() && hashFiles('build_linux/bin/ged_draw_perf') != '' }}
         run: cmake --build build_linux --target bobol_performance_qualification
 
       - name: Upload performance evidence

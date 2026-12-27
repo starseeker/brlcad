@@ -628,8 +628,13 @@ ged_draw_obol_context_token_for_path_mode_instance(
 	return NULL;
     info.draw_mode_valid = draw_mode_valid ? 1 : 0;
     info.draw_mode = draw_mode;
-    if (instance_key && instance_key[0])
+    if (instance_key && instance_key[0] &&
+	    (!info.instance_key || !BU_STR_EQUAL(info.instance_key, instance_key))) {
+	/* A path lookup may already have supplied a different occurrence. */
+	if (info.instance_key)
+	    bu_free(info.instance_key, "scene context instance key");
 	info.instance_key = bu_strdup(instance_key);
+    }
 
     void *ctx = ged_draw_obol_context_token_find(gedp, &info, parent_ctx);
     if (!ctx)

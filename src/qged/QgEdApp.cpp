@@ -543,7 +543,12 @@ QgEdApp::run_cmd(struct bu_vls *msg, int argc, const char **argv)
 	    gedp->dbip->dbi_local2base, gedp->dbip->dbi_base2local);
     }
 
-    if (!tmp_av.size()) {
+    // The nested command loop can dispatch other input while GED still
+    // borrows these strings. Keep the active command's storage local.
+    std::vector<std::string> continuation;
+    continuation.swap(pending_arguments);
+    const bool continuing = !continuation.empty();
+    if (!continuing) {
 
 	// If we're not in the middle of an incremental command,
 	// stash the view state(s) for later comparison and make
@@ -568,17 +573,13 @@ QgEdApp::run_cmd(struct bu_vls *msg, int argc, const char **argv)
 	    ged_clbk_set(gedp, "ert", BU_CLBK_LINGER, NULL, NULL);
 	}
     } else {
-	for (int i = 0; i < argc; i++) {
-	    char *tstr = bu_strdup(argv[i]);
-	    tmp_av.push_back(tstr);
-	}
-	char **av = (char **)bu_calloc(tmp_av.size() + 1, sizeof(char *), "argv array");
-	// Assemble the full command we have thus var
-	for (size_t i = 0; i < tmp_av.size(); i++) {
-	    av[i] = tmp_av[i];
-	}
-	int ac = (int)tmp_av.size();
-	ret = mdl->run_cmd(msg, ac, (const char **)av);
+	continuation.insert(continuation.end(), argv, argv + argc);
+	std::vector<const char *> arguments;
+	arguments.reserve(continuation.size() + 1);
+	for (const auto &argument : continuation)
+	    arguments.push_back(argument.c_str());
+	arguments.push_back(nullptr);
+	ret = mdl->run_cmd(msg, static_cast<int>(continuation.size()), arguments.data());
     }
 
     if (!(ret & GED_MORE)) {
@@ -604,30 +605,18 @@ QgEdApp::run_cmd(struct bu_vls *msg, int argc, const char **argv)
     }
 
     if (ret & GED_MORE) {
-	// If this is the first time through stash in tmp_av, since we
-	// didn't know to do it above
-	if (!tmp_av.size()) {
-	    for (int i = 0; i < argc; i++) {
-		char *tstr = bu_strdup(argv[i]);
-		tmp_av.push_back(tstr);
-	    }
+	if (continuing) {
+	    pending_arguments.swap(continuation);
+	} else {
+	    pending_arguments.assign(argv, argv + argc);
 	    QgConsole *console = w->console;
 	    if (console)
 		history_mark_start = console->historyCount() - 2;
 	}
-    } else {
-	// If we were in an incremental command, we're done now -
-	if (tmp_av.size()) {
-	    // clear tmp_av
-	    for (size_t i = 0; i < tmp_av.size(); i++) {
-		delete tmp_av[i];
-	    }
-	    tmp_av.clear();
-	    // let the console know that we're done with MORE
-	    QgConsole *console = w->console;
-	    if (console)
-		history_mark_end = console->historyCount() - 1;
-	}
+    } else if (continuing) {
+	QgConsole *console = w->console;
+	if (console)
+	    history_mark_end = console->historyCount() - 1;
     }
 
     // TODO - should be able to emit this regardless - if execution methods
@@ -684,7 +673,7 @@ QgEdApp::run_qcmd(const QString &command)
     /* Once GED requests more input, every subsequent line belongs to that
      * command until it completes.  Host commands must not intercept an
      * argument merely because it happens to match a plugin command name. */
-    if (tmp_av.empty() && ac > 0) {
+    if (pending_arguments.empty() && ac > 0) {
 	QStringList arguments;
 	arguments.reserve(ac);
 	for (int i = 0; i < ac; ++i)

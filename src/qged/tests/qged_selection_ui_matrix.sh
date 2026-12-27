@@ -78,13 +78,14 @@ write_events()
 {
     local file="$1"
     local images="$2"
+    # Enter one axis per line to exercise GED_MORE through redraw and selection.
     cat > "$file" <<EOF
 {
   "schema": "brlcad.qtcad.events",
   "version": 1,
   "events": [
     {"target": ".", "action": "resize", "arguments": {"width": 1000, "height": 760, "stable_ms": 250, "timeout_ms": 5000}},
-    {"target": ".", "action": "qged_command_batch", "arguments": {"commands": ["view clear", "view faceplate params 0", "in qged_select_probe.s rpp -100 100 -100 100 -100 100", "draw -m1 qged_select_probe.s", "ae 35 25", "autoview"]}},
+    {"target": ".", "action": "qged_command_batch", "arguments": {"commands": ["view clear", "view faceplate params 0", "in qged_select_probe.s rpp -100 100", "-100 100", "-100 100", "draw -m1 qged_select_probe.s", "ae 35 25", "autoview"]}},
     {"target": ".", "action": "wait_progressive_view_ready", "arguments": {"timeout_ms": 30000, "quiet_ms": 100}},
     {"target": "$canvas_target", "action": "checkpoint", "arguments": {"name": "$images/unselected.png"}},
 
@@ -134,10 +135,16 @@ validate_report()
     local report="$1"
     local images="$2"
     jq -e '
-      .success == true and
       (first(.samples[] | select(.action == "wait_progressive_view_ready"))) as $stable |
-	(first(.samples[] | select((.checkpoint? // "") |
-	  endswith("/rectangle-selected.png")))) as $selectionEnd |
+      (first(.samples[] | select((.checkpoint? // "") |
+        endswith("/rectangle-selected.png")))) as $selectionEnd |
+      (first(.samples[] | select(.action == "mouse_move" and
+        .selection_rect_draw == true))) as $drag |
+      (first(.samples[] | select(.action == "mouse_release" and
+        .event_index > $drag.event_index))) as $commit |
+      .success == true and
+      ($stable.event_index < $drag.event_index and
+        $commit.event_index <= $selectionEnd.event_index) and
       (.samples | any(.action == "assert_state" and .selection_count == 1)) and
       (.samples | any(.action == "assert_state" and .selection_count == 0)) and
 	# Selection is a semantic presentation transaction.  It may briefly own
@@ -158,8 +165,6 @@ validate_report()
 	(all(.samples[] | select(
 	  .lod_convergence_semantic_presentation_frame_pending // false);
 	  (.lod_progress_card_present // false) == false)) and
-      (first(.samples[] | select(.action == "mouse_move" and
-        .selection_rect_draw == true))) as $drag |
       ($drag.lod_gesture_active == false) and
       ($drag.lod_policy_revision == $stable.lod_policy_revision) and
       ($drag.canvas_device_pixel_ratio > 1.0) and
@@ -172,8 +177,6 @@ validate_report()
         ($drag.selection_rect_canvas_width * 0.35)) and
       (($drag.selection_rect_dim_y | fabs) >
         ($drag.selection_rect_canvas_height * 0.35)) and
-      (first(.samples[] | select(.action == "mouse_release" and
-        .event_index > $drag.event_index))) as $commit |
       ($commit.selection_rect_draw == false) and
       ($commit.lod_gesture_active == false) and
       ($commit.lod_policy_revision == $stable.lod_policy_revision)
@@ -184,13 +187,11 @@ validate_report()
 	[[ -s "$images/$name.png" ]] || return 1
     done
     local delta
-    delta="$(compare -metric AE "$images/unselected.png" \
-	"$images/point-selected.png" null: 2>&1 || true)"
-    delta="${delta%% *}"
-    [[ "$delta" =~ ^[0-9]+$ && "$delta" -gt 0 ]] || return 1
-    delta="$(compare -metric AE "$images/point-selected.png" \
-	"$images/point-selected-stable.png" null: 2>&1 || true)"
-    delta="${delta%% *}"
+    delta="$(qged_changed_pixels "$images/unselected.png" \
+	"$images/point-selected.png")" || return 1
+    [[ "$delta" -gt 0 ]] || return 1
+    delta="$(qged_changed_pixels "$images/point-selected.png" \
+	"$images/point-selected-stable.png")" || return 1
     [[ "$delta" == "0" ]] || return 1
     return 0
 }

@@ -189,6 +189,34 @@ check_passive_checkpoint(BObolViewController *controller,
     return 0;
 }
 
+static int
+check_foreground_presentation(BObolViewController *controller, QgCanvasBase &canvas)
+{
+    // Deliver the same queued calls as the GED command loop without
+    // forcing an expose or explicitly requesting a paint.
+    QWidget *widget = canvas.canvasWidget();
+    const uint64_t completed = controller->getRenderCompletionSerial();
+    controller->beginForegroundActivity();
+    controller->requestPresentationRender("foreground-test");
+    canvas.present_frame();
+    QCoreApplication::sendPostedEvents(widget, QEvent::MetaCall);
+    const bool deferred = controller->isRenderRequested() &&
+	controller->getRenderCompletionSerial() == completed;
+    controller->endForegroundActivity();
+    if (!deferred)
+	FAIL("queued frame ran inside the foreground command");
+
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (controller->getRenderCompletionSerial() == completed &&
+	std::chrono::steady_clock::now() < deadline) {
+	QCoreApplication::processEvents();
+	std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    if (controller->getRenderCompletionSerial() == completed)
+	FAIL("ending the foreground command stranded the queued frame");
+    return 0;
+}
+
 static QMouseEvent
 mouse_move_event(int x, int y, Qt::MouseButtons buttons,
 	Qt::KeyboardModifiers modifiers = Qt::NoModifier)
@@ -687,6 +715,8 @@ main(int argc, char **argv)
 	    [&](QImage &image) { canvas->get_presented_frame_image(image); }))
 	    return 1;
 	printf("QgSW passive checkpoint preserves painted pixels and pending work\n");
+	if (check_foreground_presentation(controller, *canvas))
+	    return 1;
     }
 
     /*
@@ -1222,6 +1252,8 @@ main(int argc, char **argv)
 		[&](QImage &image) { glCanvas.get_presented_frame_image(image); }))
 		return 1;
 	    printf("QgGL passive checkpoint preserves painted pixels and pending work\n");
+	    if (check_foreground_presentation(paintController, glCanvas))
+		return 1;
 
 	    paintController->requestLodCapacityRender("gl-deadline-baseline");
 	    glCanvas.makeCurrent();

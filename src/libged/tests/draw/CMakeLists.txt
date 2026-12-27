@@ -405,14 +405,32 @@ if(TARGET ged_test_obol_stress)
     endif()
   endforeach()
 endif()
-brlcad_add_test(NAME ged_test_obol_stress COMMAND ged_test_obol_stress)
 if(TARGET ged_test_obol_stress)
-  set_tests_properties(ged_test_obol_stress PROPERTIES
-    ENVIRONMENT "BRLCAD_ROOT=${CMAKE_BINARY_DIR};BU_DIR_CACHE=${CMAKE_CURRENT_BINARY_DIR}/ged_obol_stress_cache"
-    LABELS "drawing_baseline;bobol_headless"
+  set(stress_cases
+    delayed_replacement
+    incremental_redraw
+    concurrent_db_mutations
+    mode_and_transparency_churn
+    quad_view_churn
+    cancellation_storms
+    camera_zoom_and_selection_stress
+    cross_session_cache_invalidation
+    mixed_brep_csg_wboit_stress
+    long_session_memory_stability
+    bot_lod_and_budget_stress
+  )
+  brlcad_add_test(NAME ged_test_obol_stress COMMAND ged_test_obol_stress)
+  set(stress_tests ged_test_obol_stress)
+  foreach(scenario IN LISTS stress_cases)
+    set(test_name ged_test_obol_stress_${scenario})
+    brlcad_add_test(NAME ${test_name} COMMAND ged_test_obol_stress ${scenario})
+    list(APPEND stress_tests ${test_name})
+  endforeach()
+  set_tests_properties(${stress_tests} PROPERTIES
+    ENVIRONMENT "BRLCAD_ROOT=${CMAKE_BINARY_DIR}"
+    LABELS "drawing_baseline;bobol_headless;bobol_stress"
     TIMEOUT 180)
 endif()
-distclean(${CMAKE_CURRENT_BINARY_DIR}/ged_obol_stress_cache)
 
 foreach(_ged_drawing_stage0_test
     ged_test_drawing_basic

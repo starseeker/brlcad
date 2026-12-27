@@ -383,7 +383,7 @@ private:
 
 SoBRLNavigationGizmo::SoBRLNavigationGizmo(void) :
     trackedCamera(NULL),
-    cameraSensor(new SoFieldSensor(SoBRLNavigationGizmo::cameraChanged, this)),
+    cameraSensor(NULL),
     hudKit(NULL),
     anchorTranslation(NULL),
     rotation(SbRotation::identity()),
@@ -415,6 +415,7 @@ SoBRLNavigationGizmo::SoBRLNavigationGizmo(void) :
     SO_NODE_ADD_FIELD(hoverPart, (PART_NONE));
     SO_NODE_ADD_FIELD(activePart, (PART_NONE));
 
+    this->cameraSensor = new SoFieldSensor(SoBRLNavigationGizmo::cameraChanged, this);
     this->cameraSensor->setPriority(0);
 }
 

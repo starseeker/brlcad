@@ -11,6 +11,7 @@
 set -uo pipefail
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$script_dir/qged_test_display.sh" || exit 2
 source_root="$(cd "$script_dir/../../.." && pwd)"
 build_dir="$source_root/.build"
 main_build_dir="${BRLCAD_MAIN_BUILD_DIR:-}"
@@ -249,7 +250,9 @@ if [[ -n "$warm_cache" ]]; then
 fi
 
 build_dir="$(realpath -m "$build_dir")"
-main_build_dir="$(realpath -m "$main_build_dir")"
+if [[ -n "$main_build_dir" ]]; then
+    main_build_dir="$(realpath -m "$main_build_dir")" || exit 2
+fi
 if [[ -z "$artifact_dir" ]]; then
     artifact_dir="$build_dir/qged-gui-matrix/$(date +%Y%m%d-%H%M%S)"
 fi
@@ -261,7 +264,7 @@ apng_encoder="$build_dir/bin/qged_apng_encode"
 if [[ ! -x "$apng_encoder" ]]; then
     apng_encoder="$build_dir/src/qged/qged_apng_encode"
 fi
-baseline_qged="$main_build_dir/bin/qged"
+baseline_qged="${main_build_dir:+$main_build_dir/bin/qged}"
 if [[ ! -x "$qged" || ! -x "$gsh" ]]; then
     echo "ERROR: qged and gsh are required in $build_dir/bin" >&2
     exit 2
@@ -1420,14 +1423,22 @@ validate_report()
 	fi
 	if ! jq -e --argjson error_factor "$LOD_SCREEN_ERROR_HYSTERESIS_FACTOR" \
 	    --argjson error_roundoff "$LOD_SCREEN_ERROR_ROUNDOFF_PIXELS" '
-	    (first(.samples[] |
-		select((.checkpoint? // "") |
-		    endswith("/history-reference-stable.png")))) as $initial |
-	    (first(.samples[] |
-		select((.checkpoint? // "") |
-		    endswith("/history-return-stable.png")))) as $returned |
-	    ($initial != null) and ($returned != null) and
-	    (($returned.lod_view_quality_history_recalls // 0) >= 1) and
+	    def checkpoint($name):
+		first(.samples[] | select((.checkpoint? // "") |
+		    endswith("/" + $name + ".png"))) // error("missing " + $name);
+	    checkpoint("initial-ready") as $before |
+	    checkpoint("history-reference-stable") as $initial |
+	    checkpoint("history-alternate-stable") as $alternate |
+	    checkpoint("history-return-stable") as $returned |
+	    if ([$before, $initial, $alternate, $returned] |
+		all(.[] | (.lod_view_quality_history_remembers, .lod_view_quality_history_recalls);
+		    type == "number" and . >= 0 and floor == .) | not)
+	    then error("missing or invalid view quality history counters")
+	    elif $initial.lod_view_quality_history_remembers <= $before.lod_view_quality_history_remembers
+	    then error("reference view was not recorded (last render \($initial.last_render_ms) ms)")
+	    elif $returned.lod_view_quality_history_recalls <= $alternate.lod_view_quality_history_recalls
+	    then error("return to the reference view did not recall its quality")
+	    else true end and
 	    # The policy target is an aspiration; a discrete retained PoP cut is
 	    # permitted to remain within its documented hysteresis band.  The
 	    # projected-error certificate is the user-visible fidelity contract and
@@ -1462,10 +1473,9 @@ validate_report()
 		"$lighting_width" -gt 60 && "$lighting_height" -gt 174 ]]; then
 	    lighting_crop_width=$((lighting_width - 60))
 	    lighting_crop_height=$((lighting_height - 174))
-	    lighting_changed_pixels=$(compare -metric AE -fuzz 2% \
+	    lighting_changed_pixels=$(qged_changed_pixels -fuzz 2% \
 		-crop "${lighting_crop_width}x${lighting_crop_height}+0+24" \
-		"$mged_lighting_image" "$studio_lighting_image" null: \
-		2>&1 || true)
+		"$mged_lighting_image" "$studio_lighting_image")
 	fi
 	if [[ ! "$lighting_changed_pixels" =~ ^[0-9]+$ ||
 		"$lighting_changed_pixels" -lt 500 ]]; then
@@ -1594,14 +1604,12 @@ validate_report()
 		    "$normal_width" -gt 60 && "$normal_height" -gt 174 ]]; then
 		normal_crop_width=$((normal_width - 60))
 		normal_crop_height=$((normal_height - 174))
-		smooth_normal_pixels=$(compare -metric AE -fuzz 0.5% \
+		smooth_normal_pixels=$(qged_changed_pixels -fuzz 0.5% \
 		    -crop "${normal_crop_width}x${normal_crop_height}+0+24" \
-		    "$authored_normal_image" "$smooth_normal_image" null: \
-		    2>&1 || true)
-		returned_normal_pixels=$(compare -metric AE -fuzz 1% \
+		    "$authored_normal_image" "$smooth_normal_image")
+		returned_normal_pixels=$(qged_changed_pixels -fuzz 1% \
 		    -crop "${normal_crop_width}x${normal_crop_height}+0+24" \
-		    "$authored_normal_image" "$returned_normal_image" null: \
-		    2>&1 || true)
+		    "$authored_normal_image" "$returned_normal_image")
 	    fi
 	    # The renderer may synthesize flat normals in a transient GPU buffer,
 	    # so its submitted-work normal counter is not an immutable-payload
@@ -1801,9 +1809,9 @@ validate_report()
 	    -crop "1x${crop_height}+0+${crop_y}" +repage \
 	    -scale "${crop_width}x${crop_height}!" "$background" \
 	    2>/dev/null; then
-	changed_pixels=$(compare -metric AE -fuzz 3% \
+	changed_pixels=$(qged_changed_pixels -fuzz 3% \
 	    -crop "${crop_width}x${crop_height}+0+${crop_y}" \
-	    "$first_useful" "$background" null: 2>&1 || true)
+	    "$first_useful" "$background")
     fi
     if [[ ! "$first_useful_elapsed" =~ ^[0-9]+$ ||
 	    "$first_useful_elapsed" -gt "$first_useful_limit_ms" ||
@@ -1911,10 +1919,11 @@ validate_report()
 	[.samples[] |
 	    select(.event_index >= $start and
 		.event_index <= $final.event_index)] as $window |
-	([$window[] | orientation] | unique | length) == 1 and
-	([$window[] | framing] | unique | length) <= 2 and
 	(first($window[] |
 	    select(framing == ($final | framing))).event_index) as $fit |
+	($start != null and $fit != null) and
+	([$window[] | orientation] | unique | length) == 1 and
+	([$window[] | framing] | unique | length) <= 2 and
 	all($window[] | select(.event_index >= $fit);
 	    framing == ($final | framing))
 	' "$report" >>"$validation" 2>&1; then
@@ -1996,10 +2005,10 @@ validate_report()
 	stable_hold_crop_width=$((stable_hold_width - 60))
 	stable_hold_crop_height=$((stable_hold_height - 174))
     fi
-    stable_hold_pixels=$(compare -metric AE -fuzz 1% \
+    stable_hold_pixels=$(qged_changed_pixels -fuzz 1% \
 	-crop "${stable_hold_crop_width}x${stable_hold_crop_height}+0+${crop_y}" \
 	"$image_dir/ae90-stable.png" \
-	"$image_dir/ae90-stable-held.png" null: 2>&1 || true)
+	"$image_dir/ae90-stable-held.png")
     if [[ "$stable_hold_crop_width" -le 0 ||
 	    "$stable_hold_crop_height" -le 0 ||
 	    ! "$stable_hold_pixels" =~ ^[0-9]+$ ||
@@ -2190,6 +2199,18 @@ validate_report()
 	    ((.samples[-1].compact_selected_entries // -1) == 0) and
 	    ((.samples[-1].cad_selected_instances // -1) == 0)
 	    ' "$report" >>"$validation" 2>&1; then
+	    # Keep command latency and presentation state together so a missed
+	    # deadline can be distinguished from an incorrect selection.
+	    jq -c --arg path "$hierarchy_path" '
+		.samples[] | select(.action == "set_expanded" or
+		    .action == "set_current" or .action == "clear_selection" or
+		    ((.command // "") | endswith(" " + $path)) or
+		    ((.checkpoint // "") | test("/(selection-visible|subpath-redraw-stable|final-stable)[.]png$"))) |
+		{event_index, action, command, event_duration_us, selection_paths,
+		 compact_selected_entries, cad_selected_instances,
+		 lod_convergence_phase, lod_policy_revision, active_lod_scene_faces,
+		 lod_submissions_pending, lod_results_pending}
+	    ' "$report" >>"$validation" 2>&1
 	    return 1
 	fi
 
@@ -2240,18 +2261,16 @@ validate_report()
 		"$case_name" == "hubble" ]]; then
 	    require_clear_pixels=0
 	fi
-	tree_selection_pixels=$(compare -metric AE -fuzz 3% \
-	    "$image_dir/tree-expanded.png" "$image_dir/tree-selected.png" \
-	    null: 2>&1 || true)
-	erase_pixels=$(compare -metric AE -fuzz 3% \
-	    "$image_dir/selection-visible.png" "$image_dir/subpath-erased.png" \
-	    null: 2>&1 || true)
-	redraw_pixels=$(compare -metric AE -fuzz 3% \
+	tree_selection_pixels=$(qged_changed_pixels -fuzz 3% \
+	    "$image_dir/tree-expanded.png" "$image_dir/tree-selected.png")
+	erase_pixels=$(qged_changed_pixels -fuzz 3% \
+	    "$image_dir/selection-visible.png" "$image_dir/subpath-erased.png")
+	redraw_pixels=$(qged_changed_pixels -fuzz 3% \
 	    "$image_dir/subpath-erased.png" \
-	    "$image_dir/subpath-redraw-stable.png" null: 2>&1 || true)
-	clear_pixels=$(compare -metric AE -fuzz 3% \
+	    "$image_dir/subpath-redraw-stable.png")
+	clear_pixels=$(qged_changed_pixels -fuzz 3% \
 	    "$image_dir/subpath-redraw-stable.png" \
-	    "$image_dir/final-stable.png" null: 2>&1 || true)
+	    "$image_dir/final-stable.png")
 	if [[ ! "$tree_selection_pixels" =~ ^[0-9]+$ ||
 		"$tree_selection_pixels" -lt 100 ||
 		! "$erase_pixels" =~ ^[0-9]+$ ||
@@ -3081,9 +3100,9 @@ validate_report()
 	    if [[ "$edge_width" =~ ^[0-9]+$ && "$edge_width" -gt 0 ]] &&
 		convert "$image_dir/$edge_image" -crop '1x1+0+0' +repage \
 		    -scale "${edge_width}x1!" "$edge_background" 2>/dev/null; then
-		edge_pixels=$(compare -metric AE -fuzz 3% \
+		edge_pixels=$(qged_changed_pixels -fuzz 3% \
 		    -crop "${edge_width}x1+0+0" "$image_dir/$edge_image" \
-		    "$edge_background" null: 2>&1 || true)
+		    "$edge_background")
 	    fi
 	    rm -f "$edge_background"
 	    if [[ ! "$edge_pixels" =~ ^[0-9]+$ ||
@@ -3273,6 +3292,10 @@ capture_baseline()
     [[ "$mode" == "wire" ]] && draw_mode=0
     mkdir -p "$out"
 
+    if [[ -z "$baseline_qged" ]]; then
+	echo "SKIP: no baseline build directory configured" > "$out/status.txt"
+	return 0
+    fi
     if [[ ! -x "$baseline_qged" ]]; then
 	echo "SKIP: baseline qged not found at $baseline_qged" > "$out/status.txt"
 	return 0
@@ -3431,48 +3454,16 @@ validate_autoview_camera_contract()
     local snapshot="$camera_dir/$run.json"
     mkdir -p "$camera_dir"
 
-    if [[ ! -r "$report" ]] || ! jq -e '
-	[.samples[] | select(.checkpoint != null and
-	    (.checkpoint | endswith("/ae90-stable.png")))] | length > 0
-	' "$report" >/dev/null; then
+    if ! qged_camera_snapshot "$report" ae90-stable.png > "$snapshot"; then
 	printf 'FAIL,%s-camera-contract,0,%s\n' "$run" \
 	    "missing stable autoview telemetry" >> "$artifact_dir/results.csv"
 	return 1
     fi
 
-    jq -c '
-	[.samples[] | select(.checkpoint != null and
-	    (.checkpoint | endswith("/ae90-stable.png")))] | last | {
-	position: [.camera_position_x, .camera_position_y, .camera_position_z],
-	orientation: [.camera_orientation_angle, .camera_orientation_axis_x,
-	    .camera_orientation_axis_y, .camera_orientation_axis_z],
-	orthographic_height: .camera_orthographic_height,
-	focal_distance: .camera_focal_distance,
-	near_distance: .camera_near_distance,
-	far_distance: .camera_far_distance
-	}
-    ' "$report" > "$snapshot"
-
     if [[ ! -e "$reference" ]]; then
-	cp "$snapshot" "$reference"
+	cp "$snapshot" "$reference" || return 1
     fi
-    if ! jq -e -n --slurpfile actual "$snapshot" \
-	    --slurpfile expected "$reference" '
-	def close($a; $b):
-	    ($a != null and $b != null and
-	     (($a - $b) | abs) <=
-	     ([0.0001, ((($a | abs) + ($b | abs)) * 0.000001)] | max));
-	def array_close($a; $b):
-	    ($a | length) == ($b | length) and
-	    all(range(0; $a | length); close($a[.]; $b[.]));
-	($actual[0]) as $a | ($expected[0]) as $e |
-	array_close($a.position; $e.position) and
-	array_close($a.orientation; $e.orientation) and
-	close($a.orthographic_height; $e.orthographic_height) and
-	close($a.focal_distance; $e.focal_distance) and
-	close($a.near_distance; $e.near_distance) and
-	close($a.far_distance; $e.far_distance)
-	' >/dev/null; then
+    if ! qged_same_framing "$snapshot" "$reference" >/dev/null; then
 	printf 'FAIL,%s-camera-contract,0,%s\n' "$run" \
 	    "final camera differs by cache state or renderer" \
 	    >> "$artifact_dir/results.csv"

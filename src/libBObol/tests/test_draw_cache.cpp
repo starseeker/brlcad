@@ -19,6 +19,7 @@
 #include "bu/app.h"
 #include "bu/env.h"
 #include "bu/file.h"
+#include "bu/process.h"
 #include "raytrace.h"
 #include "rt/db_attr.h"
 #include "rt/wdb.h"
@@ -27,6 +28,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <limits>
 #include <string>
@@ -273,6 +275,8 @@ manifest_occurrence_provider(size_t occurrenceIndex,
 
 struct LargeManifestProvider {
     std::string text;
+    size_t failAt = SIZE_MAX;
+    bool exitOnFailure = false;
 };
 
 static int
@@ -283,6 +287,12 @@ large_manifest_provider(size_t occurrenceIndex,
 	static_cast<LargeManifestProvider *>(userData);
     if (!provider || !occurrence || provider->text.empty())
 	return 0;
+    if (occurrenceIndex == provider->failAt) {
+	// Only the subprocess may bypass transaction and process cleanup.
+	if (provider->exitOnFailure)
+	    std::_Exit(EXIT_SUCCESS);
+	return 0;
+    }
     memset(occurrence, 0, sizeof(*occurrence));
     occurrence->path = const_cast<char *>(provider->text.c_str());
     occurrence->sourceName = const_cast<char *>(provider->text.c_str());
@@ -295,7 +305,7 @@ large_manifest_provider(size_t occurrenceIndex,
 }
 
 struct LargeManifestStreamContext {
-    size_t expectedCount = 0;
+    std::string expectedText;
     size_t visited = 0;
 };
 
@@ -307,10 +317,75 @@ large_manifest_stream_visit(const BObolDrawManifestOccurrence *occurrence,
 	static_cast<LargeManifestStreamContext *>(userData);
     if (!context || !occurrence || !occurrence->path ||
 	!occurrence->sourceName || occurrenceIndex != context->visited ||
+	context->expectedText != occurrence->path ||
+	context->expectedText != occurrence->sourceName ||
 	occurrence->occurrenceIndex != occurrenceIndex)
 	return 0;
     context->visited++;
     return 1;
+}
+
+static const char *interruptWriter = "--interrupt-writer";
+
+static bool
+check_manifest_replacement(db_i *dbip, const char *executable, const char *dbpath)
+{
+    // Two strings per occurrence force a flush before the last callback.
+    constexpr size_t occurrenceCount = 6;
+    constexpr size_t textBytes = 1024u * 1024u;
+    const char *root = "large_manifest.c";
+    BObolDrawManifest manifest;
+    bobol_draw_manifest_init(&manifest);
+    manifest.occurrenceCount = occurrenceCount;
+    LargeManifestProvider provider;
+    LargeManifestStreamContext stream;
+    auto store = [&]() {
+	return bobol_draw_manifest_cache_store_visit(dbip, root,
+	    &manifest, large_manifest_provider, &provider);
+    };
+    auto verify = [&]() {
+	stream.visited = 0;
+	return bobol_draw_manifest_cache_stream(dbip, root, NULL,
+	    large_manifest_stream_visit, &stream) == BRLCAD_OK &&
+	    stream.visited == occurrenceCount;
+    };
+
+    provider.text.assign(textBytes, 'a');
+    stream.expectedText = provider.text;
+    if (executable) {
+	BObolDrawManifest description;
+	bobol_draw_manifest_init(&description);
+	bool stored = store() == BRLCAD_OK &&
+	    bobol_draw_manifest_cache_describe(dbip, root, &description) == BRLCAD_OK &&
+	    description.occurrenceCount == occurrenceCount;
+	bobol_draw_manifest_free(&description);
+	if (!stored)
+	    return false;
+    }
+    // The child must see the same committed bytes before replacing them.
+    if (!verify())
+	return false;
+
+    provider.text.assign(textBytes, 'b');
+    provider.failAt = occurrenceCount - 1;
+    provider.exitOnFailure = !executable;
+    if (store() != BRLCAD_ERROR || !executable || !verify()) {
+	printf("FAIL: partial replacement changed a committed manifest\n");
+	return false;
+    }
+
+    const char *args[] = {executable, interruptWriter, dbpath, NULL};
+    struct bu_process *writer = NULL;
+    constexpr int writerTimeoutMs = 60000;
+    bu_process_create(&writer, args, BU_PROCESS_DEFAULT);
+    if (!writer || bu_process_wait_n(&writer, writerTimeoutMs) != EXIT_SUCCESS || !verify()) {
+	printf("FAIL: interrupted writer or recovery of committed manifest\n");
+	return false;
+    }
+
+    provider.failAt = SIZE_MAX;
+    stream.expectedText = provider.text;
+    return store() == BRLCAD_OK && verify();
 }
 
 static int
@@ -520,6 +595,15 @@ main(int argc, char *argv[])
     bobol_draw_manifest_init(&loadedManifest);
     bobol_draw_manifest_init(&manifestDescription);
 
+    if (argc == 3 && BU_STR_EQUAL(argv[1], interruptWriter)) {
+	dbip = db_open(argv[2], DB_OPEN_READONLY);
+	if (dbip && db_dirbuild(dbip) >= 0)
+	    check_manifest_replacement(dbip, nullptr, argv[2]);
+	if (dbip)
+	    db_close(dbip);
+	// Success exits from inside the provider.
+	return EXIT_FAILURE;
+    }
     if (argc != 1) {
 	printf("Usage: %s\n", argv[0]);
 	return 1;
@@ -851,33 +935,10 @@ main(int argc, char *argv[])
     bobol_draw_manifest_free(&manifest);
     bobol_draw_manifest_free(&loadedManifest);
 
-    {
-	static const size_t largeManifestOccurrenceCount = 6;
-	static const size_t largeManifestTextBytes = 1024u * 1024u;
-	BObolDrawManifest largeManifest;
-	BObolDrawManifest largeDescription;
-	LargeManifestProvider provider;
-	LargeManifestStreamContext stream;
-	bobol_draw_manifest_init(&largeManifest);
-	bobol_draw_manifest_init(&largeDescription);
-	largeManifest.occurrenceCount = largeManifestOccurrenceCount;
-	provider.text.assign(largeManifestTextBytes, 'a');
-	stream.expectedCount = largeManifestOccurrenceCount;
-	if (bobol_draw_manifest_cache_store_visit(dbip, "large_manifest.c",
-		&largeManifest, large_manifest_provider, &provider) !=
-		BRLCAD_OK ||
-	    bobol_draw_manifest_cache_describe(dbip, "large_manifest.c",
-		&largeDescription) != BRLCAD_OK ||
-	    largeDescription.occurrenceCount != largeManifestOccurrenceCount ||
-	    bobol_draw_manifest_cache_stream(dbip, "large_manifest.c", NULL,
-		large_manifest_stream_visit, &stream) != BRLCAD_OK ||
-	    stream.visited != stream.expectedCount) {
-	    printf("FAIL: chunked draw manifest stream\n");
-	    bobol_draw_manifest_free(&largeDescription);
-	    ret = 1;
-	    goto cleanup;
-	}
-	bobol_draw_manifest_free(&largeDescription);
+    if (!check_manifest_replacement(dbip, argv[0], dbpath)) {
+	printf("FAIL: chunked draw manifest replacement\n");
+	ret = 1;
+	goto cleanup;
     }
 
     db_close(dbip);

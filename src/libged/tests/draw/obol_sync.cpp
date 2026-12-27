@@ -2802,8 +2802,14 @@ exercise_delayed_mesh_camera_close(struct ged *gedp,
 	FAIL("delayed mesh lifecycle should establish its camera");
     controller->setLodAutoSubmit(TRUE);
 
-    const char *draw_mesh[2] = {"draw", mesh_path};
-    if (ged_exec_draw(gedp, 2, draw_mesh) != BRLCAD_OK)
+    /* Keep the task cancellable through the observation window.  Renderer
+     * initialization alone can outlast a short artificial worker delay. */
+    constexpr auto observation_window = std::chrono::seconds(4);
+    const auto delay_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+	observation_window * 2).count();
+    bu_setenv("BOBOL_LOD_TASK_DELAY_MS", std::to_string(delay_ms).c_str(), 1);
+    const char *draw_mesh[] = {"draw", "-m1", mesh_path};
+    if (ged_exec_draw(gedp, 3, draw_mesh) != BRLCAD_OK)
 	FAIL("delayed mesh lifecycle cold draw should succeed");
     record_source_state draw_record = {};
     draw_record.matchPath = mesh_path;
@@ -2825,8 +2831,7 @@ exercise_delayed_mesh_camera_close(struct ged *gedp,
     BObolProgressiveStatus progress;
     BObolLodService *service = controller->getLodService();
     bool observed_delayed_task = false;
-    const auto delay_deadline = std::chrono::steady_clock::now() +
-	std::chrono::seconds(4);
+    const auto delay_deadline = std::chrono::steady_clock::now() + observation_window;
     do {
 	(void)controller->advanceProgressiveWork(&options, &progress);
 	service = controller->getLodService();
@@ -2838,8 +2843,13 @@ exercise_delayed_mesh_camera_close(struct ged *gedp,
     } while (std::chrono::steady_clock::now() < delay_deadline);
     SoBRLDatabaseSource *mesh_source = source_for_path(scene, mesh_path);
     if (!observed_delayed_task || !service || !mesh_source ||
-	!mesh_source->getMeshLod())
+	(!mesh_source->getMeshLod() && !mesh_source->hasDisplayMeshLodRequests())) {
+	bu_log("delayed mesh: active=%d source=%d compact requests=%zu diagnostic=%s\n",
+	    (int)observed_delayed_task, mesh_source != NULL,
+	    mesh_source ? mesh_source->getDisplayMeshLodRequestCount() : 0,
+	    controller->getLastLodDiagnostics().getString());
 	FAIL("delayed mesh lifecycle should expose active delayed production work");
+    }
 
     struct bv *view = DRAW_TEST_BV(view_ctx);
     const uint64_t camera_revision = bv_frame_revision_get(view);
@@ -5197,9 +5207,9 @@ main(int argc, char **argv)
 	    ged_exec_view(gedp, 4, mesh_enable) != BRLCAD_OK ||
 	    ged_exec_view(gedp, 4, bot_threshold) != BRLCAD_OK)
 	    FAIL("production lifecycle should enable automatic mesh LoD");
-	bu_setenv("BOBOL_LOD_TASK_DELAY_MS", "75", 1);
 	int result = exercise_delayed_mesh_camera_close(gedp, initial_view_ctx);
 	if (!result) {
+	    bu_setenv("BOBOL_LOD_TASK_DELAY_MS", "75", 1);
 	    BObolViewController *reopened_controller =
 		ged_bobol_view_controller(initial_view_ctx);
 	    result = exercise_progressive_autoview_lifecycle(gedp,

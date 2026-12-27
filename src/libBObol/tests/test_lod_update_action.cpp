@@ -12105,44 +12105,34 @@ test_view_controller_compact_append_preserves_submission_cursor(void)
 	 * cursor continued and the pinned plan was extended in place.  The
 	 * production action is bounded by both a nominal 2048-entry wave and a
 	 * wall-clock deadline, so a loaded test host may need more than one
-	 * call.  Assert lossless aggregate progress rather than assuming the
-	 * timing limit can never win. */
-	const size_t completeDelta = deltaCount + 1;
-	for (size_t attempt = 0;
-	     !ret && deltaVisited < completeDelta && attempt < 8;
-	     ++attempt) {
-	    if (controller.submitLodRequestsIfNeeded() != 0) {
-		printf("FAIL: compact append inventory submitted unexpected "
-		       "provider work\n");
-		ret = 1;
-		break;
+	 * call. Requiring a positive increment bounded by the remaining
+	 * entries bounds the number of calls even under instrumentation. */
+	auto finishPass = [&](size_t visited, size_t expected, const char *label) {
+	    while (controller.hasPendingLodSubmissions()) {
+		if (controller.submitLodRequestsIfNeeded() != 0) {
+		    printf("FAIL: compact append %s submitted provider work\n", label);
+		    return 1;
+		}
+		const size_t wave = controller.getLastLodVisitedMeshCount();
+		/* An empty sparse frontier may complete the pass without a visit. */
+		if ((!wave && controller.hasPendingLodSubmissions()) ||
+		    wave > quietWave || wave > expected - visited) {
+		    printf("FAIL: compact append %s stalled or repeated entries "
+			   "(wave=%zu visited=%zu expected=%zu diagnostics=%s)\n",
+			   label, wave, visited, expected,
+			   controller.getLastLodDiagnostics().getString());
+		    return 1;
+		}
+		visited += wave;
 	    }
-	    const size_t visited =
-		controller.getLastLodVisitedMeshCount();
-	    if (visited == 0 || visited > completeDelta - deltaVisited) {
-		printf("FAIL: compact append inventory restarted or stalled the "
-		       "submission cursor (visited=%zu aggregate=%zu expected=%zu "
-		       "pending=%d diagnostics=%s)\n",
-		       visited, deltaVisited, completeDelta,
-		       controller.hasPendingLodSubmissions() ? 1 : 0,
-		       controller.getLastLodDiagnostics().getString());
-		ret = 1;
-		break;
-	    }
-	    deltaVisited += visited;
-	}
-	if (!ret &&
-	    (deltaVisited != completeDelta ||
-	     controller.hasPendingLodSubmissions())) {
-	    printf("FAIL: compact append inventory did not complete its exact "
-		   "extended delta or defer its full rescan while the advertised "
-		   "population was incomplete (visited=%zu expected=%zu pending=%d "
-		   "diagnostics=%s)\n",
-		   deltaVisited, completeDelta,
-		   controller.hasPendingLodSubmissions() ? 1 : 0,
-		   controller.getLastLodDiagnostics().getString());
-	    ret = 1;
-	}
+	    if (visited == expected)
+		return 0;
+	    printf("FAIL: incomplete compact append %s (visited=%zu expected=%zu)\n",
+		   label, visited, expected);
+	    return 1;
+	};
+	if (!ret)
+	    ret = finishPass(deltaVisited, deltaCount + 1, "extended delta");
 
 	BObolCompactOccurrence finalOccurrence = prototype;
 	finalOccurrence.summary.path = "streaming-root.c/final.bot";
@@ -12177,31 +12167,8 @@ test_view_controller_compact_append_preserves_submission_cursor(void)
 	 * proves that the second pass has an empty sparse refinement frontier.  It
 	 * must neither revisit the complete source nor launch provider work.
 	 */
-	size_t fullRescanVisited = 0;
-	for (size_t attempt = 0;
-	     !ret && controller.hasPendingLodSubmissions() && attempt < 8;
-	     ++attempt) {
-	    if (controller.submitLodRequestsIfNeeded() != 0) {
-		printf("FAIL: compact append full coverage rescan submitted "
-		       "unexpected provider work\n");
-		ret = 1;
-		break;
-	    }
-	    fullRescanVisited += controller.getLastLodVisitedMeshCount();
-	}
-	const size_t completeInventory =
-	    initialCount + deltaCount + trailingCount;
-	if (!ret &&
-	    (controller.hasPendingLodSubmissions() ||
-	     fullRescanVisited != completeInventory)) {
-	    printf("FAIL: compact append delta did not finish distinct "
-		   "coverage and sparse quality passes (visited=%zu expected=%zu pending=%d "
-		   "diagnostics=%s)\n",
-		   fullRescanVisited, completeInventory,
-		   controller.hasPendingLodSubmissions() ? 1 : 0,
-		   controller.getLastLodDiagnostics().getString());
-	    ret = 1;
-	}
+	if (!ret)
+	    ret = finishPass(0, initialCount + deltaCount + trailingCount, "full rescan");
 	/* Once the population has a complete coverage proof, changing one known
 	 * entry must remain O(delta), not reopen the complete 3k-entry scan. */
 	if (!ret) {

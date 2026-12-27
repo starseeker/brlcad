@@ -37,9 +37,11 @@
 #include <cmath>
 #include <array>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 #define BOBOL_DRAW_CACHE_FORMAT_FILE "draw_data.format"
@@ -69,9 +71,9 @@
  * Invalidate manifests only; geometry and large mesh assets remain reusable. */
 #define BOBOL_DRAW_MANIFEST_CHUNK_DISK_VERSION 4u
 
-/* Keep cache serialization bounded even for assemblies with hundreds of
- * thousands of leaves.  A descriptor is published only after every chunk has
- * been written, so an interrupted refresh is simply a cache miss. */
+/* Bound the serialization buffer for large assemblies.  The descriptor and
+ * all chunks share one transaction so readers retain the previous snapshot
+ * if a replacement is interrupted. */
 static const size_t manifestChunkTargetBytes = 8u * 1024u * 1024u;
 
 static std::string
@@ -230,9 +232,7 @@ struct BObolDrawManifestOccurrenceDiskHeader {
 static int
 bobol_draw_cache_semaphore(void)
 {
-    static int sem = 0;
-    if (!sem)
-	sem = bu_semaphore_register("BOBOL_DRAW_CACHE");
+    static const int sem = bu_semaphore_register("BOBOL_DRAW_CACHE");
     return sem;
 }
 
@@ -258,10 +258,18 @@ bobol_draw_cache_registry_mutex(void)
     return m;
 }
 
-static std::map<std::string, BObolDrawCacheContext *> &
+static void bobol_draw_cache_context_close(BObolDrawCacheContext *);
+
+/* The registry outlives realization workers.  Release its retained databases
+ * and LMDB environments on normal shutdown as well as explicit cache clears. */
+using DrawCacheOwner = std::unique_ptr<BObolDrawCacheContext,
+    decltype(&bobol_draw_cache_context_close)>;
+using DrawCacheRegistry = std::map<std::string, DrawCacheOwner>;
+
+static DrawCacheRegistry &
 bobol_draw_cache_registry(void)
 {
-    static std::map<std::string, BObolDrawCacheContext *> registry;
+    static DrawCacheRegistry registry;
     return registry;
 }
 
@@ -340,17 +348,13 @@ bobol_draw_cache_context_close(BObolDrawCacheContext *context)
 static void
 bobol_draw_cache_registry_close_all(void)
 {
-    std::map<std::string, BObolDrawCacheContext *> closeMap;
+    DrawCacheRegistry closeMap;
 
     {
 	std::lock_guard<std::mutex> guard(bobol_draw_cache_registry_mutex());
 	closeMap.swap(bobol_draw_cache_registry());
 	bobol_draw_cache_bindings().clear();
     }
-
-    for (std::map<std::string, BObolDrawCacheContext *>::iterator it =
-	     closeMap.begin(); it != closeMap.end(); ++it)
-	bobol_draw_cache_context_close(it->second);
 }
 
 static const char *
@@ -920,7 +924,7 @@ bobol_draw_cache_ensure_root(void)
     bu_dir(dir, MAXPATHLEN, BU_DIR_CACHE, BOBOL_DRAW_CACHE_DIR, NULL);
     if (!bu_file_exists(dir, NULL))
 	bu_mkdir(dir);
-    if (!bu_file_exists(dir, NULL))
+    if (!bu_file_directory(dir))
 	return 0;
 
     char formatPath[MAXPATHLEN];
@@ -931,7 +935,9 @@ bobol_draw_cache_ensure_root(void)
     if (fp) {
 	if (fscanf(fp, "%ld", &diskFormatVersion) != 1)
 	    diskFormatVersion = -1;
-	fclose(fp);
+	const bool readError = ferror(fp);
+	if (fclose(fp) || readError)
+	    return 0;
     }
     if (diskFormatVersion > 0 &&
 	diskFormatVersion != BOBOL_DRAW_CACHE_CURRENT_FORMAT) {
@@ -940,16 +946,17 @@ bobol_draw_cache_ensure_root(void)
 	bu_dir(dir, MAXPATHLEN, BU_DIR_CACHE, BOBOL_DRAW_CACHE_DIR, NULL);
 	if (!bu_file_exists(dir, NULL))
 	    bu_mkdir(dir);
-	if (!bu_file_exists(dir, NULL))
+	if (!bu_file_directory(dir))
 	    return 0;
     }
+    if (diskFormatVersion == BOBOL_DRAW_CACHE_CURRENT_FORMAT)
+	return 1;
     fp = fopen(formatPath, "w");
-    if (fp) {
-	fprintf(fp, "%d\n", BOBOL_DRAW_CACHE_CURRENT_FORMAT);
-	fclose(fp);
-    }
-
-    return 1;
+    if (!fp)
+	return 0;
+    // Buffered writes can report a full disk only when the stream closes.
+    const bool written = fprintf(fp, "%d\n", BOBOL_DRAW_CACHE_CURRENT_FORMAT) > 0;
+    return fclose(fp) == 0 && written;
 }
 
 static int
@@ -1012,8 +1019,6 @@ bobol_draw_cache_validation_refresh(BObolDrawCacheContext *context,
 static int
 bobol_draw_cache_open(BObolDrawCacheHandle *handle, db_i *dbip)
 {
-    bu_vls fname = BU_VLS_INIT_ZERO;
-    bu_vls cpath = BU_VLS_INIT_ZERO;
     char cacheRoot[MAXPATHLEN] = {0};
 
     if (!handle || !dbip)
@@ -1038,6 +1043,10 @@ bobol_draw_cache_open(BObolDrawCacheHandle *handle, db_i *dbip)
 
     if (!bobol_draw_cache_ensure_root())
 	return 0;
+    bu_vls fname = BU_VLS_INIT_ZERO;
+    bu_vls cpath = BU_VLS_INIT_ZERO;
+    std::unique_ptr<bu_vls, decltype(&bu_vls_free)> nameGuard(&fname, bu_vls_free);
+    std::unique_ptr<bu_vls, decltype(&bu_vls_free)> pathGuard(&cpath, bu_vls_free);
     if (!bobol_draw_cache_db_name(&fname, dbip))
 	return 0;
 
@@ -1050,20 +1059,19 @@ bobol_draw_cache_open(BObolDrawCacheHandle *handle, db_i *dbip)
 
     {
 	std::lock_guard<std::mutex> guard(bobol_draw_cache_registry_mutex());
-	std::map<std::string, BObolDrawCacheContext *>::iterator it =
-	    bobol_draw_cache_registry().find(registryKey);
-	if (it != bobol_draw_cache_registry().end()) {
-	    handle->context = it->second;
+	auto &registry = bobol_draw_cache_registry();
+	auto it = registry.find(registryKey);
+	if (it != registry.end()) {
+	    handle->context = it->second.get();
 	    handle->cache = it->second->cache;
 	    if (filename[0])
-		bobol_draw_cache_bindings()[dbip] = {filename, it->second};
-	    bu_vls_free(&cpath);
-	    bu_vls_free(&fname);
+		bobol_draw_cache_bindings()[dbip] = {filename, handle->context};
 	    return handle->cache ? 1 : 0;
 	}
 
 	BObolDrawCacheContext *context;
 	BU_GET(context, BObolDrawCacheContext);
+	DrawCacheOwner owner(context, bobol_draw_cache_context_close);
 	context->cache = bu_cache_open(bu_vls_cstr(&cpath), 1, 0);
 	context->registryKey = bu_strdup(registryKey.c_str());
 	context->validationDb = NULL;
@@ -1072,21 +1080,15 @@ bobol_draw_cache_open(BObolDrawCacheHandle *handle, db_i *dbip)
 	context->lodAssetOrientedBoundsKeys =
 	    new std::unordered_set<std::string>;
 	context->lodAssetKeysLoaded = false;
-	if (!context->cache) {
-	    bobol_draw_cache_context_close(context);
-	    bu_vls_free(&cpath);
-	    bu_vls_free(&fname);
+	if (!context->cache)
 	    return 0;
-	}
-	bobol_draw_cache_registry()[registryKey] = context;
+	registry.emplace(registryKey, std::move(owner));
 	if (filename[0])
 	    bobol_draw_cache_bindings()[dbip] = {filename, context};
 	handle->context = context;
 	handle->cache = context->cache;
     }
 
-    bu_vls_free(&cpath);
-    bu_vls_free(&fname);
     return handle->cache ? 1 : 0;
 }
 
@@ -2507,7 +2509,7 @@ static int
 bobol_draw_manifest_cache_store_with_provider(db_i *dbip,
 	const char *rootPath, const BObolDrawManifest *manifest,
 	BObolDrawManifestOccurrenceProvider provider, void *userData)
-{
+try {
     if (!dbip || !rootPath || !rootPath[0] || !manifest ||
 	!manifest->occurrenceCount || !provider)
 	return BRLCAD_ERROR;
@@ -2526,6 +2528,55 @@ bobol_draw_manifest_cache_store_with_provider(db_i *dbip,
     const size_t rootLength = strlen(rootPath);
     if (rootLength > UINT32_MAX)
 	return BRLCAD_ERROR;
+    char key[BU_CACHE_KEY_MAXLEN] = {0};
+    bobol_draw_cache_key(key, rootPath, BOBOL_DRAW_CACHE_MANIFEST);
+    if (!key[0])
+	return BRLCAD_ERROR;
+
+    DrawCacheLock lock;
+    BObolDrawCacheHandle handle;
+    if (!bobol_draw_cache_open(&handle, dbip))
+	return BRLCAD_ERROR;
+
+    /* Replacements reuse chunk keys. Commit every chunk with its descriptor
+     * so a failed provider or an interrupted writer leaves the old set intact. */
+    struct PendingManifest {
+	bu_cache_txn *txn = nullptr;
+	~PendingManifest() { bu_cache_write_abort(&txn); }
+    } pending;
+
+    const uint64_t fingerprint = bobol_draw_cache_database_fingerprint(dbip);
+    std::vector<unsigned char> chunk;
+    uint32_t chunkIndex = 0;
+    uint32_t chunkOccurrenceCount = 0;
+    auto startChunk = [&]() {
+	chunk.clear();
+	chunk.resize(sizeof(BObolDrawManifestChunkDiskHeader), 0);
+	chunkOccurrenceCount = 0;
+    };
+    auto finishChunk = [&]() -> int {
+	if (!chunkOccurrenceCount)
+	    return BRLCAD_OK;
+	BObolDrawManifestChunkDiskHeader header;
+	memset(&header, 0, sizeof(header));
+	header.magic = BOBOL_DRAW_MANIFEST_CHUNK_DISK_MAGIC;
+	header.version = BOBOL_DRAW_MANIFEST_CHUNK_DISK_VERSION;
+	header.databaseFingerprint = fingerprint;
+	header.chunkIndex = chunkIndex;
+	header.occurrenceCount = chunkOccurrenceCount;
+	memcpy(chunk.data(), &header, sizeof(header));
+	std::string chunkIdentity = bobol_draw_manifest_chunk_identity(rootPath, chunkIndex);
+	char chunkKey[BU_CACHE_KEY_MAXLEN] = {0};
+	bobol_draw_cache_key(chunkKey, chunkIdentity.c_str(),
+	    BOBOL_DRAW_CACHE_MANIFEST);
+	if (!chunkKey[0] ||
+	    bu_cache_write(chunk.data(), chunk.size(), chunkKey, handle.cache,
+		&pending.txn) != chunk.size())
+	    return BRLCAD_ERROR;
+	chunkIndex++;
+	return BRLCAD_OK;
+    };
+    startChunk();
     for (size_t i = 0; i < manifest->occurrenceCount; i++) {
 	BObolDrawManifestOccurrence occurrence;
 	memset(&occurrence, 0, sizeof(occurrence));
@@ -2569,72 +2620,6 @@ bobol_draw_manifest_cache_store_with_provider(db_i *dbip,
 	    meshAssetPathLength > SIZE_MAX - sizeof(BObolDrawManifestOccurrenceDiskHeader) ||
 	    meshAssetNameLength > SIZE_MAX - sizeof(BObolDrawManifestOccurrenceDiskHeader))
 	    return BRLCAD_ERROR;
-    }
-
-    char key[BU_CACHE_KEY_MAXLEN] = {0};
-    bobol_draw_cache_key(key, rootPath, BOBOL_DRAW_CACHE_MANIFEST);
-    if (!key[0])
-	return BRLCAD_ERROR;
-
-    int sem = bobol_draw_cache_semaphore();
-    bu_semaphore_acquire(sem);
-    BObolDrawCacheHandle handle;
-    if (!bobol_draw_cache_open(&handle, dbip)) {
-	bu_semaphore_release(sem);
-	return BRLCAD_ERROR;
-    }
-
-    const uint64_t fingerprint = bobol_draw_cache_database_fingerprint(dbip);
-    std::vector<unsigned char> chunk;
-    uint32_t chunkIndex = 0;
-    uint32_t chunkOccurrenceCount = 0;
-    int status = BRLCAD_OK;
-    auto startChunk = [&]() {
-	chunk.clear();
-	chunk.resize(sizeof(BObolDrawManifestChunkDiskHeader), 0);
-	chunkOccurrenceCount = 0;
-    };
-    auto finishChunk = [&]() -> int {
-	if (!chunkOccurrenceCount)
-	    return BRLCAD_OK;
-	BObolDrawManifestChunkDiskHeader header;
-	memset(&header, 0, sizeof(header));
-	header.magic = BOBOL_DRAW_MANIFEST_CHUNK_DISK_MAGIC;
-	header.version = BOBOL_DRAW_MANIFEST_CHUNK_DISK_VERSION;
-	header.databaseFingerprint = fingerprint;
-	header.chunkIndex = chunkIndex;
-	header.occurrenceCount = chunkOccurrenceCount;
-	memcpy(chunk.data(), &header, sizeof(header));
-	std::string chunkIdentity = bobol_draw_manifest_chunk_identity(rootPath, chunkIndex);
-	char chunkKey[BU_CACHE_KEY_MAXLEN] = {0};
-	bobol_draw_cache_key(chunkKey, chunkIdentity.c_str(),
-	    BOBOL_DRAW_CACHE_MANIFEST);
-	if (!chunkKey[0] ||
-	    bu_cache_write(chunk.data(), chunk.size(), chunkKey, handle.cache,
-		NULL) != chunk.size())
-	    return BRLCAD_ERROR;
-	chunkIndex++;
-	return BRLCAD_OK;
-    };
-    try {
-	startChunk();
-    } catch (const std::bad_alloc &) {
-	status = BRLCAD_ERROR;
-    }
-    for (size_t i = 0; status == BRLCAD_OK &&
-	i < manifest->occurrenceCount; i++) {
-	BObolDrawManifestOccurrence occurrence;
-	memset(&occurrence, 0, sizeof(occurrence));
-	if (!provider(i, &occurrence, userData)) {
-	    status = BRLCAD_ERROR;
-	    break;
-	}
-	const size_t pathLength = strlen(occurrence.path);
-	const size_t sourceNameLength = strlen(occurrence.sourceName);
-	const size_t meshAssetPathLength = occurrence.meshAssetPath ?
-	    strlen(occurrence.meshAssetPath) : 0;
-	const size_t meshAssetNameLength = occurrence.meshAssetName ?
-	    strlen(occurrence.meshAssetName) : 0;
 	const size_t orientedBoundsBytes = occurrence.orientedBoundsValid ?
 	    sizeof(occurrence.orientedBounds) : 0;
 	size_t occurrenceSize = sizeof(BObolDrawManifestOccurrenceDiskHeader);
@@ -2650,22 +2635,13 @@ bobol_draw_manifest_cache_store_with_provider(db_i *dbip,
 	    }
 	    occurrenceSize += fieldSize;
 	}
-	if (!sizeValid || chunk.size() > SIZE_MAX - occurrenceSize) {
-	    status = BRLCAD_ERROR;
-	    break;
-	}
+	if (!sizeValid || chunk.size() > SIZE_MAX - occurrenceSize)
+	    return BRLCAD_ERROR;
 	if (chunkOccurrenceCount &&
 	    chunk.size() + occurrenceSize > manifestChunkTargetBytes) {
-	    if (finishChunk() != BRLCAD_OK) {
-		status = BRLCAD_ERROR;
-		break;
-	    }
-	    try {
-		startChunk();
-	    } catch (const std::bad_alloc &) {
-		status = BRLCAD_ERROR;
-		break;
-	    }
+	    if (finishChunk() != BRLCAD_OK)
+		return BRLCAD_ERROR;
+	    startChunk();
 	}
 	BObolDrawManifestOccurrenceDiskHeader occurrenceHeader;
 	memset(&occurrenceHeader, 0, sizeof(occurrenceHeader));
@@ -2712,12 +2688,7 @@ bobol_draw_manifest_cache_store_with_provider(db_i *dbip,
 	    bobol_draw_metadata_to_disk(&occurrenceHeader.metadata,
 		&occurrence.metadata);
 	const size_t appendOffset = chunk.size();
-	try {
-	    chunk.resize(appendOffset + occurrenceSize);
-	} catch (const std::bad_alloc &) {
-	    status = BRLCAD_ERROR;
-	    break;
-	}
+	chunk.resize(appendOffset + occurrenceSize);
 	unsigned char *write = chunk.data() + appendOffset;
 	memcpy(write, &occurrenceHeader, sizeof(occurrenceHeader));
 	write += sizeof(occurrenceHeader);
@@ -2738,9 +2709,8 @@ bobol_draw_manifest_cache_store_with_provider(db_i *dbip,
 	chunkOccurrenceCount++;
     }
 
-    if (status == BRLCAD_OK &&
-	(finishChunk() != BRLCAD_OK || !chunkIndex))
-	status = BRLCAD_ERROR;
+    if (finishChunk() != BRLCAD_OK || !chunkIndex)
+	return BRLCAD_ERROR;
 
     BObolDrawManifestChunkedDiskHeader descriptor;
     memset(&descriptor, 0, sizeof(descriptor));
@@ -2758,17 +2728,15 @@ bobol_draw_manifest_cache_store_with_provider(db_i *dbip,
 	VMOVE(descriptor.coverageBoundsMin, manifest->coverageBoundsMin);
 	VMOVE(descriptor.coverageBoundsMax, manifest->coverageBoundsMax);
     }
-    if (status == BRLCAD_OK) {
-	std::vector<unsigned char> disk(sizeof(descriptor) + rootLength);
-	memcpy(disk.data(), &descriptor, sizeof(descriptor));
-	memcpy(disk.data() + sizeof(descriptor), rootPath, rootLength);
-	if (bu_cache_write(disk.data(), disk.size(), key, handle.cache, NULL) !=
-	    disk.size())
-	    status = BRLCAD_ERROR;
-    }
-	bobol_draw_cache_close(&handle);
-    bu_semaphore_release(sem);
-    return status;
+    std::vector<unsigned char> disk(sizeof(descriptor) + rootLength);
+    memcpy(disk.data(), &descriptor, sizeof(descriptor));
+    memcpy(disk.data() + sizeof(descriptor), rootPath, rootLength);
+    if (bu_cache_write(disk.data(), disk.size(), key, handle.cache,
+	    &pending.txn) != disk.size())
+	return BRLCAD_ERROR;
+    return bu_cache_write_commit(handle.cache, &pending.txn);
+} catch (const std::bad_alloc &) {
+    return BRLCAD_ERROR;
 }
 
 struct BObolDrawManifestArrayProvider {
@@ -2941,25 +2909,22 @@ bobol_draw_manifest_cache_stream(db_i *dbip, const char *rootPath,
 
     void *data = NULL;
     size_t dataSize = 0;
-    bu_cache_txn *transaction = NULL;
-    int sem = bobol_draw_cache_semaphore();
-    bu_semaphore_acquire(sem);
+    DrawCacheLock lock;
     BObolDrawCacheHandle handle;
-    if (bobol_draw_cache_open(&handle, dbip)) {
-	/* A retained read transaction returns LMDB's read-only mapping rather
-	 * than allocating and copying a potentially hundreds-of-megabytes value.
-	 * Keep the draw-cache lifecycle lock until the callbacks finish so an
-	 * explicit cache clear cannot retire the mapped environment underneath
-	 * them.  PoP mesh data uses its own cache and remains fully concurrent. */
-	dataSize = bu_cache_get(&data, key, handle.cache, &transaction);
-    }
+    if (!bobol_draw_cache_open(&handle, dbip))
+	return BRLCAD_ERROR;
+
+    /* Pin one LMDB snapshot across callbacks. A writer in another process
+     * may replace the same keys while we stream a large assembly. */
+    struct ManifestSnapshot {
+	bu_cache_txn *txn = nullptr;
+	~ManifestSnapshot() { bu_cache_get_done(&txn); }
+    } snapshot;
+    dataSize = bu_cache_get(&data, key, handle.cache, &snapshot.txn);
     if (!data || dataSize < sizeof(BObolDrawManifestChunkedDiskHeader)) {
 	if (getenv("BOBOL_DRAW_TIMING"))
 	    bu_log("[obol-timing] manifest cache record unavailable for %s "
 		"(bytes=%zu)\n", rootPath, dataSize);
-	bu_cache_get_done(&transaction);
-	bobol_draw_cache_close(&handle);
-	bu_semaphore_release(sem);
 	return BRLCAD_ERROR;
     }
 
@@ -2990,12 +2955,8 @@ bobol_draw_manifest_cache_stream(db_i *dbip, const char *rootPath,
 		     descriptor.coverageBoundsMax)) &&
 		dataSize == sizeof(descriptor) + rootLength &&
 		!memcmp(descriptorBytes + sizeof(descriptor), rootPath, rootLength);
-	    if (!descriptorValid) {
-		bu_cache_get_done(&transaction);
-		bobol_draw_cache_close(&handle);
-		bu_semaphore_release(sem);
+	    if (!descriptorValid)
 		return BRLCAD_ERROR;
-	    }
 	    BObolDrawManifest description;
 	    bobol_draw_manifest_init(&description);
 	    description.coverageBoundsValid = descriptor.coverageBoundsValid ? 1 : 0;
@@ -3007,19 +2968,10 @@ bobol_draw_manifest_cache_stream(db_i *dbip, const char *rootPath,
 	    description.uniqueAssetCount = descriptor.uniqueAssetCount;
 	    description.encodedSourceBytes = descriptor.encodedSourceBytes;
 	    description.largestAssetBytes = descriptor.largestAssetBytes;
-	    if (begin && !begin(&description, userData)) {
-		bu_cache_get_done(&transaction);
-		bobol_draw_cache_close(&handle);
-		bu_semaphore_release(sem);
+	    if (begin && !begin(&description, userData))
 		return BRLCAD_ERROR;
-	    }
-	    if (!visit) {
-		bu_cache_get_done(&transaction);
-		bobol_draw_cache_close(&handle);
-		bu_semaphore_release(sem);
+	    if (!visit)
 		return BRLCAD_OK;
-	    }
-	    bu_cache_get_done(&transaction);
 	    size_t visited = 0;
 	    int valid = 1;
 	    for (uint32_t i = 0; valid && i < descriptor.chunkCount; i++) {
@@ -3029,10 +2981,9 @@ bobol_draw_manifest_cache_stream(db_i *dbip, const char *rootPath,
 		    BOBOL_DRAW_CACHE_MANIFEST);
 		void *chunkData = NULL;
 		size_t chunkSize = 0;
-		bu_cache_txn *chunkTransaction = NULL;
 		if (!chunkKey[0] ||
 		    !(chunkSize = bu_cache_get(&chunkData, chunkKey, handle.cache,
-			&chunkTransaction)) ||
+			&snapshot.txn)) ||
 		    chunkSize < sizeof(BObolDrawManifestChunkDiskHeader)) {
 		    valid = 0;
 		} else {
@@ -3051,18 +3002,12 @@ bobol_draw_manifest_cache_stream(db_i *dbip, const char *rootPath,
 			    userData) != BRLCAD_OK)
 			valid = 0;
 		}
-		bu_cache_get_done(&chunkTransaction);
 	    }
-	    bobol_draw_cache_close(&handle);
-	    bu_semaphore_release(sem);
 	    return valid && visited == description.occurrenceCount ?
 		BRLCAD_OK : BRLCAD_ERROR;
 	}
     }
 
-    bu_cache_get_done(&transaction);
-    bobol_draw_cache_close(&handle);
-    bu_semaphore_release(sem);
     return BRLCAD_ERROR;
 }
 

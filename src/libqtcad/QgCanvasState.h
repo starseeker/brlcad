@@ -272,6 +272,20 @@ qgcanvas_has_completed_gl_frame(const QgCanvasState &s, const QWidget *w)
     return s.presentation_fbo->size() == qgcanvas_render_size(w);
 }
 
+/* GED serves owner callbacks through a nested Qt loop. Rendering there can
+ * block the worker's next callback and present an intermediate scene. Keep
+ * the request latched until endForegroundActivity wakes the host again.
+ * Initial paints, resized canvases and explicit paints remain serviceable. */
+static inline bool
+qgcanvas_defer_queued_frame(const QgCanvasState &s, const QWidget *w)
+{
+    if (!s.obol || !s.obol->hasForegroundActivity() ||
+	!s.obol->isRenderRequested())
+	return false;
+    return s.software_backend ? qgcanvas_has_completed_software_frame(s, w) :
+	qgcanvas_has_completed_gl_frame(s, w);
+}
+
 static inline void qgcanvas_queue_obol_progressive_update(
     QgCanvasState &s, QWidget *w);
 static inline bool qgcanvas_sync_obol_lod_progress(
@@ -305,9 +319,11 @@ qgcanvas_obol_frame_requested(void *user_data, const char *UNUSED(reason))
      * traversal per 2k-entry planning window turned a 50k current-view delta
      * into hundreds of unchanged 40--80 ms frames. */
 
-	QMetaObject::invokeMethod(w, [s, w, softwareBackend]() {
+    QMetaObject::invokeMethod(w, [s, w, softwareBackend]() {
 	s->frame_request_dispatch_queued.store(false,
 	    std::memory_order_release);
+	if (qgcanvas_defer_queued_frame(*s, w))
+	    return;
 	/* Frame callbacks are the producer-to-host wake edge.  Service one
 	 * bounded provider slice directly on the widget thread and explicitly
 	 * arm the continuing timer; relying on repaint() to do both is not
@@ -400,10 +416,9 @@ qgcanvas_queue_obol_progressive_update(QgCanvasState &s, QWidget *w)
 	s.progressive_update_timer.setSingleShot(true);
 	QObject::connect(&s.progressive_update_timer, &QTimer::timeout, w,
 	    [&s, w]() {
-	BObolHostWorkSnapshot work = s.obol ?
-	    s.obol->getHostWorkSnapshot() : BObolHostWorkSnapshot();
-	if (!s.obol)
+	if (!s.obol || qgcanvas_defer_queued_frame(s, w))
 	    return;
+	BObolHostWorkSnapshot work = s.obol->getHostWorkSnapshot();
 	if (work.flags == BOBOL_HOST_WORK_NONE) {
 	    s.progressive_update_delay_msec = 16;
 	    /* One delayed no-work observation closes the host/HUD race.  The last

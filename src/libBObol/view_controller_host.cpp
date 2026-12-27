@@ -599,13 +599,12 @@ BObolViewController::setViewportSceneGraphWithLod(SoNode *root)
 	return;
     }
 
-    SoBRLViewLodGroup *wrapper = new SoBRLViewLodGroup;
-    wrapper->ref();
+    SbModernUtils::RefCountedPtr<SoBRLViewLodGroup> wrapper(new SoBRLViewLodGroup);
     wrapper->setViewLodState(this->d->viewAttachment->getViewLodState());
     wrapper->setSoftwareWireMode(this->d->softwareWireMode);
     wrapper->addChild(root);
-    this->d->renderLodRoot = wrapper;
-    this->d->viewport->setSceneGraph(wrapper);
+    this->d->renderLodRoot = wrapper.release();
+    this->d->viewport->setSceneGraph(this->d->renderLodRoot);
     if (batch)
 	batch->setBatchSourceRoot(root);
 }
@@ -624,10 +623,10 @@ BObolViewController::setSceneRoot(SoNode *root, SbBool preserveLodState)
 	/* A controller used without GED has no separate local feature root.
 	 * Keep interlay visible after its scene; hosted GED replaces this with
 	 * the more precise shared/interlay/local composition. */
-	SoSeparator *renderRoot = new SoSeparator;
+	SbModernUtils::RefCountedPtr<SoSeparator> renderRoot(new SoSeparator);
 	renderRoot->addChild(root);
 	renderRoot->addChild(this->d->framebufferInterlayRoot);
-	this->setViewportSceneGraphWithLod(renderRoot);
+	this->setViewportSceneGraphWithLod(renderRoot.get());
     } else {
 	this->setViewportSceneGraphWithLod(root);
     }

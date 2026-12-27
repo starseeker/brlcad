@@ -241,6 +241,8 @@ void QgGL::queued_update()
 {
     QTCAD_SLOT("QgGL::queued_update", 1);
     d->fb_update_queued = false;
+    if (qgcanvas_defer_queued_frame(*d, this))
+	return;
     const BObolHostWorkSnapshot work = d->obol ?
 	d->obol->getHostWorkSnapshot() : BObolHostWorkSnapshot();
     /* A selection/style change can owe one exact retained presentation while

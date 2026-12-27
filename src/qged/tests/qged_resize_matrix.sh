@@ -8,6 +8,7 @@
 set -uo pipefail
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$script_dir/qged_test_display.sh" || exit 2
 source_root="$(cd "$script_dir/../../.." && pwd)"
 build_dir="$source_root/.build"
 artifact_dir=""
@@ -272,6 +273,9 @@ validate_run()
         ((.viewport_height - (.canvas_height * .canvas_device_pixel_ratio)) | abs) <= 2;
       (first(.samples[] | select(.action == "qged_command_batch" and
 	any((.commands // [])[]; startswith("draw -m"))))) as $draw |
+      ([.samples[] | select((.checkpoint? // "") | endswith("/settled_base.png"))][0]) as $first |
+      ([.samples[] | select((.checkpoint? // "") | endswith("/stable.png"))][0]) as $terminal |
+      ($first != null and $terminal != null) and
       ($draw.window_width == $initial_width and
 	$draw.window_height == $initial_height) and
       all(.samples[] | select(.action == "resize");
@@ -312,7 +316,6 @@ validate_run()
 	  .view_lod_mesh_enabled == true and
 	  .view_lod_csg_enabled == true
 	 end)) and
-      ([.samples[] | select((.checkpoint? // "") | endswith("/settled_base.png"))][0]) as $first |
       all(.samples[] | select((.action == "resize" or .action == "checkpoint") and
 	.event_index > $first.event_index);
         ((.camera_position_x - $first.camera_position_x) | abs) < 1e-4 and
@@ -322,7 +325,6 @@ validate_run()
 	((.model_view_size - $first.model_view_size) | abs) <
 	  (1e-4 + (($first.model_view_size | abs) * 1e-6)) and
 	.draw_scene_revision == $first.draw_scene_revision) and
-      ([.samples[] | select((.checkpoint? // "") | endswith("/stable.png"))][0]) as $terminal |
       (($terminal.lod_convergence_phase != 0 or
 	$terminal.lod_convergence_background_pending == true or
 	$terminal.lod_convergence_performance_limited == true or
@@ -493,9 +495,8 @@ validate_run()
 	    identify "$file" >>"$log" 2>&1 || return 1
 	done
 	local selection_delta
-	selection_delta="$(compare -metric AE -fuzz 2% \
-	    "$image_dir/selected_stable.png" "$image_dir/stable.png" \
-	    null: 2>&1 || true)"
+	selection_delta="$(qged_changed_pixels -fuzz 2% \
+	    "$image_dir/selected_stable.png" "$image_dir/stable.png")"
 	echo "stable selection changed pixels: $selection_delta" >>"$log"
 	[[ "$selection_delta" =~ ^[0-9]+$ ]] &&
 	    ((selection_delta >= minimum_selection_changed_pixels)) || return 1
@@ -568,44 +569,14 @@ for case_name in "${cases[@]}"; do
     done
 done
 
-# The camera is a property of the draw target, not of its current display
-# representation.  When both policies are requested, compare the terminal
-# stable checkpoints so a display-derived union cannot silently make LoD-off
-# frame a different model extent than managed LoD.  Position tolerance is
-# scaled to the view size to accommodate float camera storage; the size itself
-# is held to a much tighter relative tolerance.
 if [[ ",$lod_list," == *,auto,* && ",$lod_list," == *,off,* ]]; then
     for case_name in "${cases[@]}"; do
 	for backend in "${backends[@]}"; do
 	    for mode in "${modes[@]}"; do
 		auto_report="$artifact_dir/cases/${case_name}-${backend}-m${mode}-lodauto/report.json"
 		off_report="$artifact_dir/cases/${case_name}-${backend}-m${mode}-lodoff/report.json"
-		[[ -s "$auto_report" && -s "$off_report" ]] || continue
-		if ! jq -e -n --slurpfile auto "$auto_report" \
-			--slurpfile off "$off_report" '
-                  def stable($r):
-                    first($r[0].samples[] |
-                      select(.action == "checkpoint" and
-                        ((.checkpoint // "") | endswith("/stable.png"))));
-                  def finite: type == "number" and . == . and
-                    (. > -1.0e300 and . < 1.0e300);
-                  stable($auto) as $a | stable($off) as $b |
-                  ($a != null and $b != null) and
-                  ($a.model_view_size | finite) and
-                  ($b.model_view_size | finite) and
-                  (($a.model_view_size - $b.model_view_size) | fabs) <=
-                    (1.0e-6 * ([1.0, ($a.model_view_size | fabs),
-                      ($b.model_view_size | fabs)] | max)) and
-                  ([$a.camera_position_x, $a.camera_position_y,
-                    $a.camera_position_z, $b.camera_position_x,
-                    $b.camera_position_y, $b.camera_position_z] |
-                    all(finite)) and
-                  ([($a.camera_position_x - $b.camera_position_x) | fabs,
-                    ($a.camera_position_y - $b.camera_position_y) | fabs,
-                    ($a.camera_position_z - $b.camera_position_z) | fabs] |
-                    max) <= (1.0e-6 *
-                      ([1.0, ($a.model_view_size | fabs)] | max))
-                ' >"$artifact_dir/cases/${case_name}-${backend}-m${mode}-policy-camera.log" \
+		if ! qged_same_framing <(qged_camera_snapshot "$auto_report" stable.png) \
+			<(qged_camera_snapshot "$off_report" stable.png) >"$artifact_dir/cases/${case_name}-${backend}-m${mode}-policy-camera.log" \
 			2>&1; then
 		    run="${case_name}-${backend}-m${mode}-policy-camera"
 		    printf 'FAIL,%s,0,LoD policy changed stable camera\n' "$run" \

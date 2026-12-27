@@ -84,6 +84,38 @@ import_brep_archive(const struct bu_external *external, bool validate)
 
 
 static int
+test_repeated_prep(const struct bu_external *external)
+{
+    struct rt_db_internal intern;
+    RT_DB_INTERNAL_INIT(&intern);
+    if (OBJ[ID_BREP].ft_import5(&intern, external, NULL, NULL) < 0)
+	return BRLCAD_ERROR;
+
+    struct rt_i rti = {};
+    rti.rti_magic = RTI_MAGIC;
+    BN_TOL_INIT_SET_TOL(&rti.rti_tol);
+    struct soltab st = RT_SOLTAB_INIT_ZERO;
+    st.l.magic = RT_SOLTAB_MAGIC;
+    st.l2.magic = RT_SOLTAB2_MAGIC;
+    st.st_rtip = &rti;
+
+    /* Repeat prep with the BREP now owned by the soltab. */
+    int ret = OBJ[ID_BREP].ft_prep(&st, &intern, &rti);
+    if (!ret && st.st_specific) {
+	fastf_t radius = st.st_bradius;
+	ret = OBJ[ID_BREP].ft_prep(&st, &intern, &rti);
+	if (!st.st_specific || radius <= 0 || !EQUAL(radius, st.st_bradius))
+	    ret = BRLCAD_ERROR;
+    } else {
+	ret = BRLCAD_ERROR;
+    }
+    rt_db_free_internal(&intern);
+    OBJ[ID_BREP].ft_free(&st);
+    return ret || st.st_specific ? BRLCAD_ERROR : BRLCAD_OK;
+}
+
+
+static int
 expect_import_failure(const struct bu_external *external)
 {
     struct rt_db_internal intern;
@@ -199,6 +231,10 @@ main(int argc, char **argv)
     int ret = test_concurrent_imports(&external);
     if (import_brep_archive(&external, true) != BRLCAD_OK)
 	ret = BRLCAD_ERROR;
+    if (test_repeated_prep(&external) != BRLCAD_OK) {
+	bu_log("Repeated BREP prep or teardown failed\n");
+	ret = BRLCAD_ERROR;
+    }
 
     point_t ext_min = VINIT_ZERO;
     point_t ext_max = VINIT_ZERO;
