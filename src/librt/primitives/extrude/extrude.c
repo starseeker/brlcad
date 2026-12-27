@@ -41,6 +41,7 @@
 #include "rt/db4.h"
 #include "rt/geom.h"
 #include "rt/primitives/sketch.h"
+#include "bg/vlist.h"
 #include "raytrace.h"
 
 #include "../../librt_private.h"
@@ -3062,10 +3063,13 @@ rt_extrude_tess(struct nmgregion **r, struct model *m, struct rt_db_internal *ip
     int *used_seg;
     size_t i, j, k;
     size_t vert_count = 0;
-    struct bv_vlist *vlp;
+    struct bg_vlist *vlp;
 
     RT_CK_DB_INTERNAL(ip);
-    struct bu_list *vlfree = &rt_vlfree;
+    struct bu_list vlfree;
+
+    BU_LIST_INIT(&vlfree);
+    BU_LIST_INIT(&vhead);
     extrude_ip = (struct rt_extrude_internal *)ip->idb_ptr;
     RT_EXTRUDE_CK_MAGIC(extrude_ip);
 
@@ -3221,21 +3225,19 @@ rt_extrude_tess(struct nmgregion **r, struct model *m, struct rt_db_internal *ip
 	bu_free((char *)containing_loops, "containing_loops");
     }
 
-    BU_LIST_INIT(&vhead);
-
     for (i = 0; outer_loop && i<(size_t)BU_PTBL_LEN(outer_loop); i++) {
 	void *seg;
 
 	seg = (void *)BU_PTBL_GET(outer_loop, i);
-	if (seg_to_vlist(vlfree, &vhead, ttol, extrude_ip->V, extrude_ip->u_vec, extrude_ip->v_vec, sketch_ip, seg))
+	if (seg_to_vlist(&vlfree, &vhead, ttol, extrude_ip->V, extrude_ip->u_vec, extrude_ip->v_vec, sketch_ip, seg))
 	    goto failed;
     }
 
     /* count vertices */
     vert_count = 0;
-    for (BU_LIST_FOR (vlp, bv_vlist, &vhead)) {
+    for (BU_LIST_FOR (vlp, bg_vlist, &vhead)) {
 	for (i = 0; i < vlp->nused; i++) {
-	    if (vlp->cmd[i] == BV_VLIST_LINE_DRAW)
+	    if (vlp->cmd[i] == BG_VLIST_LINE_DRAW)
 		vert_count++;
 	}
     }
@@ -3251,20 +3253,21 @@ rt_extrude_tess(struct nmgregion **r, struct model *m, struct rt_db_internal *ip
 
     fu = nmg_cmface(s, verts, vert_count);
     j = 0;
-    for (BU_LIST_FOR (vlp, bv_vlist, &vhead)) {
+    for (BU_LIST_FOR (vlp, bg_vlist, &vhead)) {
 	for (i = 0; i < vlp->nused; i++) {
-	    if (vlp->cmd[i] == BV_VLIST_LINE_DRAW) {
+	    if (vlp->cmd[i] == BG_VLIST_LINE_DRAW) {
 		nmg_vertex_gv(*verts[j], vlp->pt[i]);
 		j++;
 	    }
 	}
     }
-    BV_FREE_VLIST(vlfree, &vhead);
+    BG_FREE_VLIST(&vlfree, &vhead);
 
     /* make sure face normal is in correct direction */
     bu_free((char *)verts, "verts");
-    if (nmg_calc_face_plane(fu, pl, vlfree)) {
+    if (nmg_calc_face_plane(fu, pl, &vlfree)) {
 	bu_log("Failed to calculate face plane for extrusion\n");
+	bg_vlist_cleanup(&vlfree);
 	return -1;
     }
     nmg_face_g(fu, pl);
@@ -3295,16 +3298,16 @@ rt_extrude_tess(struct nmgregion **r, struct model *m, struct rt_db_internal *ip
 	    void *seg;
 
 	    seg = (void *)BU_PTBL_GET(aloop, j);
-	    if (seg_to_vlist(vlfree, &vhead, ttol, extrude_ip->V,
+	    if (seg_to_vlist(&vlfree, &vhead, ttol, extrude_ip->V,
 			     extrude_ip->u_vec, extrude_ip->v_vec, sketch_ip, seg))
 		goto failed;
 	}
 
 	/* calculate plane of this loop */
 	VSETALLN(pl, 0.0, 4);
-	for (BU_LIST_FOR (vlp, bv_vlist, &vhead)) {
+	for (BU_LIST_FOR (vlp, bg_vlist, &vhead)) {
 	    for (j = 0; j < vlp->nused; j++) {
-		if (vlp->cmd[j] == BV_VLIST_LINE_DRAW) {
+		if (vlp->cmd[j] == BG_VLIST_LINE_DRAW) {
 		    VCROSS(cross, vlp->pt[j-1], vlp->pt[j]);
 		    VADD2(pl, pl, cross);
 		}
@@ -3313,9 +3316,9 @@ rt_extrude_tess(struct nmgregion **r, struct model *m, struct rt_db_internal *ip
 
 	VUNITIZE(pl);
 
-	for (BU_LIST_FOR (vlp, bv_vlist, &vhead)) {
+	for (BU_LIST_FOR (vlp, bg_vlist, &vhead)) {
 	    for (j = 0; j < vlp->nused; j++) {
-		if (vlp->cmd[j] == BV_VLIST_LINE_DRAW) {
+		if (vlp->cmd[j] == BG_VLIST_LINE_DRAW) {
 		    pl[W] += VDOT(pl, vlp->pt[j]);
 		    pt_count++;
 		}
@@ -3335,9 +3338,9 @@ rt_extrude_tess(struct nmgregion **r, struct model *m, struct rt_db_internal *ip
 	fu = nmg_add_loop_to_face(s, fu, vertsa, (int)pt_count, fdir);
 
 	k = 0;
-	for (BU_LIST_FOR (vlp, bv_vlist, &vhead)) {
+	for (BU_LIST_FOR (vlp, bg_vlist, &vhead)) {
 	    for (j = 0; j < vlp->nused; j++) {
-		if (vlp->cmd[j] == BV_VLIST_LINE_DRAW) {
+		if (vlp->cmd[j] == BG_VLIST_LINE_DRAW) {
 		    if (rev) {
 			nmg_vertex_gv(vertsa[(int)(pt_count) - k - 1], vlp->pt[j]);
 		    } else {
@@ -3347,20 +3350,23 @@ rt_extrude_tess(struct nmgregion **r, struct model *m, struct rt_db_internal *ip
 		}
 	    }
 	}
-	BV_FREE_VLIST(vlfree, &vhead);
+	BG_FREE_VLIST(&vlfree, &vhead);
     }
 
     /* extrude this face */
-    if (nmg_extrude_face(fu, extrude_ip->h, vlfree, tol)) {
+    if (nmg_extrude_face(fu, extrude_ip->h, &vlfree, tol)) {
 	bu_log("Failed to extrude face sketch\n");
+	bg_vlist_cleanup(&vlfree);
 	return -1;
     }
 
     nmg_region_a(*r, tol);
 
+    bg_vlist_cleanup(&vlfree);
     return 0;
 
  failed:
+    bg_vlist_cleanup(&vhead);
     for (i = 0; i < (size_t)BU_PTBL_LEN(&loops); i++) {
 	bu_ptbl_free(containing_loops[i]);
 	bu_free((char *)containing_loops[i], "containing_loops[i]");
@@ -3368,6 +3374,7 @@ rt_extrude_tess(struct nmgregion **r, struct model *m, struct rt_db_internal *ip
     bu_free((char *)containing_loops, "containing_loops");
     bu_ptbl_free(aloop);
     bu_free((char *)aloop, "aloop");
+    bg_vlist_cleanup(&vlfree);
     return -1;
 }
 

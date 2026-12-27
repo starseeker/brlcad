@@ -40,6 +40,7 @@
 #include "rt/db4.h"
 #include "nmg.h"
 #include "rt/geom.h"
+#include "bg/vlist.h"
 #include "raytrace.h"
 
 #include "../fixpt.h"
@@ -1368,7 +1369,8 @@ rt_vol_tess(struct nmgregion **r, struct model *m, struct rt_db_internal *ip, co
     struct faceuse *fu;
     struct model *m_tmp;
     struct nmgregion *r_tmp;
-    struct bu_list *vlfree = &rt_vlfree;
+    struct bu_list vlfree;
+    BU_LIST_INIT(&vlfree);
 
     NMG_CK_MODEL(m);
     BN_CK_TOL(tol);
@@ -1596,12 +1598,12 @@ rt_vol_tess(struct nmgregion **r, struct model *m, struct rt_db_internal *ip, co
     /* fuse model: nmg_model_fuse calls nmg_break_all_es_on_v which resolves
      * any T-junctions that arise when patch boundaries from different face
      * directions do not align (e.g. non-rectangular exposed regions). */
-    nmg_model_fuse(m_tmp, vlfree, tol);
+    nmg_model_fuse(m_tmp, &vlfree, tol);
 
     /* simplify shell: merge any remaining coplanar patch quads that share
      * boundaries (e.g. when a non-rectangular exposed region was split into
      * two or more rectangles). */
-    nmg_shell_coplanar_face_merge(s, tol, 1, vlfree);
+    nmg_shell_coplanar_face_merge(s, tol, 1, &vlfree);
 
     /* kill snakes */
     for (BU_LIST_FOR(fu, faceuse, &s->fu_hd)) {
@@ -1613,22 +1615,24 @@ rt_vol_tess(struct nmgregion **r, struct model *m, struct rt_db_internal *ip, co
 	    continue;
 
 	for (BU_LIST_FOR(lu, loopuse, &fu->lu_hd))
-	    (void)nmg_kill_snakes(lu, vlfree);
+	    (void)nmg_kill_snakes(lu, &vlfree);
     }
 
-    (void)nmg_unbreak_region_edges((uint32_t *)(&s->l), vlfree);
+    (void)nmg_unbreak_region_edges((uint32_t *)(&s->l), &vlfree);
 
-    (void)nmg_mark_edges_real((uint32_t *)&s->l, vlfree);
+    (void)nmg_mark_edges_real((uint32_t *)&s->l, &vlfree);
 
     nmg_merge_models(m, m_tmp);
     *r = r_tmp;
 
+    bg_vlist_cleanup(&vlfree);
     return 0;
 
 fail:
     nmg_km(m_tmp);
     *r = (struct nmgregion *)NULL;
 
+    bg_vlist_cleanup(&vlfree);
     return -1;
 }
 

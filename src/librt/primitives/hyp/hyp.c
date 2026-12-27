@@ -42,6 +42,7 @@
 #include "vmath.h"
 #include "rt/db4.h"
 #include "nmg.h"
+#include "bg/vlist.h"
 #include "raytrace.h"
 #include "rt/geom.h"
 
@@ -913,7 +914,8 @@ rt_hyp_tess(struct nmgregion **r, struct model *m, struct rt_db_internal *ip, co
     struct vertex ***vells = (struct vertex ***)NULL;
     vect_t A, Au, B, Bu, Hu, V;
     struct bu_ptbl vert_tab;
-    struct bu_list *vlfree = &rt_vlfree;
+    struct bu_list vlfree;
+    BU_LIST_INIT(&vlfree);
 
     RT_CK_DB_INTERNAL(ip);
     BG_CK_TESS_TOL(ttol);
@@ -1373,7 +1375,7 @@ rt_hyp_tess(struct nmgregion **r, struct model *m, struct rt_db_internal *ip, co
     }
 
     /* Glue the edges of different outward pointing face uses together */
-    nmg_gluefaces(outfaceuses, face, vlfree, tol);
+    nmg_gluefaces(outfaceuses, face, &vlfree, tol);
 
     /* Compute "geometry" for region and shell */
     nmg_region_a(*r, tol);
@@ -1393,7 +1395,7 @@ rt_hyp_tess(struct nmgregion **r, struct model *m, struct rt_db_internal *ip, co
 	bu_free((char *)vells, "vertex [][]");
 
     /* Assign vertexuse normals */
-    nmg_vertex_tabulate(&vert_tab, &s->l.magic, vlfree);
+    nmg_vertex_tabulate(&vert_tab, &s->l.magic, &vlfree);
     for (i = 0; i < BU_PTBL_LEN(&vert_tab); i++) {
 	point_t pt_prime, tmp_pt;
 	vect_t norm, rev_norm, tmp_vect;
@@ -1435,6 +1437,7 @@ rt_hyp_tess(struct nmgregion **r, struct model *m, struct rt_db_internal *ip, co
 
     bu_ptbl_free(&vert_tab);
     BU_PUT(xip, struct hyp_specific);
+    bg_vlist_cleanup(&vlfree);
     return 0;
 
  fail:
@@ -1454,6 +1457,7 @@ rt_hyp_tess(struct nmgregion **r, struct model *m, struct rt_db_internal *ip, co
     if (vells)
 	bu_free((char *)vells, "vertex [][]");
 
+    bg_vlist_cleanup(&vlfree);
     return -1;
 }
 

@@ -37,6 +37,7 @@
 #include "rt/db4.h"
 #include "nmg.h"
 #include "rt/geom.h"
+#include "bg/vlist.h"
 #include "raytrace.h"
 #include "wdb.h"
 #include "../../librt_private.h"
@@ -633,7 +634,8 @@ rt_cline_tess(struct nmgregion **r, struct model *m, struct rt_db_internal *ip, 
     struct rt_cline_internal *cline_ip;
     struct shell *s;
     vect_t v1, v2;
-    struct bu_list *vlfree = &rt_vlfree;
+    struct bu_list vlfree;
+    BU_LIST_INIT(&vlfree);
 
     RT_CK_DB_INTERNAL(ip);
     cline_ip = (struct rt_cline_internal *)ip->idb_ptr;
@@ -875,11 +877,12 @@ rt_cline_tess(struct nmgregion **r, struct model *m, struct rt_db_internal *ip, 
 	fu = (struct faceuse *)BU_PTBL_GET(&faces, i);
 	NMG_CK_FACEUSE(fu);
 
-	if (nmg_calc_face_g(fu,vlfree)) {
+	if (nmg_calc_face_g(fu,&vlfree)) {
 	    char *estr = bu_strdup("");
 	    bu_log("rt_tess_cline: failed to calculate plane equation\n");
 	    nmg_pr_fu_briefly(fu, estr);
 	    bu_free(estr, "estr");
+	    bg_vlist_cleanup(&vlfree);
 	    return -1;
 	}
     }
@@ -887,6 +890,7 @@ rt_cline_tess(struct nmgregion **r, struct model *m, struct rt_db_internal *ip, 
     nmg_region_a(*r, tol);
     bu_ptbl_free(&faces);
 
+    bg_vlist_cleanup(&vlfree);
     return 0;
 }
 

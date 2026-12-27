@@ -51,6 +51,7 @@
 #include "vmath.h"
 #include "bn.h"
 #include "rt/db5.h"
+#include "bg/vlist.h"
 #include "raytrace.h"
 
 /**
@@ -1216,6 +1217,22 @@ facetize_region_end(struct db_tree_state *tsp,
 
 
 
+/* Keep the modified list head in the caller so its contents remain
+ * defined after longjmp. The boolean tree may not survive an exception. */
+static int
+comb_tess_boolean(int *failed, union tree *tree, struct model *m,
+		  struct bu_list *vlfree, const struct bn_tol *tol)
+{
+    if (BU_SETJUMP) {
+	BU_UNSETJUMP;
+	return BRLCAD_ERROR;
+    }
+    *failed = nmg_boolean(tree, m, vlfree, tol);
+    BU_UNSETJUMP;
+    return BRLCAD_OK;
+}
+
+
 /**
  * Execute NMG tessellation routines on the tree to produce an explicitly
  * bounded, evaluated version of the geometry.
@@ -1233,8 +1250,6 @@ rt_comb_tess(struct nmgregion **r, struct model *m, struct rt_db_internal *ip, c
     if (!r || !m  || !ip || !ttol || !tol)
 	return BRLCAD_ERROR;
 
-    struct bu_list *vlfree = &rt_vlfree;
-   /* validate it's a comb */
     if (ip->idb_type != ID_COMBINATION) bu_bomb("rt_comb_tess() type not ID_COMBINATION");
     struct rt_comb_internal *comb = (struct rt_comb_internal *)ip->idb_ptr;
     RT_CK_COMB(comb);
@@ -1281,15 +1296,12 @@ rt_comb_tess(struct nmgregion **r, struct model *m, struct rt_db_internal *ip, c
         return BRLCAD_ERROR;
 
     if (facetize_tree) {
-        if (!BU_SETJUMP) {
-            /* try */
-            failed = nmg_boolean(facetize_tree, m, vlfree, tol);
-        } else {
-            /* catch */
-            BU_UNSETJUMP;
-            return BRLCAD_ERROR;
-        } BU_UNSETJUMP;
-
+	struct bu_list vlfree;
+	BU_LIST_INIT(&vlfree);
+	int ret = comb_tess_boolean(&failed, facetize_tree, m, &vlfree, tol);
+	bg_vlist_cleanup(&vlfree);
+	if (ret != BRLCAD_OK)
+	    return ret;
     } else {
         failed = 1;
     }

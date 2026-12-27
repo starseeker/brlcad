@@ -171,6 +171,7 @@
 #include "rt/db4.h"
 #include "nmg.h"
 #include "rt/geom.h"
+#include "bg/vlist.h"
 #include "raytrace.h"
 
 #include "../../librt_private.h"
@@ -1521,7 +1522,8 @@ rt_rhc_tess(struct nmgregion **r, struct model *m, struct rt_db_internal *ip, co
     vect_t *norms;
     fastf_t bb_plus_2bc, b_plus_c, r_sq;
     int failure = 0;
-    struct bu_list *vlfree = &rt_vlfree;
+    struct bu_list vlfree;
+    BU_LIST_INIT(&vlfree);
 
     NMG_CK_MODEL(m);
     BN_CK_TOL(tol);
@@ -1664,7 +1666,7 @@ rt_rhc_tess(struct nmgregion **r, struct model *m, struct rt_db_internal *ip, co
     /* Front face topology.  Verts are considered to go CCW */
     outfaceuses[0] = nmg_cface(s, vfront, n);
 
-    (void)nmg_mark_edges_real(&outfaceuses[0]->l.magic, vlfree);
+    (void)nmg_mark_edges_real(&outfaceuses[0]->l.magic, &vlfree);
 
     /* Back face topology.  Verts must go in opposite dir (CW) */
     outfaceuses[1] = nmg_cface(s, vtemp, n);
@@ -1673,7 +1675,7 @@ rt_rhc_tess(struct nmgregion **r, struct model *m, struct rt_db_internal *ip, co
 	vback[i] = vtemp[n - 1 - i];
     }
 
-    (void)nmg_mark_edges_real(&outfaceuses[1]->l.magic, vlfree);
+    (void)nmg_mark_edges_real(&outfaceuses[1]->l.magic, &vlfree);
 
     /* Duplicate [0] as [n] to handle loop end condition, below */
     vfront[n] = vfront[0];
@@ -1691,7 +1693,7 @@ rt_rhc_tess(struct nmgregion **r, struct model *m, struct rt_db_internal *ip, co
 	outfaceuses[2 + i] = nmg_cface(s, vertlist, 4);
     }
 
-    (void)nmg_mark_edges_real(&outfaceuses[n + 1]->l.magic, vlfree);
+    (void)nmg_mark_edges_real(&outfaceuses[n + 1]->l.magic, &vlfree);
 
     for (i = 0; i < n; i++) {
 	NMG_CK_VERTEX(vfront[i]);
@@ -1767,7 +1769,7 @@ rt_rhc_tess(struct nmgregion **r, struct model *m, struct rt_db_internal *ip, co
     }
 
     /* Glue the edges of different outward pointing face uses together */
-    nmg_gluefaces(outfaceuses, n + 2, vlfree, tol);
+    nmg_gluefaces(outfaceuses, n + 2, &vlfree, tol);
 
     /* Compute "geometry" for region and shell */
     nmg_region_a(*r, tol);
@@ -1782,6 +1784,7 @@ fail:
     bu_free((char *)norms, "rt_rhc_tess: norms");
     bu_free((char *)outfaceuses, "faceuse *");
 
+    bg_vlist_cleanup(&vlfree);
     return failure;
 }
 

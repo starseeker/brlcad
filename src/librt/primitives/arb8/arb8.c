@@ -65,6 +65,7 @@
 #include "nmg.h"
 #include "rt/db4.h"
 #include "rt/geom.h"
+#include "bg/vlist.h"
 #include "raytrace.h"
 
 #include "../../librt_private.h"
@@ -3393,7 +3394,8 @@ rt_arb_tess(struct nmgregion **r, struct model *m, struct rt_db_internal *ip, co
     struct faceuse *fu[6];
     struct vertex *verts[8];
     struct vertex **vertp[4];
-    struct bu_list *vlfree = &rt_vlfree;
+    struct bu_list vlfree;
+    BU_LIST_INIT(&vlfree);
 
     RT_CK_DB_INTERNAL(ip);
     aip = (struct rt_arb_internal *)ip->idb_ptr;
@@ -3444,8 +3446,8 @@ rt_arb_tess(struct nmgregion **r, struct model *m, struct rt_db_internal *ip, co
 		if (hfu[fi])
 		    (void)nmg_fu_planeeqn(hfu[fi], tol);
 
-	    nmg_fix_normals(s, vlfree, tol);
-	    (void)nmg_mark_edges_real(&s->l.magic, vlfree);
+	    nmg_fix_normals(s, &vlfree, tol);
+	    (void)nmg_mark_edges_real(&s->l.magic, &vlfree);
 	    nmg_region_a(*r, tol);
 
 	    bu_free(hvp,  "arb chull verts nmg");
@@ -3453,6 +3455,7 @@ rt_arb_tess(struct nmgregion **r, struct model *m, struct rt_db_internal *ip, co
 	    bu_free(hfu,  "arb chull fu");
 	    bu_free(hull_faces, "arb chull faces");
 	    bu_free(hull_verts, "arb chull verts");
+	    bg_vlist_cleanup(&vlfree);
 	    return 0;
 	}
 	/* Hull failed — fall through to standard path (best effort) */
@@ -3514,14 +3517,15 @@ rt_arb_tess(struct nmgregion **r, struct model *m, struct rt_db_internal *ip, co
     }
 
     /* Mark edges as real */
-    (void)nmg_mark_edges_real(&s->l.magic, vlfree);
+    (void)nmg_mark_edges_real(&s->l.magic, &vlfree);
 
     /* Compute "geometry" for region and shell */
     nmg_region_a(*r, tol);
 
     /* Some arbs may not be within tolerance, so triangulate faces where needed */
-    nmg_make_faces_within_tol(s, vlfree, tol);
+    nmg_make_faces_within_tol(s, &vlfree, tol);
 
+    bg_vlist_cleanup(&vlfree);
     return 0;
 }
 
@@ -3562,7 +3566,8 @@ rt_arb_tnurb(struct nmgregion **r, struct model *m, struct rt_db_internal *ip, c
     struct vertex **vertp[4];
     struct edgeuse *eu;
     struct loopuse *lu;
-    struct bu_list *vlfree = &rt_vlfree;
+    struct bu_list vlfree;
+    BU_LIST_INIT(&vlfree);
 
     RT_CK_DB_INTERNAL(ip);
     aip = (struct rt_arb_internal *)ip->idb_ptr;
@@ -3696,10 +3701,11 @@ rt_arb_tnurb(struct nmgregion **r, struct model *m, struct rt_db_internal *ip, c
 
 
     /* Mark edges as real */
-    (void)nmg_mark_edges_real(&s->l.magic, vlfree);
+    (void)nmg_mark_edges_real(&s->l.magic, &vlfree);
 
     /* Compute "geometry" for region and shell */
     nmg_region_a(*r, tol);
+    bg_vlist_cleanup(&vlfree);
     return 0;
 }
 

@@ -42,6 +42,7 @@
 #include "rt/db4.h"
 #include "nmg.h"
 #include "rt/geom.h"
+#include "bg/vlist.h"
 #include "raytrace.h"
 
 #include "../../librt_private.h"
@@ -2378,7 +2379,8 @@ rt_tgc_tess(struct nmgregion **r, struct model *m, struct rt_db_internal *ip, co
     struct bu_ptbl verts;		/* table of vertices used for top and bottom faces */
     struct bu_ptbl faces;		/* table of faceuses for nmg_gluefaces */
     struct vertex **v[3];		/* array for making triangular faces */
-    struct bu_list *vlfree = &rt_vlfree;
+    struct bu_list vlfree;
+    BU_LIST_INIT(&vlfree);
 
     fastf_t dtol;			/* chord-sag tolerance for per-ring nsegs */
     int *nsegs_ring = NULL;		/* per-ring circumferential segment counts */
@@ -3263,11 +3265,12 @@ rt_tgc_tess(struct nmgregion **r, struct model *m, struct rt_db_internal *ip, co
 	fu = (struct faceuse *)BU_PTBL_GET(&faces, i);
 	NMG_CK_FACEUSE(fu);
 
-	if (nmg_calc_face_g(fu, vlfree)) {
+	if (nmg_calc_face_g(fu, &vlfree)) {
 	    char *estr = bu_strdup("");
 	    bu_log("rt_tess_tgc: failed to calculate plane equation\n");
 	    nmg_pr_fu_briefly(fu, estr);
 	    bu_free(estr, "estr");
+	    bg_vlist_cleanup(&vlfree);
 	    return -1;
 	}
     }
@@ -3390,9 +3393,10 @@ rt_tgc_tess(struct nmgregion **r, struct model *m, struct rt_db_internal *ip, co
     nmg_region_a(*r, tol);
 
     /* glue faces together */
-    nmg_gluefaces((struct faceuse **)BU_PTBL_BASEADDR(&faces), BU_PTBL_LEN(&faces), vlfree, tol);
+    nmg_gluefaces((struct faceuse **)BU_PTBL_BASEADDR(&faces), BU_PTBL_LEN(&faces), &vlfree, tol);
     bu_ptbl_free(&faces);
 
+    bg_vlist_cleanup(&vlfree);
     return 0;
 }
 

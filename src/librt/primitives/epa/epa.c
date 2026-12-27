@@ -156,6 +156,7 @@
 #include "rt/db4.h"
 #include "nmg.h"
 #include "rt/geom.h"
+#include "bg/vlist.h"
 #include "raytrace.h"
 
 #include "../../librt_private.h"
@@ -1396,7 +1397,8 @@ rt_epa_tess(struct nmgregion **r, struct model *m, struct rt_db_internal *ip, co
     struct vertex *apex_v;
     struct vertexuse *vu;
     struct faceuse *fu;
-    struct bu_list *vlfree = &rt_vlfree;
+    struct bu_list vlfree;
+    BU_LIST_INIT(&vlfree);
 
     RT_CK_DB_INTERNAL(ip);
     BG_CK_TESS_TOL(ttol);
@@ -1687,7 +1689,7 @@ rt_epa_tess(struct nmgregion **r, struct model *m, struct rt_db_internal *ip, co
     }
 
     /* Mark the edges of this face as real, this is the only real edge */
-    (void)nmg_mark_edges_real(&outfaceuses[0]->l.magic, vlfree);
+    (void)nmg_mark_edges_real(&outfaceuses[0]->l.magic, &vlfree);
 
     /* connect ellipses with triangles */
     nseg = segs_per_ell[nell-1];	/* start with base ring count */
@@ -1843,7 +1845,7 @@ rt_epa_tess(struct nmgregion **r, struct model *m, struct rt_db_internal *ip, co
     }
 
     /* Glue the edges of different outward pointing face uses together */
-    nmg_gluefaces(outfaceuses, face, vlfree, tol);
+    nmg_gluefaces(outfaceuses, face, &vlfree, tol);
 
     /* Compute "geometry" for region and shell */
     nmg_region_a(*r, tol);
@@ -1861,6 +1863,7 @@ rt_epa_tess(struct nmgregion **r, struct model *m, struct rt_db_internal *ip, co
     bu_free((char *)pts_dbl, "dbl ints");
     bu_free((char *)vells, "vertex [][]");
 
+    bg_vlist_cleanup(&vlfree);
     return 0;
 
  fail:
@@ -1877,6 +1880,7 @@ rt_epa_tess(struct nmgregion **r, struct model *m, struct rt_db_internal *ip, co
     bu_free((char *)pts_dbl, "dbl ints");
     bu_free((char *)vells, "vertex [][]");
 
+    bg_vlist_cleanup(&vlfree);
     return -1;
 }
 

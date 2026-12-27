@@ -43,6 +43,7 @@
 #include "nmg.h"
 #include "rt/db4.h"
 #include "rt/geom.h"
+#include "bg/vlist.h"
 #include "raytrace.h"
 #include "../../librt_private.h"
 
@@ -696,7 +697,8 @@ rt_arbn_tess(struct nmgregion **r, struct model *m, struct rt_db_internal *ip, c
     size_t max_edge_count; /* maximum number of edges for any face */
     struct vertex **verts;	/* Array of pointers to vertex structs */
     struct vertex ***loop_verts;	/* Array of pointers to vertex structs to pass to nmg_cmface */
-    struct bu_list *vlfree = &rt_vlfree;
+    struct bu_list vlfree;
+    BU_LIST_INIT(&vlfree);
 
     RT_CK_DB_INTERNAL(ip);
     aip = (struct rt_arbn_internal *)ip->idb_ptr;
@@ -906,13 +908,14 @@ rt_arbn_tess(struct nmgregion **r, struct model *m, struct rt_db_internal *ip, c
 
     bu_free((char *)fu, "rt_arbn_tess: fu");
 
-    nmg_fix_normals(s, vlfree, tol);
+    nmg_fix_normals(s, &vlfree, tol);
 
-    (void)nmg_mark_edges_real(&s->l.magic, vlfree);
+    (void)nmg_mark_edges_real(&s->l.magic, &vlfree);
 
     /* Compute "geometry" for region and shell */
     nmg_region_a(*r, tol);
 
+    bg_vlist_cleanup(&vlfree);
     return 0;
 
 fail:
@@ -920,6 +923,7 @@ fail:
     bu_free((char *)edges, "rt_arbn_tess: edges");
     bu_free((char *)edge_count, "rt_arbn_tess: edge_count");
     bu_free((char *)verts, "rt_arbn_tess: verts");
+    bg_vlist_cleanup(&vlfree);
     return -1;
 }
 

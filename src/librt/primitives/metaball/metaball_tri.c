@@ -52,6 +52,7 @@
 #include "nmg.h"
 #include "rt/db4.h"
 #include "rt/geom.h"
+#include "bg/vlist.h"
 #include "raytrace.h"
 #include "wdb.h"
 
@@ -71,7 +72,8 @@ rt_metaball_tess(struct nmgregion **r, struct model *m, struct rt_db_internal *i
     struct wdb_metaball_pnt *mbpt;
     struct shell *s;
     int numtri = 0;
-    struct bu_list *vlfree = &rt_vlfree;
+    struct bu_list vlfree;
+    BU_LIST_INIT(&vlfree);
 
     if (r == NULL || m == NULL)
 	return -1;
@@ -163,14 +165,15 @@ rt_metaball_tess(struct nmgregion **r, struct model *m, struct rt_db_internal *i
 		}
 	    }
 
-    nmg_mark_edges_real(&s->l.magic, vlfree);
+    nmg_mark_edges_real(&s->l.magic, &vlfree);
     nmg_region_a(*r, tol);
 
-    nmg_model_fuse(m, vlfree, tol);
+    nmg_model_fuse(m, &vlfree, tol);
 
     rt_get_timer(&times, NULL);
     bu_log("metaball tessellate (%d triangles): %s\n", numtri, bu_vls_addr(&times));
 
+    bg_vlist_cleanup(&vlfree);
     return 0;
 }
 

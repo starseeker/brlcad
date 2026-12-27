@@ -46,6 +46,7 @@
 #include "rt/db4.h"
 #include "nmg.h"
 #include "rt/geom.h"
+#include "bg/vlist.h"
 #include "raytrace.h"
 #include "wdb.h"
 #include "../../librt_private.h"
@@ -3776,7 +3777,6 @@ rt_pipe_tess(
     const struct bg_tess_tol *ttol,
     const struct bn_tol *tol)
 {
-    struct bu_list *vlfree = &rt_vlfree;
     struct wdb_pipe_pnt *pp1;
     struct wdb_pipe_pnt *pp2;
     struct wdb_pipe_pnt *pp3;
@@ -3863,11 +3863,14 @@ rt_pipe_tess(
     cos_del = cos(delta_angle);
 
     pp1 = BU_LIST_FIRST(wdb_pipe_pnt, &(pip->pipe_segs_head));
+    struct bu_list vlfree;
+    BU_LIST_INIT(&vlfree);
     tesselate_pipe_start(pp1, arc_segs, sin_del, cos_del,
-			 &outer_loop, &inner_loop, r1, r2, s, tol, vlfree);
+			 &outer_loop, &inner_loop, r1, r2, s, tol, &vlfree);
 
     pp2 = BU_LIST_NEXT(wdb_pipe_pnt, &pp1->l);
     if (BU_LIST_IS_HEAD(&pp2->l, &(pip->pipe_segs_head))) {
+	bg_vlist_cleanup(&vlfree);
 	return 0;
     }
     pp3 = BU_LIST_NEXT(wdb_pipe_pnt, &pp2->l);
@@ -3890,7 +3893,7 @@ rt_pipe_tess(
 	    /* last segment */
 	    tesselate_pipe_linear(curr_pt, curr_od / 2.0, curr_id / 2.0,
 				  pp2->pp_coord, pp2->pp_od / 2.0, pp2->pp_id / 2.0,
-				  arc_segs, sin_del, cos_del, &outer_loop, &inner_loop, r1, r2, s, tol, vlfree);
+				  arc_segs, sin_del, cos_del, &outer_loop, &inner_loop, r1, r2, s, tol, &vlfree);
 	    break;
 	}
 
@@ -3906,7 +3909,7 @@ rt_pipe_tess(
 	    /* points are collinear, treat as a linear segment */
 	    tesselate_pipe_linear(curr_pt, curr_od / 2.0, curr_id / 2.0,
 				  pp2->pp_coord, pp2->pp_od / 2.0, pp2->pp_id / 2.0,
-				  arc_segs, sin_del, cos_del, &outer_loop, &inner_loop, r1, r2, s, tol, vlfree);
+				  arc_segs, sin_del, cos_del, &outer_loop, &inner_loop, r1, r2, s, tol, &vlfree);
 
 	    VMOVE(curr_pt, pp2->pp_coord);
 	    curr_id = pp2->pp_id;
@@ -3924,7 +3927,7 @@ rt_pipe_tess(
 	VJOIN1(bend_start, pp2->pp_coord, dist_to_bend, n1);
 	tesselate_pipe_linear(curr_pt, curr_od / 2.0, curr_id / 2.0,
 			      bend_start, pp2->pp_od / 2.0, pp2->pp_id / 2.0,
-			      arc_segs, sin_del, cos_del, &outer_loop, &inner_loop, r1, r2, s, tol, vlfree);
+			      arc_segs, sin_del, cos_del, &outer_loop, &inner_loop, r1, r2, s, tol, &vlfree);
 
 	/* and bend section */
 	VJOIN1(bend_end, pp2->pp_coord, dist_to_bend, n2);
@@ -3932,7 +3935,7 @@ rt_pipe_tess(
 	VJOIN1(bend_center, bend_start, -pp2->pp_bendradius, v1);
 	tesselate_pipe_bend(bend_start, bend_end, bend_center, curr_od / 2.0, curr_id / 2.0,
 			    arc_segs, sin_del, cos_del, &outer_loop, &inner_loop,
-			    r1, r2, s, tol, ttol, vlfree);
+			    r1, r2, s, tol, ttol, &vlfree);
 
 	VMOVE(curr_pt, bend_end);
 	curr_id = pp2->pp_id;
@@ -3945,14 +3948,15 @@ rt_pipe_tess(
 	}
     }
 
-    tesselate_pipe_end(pp2, arc_segs, &outer_loop, &inner_loop, s, tol, vlfree);
+    tesselate_pipe_end(pp2, arc_segs, &outer_loop, &inner_loop, s, tol, &vlfree);
 
     bu_free((char *)outer_loop, "rt_pipe_tess: outer_loop");
     bu_free((char *)inner_loop, "rt_pipe_tess: inner_loop");
 
     nmg_rebound(m, tol);
-    nmg_edge_fuse(&s->l.magic, vlfree, tol);
+    nmg_edge_fuse(&s->l.magic, &vlfree, tol);
 
+    bg_vlist_cleanup(&vlfree);
     return 0;
 }
 

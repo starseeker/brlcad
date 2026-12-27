@@ -60,6 +60,39 @@ init_extrude(struct rt_db_internal *intern, struct rt_extrude_internal *extrude,
 }
 
 
+/* Tessellation converts the arc to a temporary polyline. Returning
+ * those chunks to the classic drawing pool would couple their lifetimes. */
+static int
+check_tess_pool(void)
+{
+    point2d_t vertices[2];
+    struct carc_seg arc = {0};
+    struct line_seg chord = {0};
+    void *segments[2];
+    int reverse[2] = {0, 0};
+    struct rt_sketch_internal sketch = {0};
+    struct rt_extrude_internal extrude = {0};
+    struct rt_db_internal intern;
+    const struct bn_tol tolerance = BN_TOL_INIT_TOL;
+    struct bg_tess_tol tess = BG_TESS_TOL_INIT_ZERO;
+    struct model *model = nmg_mm();
+    struct nmgregion *region = NULL;
+
+    /* Unit semicircle closed by its diameter. */
+    init_extrude(&intern, &extrude, &sketch, vertices, &arc, &chord,
+	segments, reverse, 1.0, 1.0, 0);
+    tess.rel = 0.01;
+    rt_vlist_cleanup();
+    int ret = rt_obj_tess(&region, model, &intern, &tess, &tolerance);
+    int failed = ret || !region || !BU_LIST_IS_EMPTY(&rt_vlfree);
+    if (failed)
+	bu_log("Extrusion tessellation failed or used the classic vlist pool\n");
+    nmg_km(model);
+    rt_vlist_cleanup();
+    return failed;
+}
+
+
 static int
 get_bounds(point_t *minimum, point_t *maximum, fastf_t half_chord,
 	fastf_t radius, int orientation)
@@ -349,7 +382,8 @@ main(int argc, char **argv)
 {
     (void)argc;
     bu_setprogname(argv[0]);
-    return check_large_radius_bounds(0) || check_large_radius_bounds(1) ||
+    return check_tess_pool() ||
+	check_large_radius_bounds(0) || check_large_radius_bounds(1) ||
 	check_oblique_full_circle() || check_unused_vertex() ||
 	check_limit_cases() || check_ray_case(1.0e6, 1.0e3) ||
 	check_ray_case(1.0e12, 1.0e6) || check_ray_case(1.0e14, 1.0e7) ||
