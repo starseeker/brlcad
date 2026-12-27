@@ -363,6 +363,7 @@ set(
   ged_inside.c
   ged_track.c
   ged_util.cpp
+  ged_camera.cpp
   ged_scene_api.cpp
   ged_scene_classic.cpp
   get_obj_bounds.c
@@ -782,6 +783,7 @@ set(
   brep/ged_brep.h
   check/check_private.h
   dbi.h
+  ged_camera.h
   ged_scene_backend_private.h
   ged_cmd_scanner.cpp
   ged_private.h

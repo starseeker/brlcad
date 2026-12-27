@@ -36,6 +36,7 @@
 #include "BObol/BSceneGroup.h"
 #include "BObol/BViewController.h"
 
+#include "../libged/ged_camera.h"
 #include "../libged/ged_scene_backend_private.h"
 
 namespace {
@@ -113,6 +114,56 @@ struct View {
     std::unique_ptr<bvs_context, decltype(&bvs_context_destroy)> context{
 	bvs_context_create(), bvs_context_destroy};
     BObolViewController controller;
+
+    bool camera(ged_camera &cam, unsigned int fields)
+    {
+	auto *v = bvs_context_view(context.get());
+	if (!v)
+	    return false;
+	if (fields == GED_CAMERA_READ) {
+	    cam.size = bvs_view_size_get(v);
+	    cam.scale = bvs_view_scale_get(v);
+	    cam.perspective = bvs_view_perspective_get(v);
+	    cam.rotate_about = bvs_view_rotate_about_get(v);
+	    cam.coord = bvs_view_coord_get(v);
+	    return bvs_view_center_get(cam.center, v) && bvs_view_aet_get(cam.aet, v) &&
+		bvs_view_rotation_get(cam.rotation, v) && bvs_view_model2view_get(cam.model2view, v) &&
+		bvs_view_view2model_get(cam.view2model, v) && bvs_view_keypoint_get(cam.keypoint, v) &&
+		bvs_view_pmat_get(cam.projection, v);
+	}
+
+	// A camera command may change both orientation and center. Publish
+	// one frame, restoring the view if controller preparation fails.
+	struct CameraEdit {
+	    bvs_view *view;
+	    bvs_view previous;
+	    bool committed = false;
+	    explicit CameraEdit(bvs_view *target) : view(target)
+	    {
+		bvs_view_init(&previous);
+		bvs_view_copy(&previous, view);
+	    }
+	    ~CameraEdit()
+	    {
+		if (!committed)
+		    bvs_view_copy(view, &previous);
+		bvs_view_clear(&previous);
+	    }
+	} edit(v);
+
+	if (((fields & GED_CAMERA_KEYPOINT) && !bvs_view_keypoint_set(v, cam.keypoint)) ||
+	    ((fields & GED_CAMERA_ROTATE_ABOUT) && !bvs_view_rotate_about_set(v, cam.rotate_about)) ||
+	    ((fields & GED_CAMERA_CENTER) && !bvs_view_center_set(v, cam.center)) ||
+	    ((fields & GED_CAMERA_ROTATION) && !bvs_view_rotation_set(v, cam.rotation)) ||
+	    ((fields & GED_CAMERA_AET) && !bvs_view_aet_set(v, cam.aet)) ||
+	    ((fields & GED_CAMERA_SIZE) && !bvs_view_size_set(v, cam.size)) ||
+	    ((fields & GED_CAMERA_PERSPECTIVE) && (!bvs_view_perspective_set(v, cam.perspective) ||
+		!bvs_view_pmat_set(v, cam.projection))))
+	    return false;
+
+	edit.committed = controller.syncCameraFromViewContext(context.get());
+	return edit.committed;
+    }
 
     bool fit(const point_t lo, const point_t hi, double scale)
     {
@@ -311,6 +362,12 @@ class ObolScene final : public GedSceneBackend {
 	    const auto result = valid ? state(view, bu_vls_cstr(&path), mode) : GED_SCENE_PATH_NOT_DRAWN;
 	    bu_vls_free(&path);
 	    return result;
+	}
+
+	bool camera(ged_view_context *view, ged_camera &cam, unsigned int fields) override
+	{
+	    auto *slot = bind(view);
+	    return slot && slot->camera(cam, fields);
 	}
 
 	bool autoview(ged_view_context *view, double scale, bool, const point_t lo, const point_t hi) override

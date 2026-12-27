@@ -29,6 +29,7 @@
 #include <ctype.h>
 #include <string.h>
 
+#include "../ged_camera.h"
 #include "../ged_private.h"
 #include "./ged_view.h"
 
@@ -45,9 +46,13 @@ ged_aet_core(struct ged *gedp, int argc, const char *argv[])
     /* initialize result */
     bu_vls_trunc(gedp->ged_result_str, 0);
 
+    struct ged_camera cam;
+    if (ged_camera_exec(gedp, &cam, GED_CAMERA_READ) != BRLCAD_OK)
+	return BRLCAD_ERROR;
+
     /* get aet */
     if (argc == 1) {
-	bn_encode_vect(gedp->ged_result_str, gedp->ged_gvp->gv_aet, 1);
+	bn_encode_vect(gedp->ged_result_str, cam.aet, 1);
 	return BRLCAD_OK;
     }
 
@@ -59,28 +64,11 @@ ged_aet_core(struct ged *gedp, int argc, const char *argv[])
     }
 
     if (argc == 2) {
-	/* set aet */
-	int n;
-
-	if ((n = bn_decode_vect(aet, argv[1])) == 2)
-	    aet[2] = 0;
-	else if (n != 3) {
+	if (!ged_camera_vector(aet, argv[1])) {
 	    bu_vls_printf(gedp->ged_result_str, "Usage: %s %s", argv[0], usage);
 	    return BRLCAD_ERROR;
 	}
-
-	if (iflag) {
-	    VADD2(gedp->ged_gvp->gv_aet, gedp->ged_gvp->gv_aet, aet);
-	} else {
-	    VMOVE(gedp->ged_gvp->gv_aet, aet);
-	}
-	bv_mat_aet(gedp->ged_gvp);
-	bv_update(gedp->ged_gvp);
-
-	return BRLCAD_OK;
-    }
-
-    if (argc == 3 || argc == 4) {
+    } else if (argc == 3 || argc == 4) {
 	double scan[3];
 
 	if (sscanf(argv[1], "%lf", &scan[X]) != 1) {
@@ -103,20 +91,17 @@ ged_aet_core(struct ged *gedp, int argc, const char *argv[])
 
 	/* convert from double to fastf_t */
 	VMOVE(aet, scan);
-
-	if (iflag) {
-	    VADD2(gedp->ged_gvp->gv_aet, gedp->ged_gvp->gv_aet, aet);
-	} else {
-	    VMOVE(gedp->ged_gvp->gv_aet, aet);
-	}
-	bv_mat_aet(gedp->ged_gvp);
-	bv_update(gedp->ged_gvp);
-
-	return BRLCAD_OK;
+    } else {
+	bu_vls_printf(gedp->ged_result_str, "Usage: %s %s", argv[0], usage);
+	return BRLCAD_ERROR;
     }
 
-    bu_vls_printf(gedp->ged_result_str, "Usage: %s %s", argv[0], usage);
-    return BRLCAD_ERROR;
+    if (iflag) {
+	VADD2(cam.aet, cam.aet, aet);
+    } else {
+	VMOVE(cam.aet, aet);
+    }
+    return ged_camera_exec(gedp, &cam, GED_CAMERA_AET);
 }
 
 

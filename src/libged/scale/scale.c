@@ -31,6 +31,7 @@
 
 #include "bv/defines.h"
 
+#include "../ged_camera.h"
 #include "../ged_private.h"
 
 
@@ -53,16 +54,15 @@ ged_scale_core(struct ged *gedp, int argc, const char *argv[])
     if (sf1 <= SMALL_FASTF || INFINITY < sf1)
 	return BRLCAD_OK;
 
-    /* scale the view */
-    gedp->ged_gvp->gv_scale *= sf1;
-
-    if (gedp->ged_gvp->gv_scale < BV_MINVIEWSIZE)
-	gedp->ged_gvp->gv_scale = BV_MINVIEWSIZE;
-    gedp->ged_gvp->gv_size = 2.0 * gedp->ged_gvp->gv_scale;
-    gedp->ged_gvp->gv_isize = 1.0 / gedp->ged_gvp->gv_size;
-    bv_update(gedp->ged_gvp);
-
-    return BRLCAD_OK;
+    struct ged_camera cam;
+    if (ged_camera_exec(gedp, &cam, GED_CAMERA_READ) != BRLCAD_OK)
+	return BRLCAD_ERROR;
+    /* The historical scale command clamps the half-width to MINVIEWSIZE. */
+    cam.scale *= sf1;
+    if (cam.scale < BV_MINVIEWSIZE)
+	cam.scale = BV_MINVIEWSIZE;
+    cam.size = 2.0 * cam.scale;
+    return ged_camera_exec(gedp, &cam, GED_CAMERA_SIZE);
 }
 
 

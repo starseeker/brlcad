@@ -22,20 +22,7 @@
 
 #include "bv/util.h"
 #include "ged.h"
-
-static int
-do_zoom(struct ged *gedp, double sf)
-{
-    gedp->ged_gvp->gv_scale /= sf;
-    if (gedp->ged_gvp->gv_scale < BV_MINVIEWSCALE)
-	gedp->ged_gvp->gv_scale = BV_MINVIEWSCALE;
-    gedp->ged_gvp->gv_size = 2.0 * gedp->ged_gvp->gv_scale;
-    gedp->ged_gvp->gv_isize = 1.0 / gedp->ged_gvp->gv_size;
-    bv_update(gedp->ged_gvp);
-
-    return BRLCAD_OK;
-}
-
+#include "../ged_camera.h"
 
 int
 ged_zoom_core(struct ged *gedp, int argc, const char *argv[])
@@ -57,12 +44,16 @@ ged_zoom_core(struct ged *gedp, int argc, const char *argv[])
 
     /* get the scale factor */
     ret = sscanf(argv[1], "%lf", &sf);
-    if (ret != 1 || sf < SMALL_FASTF || sf > INFINITY) {
+    if (ret != 1 || sf < SMALL_FASTF || !isfinite(sf)) {
 	bu_vls_printf(gedp->ged_result_str, "ERROR: bad scale factor [%s]", argv[1]);
 	return BRLCAD_ERROR;
     }
 
-    return do_zoom(gedp, sf);
+    struct ged_camera cam;
+    if (ged_camera_exec(gedp, &cam, GED_CAMERA_READ) != BRLCAD_OK)
+	return BRLCAD_ERROR;
+    cam.size = 2.0 * (cam.scale / sf);
+    return ged_camera_exec(gedp, &cam, GED_CAMERA_SIZE);
 }
 
 

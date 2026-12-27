@@ -34,6 +34,7 @@
 #include <ctype.h>
 #include <string.h>
 
+#include "../ged_camera.h"
 #include "../ged_private.h"
 #include "./ged_view.h"
 
@@ -49,27 +50,20 @@ ged_center_core(struct ged *gedp, int argc, const char *argv[])
     /* initialize result */
     bu_vls_trunc(gedp->ged_result_str, 0);
 
-    /* get view center */
-    if (argc == 1) {
-	MAT_DELTAS_GET_NEG(center, gedp->ged_gvp->gv_center);
+    struct ged_camera cam;
+    if (argc == 1 || (argc == 2 && BU_STR_EQUAL(argv[1], "-v"))) {
+	if (ged_camera_exec(gedp, &cam, GED_CAMERA_READ) != BRLCAD_OK)
+	    return BRLCAD_ERROR;
 	if (gedp->dbip)
-	    VSCALE(center, center, gedp->dbip->dbi_base2local);
-	bn_encode_vect(gedp->ged_result_str, center, 1);
-
-	return BRLCAD_OK;
-    }
-
-    if (argc == 2 && BU_STR_EQUAL(argv[1], "-v")) {
-	std::ostringstream ss;
-	MAT_DELTAS_GET_NEG(center, gedp->ged_gvp->gv_center);
-	if (gedp->dbip)
-	    VSCALE(center, center, gedp->dbip->dbi_base2local);
-	ss << std::fixed << std::setprecision(std::numeric_limits<fastf_t>::max_digits10) << center[X];
-	ss << " ";
-	ss << std::fixed << std::setprecision(std::numeric_limits<fastf_t>::max_digits10) << center[Y];
-	ss << " ";
-	ss << std::fixed << std::setprecision(std::numeric_limits<fastf_t>::max_digits10) << center[Z];
-	bu_vls_printf(gedp->ged_result_str, "%s", ss.str().c_str());
+	    VSCALE(cam.center, cam.center, gedp->dbip->dbi_base2local);
+	if (argc == 1) {
+	    bn_encode_vect(gedp->ged_result_str, cam.center, 1);
+	} else {
+	    std::ostringstream ss;
+	    ss << std::fixed << std::setprecision(std::numeric_limits<fastf_t>::max_digits10)
+	       << cam.center[X] << " " << cam.center[Y] << " " << cam.center[Z];
+	    bu_vls_printf(gedp->ged_result_str, "%s", ss.str().c_str());
+	}
 	return BRLCAD_OK;
     }
 
@@ -80,43 +74,15 @@ ged_center_core(struct ged *gedp, int argc, const char *argv[])
 
     /* set view center */
     if (argc == 2) {
-	int success = 1;
-	if (bn_decode_vect(center, argv[1]) != 3) {
-	    success = 0;
-	}
+	bool success = bn_decode_vect(center, argv[1]) == 3;
 	if (!success) {
-	    success = 1;
-	    std::string vline(argv[1]);
-	    size_t spos = vline.find_first_of(",:");
-	    std::string xstr = vline.substr(0, spos);
-	    vline.erase(0, spos+1);
-	    spos = vline.find_first_of(",:");
-	    std::string ystr = vline.substr(0, spos);
-	    vline.erase(0, spos+1);
-	    std::string zstr = vline;
-	    struct bu_vls xvalstr = BU_VLS_INIT_ZERO;
-	    struct bu_vls yvalstr = BU_VLS_INIT_ZERO;
-	    struct bu_vls zvalstr = BU_VLS_INIT_ZERO;
-	    bu_vls_sprintf(&xvalstr, "%s", xstr.c_str());
-	    bu_vls_sprintf(&yvalstr, "%s", ystr.c_str());
-	    bu_vls_sprintf(&zvalstr, "%s", zstr.c_str());
-	    bu_vls_trimspace(&xvalstr);
-	    bu_vls_trimspace(&yvalstr);
-	    bu_vls_trimspace(&zvalstr);
-	    fastf_t xval, yval, zval;
-	    const char *xstrptr = bu_vls_cstr(&xvalstr);
-	    const char *ystrptr = bu_vls_cstr(&yvalstr);
-	    const char *zstrptr = bu_vls_cstr(&zvalstr);
-	    if (bu_opt_fastf_t(NULL, 1, (const char **)&xstrptr, (void *)&xval) < 0) {
-		success = 0;
-	    }
-	    if (bu_opt_fastf_t(NULL, 1, (const char **)&ystrptr, (void *)&yval) < 0) {
-		success = 0;
-	    }
-	    if (bu_opt_fastf_t(NULL, 1, (const char **)&zstrptr, (void *)&zval) < 0) {
-		success = 0;
-	    }
-	    VSET(center, xval, yval, zval);
+	    std::string triple(argv[1]);
+	    for (char &c : triple)
+		if (c == ',' || c == ':')
+		    c = ' ';
+	    std::istringstream values(triple);
+	    char extra;
+	    success = (values >> center[X] >> center[Y] >> center[Z]) && !(values >> extra);
 	}
 	if (!success && gedp->dbip) {
 	    /* Not a coordinate triple; try resolving argv[1] as an object
@@ -136,15 +102,9 @@ ged_center_core(struct ged *gedp, int argc, const char *argv[])
 		    return BRLCAD_ERROR;
 	    }
 
-	    /* midpoint of the RPP, in base (mm) units */
-	    VADD2(center, rpp_min, rpp_max);
-	    VSCALE(center, center, 0.5);
-
-	    /* the shared apply path below multiplies by dbi_local2base, so
-	     * convert to local units here to make that a no-op
-	     */
-	    VSCALE(center, center, gedp->dbip->dbi_base2local);
-	    success = 1;
+	    // Database bounds are already in base units.
+	    VADD2SCALE(cam.center, rpp_min, rpp_max, 0.5);
+	    return ged_camera_exec(gedp, &cam, GED_CAMERA_CENTER);
 	}
 	if (!success) {
 	    bu_vls_printf(gedp->ged_result_str, "Usage: %s %s", argv[0], usage);
@@ -174,10 +134,8 @@ ged_center_core(struct ged *gedp, int argc, const char *argv[])
 
     if (gedp->dbip)
 	VSCALE(center, center, gedp->dbip->dbi_local2base);
-    MAT_DELTAS_VEC_NEG(gedp->ged_gvp->gv_center, center);
-    bv_update(gedp->ged_gvp);
-
-    return BRLCAD_OK;
+    VMOVE(cam.center, center);
+    return ged_camera_exec(gedp, &cam, GED_CAMERA_CENTER);
 }
 
 

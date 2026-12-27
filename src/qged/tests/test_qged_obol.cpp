@@ -85,6 +85,15 @@ exercise(QgEdApp &app, const char *path)
 
     CHECK(app.run_cmd(nullptr, 1, fit) == BRLCAD_OK && EQUAL(bvs_view_scale_get(view), scale));
 
+    const char *zoom[] = {"zoom", "2"};
+    CHECK(app.run_cmd(nullptr, 2, zoom) == BRLCAD_OK);
+    CHECK(EQUAL(bvs_view_scale_get(view), 0.5 * scale));
+    const char *away[] = {"center", "0", "0", "0"};
+    CHECK(app.run_cmd(nullptr, 4, away) == BRLCAD_OK && !visible_geometry(display));
+    const char *target[] = {"center", "ball.s"};
+    CHECK(app.run_cmd(nullptr, 2, target) == BRLCAD_OK && visible_geometry(display));
+    CHECK(app.run_cmd(nullptr, 1, fit) == BRLCAD_OK);
+
     window->QuadDisplay();
     app.processEvents();
     CHECK(quad->findChildren<QgViewCanvas *>().size() == 4);
@@ -95,11 +104,24 @@ exercise(QgEdApp &app, const char *path)
 	CHECK(ctx && bvs_view_center_get(center, bvs_context_view(ctx)) && EQUAL(center[X], 100.0));
 	CHECK(visible_geometry(quadrant));
     }
+    auto *peerView = bvs_context_view(ged_obol_view_context(gedp, peer->view()));
+    const auto initial = bvs_view_frame_revision_get(view);
+    const char *name = bu_vls_cstr(&peer->view()->gv_name);
+    const char *orient[] = {"view", "-V", name, "ae", "35", "25", "5"};
+    CHECK(app.run_cmd(nullptr, 7, orient) == BRLCAD_OK);
+    vect_t angles;
+    const vect_t expected = {35.0, 25.0, 5.0};
+    CHECK(bvs_view_aet_get(angles, peerView) && VNEAR_EQUAL(angles, expected, VUNITIZE_TOL));
+    CHECK(gedp->ged_gvp == display->view() && bvs_view_frame_revision_get(view) == initial);
     auto *peerCanvas = peer->findChild<QgViewCanvas *>();
     CHECK(peerCanvas);
     QTest::mouseClick(peerCanvas, Qt::LeftButton);
     CHECK(window->CurrentDisplay() == peer && gedp->ged_gvp == peer->view());
-    CHECK(bvs_context_view(ged_obol_view_context(gedp, nullptr)) != view);
+    CHECK(bvs_context_view(ged_obol_view_context(gedp, nullptr)) == peerView);
+    const auto peerScale = bvs_view_scale_get(peerView);
+    CHECK(app.run_cmd(nullptr, 2, zoom) == BRLCAD_OK);
+    CHECK(EQUAL(bvs_view_scale_get(peerView), 0.5 * peerScale));
+    CHECK(bvs_view_frame_revision_get(view) == initial);
     window->SingleDisplay();
     app.processEvents();
     CHECK(window->CurrentDisplay() == display && gedp->ged_gvp == display->view());

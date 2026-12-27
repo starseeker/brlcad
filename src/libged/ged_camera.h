@@ -1,0 +1,65 @@
+/*                    G E D _ C A M E R A . H
+ * BRL-CAD
+ *
+ * Copyright (c) 2026 United States Government as represented by
+ * the U.S. Army Research Laboratory.
+ *
+ * This library is free software; you can redistribute it and/or modify it
+ * under the terms of the GNU Lesser General Public License version 2.1.
+ */
+/** @file ged_camera.h */
+
+#ifndef LIBGED_GED_CAMERA_H
+#define LIBGED_GED_CAMERA_H
+
+#include "bu/log.h"
+#include "ged/defines.h"
+
+__BEGIN_DECLS
+
+/* Command-local values in base units. A read takes a snapshot. Writes
+ * consume only the named fields, so a center change cannot reset an
+ * orientation chosen by the host. Derived matrices are read-only. */
+struct ged_camera {
+    point_t center;
+    vect_t aet;
+    mat_t rotation;
+    mat_t model2view;
+    mat_t view2model;
+    fastf_t size;
+    fastf_t scale;
+    fastf_t perspective;
+    mat_t projection;
+    point_t keypoint;
+    char rotate_about;
+    char coord;
+};
+
+enum ged_camera_field {
+    GED_CAMERA_READ = 0,
+    GED_CAMERA_CENTER = 1 << 0,
+    GED_CAMERA_AET = 1 << 1,
+    GED_CAMERA_ROTATION = 1 << 2,
+    GED_CAMERA_SIZE = 1 << 3,
+    GED_CAMERA_PERSPECTIVE = 1 << 4,
+    GED_CAMERA_KEYPOINT = 1 << 5,
+    GED_CAMERA_ROTATE_ABOUT = 1 << 6
+};
+
+GED_EXPORT int ged_camera_exec(struct ged *, struct ged_camera *, unsigned int fields);
+
+/* bn_decode_vect only stores a complete triple. Both ae and slew also
+ * accept a grouped pair, with the omitted third component set to zero. */
+static inline int
+ged_camera_vector(vect_t v, const char *arg)
+{
+    double x, y, z = 0.0;
+    if (bu_sscanf(arg[0] == '{' ? arg + 1 : arg, "%lf %lf %lf", &x, &y, &z) < 2)
+	return 0;
+    VSET(v, x, y, z);
+    return 1;
+}
+
+__END_DECLS
+
+#endif

@@ -29,6 +29,7 @@
 #include <ctype.h>
 #include <string.h>
 
+#include "../ged_camera.h"
 #include "../ged_private.h"
 
 
@@ -36,6 +37,7 @@ int
 ged_perspective_core(struct ged *gedp, int argc, const char *argv[])
 {
     /* intentionally double for scan */
+    struct ged_camera cam;
     double perspective;
     static const char *usage = "[angle]";
 
@@ -47,7 +49,9 @@ ged_perspective_core(struct ged *gedp, int argc, const char *argv[])
 
     /* get the perspective angle */
     if (argc == 1) {
-	bu_vls_printf(gedp->ged_result_str, "%g", gedp->ged_gvp->gv_perspective);
+	if (ged_camera_exec(gedp, &cam, GED_CAMERA_READ) != BRLCAD_OK)
+	    return BRLCAD_ERROR;
+	bu_vls_printf(gedp->ged_result_str, "%g", cam.perspective);
 	return BRLCAD_OK;
     }
 
@@ -58,18 +62,8 @@ ged_perspective_core(struct ged *gedp, int argc, const char *argv[])
 	    return BRLCAD_ERROR;
 	}
 
-	gedp->ged_gvp->gv_perspective = perspective;
-
-	if (SMALL_FASTF < gedp->ged_gvp->gv_perspective) {
-	    persp_mat(gedp->ged_gvp->gv_pmat, gedp->ged_gvp->gv_perspective,
-			  (fastf_t)1.0f, (fastf_t)0.01f, (fastf_t)1.0e10f, (fastf_t)1.0f);
-	} else {
-	    MAT_COPY(gedp->ged_gvp->gv_pmat, bn_mat_identity);
-	}
-
-	bv_update(gedp->ged_gvp);
-
-	return BRLCAD_OK;
+	cam.perspective = perspective;
+	return ged_camera_exec(gedp, &cam, GED_CAMERA_PERSPECTIVE);
     }
 
     bu_vls_printf(gedp->ged_result_str, "Usage: %s %s", argv[0], usage);
