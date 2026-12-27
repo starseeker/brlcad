@@ -85,6 +85,16 @@ rt_obj_indexed_face_set_cancellable(struct rt_primitive_indexed_face_set *out,
 	struct rt_db_internal *ip, const struct bg_tess_tol *ttol,
 	const struct bn_tol *tol, int (*cancel)(void *), void *data);
 
+/**
+ * Sample a raytraceable object as oriented triangles. Combinations must
+ * retain their source database and name. Output uses object coordinates
+ * and includes the source bounds before sampling. The same ownership and
+ * replacement rules as rt_obj_indexed_face_set apply.
+ */
+RT_EXPORT extern int
+rt_obj_sampled_face_set(struct rt_primitive_indexed_face_set *out,
+	struct rt_db_internal *ip);
+
 /** Release arrays in the allocating library and reset the result. */
 RT_EXPORT extern void
 rt_primitive_indexed_face_set_free(struct rt_primitive_indexed_face_set *face_set);

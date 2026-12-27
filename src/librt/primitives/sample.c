@@ -28,8 +28,8 @@
 
 #include "common.h"
 
-#include <stdlib.h>
-#include <string.h>
+#include <limits.h>
+#include <math.h>
 
 #include "vmath.h"
 #include "rt/defines.h"
@@ -39,6 +39,7 @@
 #include "rt/wdb.h"
 
 #include "../librt_private.h"
+#include "draw_private.h"
 
 int
 rt_sample_pnts(struct bv_scene_obj *s, struct rt_db_internal *ip)
@@ -46,6 +47,17 @@ rt_sample_pnts(struct bv_scene_obj *s, struct rt_db_internal *ip)
     if (!s || !ip)
 	return BRLCAD_OK; /* nothing to do is fine */
 
+    int ret = rt_sample_triangles(NULL, &s->s_vlist, s->vlfree, ip);
+    if (ret == BRLCAD_OK)
+	bv_scene_obj_bound(s, NULL);
+    return ret;
+}
+
+
+int
+rt_sample_triangles(struct rt_primitive_indexed_face_set *mesh,
+	struct bu_list *vhead, struct bu_list *vlfree, struct rt_db_internal *ip)
+{
     /* If we were given a comb, use its internal info to set up for shooting.
      * Otherwise, we will need to provide an inmem database. */
     const char *oname = NULL;
@@ -56,6 +68,8 @@ rt_sample_pnts(struct bv_scene_obj *s, struct rt_db_internal *ip)
 	// stored for cases exactly like this.)
 	struct rt_comb_internal *comb = (struct rt_comb_internal *)ip->idb_ptr;
 	RT_CK_COMB(comb);
+	if (!comb->src_dbip || !comb->src_objname)
+	    return BRLCAD_ERROR;
 	RT_CK_DBI(comb->src_dbip);
 	dbip = (struct db_i *)comb->src_dbip;
 	oname = comb->src_objname;
@@ -87,19 +101,21 @@ rt_sample_pnts(struct bv_scene_obj *s, struct rt_db_internal *ip)
     }
 
     const char *oav[2] = {oname, NULL};
-    point_t rpp_min, rpp_max;
     point_t obj_min, obj_max;
-    VSETALL(rpp_min, INFINITY);
-    VSETALL(rpp_max, -INFINITY);
     if (rt_obj_bounds(NULL, dbip, 1, oav, 0, obj_min, obj_max) == BRLCAD_ERROR) {
 	if (ip->idb_type != ID_COMBINATION)
 	    db_close(dbip);
 	return BRLCAD_ERROR;
     }
-    VMINMAX(rpp_min, rpp_max, (double *)obj_min);
-    VMINMAX(rpp_min, rpp_max, (double *)obj_max);
+    if (mesh) {
+	mesh->source_bounds_valid = 1;
+	VMOVE(mesh->source_bounds_min, obj_min);
+	VMOVE(mesh->source_bounds_max, obj_max);
+    }
     struct bn_tol btol = BN_TOL_INIT_TOL;
-    btol.dist = DIST_PNT_PNT(rpp_max, rpp_min) * 0.01;
+    const fastf_t spacing_fraction = 0.01;
+    btol.dist = DIST_PNT_PNT(obj_max, obj_min) * spacing_fraction;
+    btol.dist_sq = btol.dist * btol.dist;
 
     struct rt_db_internal internal;
     RT_DB_INTERNAL_INIT(&internal);
@@ -112,69 +128,63 @@ rt_sample_pnts(struct bv_scene_obj *s, struct rt_db_internal *ip)
     pnts->scale = 0.0;
     pnts->type = RT_PNT_TYPE_NRM;
 
-    // TODO - make scene_obj setting parameters
-    int max_pnts = 100000;
-    int max_time = 0;
-
-    double avg_thickness = 0.0;
-
-    int flags = RT_GEN_OBJ_PNTS_RAND;
-    if (rt_gen_obj_pnts(pnts, &avg_thickness, dbip, oname, &btol, flags, max_pnts, max_time, 2)) {
-	if (ip->idb_type != ID_COMBINATION)
-	    db_close(dbip);
+    const int max_samples = 100000;
+    const int verbosity = mesh ? 0 : 2;
+    int ret = rt_gen_obj_pnts(pnts, NULL, dbip, oname, &btol,
+	RT_GEN_OBJ_PNTS_RAND, max_samples, 0, verbosity);
+    if (ip->idb_type != ID_COMBINATION)
+	db_close(dbip);
+    if (ret || !pnts->point || !pnts->count || pnts->count > INT_MAX / 3) {
 	rt_db_free_internal(&internal);
 	return BRLCAD_ERROR;
     }
 
-    // TODO - apply matrix from full path to points
-
-    // Make triangles based on the point vertex and normal
-    struct bn_tol btolt = BN_TOL_INIT_TOL;
-    double scale = btol.dist;
-    fastf_t ty1 =  0.57735026918962573 * scale; /* tan(PI/6) */
-    fastf_t ty2 = -0.28867513459481287 * scale; /* 0.5 * tan(PI/6) */
-    fastf_t tx1 = 0.5 * scale;
-    vect_t n1;
-    point_t v1, v2, v3;
-    mat_t rot;
-    VSET(n1, 0, 0, 1);
-    VSET(v1, 0, ty1, 0);
-    VSET(v2, -1*tx1, ty2, 0);
-    VSET(v3, tx1, ty2, 0);
-
-    struct pnt_normal *pn = NULL;
-    struct pnt_normal *pl = (struct pnt_normal *)pnts->point;
-    struct bu_list *vlfree = s->vlfree;
-    struct bu_list *vhead = &s->s_vlist;
-    for (BU_LIST_FOR(pn, pnt_normal, &(pl->l))) {
-	vect_t v1pp, v2pp, v3pp = {0.0, 0.0, 0.0};
-	vect_t v1fp, v2fp, v3fp = {0.0, 0.0, 0.0};
-	VMOVE(v1pp, v1);
-	VMOVE(v2pp, v2);
-	VMOVE(v3pp, v3);
-	bn_mat_fromto(rot, n1, pn->n, &btolt);
-	MAT4X3VEC(v1fp, rot, v1pp);
-	MAT4X3VEC(v2fp, rot, v2pp);
-	MAT4X3VEC(v3fp, rot, v3pp);
-	VADD2(v1pp, v1fp, pn->v);
-	VADD2(v2pp, v2fp, pn->v);
-	VADD2(v3pp, v3fp, pn->v);
-	/* Shaded */
-	BV_ADD_VLIST(vlfree, vhead, pn->n, BV_VLIST_TRI_START);
-	BV_ADD_VLIST(vlfree, vhead, v1pp, BV_VLIST_TRI_MOVE);
-	BV_ADD_VLIST(vlfree, vhead, v2pp, BV_VLIST_TRI_DRAW);
-	BV_ADD_VLIST(vlfree, vhead, v3pp, BV_VLIST_TRI_DRAW);
-	BV_ADD_VLIST(vlfree, vhead, v1pp, BV_VLIST_TRI_END);
+    if (mesh) {
+	mesh->points = (point_t *)bu_calloc(pnts->count * 3, sizeof(point_t), "sample vertices");
+	mesh->normals = (vect_t *)bu_calloc(pnts->count * 3, sizeof(vect_t), "sample normals");
+	mesh->indices = (int *)bu_calloc(pnts->count * 4, sizeof(int), "sample indices");
     }
 
+    /* Rotate an equilateral triangle centered at the sample into its
+     * tangent plane. Its edge length matches the sample spacing. */
+    struct bn_tol rotation_tol = BN_TOL_INIT_TOL;
+    const fastf_t radius = btol.dist / sqrt(3.0);
+    const fastf_t half_edge = 0.5 * btol.dist;
+    const point_t corners[3] = {
+	{0.0, radius, 0.0},
+	{-half_edge, -0.5 * radius, 0.0},
+	{half_edge, -0.5 * radius, 0.0}
+    };
+    const vect_t axis = {0.0, 0.0, 1.0};
+    struct pnt_normal *pn;
+    struct pnt_normal *head = (struct pnt_normal *)pnts->point;
+    for (BU_LIST_FOR(pn, pnt_normal, &head->l)) {
+	point_t tri[3];
+	mat_t rot;
+	bn_mat_fromto(rot, axis, pn->n, &rotation_tol);
+	for (size_t i = 0; i < 3; i++) {
+	    vect_t offset;
+	    MAT4X3VEC(offset, rot, corners[i]);
+	    VADD2(tri[i], offset, pn->v);
+	}
+	if (mesh) {
+	    for (size_t i = 0; i < 3; i++) {
+		VMOVE(mesh->points[mesh->point_count], tri[i]);
+		VMOVE(mesh->normals[mesh->point_count], pn->n);
+		mesh->indices[mesh->index_count++] = (int)mesh->point_count++;
+	    }
+	    mesh->indices[mesh->index_count++] = -1;
+	} else {
+	    BG_ADD_VLIST(vlfree, vhead, pn->n, BG_VLIST_TRI_START);
+	    BG_ADD_VLIST(vlfree, vhead, tri[0], BG_VLIST_TRI_MOVE);
+	    BG_ADD_VLIST(vlfree, vhead, tri[1], BG_VLIST_TRI_DRAW);
+	    BG_ADD_VLIST(vlfree, vhead, tri[2], BG_VLIST_TRI_DRAW);
+	    BG_ADD_VLIST(vlfree, vhead, tri[0], BG_VLIST_TRI_END);
+	}
+    }
+    if (mesh)
+	mesh->normal_count = mesh->point_count;
     rt_db_free_internal(&internal);
-
-    if (ip->idb_type != ID_COMBINATION)
-	db_close(dbip);
-
-    // Update the bounding box
-    bv_scene_obj_bound(s, NULL);
-
     return BRLCAD_OK;
 }
 

@@ -38,6 +38,9 @@ struct bview;
 
 extern void rt_plot_view_info(struct bvs_view_info *info, const struct bview *v);
 
+extern int rt_sample_triangles(struct rt_primitive_indexed_face_set *mesh,
+	struct bu_list *vhead, struct bu_list *vlfree, struct rt_db_internal *ip);
+
 struct rt_draw_cancel {
     int (*test)(void *);
     void *data;

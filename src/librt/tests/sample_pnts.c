@@ -23,6 +23,7 @@
 #include "bu/app.h"
 #include "bu/log.h"
 #include "raytrace.h"
+#include "rt/draw.h"
 #include "wdb.h"
 
 
@@ -170,6 +171,35 @@ check_halfspace_boundary(struct db_i *dbip, int flags)
 }
 
 
+static int
+check_sample_mesh(struct db_i *dbip, const char *name)
+{
+    struct rt_db_internal ip;
+    struct rt_primitive_indexed_face_set mesh = {0};
+    struct directory *dp = db_lookup(dbip, name, LOOKUP_NOISY);
+    RT_DB_INTERNAL_INIT(&ip);
+    if (!dp || rt_db_get_internal(&ip, dp, dbip, NULL) < 0)
+	return 1;
+
+    int ret = rt_obj_sampled_face_set(&mesh, &ip);
+    rt_db_free_internal(&ip);
+    int ok = !ret && mesh.points && mesh.normals && mesh.indices &&
+	mesh.point_count && mesh.point_count == mesh.normal_count &&
+	mesh.index_count == mesh.point_count / 3 * 4 && mesh.source_bounds_valid &&
+	mesh.source_bounds_max[X] >= sphere_center[X] + sphere_radius;
+    for (size_t i = 0; ok && i < mesh.index_count; i += 4) {
+	size_t base = i / 4 * 3;
+	ok = mesh.indices[i + 3] == -1 && MAGSQ(mesh.normals[base]) > SMALL_FASTF;
+	for (size_t j = 0; ok && j < 3; j++)
+	    ok = mesh.indices[i + j] == (int)(base + j);
+    }
+    rt_primitive_indexed_face_set_free(&mesh);
+    if (!ok)
+	bu_log("Invalid sampled display triangles for %s\n", name);
+    return !ok;
+}
+
+
 int
 main(int UNUSED(argc), char **argv)
 {
@@ -189,7 +219,9 @@ main(int UNUSED(argc), char **argv)
     } else if (make_test_geometry(dbip) < 0) {
 	bu_log("Could not create point sampling test geometry\n");
     } else {
-	ret = check_mixed_normals(dbip, RT_GEN_OBJ_PNTS_GRID);
+	ret = check_sample_mesh(dbip, "sphere.s");
+	ret |= check_sample_mesh(dbip, "mixed.r");
+	ret |= check_mixed_normals(dbip, RT_GEN_OBJ_PNTS_GRID);
 	ret |= check_mixed_normals(dbip, RT_GEN_OBJ_PNTS_GRID | RT_GEN_OBJ_PNTS_SURF);
 	ret |= check_halfspace_boundary(dbip, RT_GEN_OBJ_PNTS_GRID);
 	ret |= check_halfspace_boundary(dbip, RT_GEN_OBJ_PNTS_GRID | RT_GEN_OBJ_PNTS_SURF);

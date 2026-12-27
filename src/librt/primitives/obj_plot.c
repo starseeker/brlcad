@@ -82,14 +82,11 @@ static const struct rt_draw_functab rt_draw_table[ID_MAXIMUM + 1] = {
 
 
 static int
-rt_draw_lookup(const struct rt_draw_functab **out, struct rt_db_internal *ip,
-	const struct bn_tol *tol)
+rt_draw_validate(struct rt_db_internal *ip)
 {
-    if (!ip || !tol)
+    if (!ip)
 	return -1;
-
     RT_CK_DB_INTERNAL(ip);
-    BN_CK_TOL(tol);
 
     int id = ip->idb_minor_type;
     if (id < 0 || id > ID_MAXIMUM)
@@ -100,7 +97,21 @@ rt_draw_lookup(const struct rt_draw_functab **out, struct rt_db_internal *ip,
 	    ip->idb_meth != &OBJ[id])
 	return -4;
 
-    *out = &rt_draw_table[id];
+    return 0;
+}
+
+
+static int
+rt_draw_lookup(const struct rt_draw_functab **out, struct rt_db_internal *ip,
+	const struct bn_tol *tol)
+{
+    int ret = rt_draw_validate(ip);
+    if (ret)
+	return ret;
+    if (!tol)
+	return -1;
+    BN_CK_TOL(tol);
+    *out = &rt_draw_table[ip->idb_minor_type];
     return 0;
 }
 
@@ -127,6 +138,36 @@ rt_primitive_indexed_face_set_free(struct rt_primitive_indexed_face_set *set)
     bu_free(set->indices, "indexed face indices");
     bu_free(set->feature_edges, "indexed face feature edges");
     memset(set, 0, sizeof(*set));
+}
+
+
+static int
+rt_draw_publish_mesh(struct rt_primitive_indexed_face_set *out,
+	struct rt_primitive_indexed_face_set *mesh, const struct rt_db_internal *ip)
+{
+    mesh->source_identity = (uint64_t)(uintptr_t)ip->idb_ptr;
+    mesh->geometry_revision = out->geometry_revision + 1;
+    rt_primitive_indexed_face_set_free(out);
+    *out = *mesh;
+    return 0;
+}
+
+
+int
+rt_obj_sampled_face_set(struct rt_primitive_indexed_face_set *out,
+	struct rt_db_internal *ip)
+{
+    struct rt_primitive_indexed_face_set mesh = {0};
+    int ret = rt_draw_validate(ip);
+    if (ret)
+	return ret;
+    if (!out || !ip->idb_ptr)
+	return -1;
+    if (rt_sample_triangles(&mesh, NULL, NULL, ip) != BRLCAD_OK) {
+	rt_primitive_indexed_face_set_free(&mesh);
+	return -1;
+    }
+    return rt_draw_publish_mesh(out, &mesh, ip);
 }
 
 
@@ -163,11 +204,7 @@ rt_obj_indexed_face_set_cancellable(struct rt_primitive_indexed_face_set *out,
 	return -1;
     }
 
-    mesh.source_identity = (uint64_t)(uintptr_t)ip->idb_ptr;
-    mesh.geometry_revision = out->geometry_revision + 1;
-    rt_primitive_indexed_face_set_free(out);
-    *out = mesh;
-    return 0;
+    return rt_draw_publish_mesh(out, &mesh, ip);
 }
 
 
