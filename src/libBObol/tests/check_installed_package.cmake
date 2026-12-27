@@ -29,10 +29,19 @@ if(DEFINED CONFIG AND NOT "${CONFIG}" STREQUAL "")
   set(_consumer_config "${CONFIG}")
 endif()
 
+# The BRL-CAD install contains runtime libraries. Development headers
+# for external dependencies such as LMDB can live only in the bext prefix.
+# Keep the staged installation first and exclude the BRL-CAD build tree.
+set(_consumer_prefixes "${STAGE_DIR}")
+load_cache("${BUILD_DIR}" READ_WITH_PREFIX _build_ BRLCAD_EXT_INSTALL_DIR)
+if(_build_BRLCAD_EXT_INSTALL_DIR)
+  list(APPEND _consumer_prefixes "${_build_BRLCAD_EXT_INSTALL_DIR}")
+endif()
+
 set(_consumer_build "${STAGE_DIR}/consumer-build")
 execute_process(
   COMMAND "${CMAKE_COMMAND}" -S "${SOURCE_DIR}" -B "${_consumer_build}"
-    "-DCMAKE_PREFIX_PATH=${STAGE_DIR}"
+    "-DCMAKE_PREFIX_PATH=${_consumer_prefixes}"
     "-DCMAKE_BUILD_TYPE=Release"
     "-DObol_DIR=${OBOL_PACKAGE_DIR}"
   RESULT_VARIABLE _configure_result
