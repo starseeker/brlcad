@@ -85,6 +85,13 @@ face_set_closed_volume(const struct rt_primitive_indexed_face_set *set,
 }
 
 static int
+cancel_after_first_poll(void *data)
+{
+    int *polled = (int *)data;
+    return (*polled)++ != 0;
+}
+
+static int
 check_arb(void)
 {
     struct rt_arb_internal arb;
@@ -208,6 +215,13 @@ check_general_tgc(void)
 	return 0;
     }
     point_t *saved = set.points;
+    int polled = 0;
+    if (!rt_obj_indexed_face_set_cancellable(&set, &intern, &ttol, &tol,
+	    cancel_after_first_poll, &polled) || polled < 2 ||
+	set.points != saved || set.geometry_revision != 1) {
+	rt_primitive_indexed_face_set_free(&set);
+	return 0;
+    }
 
     VSET(tgc.c, 1.0, 0.25, 0.0);
     if (rt_obj_indexed_face_set(&set, &intern, &ttol, &tol) == BRLCAD_OK ||

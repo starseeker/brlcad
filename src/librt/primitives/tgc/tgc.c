@@ -4736,7 +4736,7 @@ rt_tgc_functab_validate(struct bu_vls *error_msg, const struct rt_db_internal *i
 int
 rt_tgc_indexed_face_set(struct rt_primitive_indexed_face_set *face_set,
 	struct rt_db_internal *ip, const struct bg_tess_tol *ttol,
-	const struct bn_tol *tol)
+	const struct bn_tol *tol, const struct rt_draw_cancel *cancel)
 {
     struct rt_tgc_internal *tgc;
     fastf_t amag, bmag, cmag, dmag, max_radius, min_radius;
@@ -4854,6 +4854,8 @@ rt_tgc_indexed_face_set(struct rt_primitive_indexed_face_set *face_set,
 	VADD2(face_set->points[segments], tgc->v, tgc->h);
     } else {
 	for (int ring = 0; ring <= height_segments; ring++) {
+	    if (rt_draw_cancelled(cancel))
+		return BRLCAD_ERROR;
 	    const fastf_t f = (fastf_t)ring / (fastf_t)height_segments;
 	    point_t center;
 	    vect_t axis_a, axis_b;
@@ -4875,6 +4877,8 @@ rt_tgc_indexed_face_set(struct rt_primitive_indexed_face_set *face_set,
     forward = VDOT(cross, tgc->h) >= 0.0;
     size_t out = 0;
     for (int ring = 0; ring < height_segments; ring++) {
+	if (rt_draw_cancelled(cancel))
+	    return BRLCAD_ERROR;
 	const int bottom_offset = ring * segments;
 	const int top_offset = (ring + 1) * segments;
 	for (int i = 0; i < segments; i++) {

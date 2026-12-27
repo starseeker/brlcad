@@ -38,12 +38,24 @@ struct bview;
 
 extern void rt_plot_view_info(struct bvs_view_info *info, const struct bview *v);
 
+struct rt_draw_cancel {
+    int (*test)(void *);
+    void *data;
+};
+
+static inline int
+rt_draw_cancelled(const struct rt_draw_cancel *cancel)
+{
+    return cancel->test && cancel->test(cancel->data);
+}
+
 typedef int rt_indexed_face_set_t(struct rt_primitive_indexed_face_set *out,
 	struct rt_db_internal *ip, const struct bg_tess_tol *ttol,
-	const struct bn_tol *tol);
+	const struct bn_tol *tol, const struct rt_draw_cancel *cancel);
 
 extern rt_indexed_face_set_t rt_arb_indexed_face_set;
 extern rt_indexed_face_set_t rt_bot_indexed_face_set;
+extern rt_indexed_face_set_t rt_brep_indexed_face_set;
 extern rt_indexed_face_set_t rt_ell_indexed_face_set;
 extern rt_indexed_face_set_t rt_pg_indexed_face_set;
 extern rt_indexed_face_set_t rt_tgc_indexed_face_set;

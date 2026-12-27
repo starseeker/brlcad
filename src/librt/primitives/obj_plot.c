@@ -70,7 +70,7 @@ static const struct rt_draw_functab rt_draw_table[ID_MAXIMUM + 1] = {
     [ID_BOT] = {rt_bot_plot_vlist, rt_bot_adaptive_plot_vlist, rt_bot_plot_poly_vlist, rt_bot_indexed_face_set},
     [ID_SUPERELL] = {rt_superell_plot_vlist, NULL, NULL, NULL},
     [ID_METABALL] = {rt_metaball_plot_vlist, NULL, NULL, NULL},
-    [ID_BREP] = {rt_brep_plot_vlist, rt_brep_adaptive_plot_vlist, rt_brep_plot_poly_vlist, NULL},
+    [ID_BREP] = {rt_brep_plot_vlist, rt_brep_adaptive_plot_vlist, rt_brep_plot_poly_vlist, rt_brep_indexed_face_set},
     [ID_HYP] = {rt_hyp_plot_vlist, NULL, NULL, NULL},
     [ID_REVOLVE] = {rt_revolve_plot_vlist, NULL, NULL, NULL},
     [ID_PNTS] = {rt_pnts_plot_vlist, NULL, NULL, NULL},
@@ -135,8 +135,18 @@ rt_obj_indexed_face_set(struct rt_primitive_indexed_face_set *out,
 	struct rt_db_internal *ip, const struct bg_tess_tol *ttol,
 	const struct bn_tol *tol)
 {
+    return rt_obj_indexed_face_set_cancellable(out, ip, ttol, tol, NULL, NULL);
+}
+
+
+int
+rt_obj_indexed_face_set_cancellable(struct rt_primitive_indexed_face_set *out,
+	struct rt_db_internal *ip, const struct bg_tess_tol *ttol,
+	const struct bn_tol *tol, int (*cancel)(void *), void *data)
+{
     const struct rt_draw_functab *ft;
     struct rt_primitive_indexed_face_set mesh = {0};
+    const struct rt_draw_cancel stop = {cancel, data};
     if (!out || !ttol)
 	return -1;
     BG_CK_TESS_TOL(ttol);
@@ -145,9 +155,10 @@ rt_obj_indexed_face_set(struct rt_primitive_indexed_face_set *out,
 	return ret;
     if (!ft->indexed_face_set)
 	return -4;
-    if (!ip->idb_ptr)
+    if (!ip->idb_ptr || rt_draw_cancelled(&stop))
 	return -1;
-    if (ft->indexed_face_set(&mesh, ip, ttol, tol) != BRLCAD_OK) {
+    if (ft->indexed_face_set(&mesh, ip, ttol, tol, &stop) != BRLCAD_OK ||
+	rt_draw_cancelled(&stop)) {
 	rt_primitive_indexed_face_set_free(&mesh);
 	return -1;
     }

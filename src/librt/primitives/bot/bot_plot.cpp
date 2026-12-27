@@ -372,7 +372,7 @@ bot_display_face_init(bot_display_face &face, const struct rt_bot_internal *bot,
 int
 rt_bot_indexed_face_set(struct rt_primitive_indexed_face_set *mesh,
 	struct rt_db_internal *ip, const struct bg_tess_tol *UNUSED(ttol),
-	const struct bn_tol *UNUSED(tol))
+	const struct bn_tol *UNUSED(tol), const struct rt_draw_cancel *cancel)
 {
     const struct rt_bot_internal *bot = (const struct rt_bot_internal *)ip->idb_ptr;
     RT_BOT_CK_MAGIC(bot);
@@ -395,6 +395,8 @@ rt_bot_indexed_face_set(struct rt_primitive_indexed_face_set *mesh,
 	VMOVE(mesh->points[i], &bot->vertices[i * 3]);
 
     for (size_t i = 0; i < bot->num_faces; i++) {
+	if (rt_draw_cancelled(cancel))
+	    return BRLCAD_ERROR;
 	if (!bot_face_valid(bot, i))
 	    continue;
 	bot_display_face face;

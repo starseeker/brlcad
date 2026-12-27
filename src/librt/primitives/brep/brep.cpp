@@ -4054,6 +4054,217 @@ rt_brep_plot_poly_vlist(struct bu_list *vhead, struct bu_list *vlfree,
 }
 
 
+static int
+brep_certified_indexed_face_arrays(int **faces, int *face_count,
+    point_t **points, int *point_count, const ON_Brep *brep,
+    const struct bg_tess_tol *ttol, const struct rt_draw_cancel *cancel)
+{
+    static const long max_face_time_ms = 5000;
+    fastf_t *vertices = NULL;
+
+    if (!faces || !face_count || !points || !point_count || !brep || !ttol)
+	return BRLCAD_ERROR;
+
+    struct ON_Brep_CDT_State *state = ON_Brep_CDT_Create((void *)brep, NULL);
+    if (!state)
+	return BRLCAD_ERROR;
+
+    ON_Brep_CDT_Tol_Set(state, ttol);
+    ON_Brep_CDT_Face_Time_Limit_Set(state, max_face_time_ms);
+    ON_Brep_CDT_Cancel_Set(state, cancel->test, cancel->data);
+    int tessellation_result = ON_Brep_CDT_Tessellate(state, 0, NULL);
+    if (rt_draw_cancelled(cancel)) {
+	ON_Brep_CDT_Destroy(state);
+	return BRLCAD_ERROR;
+    }
+    if (tessellation_result != 0) {
+	struct brep_cdt_repair_settings settings =
+	    BREP_CDT_REPAIR_SETTINGS_INIT;
+	struct brep_cdt_repair_report report = BREP_CDT_REPAIR_REPORT_INIT;
+	if (ON_Brep_CDT_Repair(state, &settings, &report) < 0) {
+	    ON_Brep_CDT_Destroy(state);
+	    return BRLCAD_ERROR;
+	}
+    }
+
+    int mesh_result = ON_Brep_CDT_Mesh(faces, face_count, &vertices,
+	point_count, NULL, NULL, NULL, NULL, state, 0, NULL);
+    ON_Brep_CDT_Destroy(state);
+    if (mesh_result != 0 || !*faces || !vertices || *face_count <= 0 ||
+	*point_count <= 0) {
+	if (vertices)
+	    bu_free(vertices, "certified brep cdt points");
+	return BRLCAD_ERROR;
+    }
+
+    *points = (point_t *)vertices;
+    return BRLCAD_OK;
+}
+
+
+static int
+brep_indexed_faces_cover_source(struct rt_db_internal *ip,
+	const struct bg_tess_tol *ttol, const struct bn_tol *tol,
+	const int *faces, int face_count, const point_t *points, int point_count)
+{
+    point_t boundary_min = VINIT_ZERO;
+    point_t boundary_max = VINIT_ZERO;
+    point_t envelope_min = VINIT_ZERO;
+    point_t envelope_max = VINIT_ZERO;
+    point_t mesh_min = VINIT_ZERO;
+    point_t mesh_max = VINIT_ZERO;
+    int have_boundary_bounds = 0;
+    int have_mesh_bounds = 0;
+
+    if (!ip || !ttol || !tol || !faces || face_count <= 0 || !points ||
+	point_count <= 0 || rt_brep_bbox(ip, &envelope_min, &envelope_max,
+	    tol) != 0)
+	return 0;
+
+    const struct rt_brep_internal *bi =
+	(const struct rt_brep_internal *)ip->idb_ptr;
+    RT_BREP_CK_MAGIC(bi);
+    if (!bi->brep)
+	return 0;
+    /* Surface control hulls can extend well outside trimmed faces, so the
+     * ordinary BREP box is only an upper envelope.  BREP vertices are cheap,
+     * exact boundary witnesses: every valid face tessellation must cover them
+     * even when it need not cover the untrimmed surface extents. */
+    for (int vertex_idx = 0; vertex_idx < bi->brep->m_V.Count();
+	    vertex_idx++) {
+	const ON_3dPoint vertex = bi->brep->m_V[vertex_idx].Point();
+	if (!vertex.IsValid())
+	    continue;
+	if (!have_boundary_bounds) {
+	    VMOVE(boundary_min, vertex);
+	    VMOVE(boundary_max, vertex);
+	    have_boundary_bounds = 1;
+	} else {
+	    VMINMAX(boundary_min, boundary_max, vertex);
+	}
+    }
+    if (!have_boundary_bounds)
+	return 0;
+
+    for (int face_idx = 0; face_idx < face_count; face_idx++) {
+	const int *tri = &faces[(size_t)face_idx * 3];
+	if (tri[0] == tri[1] || tri[1] == tri[2] || tri[2] == tri[0])
+	    return 0;
+	for (int corner = 0; corner < 3; corner++) {
+	    if (tri[corner] < 0 || tri[corner] >= point_count)
+		return 0;
+	    const fastf_t *point = points[tri[corner]];
+	    if (!std::isfinite(point[X]) || !std::isfinite(point[Y]) ||
+		!std::isfinite(point[Z]))
+		return 0;
+	    if (!have_mesh_bounds) {
+		VMOVE(mesh_min, point);
+		VMOVE(mesh_max, point);
+		have_mesh_bounds = 1;
+	    } else {
+		VMINMAX(mesh_min, mesh_max, point);
+	    }
+	}
+    }
+    if (!have_mesh_bounds)
+	return 0;
+
+    vect_t boundary_diagonal;
+    VSUB2(boundary_diagonal, boundary_max, boundary_min);
+    const fastf_t relative_tolerance = ttol->rel > 0.0 ?
+	ttol->rel * MAGNITUDE(boundary_diagonal) : 0.0;
+    const fastf_t absolute_tolerance = ttol->abs > 0.0 ? ttol->abs : 0.0;
+    fastf_t coverage_tolerance = std::max(tol->dist,
+	std::max(relative_tolerance, absolute_tolerance));
+    /* A faceted approximation need not sample an analytic extremum exactly.
+     * Permit twice the requested chord tolerance, but reject a result which
+     * omits boundary witnesses or exceeds the source surface envelope. */
+    static const fastf_t coverage_tolerance_factor = 2.0;
+    coverage_tolerance *= coverage_tolerance_factor;
+
+    for (int axis = 0; axis < 3; axis++) {
+	if (mesh_min[axis] > boundary_min[axis] + coverage_tolerance ||
+	    mesh_max[axis] < boundary_max[axis] - coverage_tolerance ||
+	    mesh_min[axis] < envelope_min[axis] - coverage_tolerance ||
+	    mesh_max[axis] > envelope_max[axis] + coverage_tolerance)
+	    return 0;
+    }
+    return 1;
+}
+
+/* Keep the CDT triangles separate from the published, delimited indices.
+ * The dispatcher owns all other arrays, including on failure. */
+int
+rt_brep_indexed_face_set(struct rt_primitive_indexed_face_set *mesh,
+	struct rt_db_internal *ip, const struct bg_tess_tol *ttol,
+	const struct bn_tol *tol, const struct rt_draw_cancel *cancel)
+{
+    const struct rt_brep_internal *bi = (const struct rt_brep_internal *)ip->idb_ptr;
+    RT_BREP_CK_MAGIC(bi);
+    if (!bi->brep)
+	return BRLCAD_ERROR;
+
+    int *faces = NULL;
+    int face_count = 0, point_count = 0, edge_count = 0;
+    struct brep_cdt_fast_options options;
+    struct brep_cdt_fast_report report = {};
+    brep_cdt_fast_options_default(&options);
+    options.allow_partial = 0;
+    options.feature_edges = &mesh->feature_edges;
+    options.feature_edge_cnt = &edge_count;
+    const int ret = brep_cdt_fast_ex_cancellable(&faces, &face_count,
+	&mesh->normals, &mesh->points, &point_count, bi->brep, -1, ttol, tol,
+	&options, &report, cancel->test, cancel->data);
+    if (ret == BREP_CDT_FAST_CANCELLED) {
+	bu_free(faces, "B-Rep CDT triangles");
+	return BRLCAD_ERROR;
+    }
+    if (ret != BREP_CDT_FAST_OK || report.failed_faces ||
+	report.boundary_envelope_incomplete_faces) {
+	bu_free(faces, "B-Rep CDT triangles");
+	faces = NULL;
+	rt_primitive_indexed_face_set_free(mesh);
+	edge_count = 0;
+	if (brep_certified_indexed_face_arrays(&faces, &face_count, &mesh->points,
+		&point_count, bi->brep, ttol, cancel) != BRLCAD_OK) {
+	    bu_free(faces, "B-Rep CDT triangles");
+	    return BRLCAD_ERROR;
+	}
+    }
+
+    if (rt_draw_cancelled(cancel) ||
+	!brep_indexed_faces_cover_source(ip, ttol, tol, faces, face_count,
+	    mesh->points, point_count)) {
+	bu_free(faces, "B-Rep CDT triangles");
+	return BRLCAD_ERROR;
+    }
+
+    mesh->point_count = (size_t)point_count;
+    mesh->feature_edge_count = edge_count > 0 ? (size_t)edge_count : 0;
+    mesh->index_count = (size_t)face_count * 4;
+    mesh->normal_count = (size_t)face_count * 3;
+    mesh->indices = (int *)bu_calloc(mesh->index_count, sizeof(int), "B-Rep indices");
+    if (!mesh->normals)
+	mesh->normals = (vect_t *)bu_calloc(mesh->normal_count, sizeof(vect_t), "B-Rep normals");
+    for (size_t i = 0; i < (size_t)face_count; i++) {
+	const int *tri = &faces[3 * i];
+	vect_t ab, ac, normal;
+	VSUB2(ab, mesh->points[tri[1]], mesh->points[tri[0]]);
+	VSUB2(ac, mesh->points[tri[2]], mesh->points[tri[0]]);
+	VCROSS(normal, ab, ac);
+	VUNITIZE(normal);
+	for (size_t j = 0; j < 3; j++) {
+	    mesh->indices[i * 4 + j] = tri[j];
+	    if (!(MAGSQ(mesh->normals[i * 3 + j]) > SMALL_FASTF))
+		VMOVE(mesh->normals[i * 3 + j], normal);
+	}
+	mesh->indices[i * 4 + 3] = -1;
+    }
+    bu_free(faces, "B-Rep CDT triangles");
+    return BRLCAD_OK;
+}
+
+
 /** @} */
 
 /*

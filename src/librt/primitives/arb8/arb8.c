@@ -4500,7 +4500,7 @@ arb_kpt_end:
 int
 rt_arb_indexed_face_set(struct rt_primitive_indexed_face_set *face_set,
 	struct rt_db_internal *ip, const struct bg_tess_tol *UNUSED(ttol),
-	const struct bn_tol *tol)
+	const struct bn_tol *tol, const struct rt_draw_cancel *UNUSED(cancel))
 {
     const int arb_faces[5][24] = rt_arb_faces;
     struct rt_arb_internal *arb;

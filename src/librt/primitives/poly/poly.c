@@ -569,7 +569,7 @@ pg_face_normal(vect_t norm, const struct rt_pg_face_internal *face)
 int
 rt_pg_indexed_face_set(struct rt_primitive_indexed_face_set *mesh,
 	struct rt_db_internal *ip, const struct bg_tess_tol *UNUSED(ttol),
-	const struct bn_tol *UNUSED(tol))
+	const struct bn_tol *UNUSED(tol), const struct rt_draw_cancel *cancel)
 {
     const struct rt_pg_internal *pg = (const struct rt_pg_internal *)ip->idb_ptr;
     RT_PG_CK_MAGIC(pg);
@@ -578,6 +578,8 @@ rt_pg_indexed_face_set(struct rt_primitive_indexed_face_set *mesh,
 
     size_t count = 0, faces = 0;
     for (size_t i = 0; i < pg->npoly; i++) {
+	if (rt_draw_cancelled(cancel))
+	    return BRLCAD_ERROR;
 	const struct rt_pg_face_internal *face = &pg->poly[i];
 	if (!face->verts || face->npts < 3)
 	    continue;
@@ -593,6 +595,8 @@ rt_pg_indexed_face_set(struct rt_primitive_indexed_face_set *mesh,
     mesh->normals = (vect_t *)bu_calloc(count, sizeof(vect_t), "POLY normals");
     mesh->indices = (int *)bu_calloc(count + faces, sizeof(int), "POLY indices");
     for (size_t i = 0; i < pg->npoly; i++) {
+	if (rt_draw_cancelled(cancel))
+	    return BRLCAD_ERROR;
 	const struct rt_pg_face_internal *face = &pg->poly[i];
 	vect_t norm;
 	if (!pg_face_normal(norm, face))

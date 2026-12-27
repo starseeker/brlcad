@@ -2503,7 +2503,7 @@ ell_indexed_face_append(int *indices, size_t *out, const point_t *points,
 int
 rt_ell_indexed_face_set(struct rt_primitive_indexed_face_set *face_set,
 	struct rt_db_internal *ip, const struct bg_tess_tol *ttol,
-	const struct bn_tol *tol)
+	const struct bn_tol *tol, const struct rt_draw_cancel *cancel)
 {
     struct rt_ell_internal *ell;
     fastf_t alen, blen, clen, radius, dtol, theta_tol;
@@ -2578,6 +2578,8 @@ rt_ell_indexed_face_set(struct rt_primitive_indexed_face_set *face_set,
     VADD2(face_set->points[0], ell->v, ell->b);
     size_t point_out = 1;
     for (int latitude = 1; latitude < latitude_segments; latitude++) {
+	if (rt_draw_cancelled(cancel))
+	    return BRLCAD_ERROR;
 	const fastf_t phi = M_PI * (fastf_t)latitude /
 	    (fastf_t)latitude_segments;
 	const fastf_t sin_phi = sin(phi);
@@ -2598,6 +2600,8 @@ rt_ell_indexed_face_set(struct rt_primitive_indexed_face_set *face_set,
 
     size_t index_out = 0;
     for (int longitude = 0; longitude < longitude_segments; longitude++) {
+	if (rt_draw_cancelled(cancel))
+	    return BRLCAD_ERROR;
 	const int next = (longitude + 1) % longitude_segments;
 	int face[4];
 	face[0] = 0;

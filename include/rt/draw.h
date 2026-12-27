@@ -75,6 +75,16 @@ rt_obj_indexed_face_set(struct rt_primitive_indexed_face_set *out,
 	struct rt_db_internal *ip, const struct bg_tess_tol *ttol,
 	const struct bn_tol *tol);
 
+/**
+ * As above, with cooperative cancellation. The callback may run on worker
+ * threads and must keep returning nonzero once cancellation is requested.
+ * Cancellation leaves the previous result intact.
+ */
+RT_EXPORT extern int
+rt_obj_indexed_face_set_cancellable(struct rt_primitive_indexed_face_set *out,
+	struct rt_db_internal *ip, const struct bg_tess_tol *ttol,
+	const struct bn_tol *tol, int (*cancel)(void *), void *data);
+
 /** Release arrays in the allocating library and reset the result. */
 RT_EXPORT extern void
 rt_primitive_indexed_face_set_free(struct rt_primitive_indexed_face_set *face_set);

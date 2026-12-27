@@ -26,6 +26,7 @@
 #include "raytrace.h"
 #include "rt/geom.h"
 #include "rt/display_bounds.h"
+#include "rt/draw.h"
 #include "brep.h"
 
 
@@ -87,6 +88,30 @@ test_display_bounds(struct rt_wdb *writer, bool cache_bounds)
 }
 
 
+static bool
+check_display_mesh(struct rt_db_internal *ip)
+{
+    struct bg_tess_tol ttol = BG_TESS_TOL_INIT_ZERO;
+    struct bn_tol tol = BN_TOL_INIT_TOL;
+    struct rt_primitive_indexed_face_set mesh = {};
+    ttol.rel = 0.02;
+    bool ok = !rt_obj_indexed_face_set(&mesh, ip, &ttol, &tol) &&
+	mesh.points && mesh.normals && mesh.indices && mesh.index_count &&
+	mesh.index_count % 4 == 0 && mesh.normal_count == mesh.index_count / 4 * 3;
+    for (size_t i = 0; ok && i < mesh.index_count; i++) {
+	int index = mesh.indices[i];
+	ok = i % 4 == 3 ? index == -1 : index >= 0 && (size_t)index < mesh.point_count;
+    }
+    for (size_t i = 0; ok && i < mesh.normal_count; i++)
+	ok = MAGSQ(mesh.normals[i]) > SMALL_FASTF;
+    for (size_t i = 0; ok && i < 2 * mesh.feature_edge_count; i++)
+	ok = mesh.feature_edges && mesh.feature_edges[i] >= 0 &&
+	    (size_t)mesh.feature_edges[i] < mesh.point_count;
+    rt_primitive_indexed_face_set_free(&mesh);
+    return ok;
+}
+
+
 static int
 import_brep_archive(const struct bu_external *external, bool validate)
 {
@@ -103,6 +128,10 @@ import_brep_archive(const struct bu_external *external, bool validate)
 	brep_internal->brep->m_S.Count() <= 0) {
 	ret = BRLCAD_ERROR;
     } else if (validate) {
+	if (!check_display_mesh(&intern)) {
+	    bu_log("Imported BREP display mesh failed validation\n");
+	    ret = BRLCAD_ERROR;
+	}
 	ON_wString messages;
 	ON_TextLog log(messages);
 	if (!brep_internal->brep->IsValid(&log) || !brep_internal->brep->IsSolid()) {

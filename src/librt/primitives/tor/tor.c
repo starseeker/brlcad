@@ -2257,7 +2257,7 @@ rt_tor_perturb(struct rt_db_internal **oip, const struct rt_db_internal *ip,
 int
 rt_tor_indexed_face_set(struct rt_primitive_indexed_face_set *face_set,
 	struct rt_db_internal *ip, const struct bg_tess_tol *ttol,
-	const struct bn_tol *tol)
+	const struct bn_tol *tol, const struct rt_draw_cancel *cancel)
 {
     struct rt_tor_internal *tor;
     fastf_t tube_radius;
@@ -2316,6 +2316,10 @@ rt_tor_indexed_face_set(struct rt_primitive_indexed_face_set *face_set,
 
     const fastf_t dist_to_rim = tube_radius / tor->r_a;
     for (int major = 0; major < major_segments; major++) {
+	if (rt_draw_cancelled(cancel)) {
+	    bu_free(normals, "TOR indexed-face normals");
+	    return BRLCAD_ERROR;
+	}
 	const fastf_t beta = M_2PI * (fastf_t)major /
 	    (fastf_t)major_segments;
 	vect_t radius, rim;
@@ -2334,6 +2338,10 @@ rt_tor_indexed_face_set(struct rt_primitive_indexed_face_set *face_set,
 
     size_t out = 0;
     for (int minor = 0; minor < minor_segments; minor++) {
+	if (rt_draw_cancelled(cancel)) {
+	    bu_free(normals, "TOR indexed-face normals");
+	    return BRLCAD_ERROR;
+	}
 	const int next_minor = (minor + 1) % minor_segments;
 	for (int major = 0; major < major_segments; major++) {
 	    const int next_major = (major + 1) % major_segments;
