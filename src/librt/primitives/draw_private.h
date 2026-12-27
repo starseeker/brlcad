@@ -60,6 +60,7 @@ extern rt_indexed_face_set_t rt_ell_indexed_face_set;
 extern rt_indexed_face_set_t rt_pg_indexed_face_set;
 extern rt_indexed_face_set_t rt_tgc_indexed_face_set;
 extern rt_indexed_face_set_t rt_tor_indexed_face_set;
+extern rt_indexed_face_set_t rt_vol_indexed_face_set;
 
 typedef int rt_plot_vlist_t(struct bu_list *vhead, struct bu_list *vlfree,
 	struct rt_db_internal *ip, const struct bg_tess_tol *ttol,

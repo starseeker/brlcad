@@ -29,6 +29,8 @@
 
 #include "common.h"
 
+#include <limits.h>
+
 #include "../draw_private.h"
 
 #include <stddef.h>
@@ -1183,19 +1185,9 @@ rt_vol_free(struct soltab *stp)
 }
 
 
-C_DECL int
-rt_vol_plot(struct bu_list *vhead, struct rt_db_internal *ip,
-	const struct bg_tess_tol *ttol, const struct bn_tol *tol,
-	const struct bview *UNUSED(info))
-{
-    return rt_vol_plot_vlist(vhead, &rt_vlfree, ip, ttol, tol, NULL);
-}
-
-
-int
-rt_vol_plot_vlist(struct bu_list *vhead, struct bu_list *vlfree,
-	struct rt_db_internal *ip, const struct bg_tess_tol *UNUSED(ttol),
-	const struct bn_tol *UNUSED(tol), const struct bvs_view_info *UNUSED(info))
+static int
+vol_standard_plot(struct bu_list *vhead, struct bu_list *vlfree,
+	struct rt_db_internal *ip)
 {
     register struct rt_vol_internal *vip;
     int x, y, z;
@@ -1290,6 +1282,248 @@ rt_vol_plot_vlist(struct bu_list *vhead, struct bu_list *vlfree,
 	}
     }
     return 0;
+}
+
+C_DECL int
+rt_vol_plot(struct bu_list *vhead, struct rt_db_internal *ip,
+	const struct bg_tess_tol *UNUSED(ttol), const struct bn_tol *UNUSED(tol),
+	const struct bview *UNUSED(info))
+{
+    return vol_standard_plot(vhead, &rt_vlfree, ip);
+}
+
+
+struct vol_sample_grid {
+    size_t step[3];
+    size_t dim[3];
+    unsigned char *occupied;
+};
+
+
+static int
+rt_vol_sample_grid_init(struct vol_sample_grid *grid,
+	const struct rt_vol_internal *vip, const struct bg_tess_tol *ttol,
+	const struct rt_draw_cancel *cancel)
+{
+    vect_t cell_axis, model_axis;
+    fastf_t cell_length[3];
+    fastf_t diagonal_sq = 0.0;
+
+    if (!vip->map)
+	return 0;
+
+    for (int axis = 0; axis < 3; ++axis) {
+	VSETALL(cell_axis, 0.0);
+	cell_axis[axis] = vip->cellsize[axis];
+	MAT4X3VEC(model_axis, vip->mat, cell_axis);
+	cell_length[axis] = MAGNITUDE(model_axis);
+	if (!isfinite(cell_length[axis]) || cell_length[axis] <= SMALL_FASTF)
+	    return 0;
+    }
+
+    const size_t source_dim[3] = {vip->xdim, vip->ydim, vip->zdim};
+    if (!source_dim[X] || !source_dim[Y] || !source_dim[Z])
+	return 0;
+    for (int axis = 0; axis < 3; ++axis) {
+	const fastf_t extent = cell_length[axis] * source_dim[axis];
+	diagonal_sq += extent * extent;
+    }
+    const fastf_t sampling_tolerance = primitive_get_absolute_tolerance(
+	ttol, sqrt(diagonal_sq));
+    for (int axis = 0; axis < 3; ++axis) {
+	const fastf_t span = sampling_tolerance / cell_length[axis];
+	size_t step = span >= source_dim[axis] ? source_dim[axis] :
+	    (span > 1.0 ? (size_t)span : 1);
+	grid->step[axis] = step;
+	grid->dim[axis] = 1 + (source_dim[axis] - 1) / step;
+    }
+
+    if (grid->dim[X] > SIZE_MAX / grid->dim[Y] ||
+	grid->dim[X] * grid->dim[Y] > SIZE_MAX / grid->dim[Z])
+	return 0;
+    const size_t block_count = grid->dim[X] * grid->dim[Y] * grid->dim[Z];
+    grid->occupied = (unsigned char *)bu_calloc(block_count, 1,
+	"VOL sample grid");
+
+    for (size_t z = 0; z < vip->zdim; ++z) {
+	if (rt_draw_cancelled(cancel))
+	    return 0;
+	const size_t block_z = z / grid->step[Z];
+	for (size_t y = 0; y < vip->ydim; ++y) {
+	    const size_t block_y = y / grid->step[Y];
+	    for (size_t x = 0; x < vip->xdim; ++x) {
+		if (!OK(vip, (size_t)VOL(vip, x, y, z)))
+		    continue;
+		const size_t block_x = x / grid->step[X];
+		grid->occupied[(block_z * grid->dim[Y] + block_y) *
+		    grid->dim[X] + block_x] = 1;
+	    }
+	}
+    }
+    return 1;
+}
+
+
+static int
+rt_vol_sample_grid_occupied(const struct vol_sample_grid *grid,
+	int64_t x, int64_t y, int64_t z)
+{
+    if (x < 0 || y < 0 || z < 0 ||
+	(size_t)x >= grid->dim[X] || (size_t)y >= grid->dim[Y] ||
+	(size_t)z >= grid->dim[Z])
+	return 0;
+    return grid->occupied[((size_t)z * grid->dim[Y] + (size_t)y) *
+	grid->dim[X] + (size_t)x] != 0;
+}
+
+
+static fastf_t
+rt_vol_sample_grid_boundary(size_t boundary, size_t step, size_t source_dim)
+{
+    const size_t coordinate = boundary > source_dim / step ?
+	source_dim : boundary * step;
+    return (fastf_t)coordinate - 0.5;
+}
+
+
+/* Both representations use identical occupied blocks and run boundaries.
+ * Store the vertices of each quad in outward order. */
+static int
+vol_append_quad(struct rt_primitive_indexed_face_set *mesh, size_t *capacity,
+	const struct rt_vol_internal *vip, const point_t a, const point_t b,
+	const point_t c, const point_t d, int reverse)
+{
+    const fastf_t *corners[] = {a, b, c, d};
+    if (mesh->point_count == *capacity) {
+	const size_t initial_vertices = 64 * 4; /* 64 quads */
+	size_t n = *capacity ? 2 * *capacity : initial_vertices;
+	if (n > INT_MAX || n > SIZE_MAX / sizeof(point_t))
+	    return 0;
+	mesh->points = (point_t *)bu_realloc(mesh->points, n * sizeof(point_t),
+	    "VOL vertices");
+	mesh->indices = (int *)bu_realloc(mesh->indices, (n + n / 4) * sizeof(int),
+	    "VOL indices");
+	*capacity = n;
+    }
+    for (int i = 0; i < 4; i++) {
+	point_t scaled;
+	VELMUL(scaled, vip->cellsize, corners[reverse ? 3 - i : i]);
+	MAT4X3PNT(mesh->points[mesh->point_count], vip->mat, scaled);
+	mesh->indices[mesh->index_count++] = (int)mesh->point_count++;
+    }
+    mesh->indices[mesh->index_count++] = -1;
+    return 1;
+}
+
+
+static int
+vol_sampled_geometry(struct rt_primitive_indexed_face_set *mesh,
+	struct bu_list *vhead, struct bu_list *vlfree, struct rt_vol_internal *vip,
+	const struct bg_tess_tol *ttol, const struct rt_draw_cancel *cancel)
+{
+    struct vol_sample_grid grid = {0};
+    const size_t source_dim[3] = {vip->xdim, vip->ydim, vip->zdim};
+    size_t capacity = 0;
+    point_t a, b, c, d;
+    int ret = BRLCAD_ERROR;
+
+    if (!rt_vol_sample_grid_init(&grid, vip, ttol, cancel))
+	goto cleanup;
+
+    /* Axis, run, and slice form a right-handed coordinate permutation.
+     * The emitted winding faces the negative axis; reverse it when the
+     * occupied block is on that side of the boundary. */
+    for (int axis = X; axis <= Z; ++axis) {
+	const int run_axis = (axis + 1) % 3;
+	const int slice_axis = (axis + 2) % 3;
+	for (size_t slice = 0;
+	     slice < grid.dim[slice_axis]; ++slice) {
+	    if (rt_draw_cancelled(cancel))
+		goto cleanup;
+	    const fastf_t slice_low = rt_vol_sample_grid_boundary(slice,
+		grid.step[slice_axis], source_dim[slice_axis]);
+	    const fastf_t slice_high = rt_vol_sample_grid_boundary(slice + 1,
+		grid.step[slice_axis], source_dim[slice_axis]);
+	    for (size_t boundary = 0;
+		 boundary <= grid.dim[axis]; ++boundary) {
+		int64_t block[3] = {0, 0, 0};
+		int run_side = 0;
+		size_t run_start = 0;
+		block[slice_axis] = (int64_t)slice;
+		for (size_t run = 0; run <= grid.dim[run_axis]; ++run) {
+		    int side = 0;
+		    if (run < grid.dim[run_axis]) {
+			block[run_axis] = (int64_t)run;
+			block[axis] = (int64_t)boundary - 1;
+			const int negative = rt_vol_sample_grid_occupied(
+			    &grid, block[X], block[Y], block[Z]);
+			block[axis] = (int64_t)boundary;
+			const int positive = rt_vol_sample_grid_occupied(
+			    &grid, block[X], block[Y], block[Z]);
+			if (negative != positive)
+			    side = negative ? 1 : -1;
+		    }
+		    if (side == run_side)
+			continue;
+		    if (run_side) {
+			const fastf_t face = rt_vol_sample_grid_boundary(
+			    boundary, grid.step[axis], source_dim[axis]);
+			const fastf_t run_low = rt_vol_sample_grid_boundary(
+			    run_start, grid.step[run_axis],
+			    source_dim[run_axis]);
+			const fastf_t run_high = rt_vol_sample_grid_boundary(
+			    run, grid.step[run_axis], source_dim[run_axis]);
+			a[axis] = b[axis] = c[axis] = d[axis] = face;
+			a[run_axis] = b[run_axis] = run_low;
+			c[run_axis] = d[run_axis] = run_high;
+			a[slice_axis] = d[slice_axis] = slice_low;
+			b[slice_axis] = c[slice_axis] = slice_high;
+			if (mesh) {
+			    if (!vol_append_quad(mesh, &capacity, vip, a, b, c, d, run_side > 0))
+				goto cleanup;
+			} else {
+			    rt_vol_plate(a, b, c, d, vip->mat, vlfree, vhead, vip);
+			}
+		    }
+		    if (side)
+			run_start = run;
+		    run_side = side;
+		}
+	    }
+	}
+    }
+
+    ret = BRLCAD_OK;
+cleanup:
+    bu_free(grid.occupied, "VOL sample grid");
+    return ret;
+}
+
+
+int
+rt_vol_indexed_face_set(struct rt_primitive_indexed_face_set *mesh,
+	struct rt_db_internal *ip, const struct bg_tess_tol *ttol,
+	const struct bn_tol *tol, const struct rt_draw_cancel *cancel)
+{
+    struct rt_vol_internal *vip = (struct rt_vol_internal *)ip->idb_ptr;
+    RT_VOL_CK_MAGIC(vip);
+    if (vol_sampled_geometry(mesh, NULL, NULL, vip, ttol, cancel) || !mesh->point_count)
+	return BRLCAD_ERROR;
+    mesh->source_bounds_valid = !rt_vol_bbox(ip, &mesh->source_bounds_min,
+	&mesh->source_bounds_max, tol);
+    return BRLCAD_OK;
+}
+
+
+int
+rt_vol_plot_vlist(struct bu_list *vhead, struct bu_list *vlfree,
+	struct rt_db_internal *ip, const struct bg_tess_tol *ttol,
+	const struct bn_tol *UNUSED(tol), const struct bvs_view_info *UNUSED(info))
+{
+    const struct rt_draw_cancel cancel = {NULL, NULL};
+    struct rt_vol_internal *vip = (struct rt_vol_internal *)ip->idb_ptr;
+    RT_VOL_CK_MAGIC(vip);
+    return vol_sampled_geometry(NULL, vhead, vlfree, vip, ttol, &cancel);
 }
 
 

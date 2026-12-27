@@ -380,12 +380,62 @@ check_stored(void)
 }
 
 
+static int
+check_vol(void)
+{
+    struct rt_vol_internal vol = {0};
+    struct rt_db_internal ip;
+    struct bg_tess_tol ttol = BG_TESS_TOL_INIT_ZERO;
+    struct bn_tol tol = BN_TOL_INIT_TOL;
+    struct rt_primitive_indexed_face_set mesh = {0};
+    struct rt_primitive_lod_realization lines = {0};
+    /* VOL maps have two guard cells on each side of each axis. */
+    enum { dim = 2, guard = 2, stride = dim + 2 * guard };
+    unsigned char map[stride * stride * stride] = {0};
+    map[(stride * stride + stride + 1) * guard] = 1;
+    map[(stride * stride + stride + 1) * (guard + 1)] = 1;
+    vol.magic = RT_VOL_INTERNAL_MAGIC;
+    vol.xdim = vol.ydim = vol.zdim = dim;
+    vol.lo = vol.hi = 1;
+    vol.map = map;
+    VSETALL(vol.cellsize, 1.0);
+    MAT_IDN(vol.mat);
+    RT_DB_INTERNAL_INIT(&ip);
+    ip.idb_major_type = DB5_MAJORTYPE_BRLCAD;
+    ip.idb_type = ID_VOL;
+    ip.idb_meth = &OBJ[ID_VOL];
+    ip.idb_ptr = &vol;
+
+    const size_t cube_faces = 6;
+    const size_t face_entries = 5; /* four corners plus delimiter or closing point */
+    ttol.abs = 0.5;
+    int ok = !rt_obj_indexed_face_set(&mesh, &ip, &ttol, &tol) &&
+	mesh.index_count == 2 * cube_faces * face_entries &&
+	mesh.source_bounds_valid && EQUAL(mesh.source_bounds_max[X], (fastf_t)dim);
+    ttol.abs = dim;
+    ok = ok && !rt_obj_indexed_face_set(&mesh, &ip, &ttol, &tol) &&
+	mesh.index_count == cube_faces * face_entries && mesh.source_bounds_valid &&
+	!rt_obj_wireframe_line_set(&lines, &ip, &ttol, &tol) &&
+	lines.line_count == mesh.index_count;
+    for (size_t i = 0; ok && i < lines.line_count; i += face_entries)
+	ok = lines.line_commands[i] == RT_PRIMITIVE_LINE_MOVE &&
+	    VEQUAL(lines.line_points[i], lines.line_points[i + face_entries - 1]);
+    rt_primitive_indexed_face_set_free(&mesh);
+    rt_primitive_lod_realization_free(&lines);
+    return ok;
+}
+
+
 int
 main(int UNUSED(argc), char **argv)
 {
     bu_setprogname(argv[0]);
     if (!check_stored()) {
 	bu_log("stored indexed-face validation failed\n");
+	return 1;
+    }
+    if (!check_vol()) {
+	bu_log("vol indexed-face validation failed\n");
 	return 1;
     }
     if (!check_arb()) {
