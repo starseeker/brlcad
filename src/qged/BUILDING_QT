@@ -39,6 +39,12 @@ Run 'qged --obol model.g' for the software viewport or add -4 for four
 views.  Each view has its own camera.  Use the model tree or 'draw' to
 display objects and 'autoview' to frame them in the active view.
 
+Camera commands operate on the selected quadrant.  For example, use
+'ae 35 25', 'center part.s', and 'zoom 2' to orient, center and magnify
+the view.  Use 'view print' to inspect the camera.  In a four-view
+layout, 'view -V Q3 ae 0 90' changes the lower left camera while leaving
+the active quadrant selected.  Use 'view list' to see the view names.
+
 Classic drawing remains the default.  The --swrast option selects the
 classic software renderer and cannot be combined with --obol.  The Obol
 viewport supports mouse and keyboard navigation.  The classic View

@@ -27,6 +27,7 @@
 
 #include <string.h>
 
+#include "./ged_camera.h"
 #include "./ged_private.h"
 #include "ged/view.h"
 
@@ -37,15 +38,18 @@ _ged_do_rot(struct ged *gedp,
 	    int (*func)(struct ged *, char, char, mat_t))
 {
     mat_t temp1, temp2;
+    struct ged_camera cam;
+    if (ged_camera_exec(gedp, &cam, GED_CAMERA_READ) != BRLCAD_OK)
+	return BRLCAD_ERROR;
 
     if (func != (int (*)(struct ged *, char, char, mat_t))0)
-	return (*func)(gedp, coord, gedp->ged_gvp->gv_rotate_about, rmat);
+	return (*func)(gedp, coord, cam.rotate_about, rmat);
 
     switch (coord) {
 	case 'm':
 	    /* transform model rotations into view rotations */
-	    bn_mat_inv(temp1, gedp->ged_gvp->gv_rotation);
-	    bn_mat_mul(temp2, gedp->ged_gvp->gv_rotation, rmat);
+	    bn_mat_inv(temp1, cam.rotation);
+	    bn_mat_mul(temp2, cam.rotation, rmat);
 	    bn_mat_mul(rmat, temp2, temp1);
 	    break;
 	case 'v':
@@ -54,24 +58,24 @@ _ged_do_rot(struct ged *gedp,
     }
 
     /* Calculate new view center */
-    if (gedp->ged_gvp->gv_rotate_about != 'v') {
+    unsigned int fields = GED_CAMERA_ROTATION;
+    if (cam.rotate_about != 'v') {
 	point_t rot_pt;
 	point_t new_origin;
 	mat_t viewchg, viewchginv;
 	point_t new_cent_view;
-	point_t new_cent_model;
 
-	switch (gedp->ged_gvp->gv_rotate_about) {
+	switch (cam.rotate_about) {
 	    case 'e':
 		VSET(rot_pt, 0.0, 0.0, 1.0);
 		break;
 	    case 'k':
-		MAT4X3PNT(rot_pt, gedp->ged_gvp->gv_model2view, gedp->ged_gvp->gv_keypoint);
+		MAT4X3PNT(rot_pt, cam.model2view, cam.keypoint);
 		break;
 	    case 'm':
 		/* rotate around model center (0, 0, 0) */
 		VSET(new_origin, 0.0, 0.0, 0.0);
-		MAT4X3PNT(rot_pt, gedp->ged_gvp->gv_model2view, new_origin);
+		MAT4X3PNT(rot_pt, cam.model2view, new_origin);
 		break;
 	    default:
 		return BRLCAD_ERROR;
@@ -83,28 +87,25 @@ _ged_do_rot(struct ged *gedp,
 	/* Convert origin in new (viewchg) coords back to old view coords */
 	VSET(new_origin, 0.0, 0.0, 0.0);
 	MAT4X3PNT(new_cent_view, viewchginv, new_origin);
-	MAT4X3PNT(new_cent_model, gedp->ged_gvp->gv_view2model, new_cent_view);
-	MAT_DELTAS_VEC_NEG(gedp->ged_gvp->gv_center, new_cent_model);
+	MAT4X3PNT(cam.center, cam.view2model, new_cent_view);
+	fields |= GED_CAMERA_CENTER;
     }
 
     /* pure rotation */
-    bn_mat_mul2(rmat, gedp->ged_gvp->gv_rotation);
-    bv_update(gedp->ged_gvp);
-
-    return BRLCAD_OK;
+    bn_mat_mul2(rmat, cam.rotation);
+    return ged_camera_exec(gedp, &cam, fields);
 }
 
 
 int
 _ged_do_slew(struct ged *gedp, vect_t svec)
 {
-    point_t model_center;
+    struct ged_camera cam;
+    if (ged_camera_exec(gedp, &cam, GED_CAMERA_READ) != BRLCAD_OK)
+	return BRLCAD_ERROR;
 
-    MAT4X3PNT(model_center, gedp->ged_gvp->gv_view2model, svec);
-    MAT_DELTAS_VEC_NEG(gedp->ged_gvp->gv_center, model_center);
-    bv_update(gedp->ged_gvp);
-
-    return BRLCAD_OK;
+    MAT4X3PNT(cam.center, cam.view2model, svec);
+    return ged_camera_exec(gedp, &cam, GED_CAMERA_CENTER);
 }
 
 
@@ -116,30 +117,28 @@ _ged_do_tra(struct ged *gedp,
 {
     point_t delta;
     point_t work;
-    point_t vc, nvc;
 
     if (func != (int (*)(struct ged *, char, vect_t))0)
 	return (*func)(gedp, coord, tvec);
 
+    struct ged_camera cam;
+    if (ged_camera_exec(gedp, &cam, GED_CAMERA_READ) != BRLCAD_OK)
+	return BRLCAD_ERROR;
+
     switch (coord) {
 	case 'm':
 	    VSCALE(delta, tvec, -gedp->dbip->dbi_base2local);
-	    MAT_DELTAS_GET_NEG(vc, gedp->ged_gvp->gv_center);
 	    break;
 	case 'v':
 	default:
-	    VSCALE(tvec, tvec, -2.0*gedp->dbip->dbi_base2local*gedp->ged_gvp->gv_isize);
-	    MAT4X3PNT(work, gedp->ged_gvp->gv_view2model, tvec);
-	    MAT_DELTAS_GET_NEG(vc, gedp->ged_gvp->gv_center);
-	    VSUB2(delta, work, vc);
+	    VSCALE(tvec, tvec, -2.0 * gedp->dbip->dbi_base2local / cam.size);
+	    MAT4X3PNT(work, cam.view2model, tvec);
+	    VSUB2(delta, work, cam.center);
 	    break;
     }
 
-    VSUB2(nvc, vc, delta);
-    MAT_DELTAS_VEC_NEG(gedp->ged_gvp->gv_center, nvc);
-    bv_update(gedp->ged_gvp);
-
-    return BRLCAD_OK;
+    VSUB2(cam.center, cam.center, delta);
+    return ged_camera_exec(gedp, &cam, GED_CAMERA_CENTER);
 }
 
 unsigned long long

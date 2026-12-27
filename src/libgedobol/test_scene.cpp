@@ -14,6 +14,8 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
+#include <vector>
 
 #include "bu/app.h"
 #include "bu/file.h"
@@ -74,6 +76,85 @@ check_frame(BObolViewController &controller, bool expect_geometry)
 	    [](unsigned char value) { return value != 0; });
     bu_free(pixels, "Obol test frame");
     CHECK(visible == expect_geometry);
+    return true;
+}
+
+static bool
+check_cameras(struct ged *gedp, struct ged *classic)
+{
+    auto *scope = gedp->ged_gvp;
+    auto *camera = bvs_context_view(ged_obol_view_context(gedp, scope));
+    const auto revision = ged_scene_revision(gedp);
+    const auto original_scale = scope->gv_scale;
+    const struct bn_tol tol = BN_TOL_INIT_TOL;
+    mat_t original_matrix;
+    MAT_COPY(original_matrix, scope->gv_model2view);
+
+    // Run the same command stream against the two live sessions. Compare
+    // the actual camera transforms as well as the GED query results.
+    auto run = [](struct ged *session, std::initializer_list<const char *> args) {
+	std::vector<const char *> argv(args);
+	argv.push_back(nullptr);
+	if (ged_exec(session, static_cast<int>(args.size()), argv.data()) == BRLCAD_OK)
+	    return true;
+	bu_log("%s failed: %s\n", argv.front(), bu_vls_cstr(session->ged_result_str));
+	return false;
+    };
+    for (auto *session : {gedp, classic}) {
+	// libbv leaves the projection matrix unset until perspective is specified.
+	CHECK(run(session, {"perspective", "0"}));
+	CHECK(run(session, {"size", "20"}));
+	CHECK(run(session, {"center", "1:2:3"}));
+	CHECK(run(session, {"ae", "35", "25", "10"}));
+    }
+    CHECK(run(gedp, {"ae", "35 25"}));
+    CHECK(run(classic, {"ae", "35", "25"}));
+    CHECK(run(gedp, {"slew", "0.2 0.1"}));
+    CHECK(run(classic, {"slew", "0.2", "0.1"}));
+    const std::initializer_list<const char *> commands[] = {
+	{"view", "aet", "-i", "10 5 -10"}, {"zoom", "2"}, {"sca", "3"},
+	{"view", "print"}, {"center", "-v"}, {"view", "center", "left.s"},
+	{"view", "eye", "8", "9", "10"}, {"eye_pt"}, {"lookat", "2", "1", "5"},
+	{"view", "align", "1", "2", "4"}, {"view", "dir", "1", "2", "3", "25"},
+	{"viewdir", "-i"}, {"quat", "0", "0", "0", "1"}, {"view", "quat"},
+	{"ypr", "45", "30", "5"}, {"view", "ypr"}, {"perspective", "30"},
+	{"perspective"}, {"perspective", "0"}, {"keypoint", "1", "3", "2"},
+	{"keypoint"}, {"rot_about", "k"}, {"rot_about"}, {"rot", "-m", "20", "10", "5"},
+	{"rot_about", "v"}, {"arot", "0", "1", "0", "15"}, {"tra", "1", "2", "3"},
+	{"slew", "0.1", "-0.1"}, {"view", "print"}
+    };
+    for (const auto &args : commands) {
+	CHECK(run(gedp, args) && run(classic, args));
+	CHECK(BU_STR_EQUAL(bu_vls_cstr(gedp->ged_result_str), bu_vls_cstr(classic->ged_result_str)));
+	CHECK(EQUAL(bvs_view_perspective_get(camera), classic->ged_gvp->gv_perspective));
+	mat_t transform;
+	CHECK(bvs_view_model2view_get(transform, camera));
+	CHECK(bn_mat_is_equal(transform, classic->ged_gvp->gv_model2view, &tol));
+	CHECK(bvs_view_pmodel2view_get(transform, camera));
+	CHECK(bn_mat_is_equal(transform, classic->ged_gvp->gv_pmodel2view, &tol));
+    }
+    CHECK(ged_scene_revision(gedp) == revision);
+    CHECK(EQUAL(scope->gv_scale, original_scale));
+    CHECK(bn_mat_is_equal(scope->gv_model2view, original_matrix, &tol));
+
+    CHECK(run(gedp, {"units", "cm"}));
+    CHECK(run(gedp, {"view", "size", "3"}));
+    CHECK(run(gedp, {"center", "1", "2", "3"}));
+    point_t center;
+    const point_t expected = {10.0, 20.0, 30.0};
+    CHECK(bvs_view_center_get(center, camera) && VEQUAL(center, expected));
+    CHECK(EQUAL(bvs_view_size_get(camera), 30.0));
+    CHECK(run(gedp, {"size"}) && BU_STR_EQUAL(bu_vls_cstr(gedp->ged_result_str), "3"));
+    CHECK(run(gedp, {"center", "left.s"}));
+    CHECK(bvs_view_center_get(center, camera) && EQUAL(center[X], 2.0));
+    CHECK(run(gedp, {"units", "mm"}));
+
+    const auto before = bvs_view_frame_revision_get(camera);
+    const char *bad_zoom[] = {"zoom", "nan"};
+    const char *bad_center[] = {"center", "1", "2", "inf"};
+    CHECK(ged_exec(gedp, 2, bad_zoom) == BRLCAD_ERROR);
+    CHECK(ged_exec(gedp, 4, bad_center) == BRLCAD_ERROR);
+    CHECK(bvs_view_frame_revision_get(camera) == before);
     return true;
 }
 
@@ -150,6 +231,17 @@ exercise(struct ged *gedp, struct ged *classic, const char *path)
     CHECK(bvs_view_center_get(center, bvs_context_view(second_context)) && EQUAL(center[X], 4.0));
     CHECK(ged_exec(gedp, 1, fit) == BRLCAD_OK);
     CHECK(bvs_view_center_get(center, bvs_context_view(context)) && EQUAL(center[X], 4.0));
+
+    // Render directly from the controller, without a widget paint to
+    // synchronize it. Only the addressed camera should request a frame.
+    const auto first_request = controller->getRenderRequestSerial();
+    const auto second_request = second->getRenderRequestSerial();
+    const char *away[] = {"center", "0", "0", "1000"};
+    CHECK(ged_exec(gedp, 4, away) == BRLCAD_OK);
+    CHECK(controller->getRenderRequestSerial() > first_request);
+    CHECK(second->getRenderRequestSerial() == second_request);
+    CHECK(check_frame(*controller, false));
+    CHECK(ged_exec(gedp, 1, fit) == BRLCAD_OK && check_frame(*controller, true));
     peer.independent = 1;
     draw.view = &peer;
     draw.path_count = 1;
@@ -200,8 +292,13 @@ exercise(struct ged *gedp, struct ged *classic, const char *path)
     CHECK(ged_scene_path_state_get(classic, classic->ged_gvp, "right.s",
 	GED_SCENE_DRAW_DEFAULT) == GED_SCENE_PATH_DRAWN);
 
+    CHECK(check_cameras(gedp, classic));
     const char *close[] = {"closedb"};
     CHECK(ged_exec(gedp, 1, close) == BRLCAD_OK && !ged_obol_view_context(gedp, view));
+    const char *zoom[] = {"zoom", "2"};
+    CHECK(ged_exec(gedp, 2, zoom) == BRLCAD_ERROR);
+    const char *print[] = {"view", "print"};
+    CHECK(ged_exec(gedp, 2, print) == BRLCAD_ERROR);
     const char *open[] = {"opendb", path};
     CHECK(ged_exec(gedp, 2, open) == BRLCAD_OK && !gedp->ged_lod);
     CHECK(ged_obol_view_controller(gedp, view) && ged_exec(gedp, 2, add) == BRLCAD_OK);

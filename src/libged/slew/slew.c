@@ -29,6 +29,7 @@
 #include <ctype.h>
 #include <string.h>
 
+#include "../ged_camera.h"
 #include "../ged_private.h"
 
 
@@ -52,15 +53,9 @@ ged_slew_core(struct ged *gedp, int argc, const char *argv[])
     }
 
     if (argc == 2) {
-	int n;
-
-	if ((n = bn_decode_vect(svec, argv[1])) != 3) {
-	    if (n != 2) {
-		bu_vls_printf(gedp->ged_result_str, "Usage: %s %s", argv[0], usage);
-		return BRLCAD_ERROR;
-	    }
-
-	    svec[Z] = 0.0;
+	if (!ged_camera_vector(svec, argv[1])) {
+	    bu_vls_printf(gedp->ged_result_str, "Usage: %s %s", argv[0], usage);
+	    return BRLCAD_ERROR;
 	}
 
 	return _ged_do_slew(gedp, svec);

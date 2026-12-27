@@ -29,6 +29,7 @@
 #include <ctype.h>
 #include <string.h>
 
+#include "../ged_camera.h"
 #include "../ged_private.h"
 
 
@@ -46,9 +47,13 @@ ged_keypoint_core(struct ged *gedp, int argc, const char *argv[])
     /* initialize result */
     bu_vls_trunc(gedp->ged_result_str, 0);
 
+    struct ged_camera cam;
+    if (ged_camera_exec(gedp, &cam, GED_CAMERA_READ) != BRLCAD_OK)
+	return BRLCAD_ERROR;
+
     /* get keypoint */
     if (argc == 1) {
-	VSCALE(keypoint, gedp->ged_gvp->gv_keypoint, gedp->dbip->dbi_base2local);
+	VSCALE(keypoint, cam.keypoint, gedp->dbip->dbi_base2local);
 	bn_encode_vect(gedp->ged_result_str, keypoint, 1);
 
 	return BRLCAD_OK;
@@ -85,9 +90,9 @@ ged_keypoint_core(struct ged *gedp, int argc, const char *argv[])
 	VMOVE(keypoint, scan);
     }
 
-    VSCALE(gedp->ged_gvp->gv_keypoint, keypoint, gedp->dbip->dbi_local2base);
+    VSCALE(cam.keypoint, keypoint, gedp->dbip->dbi_local2base);
 
-    return BRLCAD_OK;
+    return ged_camera_exec(gedp, &cam, GED_CAMERA_KEYPOINT);
 }
 
 #include "../include/plugin.h"

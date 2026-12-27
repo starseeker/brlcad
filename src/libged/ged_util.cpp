@@ -59,6 +59,7 @@
 #include "bv.h"
 
 #include "ged.h"
+#include "./ged_camera.h"
 #include "./ged_private.h"
 #include "ged/scene.h"
 
@@ -957,6 +958,24 @@ ged_dbcopy(struct ged *from_gedp, struct ged *to_gedp, const char *from, const c
 }
 
 
+static int
+view_coord_arg(struct ged *gedp, int *argc, const char ***argv, char *coord)
+{
+    const char *arg = (*argv)[1];
+    if (BU_STR_EQUAL(arg, "-v") || BU_STR_EQUAL(arg, "-m")) {
+	*coord = arg[1];
+	--*argc;
+	++*argv;
+	return BRLCAD_OK;
+    }
+
+    struct ged_camera cam;
+    if (ged_camera_exec(gedp, &cam, GED_CAMERA_READ) != BRLCAD_OK)
+	return BRLCAD_ERROR;
+    *coord = cam.coord;
+    return BRLCAD_OK;
+}
+
 int
 ged_rot_args(struct ged *gedp, int argc, const char *argv[], char *coord, mat_t rmat)
 {
@@ -976,13 +995,8 @@ ged_rot_args(struct ged *gedp, int argc, const char *argv[], char *coord, mat_t 
 	return GED_HELP;
     }
 
-    /* process possible coord flag */
-    if (argv[1][0] == '-' && (argv[1][1] == 'v' || argv[1][1] == 'm') && argv[1][2] == '\0') {
-	*coord = argv[1][1];
-	--argc;
-	++argv;
-    } else
-	*coord = gedp->ged_gvp->gv_coord;
+    if (view_coord_arg(gedp, &argc, &argv, coord) != BRLCAD_OK)
+	return BRLCAD_ERROR;
 
     if (argc != 2 && argc != 4) {
 	bu_vls_printf(gedp->ged_result_str, "Usage: %s %s", argv[0], usage);
@@ -1094,13 +1108,8 @@ ged_tra_args(struct ged *gedp, int argc, const char *argv[], char *coord, vect_t
 	return GED_HELP;
     }
 
-    /* process possible coord flag */
-    if (argv[1][0] == '-' && (argv[1][1] == 'v' || argv[1][1] == 'm') && argv[1][2] == '\0') {
-	*coord = argv[1][1];
-	--argc;
-	++argv;
-    } else
-	*coord = gedp->ged_gvp->gv_coord;
+    if (view_coord_arg(gedp, &argc, &argv, coord) != BRLCAD_OK)
+	return BRLCAD_ERROR;
 
     if (argc != 2 && argc != 4) {
 	bu_vls_printf(gedp->ged_result_str, "Usage: %s %s", argv[0], usage);

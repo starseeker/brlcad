@@ -29,6 +29,7 @@
 #include <ctype.h>
 #include <string.h>
 
+#include "../ged_camera.h"
 #include "../ged_private.h"
 
 
@@ -44,9 +45,13 @@ ged_rotate_about_core(struct ged *gedp, int argc, const char *argv[])
     /* initialize result */
     bu_vls_trunc(gedp->ged_result_str, 0);
 
+    struct ged_camera cam;
+    if (ged_camera_exec(gedp, &cam, GED_CAMERA_READ) != BRLCAD_OK)
+	return BRLCAD_ERROR;
+
     /* get "rotate about" point */
     if (argc == 1) {
-	bu_vls_printf(gedp->ged_result_str, "%c", gedp->ged_gvp->gv_rotate_about);
+	bu_vls_printf(gedp->ged_result_str, "%c", cam.rotate_about);
 	return BRLCAD_OK;
     }
 
@@ -57,8 +62,8 @@ ged_rotate_about_core(struct ged *gedp, int argc, const char *argv[])
 	    case 'k':
 	    case 'm':
 	    case 'v':
-		gedp->ged_gvp->gv_rotate_about = argv[1][0];
-		return BRLCAD_OK;
+		cam.rotate_about = argv[1][0];
+		return ged_camera_exec(gedp, &cam, GED_CAMERA_ROTATE_ABOUT);
 	}
     }
 
