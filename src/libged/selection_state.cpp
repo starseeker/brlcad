@@ -1224,21 +1224,22 @@ ged_selection_select_path(struct ged *gedp,
 }
 
 
+enum class PathOperation { Add, Remove, Replace };
+
+
 static int
 ged_selection_paths_op(struct ged *gedp,
 	const char *set_name,
 	const char *const *paths,
 	size_t path_count,
 	int UNUSED(recompute_hierarchy),
-	int select_paths)
+	PathOperation op)
 {
     if (!gedp || (!paths && path_count))
 	return 0;
 
     struct ged_selection_state *state = ged_selection_native_state(gedp);
-    ged_native_selection_set *native_set =
-	ged_selection_native_set(state, set_name, 1);
-    if (!state || !native_set)
+    if (!state)
 	return 0;
 
     std::set<std::string> queries;
@@ -1247,7 +1248,7 @@ ged_selection_paths_op(struct ged *gedp,
 	const std::string path = ged_selection_canonical_path(paths[i]);
 	if (path.empty())
 	    return 0;
-	if (select_paths) {
+	if (op != PathOperation::Remove) {
 	    std::vector<ged_db_index_id> ids;
 	    const bool resolved =
 		ged_selection_path_ids_resolve(gedp, path, ids) != 0;
@@ -1258,29 +1259,28 @@ ged_selection_paths_op(struct ged *gedp,
 	queries.insert(path);
     }
 
-    std::set<std::string> next = native_set->selected_paths;
-    if (select_paths) {
+    auto *native_set = ged_selection_native_set(state, set_name, 1);
+    std::set<std::string> next;
+    if (op != PathOperation::Replace)
+	next = native_set->selected_paths;
+    if (op != PathOperation::Remove)
 	next.insert(queries.begin(), queries.end());
-	std::set<std::string> normalized;
-	for (const std::string &path : next) {
-	    bool covered = false;
-	    if (!normalized.empty()) {
-		auto previous = normalized.upper_bound(path);
-		if (previous != normalized.begin()) {
-		    --previous;
-		    covered = ged_selection_path_prefix(*previous, path);
+
+    // Descendants form a contiguous range starting at path + "/".
+    // Names such as "part.g-1" may sort between a parent and its children.
+    for (const auto &path : queries) {
+	if (op == PathOperation::Remove)
+	    next.erase(path);
+	auto child = next.lower_bound(path + "/");
+	while (child != next.end() && ged_selection_path_prefix(path, *child))
+	    child = next.erase(child);
+	if (op == PathOperation::Add) {
+	    for (auto end = path.find('/'); end != std::string::npos; end = path.find('/', end + 1)) {
+		if (next.count(path.substr(0, end))) {
+		    next.erase(path);
+		    break;
 		}
 	    }
-	    if (!covered)
-		normalized.insert(path);
-	}
-	next.swap(normalized);
-    } else {
-	for (const std::string &query : queries) {
-	    auto path = next.lower_bound(query);
-	    while (path != next.end() &&
-		ged_selection_path_prefix(query, *path))
-		path = next.erase(path);
 	}
     }
 
@@ -1309,7 +1309,19 @@ ged_selection_select_paths(struct ged *gedp,
 	int recompute_hierarchy)
 {
     return ged_selection_paths_op(gedp, set_name, paths, path_count,
-	recompute_hierarchy, 1);
+	recompute_hierarchy, PathOperation::Add);
+}
+
+
+int
+ged_selection_replace_paths(struct ged *gedp,
+	const char *set_name,
+	const char *const *paths,
+	size_t path_count,
+	int recompute_hierarchy)
+{
+    return ged_selection_paths_op(gedp, set_name, paths, path_count,
+	recompute_hierarchy, PathOperation::Replace);
 }
 
 
@@ -1342,7 +1354,7 @@ ged_selection_deselect_paths(struct ged *gedp,
 	int recompute_hierarchy)
 {
     return ged_selection_paths_op(gedp, set_name, paths, path_count,
-	recompute_hierarchy, 0);
+	recompute_hierarchy, PathOperation::Remove);
 }
 
 

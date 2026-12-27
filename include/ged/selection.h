@@ -102,6 +102,12 @@ GED_EXPORT extern int
 ged_selection_select_paths(struct ged *gedp, const char *set_name,
 	const char *const *paths, size_t path_count, int recompute_hierarchy);
 
+/** Replace a selection atomically. An empty list clears the set. An
+ * invalid path leaves the previous selection intact. */
+GED_EXPORT extern int
+ged_selection_replace_paths(struct ged *gedp, const char *set_name,
+	const char *const *paths, size_t path_count, int recompute_hierarchy);
+
 /** Select one path in the single set matching @p set_pattern. */
 GED_EXPORT extern int
 ged_selection_select_path_matching(struct ged *gedp,

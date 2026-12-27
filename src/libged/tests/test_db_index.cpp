@@ -447,6 +447,18 @@ check_selection(struct ged *gedp)
     CHECK(ged_selection_deselect_path_ids(gedp, NULL, path, 3, 1) == 1 &&
 	ged_selection_count(gedp, NULL) == 0,
 	"selected occurrence can be removed independently");
+
+    const char *paths[] = {"outer.g/inner.g", "outer.g/inner.g/leaf.s", "outer.g/inner.g@1"};
+    CHECK(ged_selection_replace_paths(gedp, NULL, paths, 3, 1) &&
+	ged_selection_count(gedp, NULL) == 2,
+	"replacing a selection keeps distinct occurrences and eliminates covered children");
+    const auto before = ged_selection_state_hash(gedp, NULL);
+    const char *invalid[] = {"outer.g", "missing-root.s"};
+    CHECK(!ged_selection_replace_paths(gedp, NULL, invalid, 2, 1) &&
+	ged_selection_state_hash(gedp, NULL) == before,
+	"a failed replacement preserves the original set");
+    CHECK(ged_selection_replace_paths(gedp, NULL, NULL, 0, 1) &&
+	!ged_selection_count(gedp, NULL), "an empty replacement clears the selection");
 }
 
 int
