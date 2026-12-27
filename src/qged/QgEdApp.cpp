@@ -158,7 +158,8 @@ configure_framebuffer(struct ged *gedp, QgViewType type)
     gedp->ged_fbs->fbs_close_ipc_client_handler = &qdm_close_ipc_client_handler;
 }
 
-QgEdApp::QgEdApp(int &argc, char *argv[], const char *g_file, QgViewType canvas_type, int quad_mode) :QApplication(argc, argv)
+QgEdApp::QgEdApp(int &argc, char *argv[], const char *g_file, QgViewType canvas_type, int quad_mode, bool software)
+    : QApplication(argc, argv), softwareRaster(software)
 {
     setOrganizationName("BRL-CAD");
     setOrganizationDomain("brlcad.org");

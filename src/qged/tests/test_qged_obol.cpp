@@ -14,9 +14,14 @@
 #include <cstdio>
 
 #include <QTest>
+#ifdef BRLCAD_OPENGL
+#  include <QOpenGLWidget>
+#endif
 
 #include "bu/app.h"
 #include "bu/file.h"
+#include "BObol/BInit.h"
+#include "BObol/BViewController.h"
 #include "bvs/context.h"
 #include "bvs/view.h"
 #include "ged/obol.h"
@@ -48,7 +53,7 @@ visible_geometry(QgView *display)
 }
 
 static bool
-exercise(QgEdApp &app, const char *path)
+exercise(QgEdApp &app, const char *path, bool expectGL)
 {
     auto *window = app.w;
     auto *gedp = app.mdl->ged();
@@ -61,15 +66,36 @@ exercise(QgEdApp &app, const char *path)
     CHECK(!gedp->dbip && !ged_obol_view_controller(gedp, nullptr));
     const char *open[] = {"opendb", path};
     CHECK(app.run_cmd(nullptr, 2, open) == BRLCAD_OK);
-    CHECK(ged_obol_view_controller(gedp, nullptr));
+    auto *controller = ged_obol_view_controller(gedp, nullptr);
+    CHECK(controller && controller->getRenderContextManager());
+    CHECK((controller->getRenderContextManager() != bobol_headless_context_manager()) == expectGL);
+#ifdef BRLCAD_OPENGL
+    auto *surface = display->findChild<QOpenGLWidget *>();
+    CHECK(expectGL ? surface && surface->isValid() : !surface);
+#endif
     const char *draw[] = {"draw", "ball.s"};
     CHECK(app.run_cmd(nullptr, 2, draw) == BRLCAD_OK);
-    app.processEvents();
+    // Verify that a callback delivers the frame before a screenshot can
+    // cause a synchronous render and mask a missing update.
+    CHECK(QTest::qWaitFor([controller]() { return !controller->isRenderRequested(); }));
     CHECK(visible_geometry(display));
     CHECK(BU_PTBL_LEN(bv_view_objs(display->view(), BV_DB_OBJS)) == 0);
 
     auto *canvas = display->findChild<QgViewCanvas *>();
     CHECK(canvas);
+    QImage first, replay;
+    display->get_viewport_image(first);
+    const auto serial = controller->renderRequestSerialGet();
+    display->get_viewport_image(replay);
+    CHECK(first == replay && serial == controller->renderRequestSerialGet());
+    CHECK(first.size() == canvas->size() * canvas->devicePixelRatioF());
+    CHECK(EQUAL(first.devicePixelRatio(), canvas->devicePixelRatioF()));
+    window->resize(window->size() + QSize(80, 40));
+    app.processEvents();
+    display->get_viewport_image(replay);
+    CHECK(replay.size() != first.size() && replay.size() == canvas->size() * canvas->devicePixelRatioF());
+    CHECK(visible_geometry(display));
+
     auto *view = bvs_context_view(ged_obol_view_context(gedp, nullptr));
     CHECK(view);
     point_t center;
@@ -159,8 +185,10 @@ main(int argc, char **argv)
 	db_close(writer->dbip);
     }
     if (ok) {
-	QgEdApp app(argc, argv, nullptr, QgViewType::Hosted);
-	ok = exercise(app, path);
+	const bool expectGL = argc == 2 && BU_STR_EQUAL(argv[1], "--gl");
+	const bool software = argc == 2 && BU_STR_EQUAL(argv[1], "--swrast");
+	QgEdApp app(argc, argv, nullptr, QgViewType::Hosted, 0, software);
+	ok = exercise(app, path, expectGL);
     }
     bu_file_delete(path);
     return ok ? 0 : 1;

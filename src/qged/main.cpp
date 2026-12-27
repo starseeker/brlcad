@@ -95,7 +95,7 @@ main(int argc, char **argv)
     BU_OPT(d[2],  "c", "no-gui", "", NULL, &console_mode,  "Run without GUI");
     BU_OPT(d[3],  "s", "swrast", "", NULL, &swrast_mode,   "Use software rendering for 3D view");
     BU_OPT(d[4],  "4", "quad",   "", NULL, &quad_mode,     "Launch using quad view");
-    BU_OPT(d[5],  "", "obol",    "", NULL, &obol_mode,     "Use the optional Obol software viewport");
+    BU_OPT(d[5],  "", "obol",    "", NULL, &obol_mode,     "Use Obol (combine with --swrast for software rendering)");
     BU_OPT_NULL(d[6]);
 
     // High level options are only defined prior to the file argument (if there
@@ -147,10 +147,6 @@ main(int argc, char **argv)
 	return BRLCAD_ERROR;
     }
 
-    if (obol_mode && swrast_mode) {
-	bu_log("Choose either --obol or --swrast for the viewport.\n");
-	return BRLCAD_ERROR;
-    }
 #ifndef QGED_OBOL_MODULE
     if (obol_mode) {
 	bu_log("This qged build lacks Obol support. Configure with BRLCAD_ENABLE_OBOL=ON.\n");
@@ -162,7 +158,7 @@ main(int argc, char **argv)
     const char *g_file = argc ? argv[0] : NULL;
     const auto type = obol_mode ? QgViewType::Hosted :
 	(swrast_mode ? QgViewType::SW : QgViewType::Auto);
-    QgEdApp app(qt_argc, qt_argv, g_file, type, quad_mode);
+    QgEdApp app(qt_argc, qt_argv, g_file, type, quad_mode, swrast_mode);
 
     // Setup complete - time to enter the interactive event loop
     return app.exec();

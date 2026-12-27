@@ -133,12 +133,12 @@ QgEdMainWindow::CreateWidgets(QgViewType canvas_type)
 	QLibrary module(QString::fromLocal8Bit(path));
 	// The session's GED factory outlives its widgets.
 	module.setLoadHints(QLibrary::PreventUnloadHint);
-	using Create = QgQuadView *(*)(QWidget *, QgSession *);
+	using Create = QgQuadView *(*)(QWidget *, QgSession *, bool);
 	auto create = reinterpret_cast<Create>(module.resolve("qged_obol_create"));
 	if (!create)
 	    bu_exit(EXIT_FAILURE, "Cannot load the Obol viewport: %s\n",
 		    module.errorString().toLocal8Bit().constData());
-	c4 = create(cw, m->session());
+	c4 = create(cw, m->session(), ap->softwareRaster);
 #endif
 	if (!c4)
 	    bu_exit(EXIT_FAILURE, "Cannot initialize the Obol viewport and session\n");

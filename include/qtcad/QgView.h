@@ -55,6 +55,8 @@ class QTCAD_EXPORT QgViewCanvas : public QWidget
     public:
 	QgViewCanvas();
 	~QgViewCanvas() override;
+	/** Queue a repaint of the actual drawing surface, which may be a child widget. */
+	virtual void requestUpdate() { update(); }
 	virtual QImage image() = 0;
 	virtual void aet(double a, double e, double t) = 0;
 

@@ -175,7 +175,7 @@ void
 QgView::need_update(QgViewUpdateFlags)
 {
     if (hosted) {
-	hosted->update();
+	hosted->requestUpdate();
 	return;
     }
     bv_log(4, "QgView::need_update");

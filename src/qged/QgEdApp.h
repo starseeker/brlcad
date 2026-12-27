@@ -59,7 +59,8 @@ class QgEdApp : public QApplication
     Q_OBJECT
 
     public:
-	QgEdApp(int &argc, char *argv[], const char *g_file, QgViewType canvas_type = QgViewType::Auto, int quad_mode = 0);
+	QgEdApp(int &argc, char *argv[], const char *g_file, QgViewType canvas_type = QgViewType::Auto, int quad_mode = 0,
+		bool software = false);
 	~QgEdApp();
 
 	int run_cmd(struct bu_vls *msg, int argc, const char **argv);
@@ -68,6 +69,7 @@ class QgEdApp : public QApplication
 	QgPluginManager *pluginManager() const { return m_plugin_manager; }
 	QgPluginNotifier *pluginNotifier() const { return m_plugin_notifier; }
 
+	const bool softwareRaster;
 	QgModel *mdl = NULL;
 
     signals:

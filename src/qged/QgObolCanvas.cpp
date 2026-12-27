@@ -13,6 +13,7 @@
 
 #include <cmath>
 #include <limits>
+#include <memory>
 
 #include <QApplication>
 #include <QKeyEvent>
@@ -32,7 +33,24 @@
 #include "BObol/BInput.h"
 #include "BObol/BViewController.h"
 
+#ifdef BRLCAD_OPENGL
+#  include <QOpenGLExtraFunctions>
+#  include <QOpenGLFramebufferObject>
+#  include <QOpenGLWidget>
+#  include "QgObolContextManager.h"
+#endif
+
 namespace {
+
+#ifdef BRLCAD_OPENGL
+// Controllers may outlive their canvas until GED releases the view scope.
+QgObolContextManager &
+qtProvider()
+{
+    static QgObolContextManager provider;
+    return provider;
+}
+#endif
 
 // BObolInputEvent uses zero-based button indices. Qt uses bit flags.
 enum ButtonIndex { Left = 0, Middle = 1, Right = 2 };
@@ -53,10 +71,64 @@ modifiers(Qt::KeyboardModifiers keys)
 }
 
 class ObolCanvas final : public QgViewCanvas {
+#ifdef BRLCAD_OPENGL
+    class Surface final : public QOpenGLWidget {
+	public:
+	    explicit Surface(ObolCanvas *owner) : QOpenGLWidget(owner), canvas(owner)
+	    {
+		setFormat(QgObolContextManager::format());
+		// Keep event filters, input and focus on the same widget as software.
+		setAttribute(Qt::WA_TransparentForMouseEvents);
+	    }
+
+	    ~Surface() override
+	    {
+		disconnect(contextCleanup);
+		releaseBuffers();
+	    }
+
+	    void invalidate() { complete = false; }
+
+	protected:
+	    void initializeGL() override
+	    {
+		contextCleanup = connect(context(), &QOpenGLContext::aboutToBeDestroyed,
+			this, &Surface::releaseBuffers, Qt::DirectConnection);
+	    }
+
+	    void paintGL() override;
+
+	private:
+	    void releaseBuffers()
+	    {
+		if (!presented && !staging)
+		    return;
+		makeCurrent();
+		presented.reset();
+		staging.reset();
+		complete = false;
+		doneCurrent();
+	    }
+
+	    ObolCanvas *canvas;
+	    QMetaObject::Connection contextCleanup;
+	    std::unique_ptr<QOpenGLFramebufferObject> presented;
+	    std::unique_ptr<QOpenGLFramebufferObject> staging;
+	    bool complete = false;
+    };
+
+    Surface *surface = nullptr;
+#endif
+
     public:
-	explicit ObolCanvas(QgSession *session) : gedp(session->ged())
+	explicit ObolCanvas(QgSession *session, SoDB::ContextManager *provider)
+	    : gedp(session->ged()), manager(provider)
 	{
 	    setAttribute(Qt::WA_OpaquePaintEvent);
+#ifdef BRLCAD_OPENGL
+	    if (manager == &qtProvider())
+		surface = new Surface(this);
+#endif
 	    input.setProfile(&BObolInputContext::defaultViewProfile());
 	    input.setActionHandler([](void *owner, BObolInputAction action,
 			const BObolInputEvent *event) {
@@ -64,8 +136,13 @@ class ObolCanvas final : public QgViewCanvas {
 	    }, this);
 	    connect(session, &QgSession::db_replaced, this, [this]() {
 		attached = false;
+		frame = {};
+#ifdef BRLCAD_OPENGL
+		if (surface)
+		    surface->invalidate();
+#endif
 		attach();
-		update();
+		requestUpdate();
 	    });
 	}
 
@@ -82,26 +159,47 @@ class ObolCanvas final : public QgViewCanvas {
 	    VSET(orientation, a, e, t);
 	    if (auto *view = camera()) {
 		bvs_view_aet_set(view, orientation);
-		update();
+		requestUpdate();
 	    }
+	}
+
+	void requestUpdate() override
+	{
+#ifdef BRLCAD_OPENGL
+	    if (surface) {
+		surface->update();
+		return;
+	    }
+#endif
+	    update();
 	}
 
 	QImage image() override
 	{
-	    auto *controller = attach();
+	    auto *controller = prepare();
 	    if (!controller)
 		return {};
-	    auto *ctx = ged_obol_view_context(gedp, &scope);
-	    if (!controller->syncCameraFromViewContext(ctx))
-		return {};
+#ifdef BRLCAD_OPENGL
+	    if (surface)
+		return surface->grabFramebuffer();
+#endif
+	    // Expose and capture of an unchanged scene reuse the completed image.
+	    if (!frame.isNull() && !controller->isRenderRequested()) {
+		if (!EQUAL(frame.devicePixelRatio(), devicePixelRatioF()))
+		    frame.setDevicePixelRatio(devicePixelRatioF());
+		return frame;
+	    }
 	    const auto pixels = controller->getViewportRegion().getViewportSizePixels();
 	    unsigned char *bufferData = nullptr;
 	    // Qt needs top-down rows. RGBA also gives 32-bit aligned scanlines.
 	    constexpr int flip = 1;
 	    constexpr int alpha = 1;
-	    if (controller->renderToImage(&bufferData, flip, alpha) != BRLCAD_OK || !bufferData)
-		return {};
-	    QImage frame(bufferData, pixels[0], pixels[1], QImage::Format_RGBA8888,
+	    if (controller->renderToImage(&bufferData, flip, alpha) != BRLCAD_OK || !bufferData) {
+		if (bufferData)
+		    bu_free(bufferData, "incomplete Obol viewport");
+		return frame;
+	    }
+	    frame = QImage(bufferData, pixels[0], pixels[1], QImage::Format_RGBA8888,
 		[](void *buffer) { bu_free(buffer, "Obol viewport"); }, bufferData);
 	    frame.setDevicePixelRatio(devicePixelRatioF());
 	    return frame;
@@ -110,10 +208,14 @@ class ObolCanvas final : public QgViewCanvas {
     protected:
 	void paintEvent(QPaintEvent *) override
 	{
-	    const QImage frame = image();
+#ifdef BRLCAD_OPENGL
+	    if (surface)
+		return;
+#endif
+	    const QImage currentFrame = image();
 	    QPainter painter(this);
-	    if (!frame.isNull()) {
-		painter.drawImage(rect(), frame);
+	    if (!currentFrame.isNull()) {
+		painter.drawImage(rect(), currentFrame);
 		return;
 	    }
 	    painter.fillRect(rect(), Qt::black);
@@ -125,6 +227,10 @@ class ObolCanvas final : public QgViewCanvas {
 
 	void resizeEvent(QResizeEvent *) override
 	{
+#ifdef BRLCAD_OPENGL
+	    if (surface)
+		surface->setGeometry(rect());
+#endif
 	    attach();
 	}
 
@@ -205,6 +311,17 @@ class ObolCanvas final : public QgViewCanvas {
 
     private:
 	struct ged *gedp;
+	SoDB::ContextManager *manager;
+	QImage frame;
+
+	BObolViewController *prepare()
+	{
+	    auto *controller = attach();
+	    if (!controller || !controller->syncCameraFromViewContext(ged_obol_view_context(gedp, &scope)))
+		return nullptr;
+	    return controller;
+	}
+
 	BObolInputContext input;
 	vect_t orientation = VINIT_ZERO;
 	QPoint press;
@@ -243,9 +360,10 @@ class ObolCanvas final : public QgViewCanvas {
 	    if (!attached) {
 		bvs_view_unit_conversion_set(view, gedp->dbip->dbi_local2base, gedp->dbip->dbi_base2local);
 		bvs_view_aet_set(view, orientation);
-		controller->setRenderContextManager(bobol_headless_context_manager());
+		controller->setRenderContextManager(manager);
 		controller->setFrameRequestCallback([](void *owner, const char *) {
-		    QMetaObject::invokeMethod(static_cast<ObolCanvas *>(owner), "update", Qt::QueuedConnection);
+		    auto *canvas = static_cast<ObolCanvas *>(owner);
+		    QMetaObject::invokeMethod(canvas, [canvas]() { canvas->requestUpdate(); }, Qt::QueuedConnection);
 		}, this);
 		attached = true;
 	    }
@@ -260,7 +378,7 @@ class ObolCanvas final : public QgViewCanvas {
 
 	void cameraChanged()
 	{
-	    update();
+	    requestUpdate();
 	    emit changed();
 	}
 
@@ -302,14 +420,69 @@ class ObolCanvas final : public QgViewCanvas {
 	}
 };
 
+#ifdef BRLCAD_OPENGL
+void
+ObolCanvas::Surface::paintGL()
+{
+    auto *gl = context()->extraFunctions();
+    auto *controller = canvas->prepare();
+    if (!controller) {
+	gl->glClearColor(0, 0, 0, 1);
+	gl->glClear(GL_COLOR_BUFFER_BIT);
+	return;
+    }
+
+    const QSize pixels = size() * devicePixelRatioF();
+    if (!presented || presented->size() != pixels) {
+	complete = false;
+	const auto depth = QOpenGLFramebufferObject::CombinedDepthStencil;
+	presented = std::make_unique<QOpenGLFramebufferObject>(pixels, depth);
+	staging = std::make_unique<QOpenGLFramebufferObject>(pixels, depth);
+    }
+
+    // Obol can interrupt a traversal at a frame deadline. Only publish a
+    // completed draw, and replay it on passive Qt paints without traversal.
+    if (!complete && !controller->isRenderRequested())
+	controller->requestPresentationRender("qt-initial-paint");
+    const bool pending = controller->isRenderRequested();
+    if (!presented->isValid() || !staging->isValid() || (pending && !staging->bind())) {
+	// A direct draw cannot retain the widget's framebuffer between paints.
+	complete = false;
+	gl->glBindFramebuffer(GL_FRAMEBUFFER, defaultFramebufferObject());
+	controller->renderPending();
+	return;
+    }
+    if (pending && controller->renderPending()) {
+	presented.swap(staging);
+	complete = true;
+    }
+    gl->glBindFramebuffer(GL_READ_FRAMEBUFFER, (complete ? presented : staging)->handle());
+    gl->glBindFramebuffer(GL_DRAW_FRAMEBUFFER, defaultFramebufferObject());
+    gl->glBlitFramebuffer(0, 0, pixels.width(), pixels.height(),
+	    0, 0, pixels.width(), pixels.height(), GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    gl->glBindFramebuffer(GL_FRAMEBUFFER, defaultFramebufferObject());
+}
+#endif
+
 } // namespace
 
 extern "C" Q_DECL_EXPORT QgQuadView *
-qged_obol_create(QWidget *parent, QgSession *session)
+qged_obol_create(QWidget *parent, QgSession *session, bool software)
 {
-    if (!bobol_headless_context_manager() || !ged_obol_initialize(session->ged()))
+    if (!ged_obol_initialize(session->ged()))
+	return nullptr;
+#ifdef BRLCAD_OPENGL
+    if (!software && qtProvider().available()) {
+	return new QgQuadView(parent, session, [](QgSession *owner) -> QgViewCanvas * {
+	    return new ObolCanvas(owner, &qtProvider());
+	});
+    }
+#else
+    Q_UNUSED(software);
+#endif
+    if (!bobol_headless_context_manager())
 	return nullptr;
     return new QgQuadView(parent, session, [](QgSession *owner) -> QgViewCanvas * {
-	return new ObolCanvas(owner);
+	return new ObolCanvas(owner, bobol_headless_context_manager());
     });
 }

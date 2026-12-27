@@ -144,6 +144,7 @@ set(
   ${qged_srcs}
   ${moc_headers}
   QgObolCanvas.cpp
+  QgObolContextManager.h
   BUILDING_QT
   CMakeLists.txt
   TODO
