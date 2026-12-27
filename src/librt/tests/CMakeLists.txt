@@ -225,6 +225,9 @@ brlcad_add_test(NAME rt_sample_pnts COMMAND rt_sample_pnts)
 brlcad_addexec(rt_poly_roots_test poly_roots.c "librt;libbu;${M_LIBRARY}" TEST)
 brlcad_add_test(NAME rt_poly_roots COMMAND rt_poly_roots_test)
 
+brlcad_addexec(rt_display_bounds display_bounds.c "librt;libwdb;libbu;${M_LIBRARY}" TEST)
+brlcad_add_test(NAME rt_display_bounds COMMAND rt_display_bounds)
+
 # boolweave testing
 brlcad_addexec(rt_boolweave rt_boolweave.c "${RT_TEST_LIBS}" TEST)
 brlcad_add_test(NAME rt_boolweave COMMAND rt_boolweave)
@@ -304,6 +307,7 @@ set(
   db_timestamp.c
   db_version.c
   default_object.c
+  display_bounds.c
   dsp_raytrace_check.c
   dsp_sa_vol_check.c
   extrude_bench.c

@@ -25,11 +25,12 @@
 #include "bu/log.h"
 #include "raytrace.h"
 #include "rt/geom.h"
+#include "rt/display_bounds.h"
 #include "brep.h"
 
 
 static int
-make_brep_archive(struct bu_external *external)
+make_brep_archive(struct bu_external *external, bool cache_bounds)
 {
     struct rt_db_internal intern;
     RT_DB_INTERNAL_INIT(&intern);
@@ -48,10 +49,41 @@ make_brep_archive(struct bu_external *external)
     }
 
     /* The archive only stores a box if one has been computed. */
-    (void)brep_internal->brep->BoundingBox();
+    if (cache_bounds)
+	(void)brep_internal->brep->BoundingBox();
     int ret = OBJ[ID_BREP].ft_export5(external, &intern, 1.0, NULL);
     rt_db_free_internal(&intern);
     return ret;
+}
+
+
+static int
+test_display_bounds(struct rt_wdb *writer, bool cache_bounds)
+{
+    struct bu_external archive = BU_EXTERNAL_INIT_ZERO;
+    if (make_brep_archive(&archive, cache_bounds) != BRLCAD_OK)
+	return BRLCAD_ERROR;
+
+    point_t minimum, maximum;
+    bool stored = rt_brep_external_bbox(&archive, minimum, maximum) == 0;
+    struct rt_db_internal intern;
+    RT_DB_INTERNAL_INIT(&intern);
+    int imported = OBJ[ID_BREP].ft_import5(&intern, &archive, NULL, NULL);
+    bu_free_external(&archive);
+    if (imported < 0)
+	return BRLCAD_ERROR;
+
+    const char *name = cache_bounds ? "cached.s" : "uncached.s";
+    if (wdb_put_internal(writer, name, &intern, 1.0) < 0 || stored != cache_bounds)
+	return BRLCAD_ERROR;
+
+    /* Two occurrences exercise reuse of the local box in one walk. */
+    const char *paths[] = {name, name};
+    const point_t lo = {-10, -10, -10}, hi = {10, 10, 10};
+    if (rt_display_bounds(NULL, writer->dbip, 2, paths, minimum, maximum) ||
+	!VNEAR_EQUAL(minimum, lo, BN_TOL_DIST) || !VNEAR_EQUAL(maximum, hi, BN_TOL_DIST))
+	return BRLCAD_ERROR;
+    return BRLCAD_OK;
 }
 
 
@@ -237,12 +269,20 @@ main(int argc, char **argv)
     }
 
     struct bu_external external = BU_EXTERNAL_INIT_ZERO;
-    if (make_brep_archive(&external) != BRLCAD_OK) {
+    if (make_brep_archive(&external, true) != BRLCAD_OK) {
 	bu_log("Unable to create BREP test archive\n");
 	return 1;
     }
 
     int ret = test_concurrent_imports(&external);
+    struct db_i *dbip = db_create_inmem();
+    struct rt_wdb *writer = dbip ? wdb_dbopen(dbip, RT_WDB_TYPE_DB_INMEM) : NULL;
+    if (!writer || test_display_bounds(writer, false) || test_display_bounds(writer, true)) {
+	bu_log("B-Rep display bounds failed with or without a stored box\n");
+	ret = BRLCAD_ERROR;
+    }
+    if (dbip)
+	db_close(dbip);
     if (import_brep_archive(&external, true) != BRLCAD_OK)
 	ret = BRLCAD_ERROR;
     if (test_repeated_prep(&external) != BRLCAD_OK) {

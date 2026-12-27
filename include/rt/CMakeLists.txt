@@ -22,6 +22,7 @@ set(
   default.h
   defines.h
   directory.h
+  display_bounds.h
   dspline.h
   edit.h
   field.h

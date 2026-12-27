@@ -5328,6 +5328,8 @@ include/rt/directory.h: #define RT_GET_DIRECTORY(_p, _res) { \
 include/rt/directory.h: #define RT_GET_DIR(_p, _dbip) { \
 include/rt/directory.h: RT_EXPORT extern struct directory **db_argv_to_dpv(const struct db_i *dbip, const char **argv);
 include/rt/directory.h: RT_EXPORT extern char **db_dpv_to_argv(struct directory **dpv);
+include/rt/display_bounds.h: RT_EXPORT extern int rt_display_bounds(struct bu_vls *messages, struct db_i *dbip, int argc, const char *argv[], point_t bounds_min, point_t bounds_max);
+include/rt/display_bounds.h: RT_EXPORT extern int rt_display_bounds_cancellable(struct bu_vls *messages, struct db_i *dbip, int argc, const char *argv[], point_t bounds_min, point_t bounds_max, int (*cancel)(void *), void *data);
 include/rt/dspline.h: RT_EXPORT extern void rt_dspline_matrix(mat_t m, const char *type, const double tension, const double bias);
 include/rt/dspline.h: RT_EXPORT extern double rt_dspline4(mat_t m, double a, double b, double c, double d, double alpha);
 include/rt/dspline.h: RT_EXPORT extern void rt_dspline4v(double *pt, const mat_t m, const double *a, const double *b, const double *c, const double *d, const int depth, const double alpha);

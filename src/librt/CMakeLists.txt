@@ -137,6 +137,7 @@ set(
   db_tree.cpp
   db_walk.c
   dir.c
+  display_bounds.cpp
   dspline.c
   edit.cpp
   field.c
@@ -498,6 +499,7 @@ brlcad_addlib(librt "${LIBRT_SOURCES}" "${RT_INCLUDE_DIRS}" "${RT_LOCAL_INCLUDE_
   #   twice.  The many other direct-.c-include patterns in bot make the whole
   #   subdirectory unsafe to batch.
   UNITY_BUILD_SKIP
+    display_bounds.cpp
     rt_init.cpp
     search.cpp
     search_old.cpp
