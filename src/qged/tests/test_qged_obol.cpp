@@ -14,6 +14,7 @@
 #include <cstdio>
 
 #include <QMouseEvent>
+#include <QRubberBand>
 #include <QTest>
 #include <QWheelEvent>
 #ifdef BRLCAD_OPENGL
@@ -116,6 +117,62 @@ check_navigation(QgView *display, struct bvs_view *view)
 }
 
 static bool
+check_selection(QgEdApp &app, QgView *display)
+{
+    auto *canvas = display->findChild<QgViewCanvas *>();
+    auto *mode = app.w->findChild<QAction *>("qged_select_objects");
+    CHECK(canvas && mode && !mode->isChecked());
+    auto *gedp = app.mdl->ged();
+    auto *controller = ged_obol_view_controller(gedp, nullptr);
+    const auto revision = ged_scene_revision(gedp);
+    const auto *view = bvs_context_view(ged_obol_view_context(gedp, nullptr));
+    const double scale = view->scale;
+    const QPoint center = canvas->rect().center();
+    QImage original, selected, cleared;
+    display->get_viewport_image(original);
+    mode->trigger();
+    CHECK(mode->isChecked());
+    const auto presented = controller->getPresentedFrameSerial();
+    QTest::mouseClick(canvas, Qt::LeftButton, Qt::NoModifier, center);
+    CHECK(app.mdl->selectionCount() == 1);
+    CHECK(QTest::qWaitFor([&]() { return controller->getPresentedFrameSerial() > presented; }));
+    display->get_viewport_image(selected);
+    CHECK(selected != original);
+    QTest::mouseClick(canvas, Qt::LeftButton, Qt::ShiftModifier, center);
+    CHECK(app.mdl->selectionCount() == 0);
+    display->get_viewport_image(cleared);
+    CHECK(cleared == original);
+
+    const auto box = canvas->rect().adjusted(1, 1, -1, -1);
+    QTest::mousePress(canvas, Qt::LeftButton, Qt::ControlModifier, box.bottomRight());
+    const auto end = box.topLeft();
+    QMouseEvent move(QEvent::MouseMove, end, canvas->mapToGlobal(end),
+	    Qt::NoButton, Qt::LeftButton, Qt::ControlModifier);
+    QApplication::sendEvent(canvas, &move);
+    auto *band = canvas->findChild<QRubberBand *>();
+    CHECK(band && band->isVisible());
+    QTest::mouseRelease(canvas, Qt::LeftButton, Qt::ControlModifier, end);
+    CHECK(!band->isVisible() && app.mdl->selectionCount() == 1);
+    CHECK(EQUAL(view->scale, scale));
+    QTest::keyClick(canvas, Qt::Key_Escape);
+    CHECK(!mode->isChecked());
+
+    const char *clear[] = {"select", "clear"};
+    CHECK(app.run_cmd(nullptr, 2, clear) == BRLCAD_OK);
+    display->get_viewport_image(cleared);
+    CHECK(cleared == original);
+    const char *add[] = {"select", "add", "ball.s"};
+    CHECK(app.run_cmd(nullptr, 3, add) == BRLCAD_OK);
+    display->get_viewport_image(cleared);
+    CHECK(cleared == selected);
+    app.mdl->selectionClear();
+    app.mdl->selectionCommit();
+    display->get_viewport_image(cleared);
+    CHECK(cleared == original && ged_scene_revision(gedp) == revision);
+    return true;
+}
+
+static bool
 exercise(QgEdApp &app, const char *path, bool expectGL)
 {
     auto *window = app.w;
@@ -172,6 +229,7 @@ exercise(QgEdApp &app, const char *path, bool expectGL)
     CHECK(has_visible_content(display));
     CHECK(BU_PTBL_LEN(bv_view_objs(display->view(), BV_DB_OBJS)) == 0);
 
+    CHECK(check_selection(app, display));
     QImage first, replay;
     display->get_viewport_image(first);
     const auto serial = controller->renderRequestSerialGet();
@@ -236,8 +294,20 @@ exercise(QgEdApp &app, const char *path, bool expectGL)
     CHECK(gedp->ged_gvp == display->view() && bvs_view_frame_revision_get(view) == initial);
     auto *peerCanvas = peer->findChild<QgViewCanvas *>();
     CHECK(peerCanvas);
+    // The mode follows the user across quadrants. A first click must
+    // activate the peer and use its camera without zooming either view.
+    QTest::keyClick(canvas, Qt::Key_S);
+    const auto beforePick = peerView->scale;
+    QImage beforeSelection, afterSelection;
+    display->get_viewport_image(beforeSelection);
     QTest::mouseClick(peerCanvas, Qt::LeftButton);
     CHECK(window->CurrentDisplay() == peer && gedp->ged_gvp == peer->view());
+    CHECK(app.mdl->selectionCount() == 1 && EQUAL(peerView->scale, beforePick));
+    display->get_viewport_image(afterSelection);
+    CHECK(beforeSelection != afterSelection);
+    QTest::mouseClick(peerCanvas, Qt::LeftButton, Qt::ShiftModifier);
+    CHECK(app.mdl->selectionCount() == 0);
+    QTest::keyClick(peerCanvas, Qt::Key_Escape);
     CHECK(bvs_context_view(ged_obol_view_context(gedp, nullptr)) == peerView);
     CHECK(check_navigation(peer, peerView));
     const auto peerScale = bvs_view_scale_get(peerView);

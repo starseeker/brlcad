@@ -113,7 +113,7 @@ class QgEdMainWindow : public QMainWindow
 	void CreateWidgets(QgViewType canvas_type);
 	void LocateWidgets();
 	void ConnectWidgets();
-	void SetupMenu();
+	void SetupMenu(QgViewType canvas_type);
 
 	// Menu actions
 	QAction *cad_open;
@@ -141,6 +141,7 @@ class QgEdMainWindow : public QMainWindow
 
 	// Action for toggling treeview's ls or tree view
 	QAction *vm_treeview_mode_toggle = NULL;
+	QAction *selectObjects = nullptr;
 
 	// Docking containers
 	QDockWidget *ocd = NULL;

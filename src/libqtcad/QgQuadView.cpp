@@ -40,6 +40,8 @@
 
 #include "common.h"
 
+#include <utility>
+
 #include <QGridLayout>
 #include <QtGlobal>
 
@@ -82,7 +84,7 @@ QgQuadView::QgQuadView(QWidget *parent, struct ged *gedpRef,
 }
 
 QgQuadView::QgQuadView(QWidget *parent, QgSession *owner, CanvasFactory factory)
-    : QWidget(parent), session(owner), canvasFactory(factory), graphicsType(QgViewType::Hosted),
+    : QWidget(parent), session(owner), canvasFactory(std::move(factory)), graphicsType(QgViewType::Hosted),
       gedp(owner->ged())
 {
     initialize();

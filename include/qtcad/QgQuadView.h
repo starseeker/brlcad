@@ -26,6 +26,7 @@
 
 #include "common.h"
 
+#include <functional>
 #include <QWidget>
 
 extern "C" {
@@ -53,7 +54,7 @@ class QTCAD_EXPORT QgQuadView : public QWidget
 
     public:
 	/** Called once per quadrant, including views added after startup. */
-	using CanvasFactory = QgViewCanvas *(*)(QgSession *);
+	using CanvasFactory = std::function<QgViewCanvas *(QgSession *)>;
 	explicit QgQuadView(QWidget *parent, struct ged *gedpRef,
 		QgViewType type);
 	QgQuadView(QWidget *parent, QgSession *session, CanvasFactory factory);
@@ -99,7 +100,7 @@ class QTCAD_EXPORT QgQuadView : public QWidget
     private:
 	void initialize();
 	QgSession *session = nullptr;
-	CanvasFactory canvasFactory = nullptr;
+	CanvasFactory canvasFactory;
 	void populateClassicViews();
         bool eventFilter(QObject*, QEvent*) override;
         QgView *createView(unsigned int index);

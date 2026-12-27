@@ -89,7 +89,7 @@ QgEdMainWindow::QgEdMainWindow(QgViewType canvas_type, int quad_view)
     setAnimated(false);
 
     // Set up menu
-    SetupMenu();
+    SetupMenu(canvas_type);
 
     // Create Widgets
     CreateWidgets(canvas_type);
@@ -133,12 +133,12 @@ QgEdMainWindow::CreateWidgets(QgViewType canvas_type)
 	QLibrary module(QString::fromLocal8Bit(path));
 	// The session's GED factory outlives its widgets.
 	module.setLoadHints(QLibrary::PreventUnloadHint);
-	using Create = QgQuadView *(*)(QWidget *, QgSession *, bool);
+	using Create = QgQuadView *(*)(QWidget *, QgSession *, bool, QAction *);
 	auto create = reinterpret_cast<Create>(module.resolve("qged_obol_create"));
 	if (!create)
 	    bu_exit(EXIT_FAILURE, "Cannot load the Obol viewport: %s\n",
 		    module.errorString().toLocal8Bit().constData());
-	c4 = create(cw, m->session(), ap->softwareRaster);
+	c4 = create(cw, m->session(), ap->softwareRaster, selectObjects);
 #endif
 	if (!c4)
 	    bu_exit(EXIT_FAILURE, "Cannot initialize the Obol viewport and session\n");
@@ -370,7 +370,7 @@ QgEdMainWindow::setActiveView(QgView *view)
 }
 
 void
-QgEdMainWindow::SetupMenu()
+QgEdMainWindow::SetupMenu(QgViewType canvas_type)
 {
     QMenu *file_menu = menuBar()->addMenu("File");
     cad_open = new QAction("Open", this);
@@ -402,6 +402,12 @@ QgEdMainWindow::SetupMenu()
     QMenu *view_menu = menuBar()->addMenu("View");
     vm_treeview_mode_toggle = new QAction("Toggle Hierarchy (ls/tops)", this);
     view_menu->addAction(vm_treeview_mode_toggle);
+    if (canvas_type == QgViewType::Hosted) {
+	selectObjects = view_menu->addAction(tr("Select objects"));
+	selectObjects->setObjectName("qged_select_objects");
+	selectObjects->setCheckable(true);
+	selectObjects->setStatusTip(tr("Click or drag to select. Ctrl adds, Shift removes. Escape exits selection."));
+    }
     vm_panels = view_menu->addMenu("Panels");
 
     tm_dialogs = menuBar()->addMenu("Tools");

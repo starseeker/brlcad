@@ -11,14 +11,19 @@
 
 #include "common.h"
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <memory>
+#include <string>
+#include <vector>
 
+#include <QAction>
 #include <QApplication>
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QRubberBand>
 #include <QWheelEvent>
 
 #include "bu/malloc.h"
@@ -27,6 +32,7 @@
 #include "bvs/view.h"
 #include "ged.h"
 #include "ged/obol.h"
+#include "ged/selection.h"
 #include "qtcad/QgQuadView.h"
 #include "qtcad/QgSession.h"
 #include "BObol/BDisplayEndpoint.h"
@@ -136,14 +142,21 @@ class ObolCanvas final : public QgViewCanvas {
 #endif
 
     public:
-	explicit ObolCanvas(QgSession *session, SoDB::ContextManager *provider)
-	    : gedp(session->ged()), manager(provider)
+	ObolCanvas(QgSession *viewSession, SoDB::ContextManager *provider, QAction *select)
+	    : session(viewSession), gedp(viewSession->ged()), manager(provider), selectObjects(select),
+	      band(QRubberBand::Rectangle, this)
 	{
 	    setAttribute(Qt::WA_OpaquePaintEvent);
 #ifdef BRLCAD_OPENGL
 	    if (manager == &qtProvider())
 		surface = new Surface(this);
 #endif
+	    connect(selectObjects, &QAction::toggled, this, [this](bool enabled) {
+		cancelGesture();
+		setCursor(enabled ? Qt::CrossCursor : Qt::ArrowCursor);
+	    });
+	    if (selectObjects->isChecked())
+		setCursor(Qt::CrossCursor);
 	    input.setProfile(&BObolInputContext::defaultViewProfile());
 	    input.setActionHandler([](void *owner, BObolInputAction action,
 			const BObolInputEvent *event) {
@@ -151,8 +164,7 @@ class ObolCanvas final : public QgViewCanvas {
 	    }, this);
 	    connect(session, &QgSession::db_replaced, this, [this]() {
 		attached = false;
-		pressed = Qt::NoButton;
-		dragged = false;
+		cancelGesture();
 		frame = {};
 #ifdef BRLCAD_OPENGL
 		if (surface)
@@ -261,6 +273,15 @@ class ObolCanvas final : public QgViewCanvas {
 	void keyPressEvent(QKeyEvent *event) override
 	{
 	    if (current && defaultKeys) {
+		if (event->key() == Qt::Key_Escape && selectObjects->isChecked()) {
+		    selectObjects->setChecked(false);
+		    return;
+		}
+		if (event->key() == Qt::Key_S && !event->modifiers()) {
+		    if (!event->isAutoRepeat())
+			selectObjects->toggle();
+		    return;
+		}
 		auto key = inputEvent(BOBOL_INPUT_KEY_PRESS, event);
 		key.key = event->key();
 		if (dispatch(key))
@@ -276,7 +297,8 @@ class ObolCanvas final : public QgViewCanvas {
 		pressed = event->button();
 		auto down = pointerEvent(BOBOL_INPUT_POINTER_PRESS, event);
 		previous = press = QPoint(down.x, down.y);
-		dispatch(down);
+		if (pressed != Qt::LeftButton || !selectObjects->isChecked())
+		    dispatch(down);
 	    }
 	    // Let the quad widget select this view before the first drag.
 	    event->ignore();
@@ -288,6 +310,17 @@ class ObolCanvas final : public QgViewCanvas {
 		    event->buttons() != Qt::LeftButton)
 		return QWidget::mouseMoveEvent(event);
 	    auto move = pointerEvent(BOBOL_INPUT_POINTER_MOTION, event);
+	    if (selectObjects->isChecked()) {
+		if (pastThreshold(move)) {
+		    const QPoint start = press / devicePixelRatioF();
+		    band.setGeometry(QRect(start, event->pos()).normalized());
+		    band.show();
+		    band.raise();
+		} else {
+		    band.hide();
+		}
+		return;
+	    }
 	    if (!dragged) {
 		if (!pastThreshold(move))
 		    return;
@@ -309,6 +342,10 @@ class ObolCanvas final : public QgViewCanvas {
 	    cancelGesture();
 	    if (click) {
 		auto up = pointerEvent(BOBOL_INPUT_POINTER_RELEASE, event);
+		if (event->button() == Qt::LeftButton && selectObjects->isChecked()) {
+		    pick(up);
+		    return;
+		}
 		// Some platforms coalesce all motion between press and release.
 		if (!pastThreshold(up) && dispatch(up))
 		    return;
@@ -334,8 +371,11 @@ class ObolCanvas final : public QgViewCanvas {
 	}
 
     private:
+	QgSession *session;
 	struct ged *gedp;
 	SoDB::ContextManager *manager;
+	QAction *selectObjects;
+	QRubberBand band;
 	QImage frame;
 	BObolInputContext input;
 	vect_t orientation = VINIT_ZERO;
@@ -353,8 +393,43 @@ class ObolCanvas final : public QgViewCanvas {
 	    return controller;
 	}
 
+	void pick(const BObolInputEvent &up)
+	{
+	    if (!attach())
+		return;
+	    const auto *view = camera();
+	    if (!view)
+		return;
+	    const bool box = pastThreshold(up);
+	    const int x = box ? std::clamp(up.x, 0, view->width - 1) : press.x();
+	    const int y = box ? std::clamp(up.y, 0, view->height - 1) : press.y();
+	    std::vector<std::string> hits;
+	    auto collect = [](const char *path, void *result) {
+		static_cast<std::vector<std::string> *>(result)->emplace_back(path);
+		return 1;
+	    };
+	    if (ged_obol_view_pick(gedp, &scope, press.x(), press.y(), x, y, collect, &hits) < 0)
+		return;
+
+	    std::vector<const char *> paths;
+	    paths.reserve(hits.size());
+	    for (const auto &hit : hits)
+		paths.push_back(hit.c_str());
+	    auto applySelection = ged_selection_replace_paths;
+	    if (up.modifiers & BOBOL_INPUT_MOD_CONTROL)
+		applySelection = ged_selection_select_paths;
+	    else if (up.modifiers & BOBOL_INPUT_MOD_SHIFT)
+		applySelection = ged_selection_deselect_paths;
+	    if (!applySelection(gedp, nullptr, paths.data(), paths.size(), 1)) {
+		bu_log("Unable to select the picked database paths\n");
+		return;
+	    }
+	    session->notifyViewChanged(QG_VIEW_SELECT | QG_VIEW_REFRESH);
+	}
+
 	void cancelGesture()
 	{
+	    band.hide();
 	    if (dragged) {
 		if (auto *controller = ged_obol_view_controller(gedp, &scope))
 		    controller->endLodInteraction();
@@ -530,22 +605,22 @@ ObolCanvas::Surface::paintGL()
 } // namespace
 
 extern "C" Q_DECL_EXPORT QgQuadView *
-qged_obol_create(QWidget *parent, QgSession *session, bool software)
+qged_obol_create(QWidget *parent, QgSession *session, bool software, QAction *select)
 {
     if (!ged_obol_initialize(session->ged()))
 	return nullptr;
+    SoDB::ContextManager *provider = nullptr;
 #ifdef BRLCAD_OPENGL
-    if (!software && qtProvider().available()) {
-	return new QgQuadView(parent, session, [](QgSession *owner) -> QgViewCanvas * {
-	    return new ObolCanvas(owner, &qtProvider());
-	});
-    }
+    if (!software && qtProvider().available())
+	provider = &qtProvider();
 #else
     Q_UNUSED(software);
 #endif
-    if (!bobol_headless_context_manager())
+    if (!provider)
+	provider = bobol_headless_context_manager();
+    if (!provider)
 	return nullptr;
-    return new QgQuadView(parent, session, [](QgSession *owner) -> QgViewCanvas * {
-	return new ObolCanvas(owner, bobol_headless_context_manager());
+    return new QgQuadView(parent, session, [provider, select](QgSession *owner) {
+	return new ObolCanvas(owner, provider, select);
     });
 }

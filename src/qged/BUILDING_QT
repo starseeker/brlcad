@@ -52,6 +52,18 @@ the view.  Use 'view print' to inspect the camera.  In a four-view
 layout, 'view -V Q3 ae 0 90' changes the lower left camera while leaving
 the active quadrant selected.  Use 'view list' to see the view names.
 
+Choose View > Select objects or press S over the viewport.  Click to
+select the nearest displayed occurrence or drag a box to select objects
+whose projected bounds overlap it.  Hold Ctrl to add or Shift to remove.
+A plain click in empty space clears the default selection.  Press Escape
+to return to navigation.  Selection mode applies to all four quadrants.
+
+The viewport and tree use GED's default selection set.  Use 'select list
+default' to inspect it and 'select clear' to clear it.  Obol highlights
+the union of the default and named sets, so an occurrence remains lit
+while another set still selects it.  Picking uses the displayed geometry
+and its bounds.  It does not calculate exact ray intersections.
+
 Obol shows view parameters by default.  Use 'view faceplate params 0'
 to hide them or 'view faceplate params fps 0' to hide just the frame
 rate.  The A, M and V keys toggle the angle distance cursor, model axes
@@ -65,5 +77,5 @@ controls and embedded raytrace button are unavailable in Obol mode.
 The test_qged_obol CTest runs with the Qt offscreen platform.  On a
 desktop OpenGL display, run 'test_qged_obol --gl' to require the GL
 surface and 'test_qged_obol --swrast' to verify the software override.
-Both exercise camera input, faceplate overlays, image capture, quad
-views and database replacement.
+Both exercise camera input, point and box selection, faceplate overlays,
+image capture, quad views and database replacement.
