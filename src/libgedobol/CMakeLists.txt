@@ -1,10 +1,11 @@
-cmakefiles(CMakeLists.txt scene.cpp test_scene.cpp)
+set(GEDOBOL_SRCS scene.cpp faceplate.cpp)
+cmakefiles(CMakeLists.txt ${GEDOBOL_SRCS} faceplate.h test_scene.cpp)
 
 if(NOT BRLCAD_ENABLE_OBOL)
   return()
 endif()
 
-brlcad_addlib(libgedobol "scene.cpp" "" ""
+brlcad_addlib(libgedobol "${GEDOBOL_SRCS}" "" ""
   PUBLIC_LIBS "libged;libBObol"
   ALL_CXX
 )

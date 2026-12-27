@@ -37,6 +37,7 @@
 #include "BObol/BSceneGroup.h"
 #include "BObol/BViewController.h"
 
+#include "./faceplate.h"
 #include "../libged/ged_camera.h"
 #include "../libged/ged_scene_backend_private.h"
 
@@ -200,6 +201,25 @@ struct View {
     std::unique_ptr<bvs_context, decltype(&bvs_context_destroy)> context{
 	bvs_context_create(), bvs_context_destroy};
     BObolViewController controller;
+    uint64_t faceplate_revision = 0;
+
+    bool sync()
+    {
+	auto *v = bvs_context_view(context.get());
+	if (!v || v->width <= 0 || v->height <= 0 ||
+		!controller.syncCameraFromViewContext(context.get()))
+	    return false;
+	if (faceplate_revision == v->frame_revision)
+	    return true;
+
+	// Sample on changes only. Updating the FPS label must never
+	// schedule a second frame just to measure the first one.
+	bvs_view_frametime_set(v, controller.getDisplayedPresentationIntervalNanoseconds());
+	if (!ged_obol_publish_faceplate(controller, context.get()))
+	    return false;
+	faceplate_revision = v->frame_revision;
+	return true;
+    }
 
     // Publish one frame for a compound command. Restore the camera and
     // knob baselines together if any step or controller preparation fails.
@@ -800,7 +820,24 @@ lookup_view(struct ged *gedp, ged_view_context *view)
 {
     auto *scene = static_cast<ObolScene *>(ged_scene_get_private(gedp, make_scene));
     try {
-	return scene ? scene->bind(view ? view : gedp->ged_gvp) : nullptr;
+	if (!scene)
+	    return nullptr;
+	if (!view)
+	    view = gedp->ged_gvp;
+	auto *slot = scene->bind(view);
+	auto *v = slot ? bvs_context_view(slot->context.get()) : nullptr;
+	if (!v)
+	    return nullptr;
+
+	// Resolve session metadata when the host acquires the view. Internal
+	// command lookups must leave the frame untouched on validation errors.
+	if (!BU_STR_EQUAL(bu_vls_cstr(&v->name), bu_vls_cstr(&view->gv_name)))
+	    bvs_view_name_set(v, bu_vls_cstr(&view->gv_name));
+	const auto *dbip = gedp->dbip;
+	if (dbip && (!EQUAL(v->local2base, dbip->dbi_local2base) ||
+		    !EQUAL(v->base2local, dbip->dbi_base2local)))
+	    bvs_view_unit_conversion_set(v, dbip->dbi_local2base, dbip->dbi_base2local);
+	return slot;
     } catch (const std::exception &error) {
 	bu_log("GED Obol view unavailable: %s\n", error.what());
 	return nullptr;
@@ -827,4 +864,16 @@ ged_obol_view_controller(struct ged *gedp, ged_view_context *view)
 {
     auto *binding = lookup_view(gedp, view);
     return binding ? &binding->controller : nullptr;
+}
+
+int
+ged_obol_view_sync(struct ged *gedp, ged_view_context *view)
+{
+    auto *binding = lookup_view(gedp, view);
+    try {
+	return binding && binding->sync();
+    } catch (const std::exception &error) {
+	bu_log("GED Obol view synchronization failed: %s\n", error.what());
+	return 0;
+    }
 }

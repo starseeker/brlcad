@@ -776,6 +776,8 @@ bvs_faceplate_defaults(struct bvs_view *v)
     if (!bvs_view_is_valid(v))
 	return;
 
+    VSET(rect.color, 255, 255, 255);
+
     grid.res_h = 1.0;
     grid.res_v = 1.0;
     grid.res_major_h = 5;

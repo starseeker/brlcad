@@ -32,6 +32,7 @@
 #include "BObol/BInit.h"
 #include "BObol/BSceneController.h"
 #include "BObol/BViewController.h"
+#include "BObol/BViewStore.h"
 
 #define CHECK(condition) do { \
     if (!(condition)) { \
@@ -91,6 +92,68 @@ run(struct ged *session, std::initializer_list<const char *> args)
 	return true;
     bu_log("%s failed: %s\n", argv.front(), bu_vls_cstr(session->ged_result_str));
     return false;
+}
+
+static bool
+check_faceplate(struct ged *gedp, struct ged *classic)
+{
+    auto *scope = gedp->ged_gvp;
+    auto *v = bvs_context_view(ged_obol_view_context(gedp, nullptr));
+    auto *controller = ged_obol_view_controller(gedp, scope);
+    const auto revision = ged_scene_revision(gedp);
+    const auto original = scope->gv_s->gv_view_params.draw_size;
+    CHECK(v && controller && v->params.draw);
+    CHECK(ged_obol_view_sync(gedp, nullptr));
+    auto &features = controller->features();
+    CHECK(features.exists("_faceplate/params", BOBOL_FEATURE_SCOPE_LOCAL));
+    CHECK(!features.exists("_faceplate/params", BOBOL_FEATURE_SCOPE_SHARED));
+    CHECK(check_frame(*controller, true));
+
+    for (auto *session : {classic, gedp}) {
+	CHECK(run(session, {"view", "faceplate", "params", "size", "1"}));
+	CHECK(run(session, {"view", "faceplate", "params", "size", "0"}));
+	CHECK(run(session, {"view", "faceplate", "params", "size"}));
+	CHECK(BU_STR_EQUAL(bu_vls_cstr(session->ged_result_str), "0"));
+	CHECK(run(session, {"view", "faceplate", "center_dot", "color", "128/64/32"}));
+	CHECK(run(session, {"view", "faceplate", "model_axes", "tick_interval", "1"}));
+	CHECK(run(session, {"view", "faceplate", "grid", "res_h", "2"}));
+    }
+    CHECK(!v->params.draw_size && scope->gv_s->gv_view_params.draw_size == original);
+    CHECK(v->center_dot.gos_line_color[X] == 128 && EQUAL(v->grid.res_h, 2.0));
+    CHECK(EQUAL(v->model_axes.tick_interval, 1.0));
+    CHECK(run(gedp, {"view", "faceplate", "params", "0"}));
+    CHECK(ged_obol_view_sync(gedp, scope));
+    CHECK(!features.exists("_faceplate/params") && check_frame(*controller, false));
+
+    const auto serial = controller->renderRequestSerialGet();
+    const auto frame = v->frame_revision;
+    CHECK(run(gedp, {"view", "faceplate", "params", "0"}));
+    const char *invalid[] = {"view", "faceplate", "params", "font_size", "bad"};
+    CHECK(ged_exec(gedp, 5, invalid) == BRLCAD_ERROR);
+    CHECK(ged_obol_view_sync(gedp, nullptr));
+    CHECK(frame == v->frame_revision && serial == controller->renderRequestSerialGet());
+
+    CHECK(run(gedp, {"view", "rect", "canvas", "800", "600"}));
+    CHECK(run(gedp, {"view", "rect", "pos", "50", "100"}));
+    CHECK(run(gedp, {"view", "rect", "dim", "400", "300"}));
+    CHECK(run(gedp, {"view", "rect", "draw", "1"}));
+    CHECK(ged_obol_view_sync(gedp, nullptr));
+    CHECK(features.exists("_faceplate/interactive_rect") && check_frame(*controller, true));
+    CHECK(run(gedp, {"view", "rect", "clear"}));
+    const char *overlays[] = {"center_dot", "scale", "view_axes", "model_axes", "grid"};
+    for (const auto *name : overlays)
+	CHECK(run(gedp, {"view", "faceplate", name, "1"}));
+    CHECK(ged_obol_view_sync(gedp, scope));
+    CHECK(features.exists("_faceplate/center_dot") && features.exists("_faceplate/scale_labels"));
+    CHECK(features.exists("_faceplate/view_axes/labels") && features.exists("_faceplate/model_axes/lines/x"));
+    CHECK(features.exists("_faceplate/grid"));
+    CHECK(!features.exists("_faceplate/interactive_rect"));
+    CHECK(check_frame(*controller, true));
+    for (const auto *name : overlays)
+	CHECK(run(gedp, {"view", "faceplate", name, "0"}));
+    CHECK(ged_obol_view_sync(gedp, scope) && check_frame(*controller, false));
+    CHECK(ged_scene_revision(gedp) == revision);
+    return true;
 }
 
 static bool
@@ -176,6 +239,8 @@ check_cameras(struct ged *gedp, struct ged *classic)
     CHECK(bn_mat_is_equal(scope->gv_model2view, original_matrix, &tol));
 
     CHECK(run(gedp, {"units", "cm"}));
+    CHECK(ged_obol_view_sync(gedp, scope));
+    CHECK(EQUAL(camera->local2base, 10.0) && EQUAL(camera->base2local, 0.1));
     CHECK(run(gedp, {"view", "size", "3"}));
     CHECK(run(gedp, {"center", "1", "2", "3"}));
     point_t center;
@@ -197,6 +262,8 @@ check_cameras(struct ged *gedp, struct ged *classic)
     const char *singular[] = {"rmat", "0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1"};
     CHECK(ged_exec(gedp, 2, singular) == BRLCAD_ERROR);
     CHECK(bvs_view_frame_revision_get(camera) == before);
+    CHECK(ged_obol_view_sync(gedp, scope));
+    CHECK(EQUAL(camera->local2base, 1.0) && EQUAL(camera->base2local, 1.0));
     return true;
 }
 
@@ -403,6 +470,7 @@ exercise(struct ged *gedp, struct ged *classic, const char *path)
 	GED_SCENE_DRAW_DEFAULT) == GED_SCENE_PATH_DRAWN);
 
     CHECK(check_cameras(gedp, classic));
+    CHECK(check_faceplate(gedp, classic));
     CHECK(check_saved_view(gedp));
     const char *close[] = {"closedb"};
     CHECK(ged_exec(gedp, 1, close) == BRLCAD_OK && !ged_obol_view_context(gedp, view));

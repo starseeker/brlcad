@@ -57,5 +57,11 @@ GEDOBOL_EXPORT struct bvs_context *ged_obol_view_context(
 GEDOBOL_EXPORT BObolViewController *ged_obol_view_controller(
 	struct ged *gedp, ged_view_context *view);
 
+/** Synchronize the selected controller with its camera, local units and
+ * faceplate before presenting a frame. Call on the GED owner thread
+ * after setting the physical viewport size. Returns nonzero on success.
+ * A null view selects the current view. */
+GEDOBOL_EXPORT int ged_obol_view_sync(struct ged *gedp, ged_view_context *view);
+
 __END_DECLS
 #endif
