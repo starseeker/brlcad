@@ -130,16 +130,22 @@ ged_autoview2_core(struct ged *gedp, int argc, const char *argv[])
     if (scale > 0.0)
 	factor = 1.0 / scale;
 
-    if (argc > 0) {
-	/* Frame only the named objects.  Bound them directly from the
-	 * database (they need not be displayed). */
-	point_t min, max;
-	if (rt_obj_bounds(gedp->ged_result_str, gedp->dbip, argc, argv, 0, min, max) != BRLCAD_OK)
-	    return BRLCAD_ERROR;
-	bv_autoview_bounds(v, factor, min, max);
-    } else {
-	// libbv has the nuts and bolts
-	bv_autoview(v, factor, all_view_objs);
+    /* Named objects need not be displayed. For an unqualified fit, only
+     * the renderer knows which objects are actually visible. */
+    point_t lo, hi;
+    if (argc > 0 && rt_obj_bounds(gedp->ged_result_str, gedp->dbip, argc, argv, 0, lo, hi) != BRLCAD_OK)
+	return BRLCAD_ERROR;
+    auto *renderer = gedp->i->i->scene_renderer;
+    if (!renderer) {
+	/* A classic view can exist before a scene backend is installed. */
+	if (argc > 0)
+	    bv_autoview_bounds(v, factor, lo, hi);
+	else
+	    bv_autoview(v, factor, all_view_objs);
+    } else if (!renderer->autoview(v, factor, all_view_objs, argc > 0 ? lo : nullptr,
+		argc > 0 ? hi : nullptr)) {
+	bu_vls_sprintf(gedp->ged_result_str, "Unable to fit the view");
+	return BRLCAD_ERROR;
     }
 
     return BRLCAD_OK;

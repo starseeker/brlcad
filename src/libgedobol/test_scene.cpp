@@ -141,7 +141,15 @@ exercise(struct ged *gedp, struct ged *classic, const char *path)
     bv_set_add_view(&gedp->ged_views, &peer);
     auto *second = ged_obol_view_controller(gedp, &peer);
     CHECK(second && second != controller && second->getSceneRoot() == controller->getSceneRoot());
-    CHECK(ged_obol_view_context(gedp, &peer) != context);
+    auto *second_context = ged_obol_view_context(gedp, &peer);
+    CHECK(second_context && second_context != context);
+    CHECK(bvs_view_center_get(center, bvs_context_view(second_context)) && EQUAL(center[X], 4.0));
+    const char *fit[] = {"autoview", "left.s"};
+    CHECK(ged_exec(gedp, 2, fit) == BRLCAD_OK);
+    CHECK(bvs_view_center_get(center, bvs_context_view(context)) && EQUAL(center[X], 2.0));
+    CHECK(bvs_view_center_get(center, bvs_context_view(second_context)) && EQUAL(center[X], 4.0));
+    CHECK(ged_exec(gedp, 1, fit) == BRLCAD_OK);
+    CHECK(bvs_view_center_get(center, bvs_context_view(context)) && EQUAL(center[X], 4.0));
     peer.independent = 1;
     draw.view = &peer;
     draw.path_count = 1;

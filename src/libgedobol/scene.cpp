@@ -114,15 +114,20 @@ struct View {
 	bvs_context_create(), bvs_context_destroy};
     BObolViewController controller;
 
-    void fit(const SbBox3f &bounds)
+    bool fit(const point_t lo, const point_t hi, double scale)
+    {
+	return bvs_view_autoview_bounds(bvs_context_view(context.get()), scale, lo, hi) &&
+	    controller.syncCameraFromViewContext(context.get());
+    }
+
+    bool fit(const SbBox3f &bounds, double scale = BVS_AUTOVIEW_SCALE_DEFAULT)
     {
 	if (bounds.isEmpty())
-	    return;
+	    return false;
 	point_t lo, hi;
 	VMOVE(lo, bounds.getMin());
 	VMOVE(hi, bounds.getMax());
-	if (bvs_view_autoview_bounds(bvs_context_view(context.get()), BVS_AUTOVIEW_SCALE_DEFAULT, lo, hi))
-	    controller.syncCameraFromViewContext(context.get());
+	return fit(lo, hi, scale);
     }
 };
 
@@ -230,7 +235,8 @@ class ObolScene final : public GedSceneBackend {
 
 	    Scope &group = scopes[scope_key(view)];
 	    auto it = views.find(view);
-	    if (it == views.end()) {
+	    const bool first = it == views.end();
+	    if (first) {
 		it = views.emplace(view, std::make_unique<View>()).first;
 		view->gv_release_callback = releasing;
 		view->gv_release_data = this;
@@ -239,6 +245,12 @@ class ObolScene final : public GedSceneBackend {
 	    if (slot->controller.getSceneRoot() != group.scene.getSceneRoot()) {
 		slot->controller.getSceneController()->shareRealizationRepository(&group.scene);
 		slot->controller.setSceneRoot(group.scene.getSceneRoot());
+	    }
+	    // A quadrant can join a populated scene after the initial draw.
+	    if (first && !group.intents.empty()) {
+		SbBox3f bounds;
+		if (group.scene.getDatabaseSourceBounds(bounds, TRUE))
+		    slot->fit(bounds);
 	    }
 	    return slot.get();
 	}
@@ -299,6 +311,19 @@ class ObolScene final : public GedSceneBackend {
 	    const auto result = valid ? state(view, bu_vls_cstr(&path), mode) : GED_SCENE_PATH_NOT_DRAWN;
 	    bu_vls_free(&path);
 	    return result;
+	}
+
+	bool autoview(ged_view_context *view, double scale, bool, const point_t lo, const point_t hi) override
+	{
+	    auto *slot = bind(view);
+	    if (!slot)
+		return false;
+	    if (lo && hi)
+		return slot->fit(lo, hi, scale);
+	    SbBox3f bounds;
+	    auto &group = scopes.at(scope_key(view));
+	    return group.intents.empty() ||
+		(group.scene.getDatabaseSourceBounds(bounds, TRUE) && slot->fit(bounds, scale));
 	}
 
 	int draw(const ged_scene_draw_request &request) override

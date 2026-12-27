@@ -43,6 +43,8 @@ class GedSceneBackend {
 	virtual enum ged_scene_path_state state_ids(ged_view_context *, const unsigned long long *,
 		size_t, enum ged_scene_draw_mode) = 0;
 	virtual unsigned int supported_style_flags() const { return 0; }
+	/* Null bounds request a fit to the current drawing. */
+	virtual bool autoview(ged_view_context *, double, bool, const point_t, const point_t) = 0;
 	virtual int draw(const struct ged_scene_draw_request &) = 0;
 	virtual int erase(const struct ged_scene_erase_request &) = 0;
 	virtual int update(const struct ged_scene_redraw_request &, bool regenerate, size_t &groups) = 0;

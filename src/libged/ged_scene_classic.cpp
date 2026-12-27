@@ -48,6 +48,16 @@ DbiState::color(const char *path, struct bu_color *out)
     return ids.empty() ? 0 : path_color(out, ids);
 }
 
+bool
+DbiState::autoview(ged_view_context *view, double factor, bool all, const point_t lo, const point_t hi)
+{
+    if (lo && hi)
+	bv_autoview_bounds(view, factor, lo, hi);
+    else
+	bv_autoview(view, factor, all);
+    return true;
+}
+
 static int
 ged_scene_suppress_autoview(struct bview *view, int autoview)
 {
