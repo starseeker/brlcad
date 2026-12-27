@@ -86,7 +86,7 @@ main(int UNUSED(argc), const char **argv)
     struct rt_db_internal intern;
     struct bg_tess_tol ttol = BG_TESS_TOL_INIT_ZERO;
     struct bn_tol tol = BN_TOL_INIT_TOL;
-    struct bview view;
+    struct bview view = {0};
     bu_setprogname(argv[0]);
     memset(&eto, 0, sizeof(eto));
     eto.eto_magic = RT_ETO_INTERNAL_MAGIC;

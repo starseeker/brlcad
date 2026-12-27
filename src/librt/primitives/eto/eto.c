@@ -1384,6 +1384,7 @@ rt_eto_plot_vlist(struct bu_list *vhead, struct bu_list *vlfree,
     /* make sure ellipse doesn't overlap itself when revolved */
     if (ch > tip->eto_r || dh > tip->eto_r) {
 	bu_log("eto_plot: revolved ellipse overlaps itself\n");
+	bu_free(ell, "make_ellipse pts");
 	return -1;
     }
 
@@ -1429,6 +1430,7 @@ rt_eto_plot_vlist(struct bu_list *vhead, struct bu_list *vlfree,
 	    BG_ADD_VLIST(vlfree, vhead, ETO_PTA(j, i), BG_VLIST_LINE_DRAW);
     }
 
+    bu_free(ell, "make_ellipse pts");
     bu_free((char *)eto_ells, "ells[]");
     return 0;
 }
