@@ -24,11 +24,14 @@ libbn      - library for basic 2D/3D numerics, vector, matrix, random, etc.
 libbrep    - library for boundary representation (NURBS) geometry
 libbu      - library for basic utility, logging, files, parallelism, etc.
 libbv      - library for basic 3D view management
+libbvs     - independent view state and camera math
+libBObol   - optional Obol scene graph and drawing library (BRLCAD_ENABLE_OBOL)
 libdm      - library for 3D display and 2D framebuffer management
 libfft     - library for fast Fourier transforms
 libged     - library for geometry editing commands, used by mged/archer
 libgcv     - library for geometry conversion
 libicv     - library for image conversion
+libimgstream - image streaming for Obol display hosts (BRLCAD_ENABLE_OBOL)
 liboptical - library for ray trace shading, optical effects for 'rt'
 libnmg     - library for n-manifold (general polygonal mesh) geometry
 libpc      - library for parametric constraint geometry

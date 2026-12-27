@@ -1,3 +1,16 @@
+cmakefiles(
+  CMakeLists.txt
+  fb_compat.c
+  fbserv_auth.c
+  fbserv_lifecycle.c
+  fbserv_tls.cpp
+  stream.c
+)
+
+if(NOT BRLCAD_ENABLE_OBOL)
+  return()
+endif()
+
 brlcad_addexec(imgstream_test stream.c "libimgstream;libicv;libbu" TEST)
 brlcad_add_test(NAME imgstream_test COMMAND imgstream_test)
 
@@ -15,8 +28,6 @@ if(OpenSSL_FOUND OR OPENSSL_FOUND)
   brlcad_add_test(NAME imgstream_fbserv_tls_test COMMAND imgstream_fbserv_tls_test)
   set_tests_properties(imgstream_fbserv_tls_test PROPERTIES TIMEOUT 20)
 endif()
-
-cmakefiles(CMakeLists.txt fbserv_tls.cpp)
 
 # Local Variables:
 # tab-width: 8

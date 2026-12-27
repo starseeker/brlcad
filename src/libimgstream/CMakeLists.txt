@@ -12,6 +12,18 @@ set(
   stream.c
 )
 
+cmakefiles(
+  ${LIBIMGSTREAM_SOURCES}
+  CMakeLists.txt
+  fb_remote.h
+  fbserv_tls.h
+)
+
+if(NOT BRLCAD_ENABLE_OBOL)
+  add_subdirectory(tests)
+  return()
+endif()
+
 find_package(OpenSSL QUIET)
 set(LIBIMGSTREAM_PRIVATE_LIBS ${libimgstream_deps} ${WINSOCK_LIB})
 if(OpenSSL_FOUND OR OPENSSL_FOUND)
@@ -37,8 +49,6 @@ if(OpenSSL_FOUND OR OPENSSL_FOUND)
 endif()
 
 add_subdirectory(tests)
-
-cmakefiles(CMakeLists.txt fb_remote.h fbserv_tls.h)
 
 # Local Variables:
 # tab-width: 8

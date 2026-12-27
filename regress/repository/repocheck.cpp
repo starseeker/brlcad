@@ -78,7 +78,7 @@
 #include "bu/mapped_file.h"
 #include "bu/str.h"
 
-#define EXPECTED_PLATFORM_SYMBOLS 94
+#define EXPECTED_PLATFORM_SYMBOLS 97
 #define DEFAULT_FALLBACK_THREADS 4
 
 /* -------- Environment helpers -------- */
@@ -511,6 +511,9 @@ init_repo_config(RepoConfig &cfg)
 	add_func_ex(".*/libbu/tests/test_static_init[.]cpp$", "abort");
 	add_func_ex(".*/tests/test_dirname[.]c$", "dirname");
 	add_func_ex(".*/file[.]c$", "remove");
+	// These remove methods erase view objects from their stores.
+	add_func_ex(".*/include/BObol/BViewStore[.]h$", "remove");
+	add_func_ex(".*/src/libBObol/view_store_(feature|polygon)[.]cpp$", "remove");
 	add_func_ex(".*/libtermio[.]h$", "strncmp");
 
 	const char *str_related[] = {
