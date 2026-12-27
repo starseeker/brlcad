@@ -74,6 +74,7 @@
 
 #include "bu/parallel.h"
 #include "vmath.h"
+#include "bg/vlist.h"
 #include "nmg.h"
 #include "raytrace.h"
 #include "bv/plot3.h"
@@ -398,7 +399,6 @@ nmg_mc_realize_cube(struct shell *s, int pv, point_t *edges, const struct bn_tol
     int *vi, fo, valids = 0;
     struct faceuse *fu;
     struct vertex *vertl[3], **f_vertl[3];
-    struct bu_list *vlfree = &rt_vlfree;
 
     f_vertl[0] = &vertl[0];
     f_vertl[1] = &vertl[2];
@@ -435,7 +435,11 @@ nmg_mc_realize_cube(struct shell *s, int pv, point_t *edges, const struct bn_tol
 	nmg_vertex_gv(vertl[0], edges[vi[0]]);
 	nmg_vertex_gv(vertl[1], edges[vi[1]]);
 	nmg_vertex_gv(vertl[2], edges[vi[2]]);
-	if (nmg_calc_face_g(fu, vlfree)) {
+	struct bu_list vlfree;
+	BU_LIST_INIT(&vlfree);
+	int failed = nmg_calc_face_g(fu, &vlfree);
+	bg_vlist_cleanup(&vlfree);
+	if (failed) {
 	    /* this flips out and spins. */
 	    bu_log("Face calc failed\n");
 	    nmg_kfu(fu);

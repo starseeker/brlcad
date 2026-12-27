@@ -37,6 +37,7 @@
 #include "vmath.h"
 #include "bu/cv.h"
 #include "bg/polygon.h"
+#include "bg/vlist.h"
 #include "nmg.h"
 #include "rt/db4.h"
 #include "rt/conv.h"
@@ -96,6 +97,8 @@ struct nmg_shot_scratch {
     struct hitmiss **hitmiss;
     struct hitmiss *hitmiss_pool;
     struct bu_list hitmiss_free;
+    /* Ray intersection and hit-state validation share this worker's pool. */
+    struct bu_list vlfree;
     struct nmg_class_scratch *class_scratch;
     struct bu_ptbl hitstate[2];
 };
@@ -212,6 +215,7 @@ nmg_shot_scratch_destroy(struct nmg_shot_scratch *scratch)
     if (!scratch)
 	return;
 
+    bg_vlist_cleanup(&scratch->vlfree);
     nmg_class_scratch_destroy(scratch->class_scratch);
     bu_ptbl_free(&scratch->hitstate[0]);
     bu_ptbl_free(&scratch->hitstate[1]);
@@ -260,6 +264,7 @@ nmg_shot_scratch_prep(struct nmg_specific *nmg)
 	scratch->hitmiss_pool = (struct hitmiss *)bu_calloc(
 	    hitmiss_capacity, sizeof(struct hitmiss), "NMG hitmiss scratch");
 	BU_LIST_INIT(&scratch->hitmiss_free);
+	BU_LIST_INIT(&scratch->vlfree);
 	for (size_t i = 0; i < hitmiss_capacity; i++) {
 	    BU_LIST_MAGIC_SET(&scratch->hitmiss_pool[i].l, NMG_RT_MISS_MAGIC);
 	    BU_LIST_APPEND(&scratch->hitmiss_free, &scratch->hitmiss_pool[i].l);
@@ -318,13 +323,15 @@ nmg_bot_accel_prep(struct soltab *stp, const struct model *m, struct rt_i *rtip)
     struct model *copy;
     struct soltab bot_stp = *stp;
     struct bot_specific *specific = NULL;
-    struct bu_list *vlfree = &rt_vlfree;
+    struct bu_list vlfree;
 
     copy = nmg_clone_model(m);
     if (!copy)
 	return NULL;
 
-    bot = nmg_mdl_to_bot(copy, vlfree, &rtip->rti_tol);
+    BU_LIST_INIT(&vlfree);
+    bot = nmg_mdl_to_bot(copy, &vlfree, &rtip->rti_tol);
+    bg_vlist_cleanup(&vlfree);
     nmg_km(copy);
     if (!bot)
 	return NULL;
@@ -1608,7 +1615,6 @@ rt_nmg_shot(struct soltab *stp, struct xray *rp, struct application *ap, struct 
 
 /* intersection w/ ray */
 {
-    struct bu_list *vlfree = &rt_vlfree;
     struct ray_data rd;
     struct nmg_shot_scratch *scratch = NULL;
     int status;
@@ -1681,10 +1687,9 @@ rt_nmg_shot(struct soltab *stp, struct xray *rp, struct application *ap, struct 
     rd.magic = NMG_RAY_DATA_MAGIC;
 
     /* intersect the ray with the geometry (sets surfno) */
-    nmg_isect_ray_model((struct nmg_ray_data *)&rd, vlfree);
+    nmg_isect_ray_model((struct nmg_ray_data *)&rd, &scratch->vlfree);
 
-    /* build the sebgent lists */
-    status = nmg_ray_segs(&rd, vlfree);
+    status = nmg_ray_segs(&rd, &scratch->vlfree);
 
     nmg_shot_scratch_release(nmg, scratch);
 
@@ -2100,28 +2105,32 @@ rt_nmg_get(struct bu_vls *logstr, const struct rt_db_internal *intern, const cha
     struct vertex *v;
     struct vertex_g *vg;
     size_t i;
-    struct bu_list *vlfree = &rt_vlfree;
 
     NMG_CK_MODEL(m);
 
-    if (attr == (char *)NULL) {
-	bu_vls_strcpy(logstr, "nmg");
-	bu_ptbl_init(&verts, 256, "nmg verts");
-	nmg_vertex_tabulate(&verts, &m->magic, vlfree);
+    if (attr && !BU_STR_EQUAL(attr, "V")) {
+	bu_vls_printf(logstr, "Unrecognized parameter\n");
+	return BRLCAD_ERROR;
+    }
 
-	/* first list all the vertices */
-	bu_vls_strcat(logstr, " V {");
-	for (i=0; i<BU_PTBL_LEN(&verts); i++) {
-	    v = (struct vertex *) BU_PTBL_GET(&verts, i);
-	    NMG_CK_VERTEX(v);
-	    vg = v->vg_p;
-	    if (!vg) {
-		bu_vls_printf(logstr, "Vertex has no geometry\n");
-		bu_ptbl_free(&verts);
-		return BRLCAD_ERROR;
-	    }
-	    bu_vls_printf(logstr, " { %.25g %.25g %.25g }", V3ARGS(vg->coord));
+    struct bu_list vlfree;
+    BU_LIST_INIT(&vlfree);
+    nmg_vertex_tabulate(&verts, &m->magic, &vlfree);
+    bg_vlist_cleanup(&vlfree);
+    if (!attr)
+	bu_vls_strcpy(logstr, "nmg V {");
+    for (i=0; i<BU_PTBL_LEN(&verts); i++) {
+	v = (struct vertex *)BU_PTBL_GET(&verts, i);
+	NMG_CK_VERTEX(v);
+	vg = v->vg_p;
+	if (!vg) {
+	    bu_vls_printf(logstr, "Vertex has no geometry\n");
+	    bu_ptbl_free(&verts);
+	    return BRLCAD_ERROR;
 	}
+	bu_vls_printf(logstr, " { %.25g %.25g %.25g }", V3ARGS(vg->coord));
+    }
+    if (!attr) {
 	bu_vls_strcat(logstr, " }");
 
 	/* use the backwards macros here so that "asc2g" will build the same structures */
@@ -2168,28 +2177,8 @@ rt_nmg_get(struct bu_vls *logstr, const struct rt_db_internal *intern, const cha
 	    /* end of this nmgregion */
 	    /* bu_vls_strcat(logstr, " }"); */
 	}
-	bu_ptbl_free(&verts);
-    } else if (BU_STR_EQUAL(attr, "V")) {
-	/* list of vertices */
-
-	bu_ptbl_init(&verts, 256, "nmg verts");
-	nmg_vertex_tabulate(&verts, &m->magic, vlfree);
-	for (i=0; i<BU_PTBL_LEN(&verts); i++) {
-	    v = (struct vertex *) BU_PTBL_GET(&verts, i);
-	    NMG_CK_VERTEX(v);
-	    vg = v->vg_p;
-	    if (!vg) {
-		bu_vls_printf(logstr, "Vertex has no geometry\n");
-		bu_ptbl_free(&verts);
-		return BRLCAD_ERROR;
-	    }
-	    bu_vls_printf(logstr, " { %.25g %.25g %.25g }", V3ARGS(vg->coord));
-	}
-	bu_ptbl_free(&verts);
-    } else {
-	bu_vls_printf(logstr, "Unrecognized parameter\n");
-	return BRLCAD_ERROR;
     }
+    bu_ptbl_free(&verts);
 
     return BRLCAD_OK;
 }
@@ -2212,7 +2201,7 @@ rt_nmg_adjust(struct bu_vls *logstr, struct rt_db_internal *intern, int argc, co
     struct tmp_v *verts;
     fastf_t *tmp;
     struct bn_tol tol;
-    struct bu_list *vlfree = &rt_vlfree;
+
 
     RT_CK_DB_INTERNAL(intern);
     m = (struct model *)intern->idb_ptr;
@@ -2327,11 +2316,14 @@ rt_nmg_adjust(struct bu_vls *logstr, struct rt_db_internal *intern, int argc, co
 
     /* assign face geometry */
     if (s) {
+	struct bu_list vlfree;
+	BU_LIST_INIT(&vlfree);
 	for (BU_LIST_FOR (fu, faceuse, &s->fu_hd)) {
 	    if (fu->orientation != OT_SAME)
 		continue;
-	    nmg_calc_face_g(fu, vlfree);
+	    nmg_calc_face_g(fu, &vlfree);
 	}
+	bg_vlist_cleanup(&vlfree);
     }
 
     tol.magic = BN_TOL_MAGIC;
@@ -2390,37 +2382,62 @@ struct poly_face
 };
 
 
-static void
-rt_nmg_faces_area(struct poly_face* faces, struct shell* s, struct bu_list *vlfree)
+/* Tabulate each shell once. The topology walk borrows a private pool
+ * only until the table is complete. */
+static struct poly_face *
+rt_nmg_shell_faces(const struct shell *s, size_t *count)
 {
+    struct bu_list vlfree;
     struct bu_ptbl nmg_faces;
+    struct poly_face *faces;
     size_t num_faces, i;
     size_t *npts;
     point_t **tmp_pts;
     plane_t *eqs;
-    nmg_face_tabulate(&nmg_faces, &s->l.magic, vlfree);
+
+    BU_LIST_INIT(&vlfree);
+    nmg_face_tabulate(&nmg_faces, &s->l.magic, &vlfree);
+    bg_vlist_cleanup(&vlfree);
     num_faces = BU_PTBL_LEN(&nmg_faces);
-    tmp_pts = (point_t **)bu_calloc(num_faces, sizeof(point_t *), "rt_nmg_faces_area: tmp_pts");
-    npts = (size_t *)bu_calloc(num_faces, sizeof(size_t), "rt_nmg_faces_area: npts");
-    eqs = (plane_t *)bu_calloc(num_faces, sizeof(plane_t), "rt_nmg_faces_area: eqs");
+    *count = num_faces;
+    if (!num_faces) {
+	bu_ptbl_free(&nmg_faces);
+	return NULL;
+    }
+    faces = (struct poly_face *)bu_calloc(num_faces, sizeof(struct poly_face), "NMG shell faces");
+    tmp_pts = (point_t **)bu_calloc(num_faces, sizeof(point_t *), "rt_nmg_shell_faces: tmp_pts");
+    npts = (size_t *)bu_calloc(num_faces, sizeof(size_t), "rt_nmg_shell_faces: npts");
+    eqs = (plane_t *)bu_calloc(num_faces, sizeof(plane_t), "rt_nmg_shell_faces: eqs");
 
     for (i = 0; i < num_faces; i++) {
 	struct face *f;
 	f = (struct face *)BU_PTBL_GET(&nmg_faces, i);
 	HMOVE(faces[i].plane_eqn, f->g.plane_p->N);
 	VUNITIZE(faces[i].plane_eqn);
+	faces[i].pts = (point_t *)bu_calloc(num_faces - 1, sizeof(point_t), "NMG face points");
 	tmp_pts[i] = faces[i].pts;
 	HMOVE(eqs[i], faces[i].plane_eqn);
     }
+    bu_ptbl_free(&nmg_faces);
     bg_3d_polygon_make_pnts_planes(npts, tmp_pts, num_faces, (const plane_t *)eqs);
     for (i = 0; i < num_faces; i++) {
 	faces[i].npts = npts[i];
 	bg_3d_polygon_sort_ccw(faces[i].npts, faces[i].pts, faces[i].plane_eqn);
 	bg_3d_polygon_area(&faces[i].area, faces[i].npts, (const point_t *)faces[i].pts);
     }
-    bu_free((char *)tmp_pts, "rt_nmg_faces_area: tmp_pts");
-    bu_free((char *)npts, "rt_nmg_faces_area: npts");
-    bu_free((char *)eqs, "rt_nmg_faces_area: eqs");
+    bu_free((char *)tmp_pts, "rt_nmg_shell_faces: tmp_pts");
+    bu_free((char *)npts, "rt_nmg_shell_faces: npts");
+    bu_free((char *)eqs, "rt_nmg_shell_faces: eqs");
+    return faces;
+}
+
+
+static void
+rt_nmg_shell_faces_free(struct poly_face *faces, size_t count)
+{
+    for (size_t i = 0; i < count; i++)
+	bu_free(faces[i].pts, "NMG face points");
+    bu_free(faces, "NMG shell faces");
 }
 
 
@@ -2429,7 +2446,6 @@ rt_nmg_surf_area(fastf_t *area, const struct rt_db_internal *ip)
 {
     struct model *m;
     struct nmgregion* r;
-    struct bu_list *vlfree = &rt_vlfree;
 
     /*Iterate through all regions and shells */
     m = (struct model *)ip->idb_ptr;
@@ -2437,27 +2453,14 @@ rt_nmg_surf_area(fastf_t *area, const struct rt_db_internal *ip)
 	struct shell* s;
 
 	for (BU_LIST_FOR(s, shell, &r->s_hd)) {
-	    struct bu_ptbl nmg_faces;
 	    size_t num_faces, i;
-	    struct poly_face *faces;
-
-	    /*get faces of this shell*/
-	    nmg_face_tabulate(&nmg_faces, &s->l.magic, vlfree);
-	    num_faces = BU_PTBL_LEN(&nmg_faces);
-	    faces = (struct poly_face *)bu_calloc(num_faces, sizeof(struct poly_face), "rt_nmg_surf_area: faces");
-
-	    for (i = 0; i < num_faces; i++) {
-		/* allocate array of pt structs, max number of verts per faces = (# of faces) - 1 */
-		faces[i].pts = (point_t *)bu_calloc(num_faces - 1, sizeof(point_t), "rt_nmg_surf_area: pts");
-	    }
-	    rt_nmg_faces_area(faces, s, vlfree);
+	    struct poly_face *faces = rt_nmg_shell_faces(s, &num_faces);
+	    if (!faces)
+		continue;
 	    for (i = 0; i < num_faces; i++) {
 		*area += faces[i].area;
 	    }
-	    for (i = 0; i < num_faces; i++) {
-		bu_free((char *)faces[i].pts, "rt_nmg_surf_area: pts");
-	    }
-	    bu_free((char *)faces, "rt_nmg_surf_area: faces");
+	    rt_nmg_shell_faces_free(faces, num_faces);
 	}
     }
 }
@@ -2470,33 +2473,20 @@ rt_nmg_centroid(point_t *cent, const struct rt_db_internal *ip)
     struct nmgregion* r = NULL;
     struct shell* s = NULL;
     struct poly_face *faces = NULL;
-    struct bu_ptbl nmg_faces = BU_PTBL_INIT_ZERO;
     fastf_t volume = 0.0;
     point_t arbit_point = VINIT_ZERO;
     size_t num_faces = 0;
     size_t i = 0;
-    struct bu_list *vlfree = &rt_vlfree;
 
     VSETALL(*cent, 0.0);
     m = (struct model *)ip->idb_ptr;
     r = BU_LIST_FIRST(nmgregion, &m->r_hd);
     s = BU_LIST_FIRST(shell, &r->s_hd);
 
-    /*get faces*/
-    nmg_face_tabulate(&nmg_faces, &s->l.magic, vlfree);
-    num_faces = BU_PTBL_LEN(&nmg_faces);
-
-    /* If we have no faces, there's nothing to do */
-    if (!num_faces)
+    faces = rt_nmg_shell_faces(s, &num_faces);
+    if (!faces)
 	return;
 
-    faces = (struct poly_face *)bu_calloc(num_faces, sizeof(struct poly_face), "rt_nmg_centroid: faces");
-
-    for (i = 0; i < num_faces; i++) {
-	/* allocate array of pt structs, max number of verts per faces = (# of faces) - 1 */
-	faces[i].pts = (point_t *)bu_calloc(num_faces - 1, sizeof(point_t), "rt_nmg_centroid: pts");
-    }
-    rt_nmg_faces_area(faces, s, vlfree);
     for (i = 0; i < num_faces; i++) {
 	bg_3d_polygon_centroid(&faces[i].cent, faces[i].npts, (const point_t *) faces[i].pts);
 	VADD2(arbit_point, arbit_point, faces[i].cent);
@@ -2524,10 +2514,7 @@ rt_nmg_centroid(point_t *cent, const struct rt_db_internal *ip)
     }
     /* reverse the weighting */
     VSCALE(*cent, *cent, (1/volume));
-    for (i = 0; i < num_faces; i++) {
-	bu_free((char *)faces[i].pts, "rt_nmg_centroid: pts");
-    }
-    bu_free((char *)faces, "rt_nmg_centroid: faces");
+    rt_nmg_shell_faces_free(faces, num_faces);
 }
 
 
@@ -2536,7 +2523,6 @@ rt_nmg_volume(fastf_t *volume, const struct rt_db_internal *ip)
 {
     struct model *m;
     struct nmgregion* r;
-    struct bu_list *vlfree = &rt_vlfree;
 
     /*Iterate through all regions and shells */
     m = (struct model *)ip->idb_ptr;
@@ -2544,20 +2530,10 @@ rt_nmg_volume(fastf_t *volume, const struct rt_db_internal *ip)
 	struct shell* s;
 
 	for (BU_LIST_FOR(s, shell, &r->s_hd)) {
-	    struct bu_ptbl nmg_faces;
 	    size_t num_faces, i;
-	    struct poly_face *faces;
-
-	    /*get faces of this shell*/
-	    nmg_face_tabulate(&nmg_faces, &s->l.magic, vlfree);
-	    num_faces = BU_PTBL_LEN(&nmg_faces);
-	    faces = (struct poly_face *)bu_calloc(num_faces, sizeof(struct poly_face), "rt_nmg_volume: faces");
-
-	    for (i = 0; i < num_faces; i++) {
-		/* allocate array of pt structs, max number of verts per faces = (# of faces) - 1 */
-		faces[i].pts = (point_t *)bu_calloc(num_faces - 1, sizeof(point_t), "rt_nmg_volume: pts");
-	    }
-	    rt_nmg_faces_area(faces, s, vlfree);
+	    struct poly_face *faces = rt_nmg_shell_faces(s, &num_faces);
+	    if (!faces)
+		continue;
 	    for (i = 0; i < num_faces; i++) {
 		vect_t tmp = VINIT_ZERO;
 
@@ -2565,10 +2541,7 @@ rt_nmg_volume(fastf_t *volume, const struct rt_db_internal *ip)
 		VSCALE(tmp, faces[i].plane_eqn, faces[i].area);
 		*volume = (VDOT(faces[i].pts[0], tmp)/3);
 	    }
-	    for (i = 0; i < num_faces; i++) {
-		bu_free((char *)faces[i].pts, "rt_nmg_volume: pts");
-	    }
-	    bu_free((char *)faces, "rt_nmg_volume: faces");
+	    rt_nmg_shell_faces_free(faces, num_faces);
 	}
     }
 }
@@ -3123,7 +3096,7 @@ nmg_to_arb(const struct model *m, struct rt_arb_internal *arb_int)
     int i, j;
     int found;
     int ret_val = 0;
-    struct bu_list *vlfree = &rt_vlfree;
+    struct bu_list vlfree;
 
     NMG_CK_MODEL(m);
 
@@ -3140,7 +3113,10 @@ nmg_to_arb(const struct model *m, struct rt_arb_internal *arb_int)
     if (BU_LIST_NEXT_NOT_HEAD(&s->l, &r->s_hd))
 	return 0;
 
-    switch (Shell_is_arb(s, &tab, vlfree)) {
+    BU_LIST_INIT(&vlfree);
+    int arb_type = Shell_is_arb(s, &tab, &vlfree);
+    bg_vlist_cleanup(&vlfree);
+    switch (arb_type) {
 	case 0:
 	    ret_val = 0;
 	    break;

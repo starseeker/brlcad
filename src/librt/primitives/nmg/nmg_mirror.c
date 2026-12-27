@@ -25,6 +25,7 @@
 
 #include "common.h"
 
+#include "bg/vlist.h"
 #include "raytrace.h"
 #include "rt/geom.h"
 
@@ -45,7 +46,8 @@ rt_nmg_mirror(struct rt_db_internal *ip, register const plane_t plane)
     vect_t mirror_dir;
     point_t mirror_pt;
     fastf_t ang;
-    struct bu_list *vlfree = &rt_vlfree;
+    struct bu_list vlfree;
+    int ret = 0;
 
     size_t i;
     struct nmgregion *r;
@@ -90,7 +92,8 @@ rt_nmg_mirror(struct rt_db_internal *ip, register const plane_t plane)
     mirmat[3 + Z*4] += mirror_pt[Z] * mirror_dir[Z];
 
     /* move every vertex */
-    nmg_vertex_tabulate(&table, &nmg->magic, vlfree);
+    BU_LIST_INIT(&vlfree);
+    nmg_vertex_tabulate(&table, &nmg->magic, &vlfree);
     for (i=0; i<BU_PTBL_LEN(&table); i++) {
 	point_t pt;
 
@@ -101,9 +104,9 @@ rt_nmg_mirror(struct rt_db_internal *ip, register const plane_t plane)
 	MAT4X3PNT(v->vg_p->coord, mirmat, pt);
     }
 
-    bu_ptbl_reset(&table);
+    bu_ptbl_free(&table);
 
-    nmg_face_tabulate(&table, &nmg->magic, vlfree);
+    nmg_face_tabulate(&table, &nmg->magic, &vlfree);
     for (i=0; i<BU_PTBL_LEN(&table); i++) {
 	struct face *f;
 
@@ -115,8 +118,8 @@ rt_nmg_mirror(struct rt_db_internal *ip, register const plane_t plane)
 
 	if (*f->g.magic_p != NMG_FACE_G_PLANE_MAGIC) {
 	    bu_log("Sorry, can only mirror NMG solids with planar faces\n");
-	    bu_ptbl_free(&table);
-	    return 1;
+	    ret = 1;
+	    goto done;
 	}
     }
 
@@ -140,25 +143,26 @@ rt_nmg_mirror(struct rt_db_internal *ip, register const plane_t plane)
 	}
 	if (fu->orientation != OT_SAME) {
 	    bu_log("ERROR: Unexpected NMG face orientation\n");
-	    bu_ptbl_free(&table);
-	    return 2;
+	    ret = 2;
+	    goto done;
 	}
 
-	if (nmg_calc_face_g(fu, vlfree)) {
+	if (nmg_calc_face_g(fu, &vlfree)) {
 	    bu_log("ERROR: Unable to calculate NMG faces for mirroring\n");
-	    bu_ptbl_free(&table);
-	    return 3;
+	    ret = 3;
+	    goto done;
 	}
     }
-
-    bu_ptbl_free(&table);
 
     /* FIXME: why do we need to rebound?  should mirroring really
      * require a tolerance??
      */
     nmg_rebound(nmg, &tol);
 
-    return 0;
+done:
+    bu_ptbl_free(&table);
+    bg_vlist_cleanup(&vlfree);
+    return ret;
 }
 
 
