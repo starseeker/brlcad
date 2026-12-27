@@ -40,6 +40,8 @@
     } \
 } while (0)
 
+static constexpr const char *quoted_object = "part's copy.s";
+
 static bool
 fixture(const char *path)
 {
@@ -52,6 +54,7 @@ fixture(const char *path)
     BU_LIST_INIT(&members.l);
     const bool ok = !mk_sph(writer, "left.s", left, 1.0) &&
 	!mk_sph(writer, "right.s", right, 1.0) &&
+	!mk_sph(writer, quoted_object, left, 1.0) &&
 	mk_addmember("left.s", &members.l, nullptr, WMOP_UNION) &&
 	mk_addmember("right.s", &members.l, nullptr, WMOP_UNION) &&
 	!mk_lcomb(writer, "pair.g", &members, 0, nullptr, nullptr, nullptr, 0);
@@ -202,7 +205,7 @@ check_saved_view(struct ged *gedp)
     CHECK(fp && !std::fclose(fp));
     auto *camera = bvs_context_view(ged_obol_view_context(gedp, nullptr));
     CHECK(run(gedp, {"units", "cm"}));
-    CHECK(run(gedp, {"draw", "pair.g"}));
+    CHECK(run(gedp, {"draw", "pair.g", quoted_object}));
     CHECK(run(gedp, {"ae", "42", "17", "9"}));
     CHECK(run(gedp, {"center", "0.4", "0.1", "0.2"}));
     CHECK(run(gedp, {"size", "2"}));
@@ -222,6 +225,9 @@ check_saved_view(struct ged *gedp)
     CHECK(bn_mat_is_equal(saved, restored, &tol));
     CHECK(EQUAL(bvs_view_perspective_get(camera), 37.5));
     CHECK(ged_scene_path_state_get(gedp, gedp->ged_gvp, "pair.g", GED_SCENE_DRAW_DEFAULT)
+	    == GED_SCENE_PATH_DRAWN);
+
+    CHECK(ged_scene_path_state_get(gedp, gedp->ged_gvp, quoted_object, GED_SCENE_DRAW_DEFAULT)
 	    == GED_SCENE_PATH_DRAWN);
 
     // A missing source must not erase the current drawing.
