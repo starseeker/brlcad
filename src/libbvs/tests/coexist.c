@@ -20,6 +20,7 @@
 
 #include "common.h"
 
+#include "bu/app.h"
 #include "bv.h"
 #include "bvs.h"
 
@@ -32,6 +33,7 @@ main(void)
     struct bvs_view view;
     int result;
 
+    bu_setprogname("bvs_coexist");
     bv_init(&classic, NULL);
     bvs_view_init(&view);
     result = check_views(&classic, &view);
