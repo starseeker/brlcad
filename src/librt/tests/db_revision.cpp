@@ -368,7 +368,8 @@ exercise()
 	verify(db, name, prior.data);
 	CHECK(db_lookup(db, "first.c", LOOKUP_QUIET) && !db_lookup(db, "second.c", LOOKUP_QUIET));
     }
-    CHECK(failures == 2 && head(db) == 1 && dp->d_nref == 1);
+    const auto committed = bytes(journal.path());
+    CHECK(failures == 4 && head(db) == 1 && dp->d_nref == 1);
     CHECK(db_revision_checkout(db, stale, 0, nullptr) == DB_BATCH_STALE);
     CHECK(db_revision_checkout(db, stamp(db), 2, nullptr) == DB_BATCH_INVALID);
     verify(db, name, first.data);
@@ -453,11 +454,39 @@ exercise()
     verify(other, name, first.data);
     db_close(other);
     CHECK(bu_file_delete(recovered.path()));
+    /* Interrupt the prefix, payload and final byte of a multi-object edit. */
+    for (size_t cut : {initial.size()+1, initial.size()+16, (initial.size()+committed.size())/2, committed.size()-1}) {
+	std::ofstream(journal.path(), std::ios::binary).write(committed.data(), (std::streamsize)cut);
+	CHECK(db_revision_recover(source.path(), journal.path(), recovered.path(), &lost) == DB_BATCH_OK);
+	CHECK(lost == cut-initial.size() && bytes(recovered.path()) == initial);
+	CHECK(bytes(journal.path()) == committed.substr(0, cut));
+	CHECK(bu_file_delete(recovered.path()));
+    }
+    for (size_t cut = 1; cut < head_frame; ++cut) {
+	size_t n = valid.size()-head_frame+cut;
+	std::ofstream(journal.path(), std::ios::binary).write(valid.data(), (std::streamsize)n);
+	CHECK(db_revision_recover(source.path(), journal.path(), recovered.path(), &lost) == DB_BATCH_OK);
+	CHECK(lost == cut && bytes(recovered.path()) == valid.substr(0, valid.size()-head_frame));
+	CHECK(bu_file_delete(recovered.path()));
+    }
     valid.back() ^= 1;
     std::ofstream(journal.path(), std::ios::binary).write(valid.data(), (std::streamsize)valid.size());
     CHECK(db_revision_open(source.path(), journal.path(), &other, nullptr) == DB_BATCH_RECOVERY_REQUIRED);
     CHECK(db_revision_recover(source.path(), journal.path(), recovered.path(), &lost) == DB_BATCH_RECOVERY_REQUIRED);
     CHECK(!bu_file_exists(recovered.path(), nullptr));
+    CHECK(db_revision_salvage(exported.path(), journal.path(), recovered.path(), &lost) == DB_BATCH_CONFLICT);
+    CHECK(db_revision_salvage(source.path(), journal.path(), recovered.path(), &lost) == DB_BATCH_OK);
+    CHECK(lost == head_frame && bytes(recovered.path()) == valid.substr(0, valid.size()-head_frame));
+    CHECK(bytes(journal.path()) == valid);
+    CHECK(bu_file_delete(recovered.path()));
+    /* Never replay later frames across a damaged transaction. */
+    valid.back() ^= 1;
+    CHECK(valid.substr(0, committed.size()) == committed);
+    valid[committed.size()-1] ^= 1;
+    std::ofstream(journal.path(), std::ios::binary).write(valid.data(), (std::streamsize)valid.size());
+    CHECK(db_revision_salvage(source.path(), journal.path(), recovered.path(), &lost) == DB_BATCH_OK);
+    CHECK(lost == valid.size()-initial.size() && bytes(recovered.path()) == initial);
+    CHECK(bytes(journal.path()) == valid && bytes(source.path()) == base);
     bu_log("Revision branches, rollback, checkpoint, compaction and recovery checks passed\n");
 }
 

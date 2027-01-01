@@ -32,6 +32,7 @@
 #  include <io.h>
 #  include <share.h>
 #else
+#  include <fcntl.h>
 #  include <sys/file.h>
 #  include <unistd.h>
 #endif
@@ -94,6 +95,27 @@ sync_file(FILE *fp)
 #endif
 }
 
+/* A file sync alone need not persist a newly created directory entry. */
+bool
+sync_parent(const char *path)
+{
+#ifdef _WIN32
+    /* Windows uses _commit on the file handle. */
+    (void)path;
+    return true;
+#else
+    char *parent = bu_path_dirname(path);
+    if (!parent)
+	return false;
+    int fd = open(parent, O_RDONLY);
+    bu_free(parent, "journal parent");
+    if (fd < 0)
+	return false;
+    bool ok = !fsync(fd);
+    return !close(fd) && ok;
+#endif
+}
+
 bool
 rollback(FILE *fp, b_off_t start)
 {
@@ -142,9 +164,11 @@ write_frame(db_i *db, FILE *fp, const Bytes &body)
     Bytes prefix;
     encode(prefix, body.size());
     encode(prefix, bu_data_hash(body.data(), body.size()));
-    return fwrite(prefix.data(), 1, prefix.size(), fp) == prefix.size() &&
-	!fail_point(db) && fwrite(body.data(), 1, body.size(), fp) == body.size() &&
-	!fail_point(db);
+    if (fwrite(prefix.data(), 1, prefix.size(), fp) != prefix.size() || fail_point(db))
+	return false;
+    /* Exercise short writes without changing the normal I/O pattern. */
+    size_t n = fail_point(db) ? body.size()/2 : body.size();
+    return fwrite(body.data(), 1, n, fp) == body.size() && !fail_point(db);
 }
 }
 
@@ -188,7 +212,7 @@ struct revision_state {
 	auto fp = log.get();
 	if (bu_fseek(fp, 0, SEEK_END) || bu_ftell(fp) != end)
 	    return DB_BATCH_STALE;
-	if (!write_frame(db, fp, body) || !sync_file(fp)) {
+	if (!write_frame(db, fp, body) || !sync_file(fp) || fail_point(db)) {
 	    if (!rollback(fp, end)) {
 		failed = true;
 		return DB_BATCH_RECOVERY_REQUIRED;
@@ -260,7 +284,7 @@ struct revision_state {
 	return true;
     }
 
-    db_batch_status load(db_i *db, uint64_t *omitted)
+    db_batch_status load(db_i *db, uint64_t *omitted, bool salvage = false)
     {
 	FILE *fp = log.get();
 	if ((db && !fingerprint(db->i->dbi_fp, header)) || bu_fseek(fp, 0, SEEK_END))
@@ -271,7 +295,7 @@ struct revision_state {
 	end = (b_off_t)header.size();
 	if (!length && !omitted)
 	    return fwrite(header.data(), 1, header.size(), fp) == header.size() &&
-		sync_file(fp) ? DB_BATCH_OK : DB_BATCH_IO;
+		sync_file(fp) && sync_parent(path.c_str()) ? DB_BATCH_OK : DB_BATCH_IO;
 	Bytes actual(header.size());
 	if (fread(actual.data(), 1, actual.size(), fp) != actual.size())
 	    return DB_BATCH_RECOVERY_REQUIRED;
@@ -291,11 +315,18 @@ struct revision_state {
 		*omitted = remaining;
 		break;
 	    }
-	    if (!n || n > SIZE_MAX || n > remaining-sizeof(prefix))
+	    if (n < 2*word || n > SIZE_MAX || n > remaining-sizeof(prefix))
 		return DB_BATCH_RECOVERY_REQUIRED;
 	    Bytes body((size_t)n);
-	    if (fread(body.data(), 1, body.size(), fp) != body.size() ||
-		decode(prefix+word) != bu_data_hash(body.data(), body.size()) || !parse(db, body))
+	    if (fread(body.data(), 1, body.size(), fp) != body.size())
+		return DB_BATCH_IO;
+	    if (decode(prefix+word) != bu_data_hash(body.data(), body.size())) {
+		if (!salvage || !omitted)
+		    return DB_BATCH_RECOVERY_REQUIRED;
+		*omitted = remaining;
+		break;
+	    }
+	    if (!parse(db, body))
 		return DB_BATCH_RECOVERY_REQUIRED;
 	    end += (b_off_t)(sizeof(prefix)+n);
 	}
@@ -595,7 +626,7 @@ db5_records_equal(const db_i *left, const db_i *right, const char *name, int *eq
 }
 
 static db_batch_status
-open_history(const char *baseline, const char *journal, db_i **out, bu_vls *why, uint64_t *omitted)
+open_history(const char *baseline, const char *journal, db_i **out, bu_vls *why, uint64_t *omitted, bool salvage = false)
 {
     if (!out)
 	return DB_BATCH_INVALID;
@@ -620,7 +651,7 @@ open_history(const char *baseline, const char *journal, db_i **out, bu_vls *why,
 	char resolved[MAXPATHLEN] = {};
 	if (bu_file_realpath(journal, resolved) && *resolved)
 	    s->path = resolved;
-	auto status = s->load(db.get(), omitted);
+	auto status = s->load(db.get(), omitted, salvage);
 	if (status != DB_BATCH_OK)
 	    return status;
 	if (s->end > (std::numeric_limits<b_off_t>::max)() - db->i->dbi_eof)
@@ -677,7 +708,7 @@ db_revision_export(db_i *db, const char *path)
 	}
     } FOR_ALL_DIRECTORY_END;
     ok = ok && sync_file(out.get());
-    if (fclose(out.release()) || !ok) {
+    if (fclose(out.release()) || !ok || !sync_parent(path)) {
 	bu_file_delete(path);
 	return DB_BATCH_IO;
     }
@@ -703,7 +734,7 @@ struct Output {
     {
 	if (!sync_file(file.get()))
 	    return DB_BATCH_IO;
-	if (fclose(file.release())) {
+	if (fclose(file.release()) || !sync_parent(path)) {
 	    bu_file_delete(path);
 	    return DB_BATCH_IO;
 	}
@@ -727,15 +758,15 @@ copy_prefix(FILE *in, FILE *out, b_off_t length)
 }
 }
 
-db_batch_status
-db_revision_recover(const char *baseline, const char *source, const char *journal, uint64_t *omitted)
+static db_batch_status
+recover_history(const char *baseline, const char *source, const char *journal, uint64_t *omitted, bool salvage)
 {
     if (!omitted || !journal || !*journal)
 	return DB_BATCH_INVALID;
     *omitted = 0;
     uint64_t lost = 0;
     db_i *raw = nullptr;
-    auto status = open_history(baseline, source, &raw, nullptr, &lost);
+    auto status = open_history(baseline, source, &raw, nullptr, &lost, salvage);
     if (status != DB_BATCH_OK)
 	return status;
     std::unique_ptr<db_i, decltype(&db_close)> db(raw, db_close);
@@ -747,6 +778,18 @@ db_revision_recover(const char *baseline, const char *source, const char *journa
     if (status == DB_BATCH_OK)
 	*omitted = lost;
     return status;
+}
+
+db_batch_status
+db_revision_recover(const char *baseline, const char *source, const char *journal, uint64_t *omitted)
+{
+    return recover_history(baseline, source, journal, omitted, false);
+}
+
+db_batch_status
+db_revision_salvage(const char *baseline, const char *source, const char *journal, uint64_t *omitted)
+{
+    return recover_history(baseline, source, journal, omitted, true);
 }
 
 db_batch_status
@@ -928,7 +971,7 @@ db_revision_pack_run(db_revision_pack *plan)
 	    if (!write_frame(nullptr, fp, move))
 		return DB_BATCH_IO;
 	}
-	if (!sync_file(fp))
+	if (!sync_file(fp) || !sync_parent(next.path.c_str()))
 	    return DB_BATCH_IO;
 
 	/* Re-read the completed file without touching the live database.

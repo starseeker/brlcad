@@ -135,6 +135,14 @@ RT_EXPORT extern void db_revision_pack_free(struct db_revision_pack *);
 RT_EXPORT extern enum db_batch_status db_revision_recover(const char *baseline,
 	const char *source, const char *journal, uint64_t *omitted);
 
+/** Explicit offline salvage. Like db_revision_recover, but stop before
+ * the first checksum-damaged frame and omit ALL subsequent bytes, even
+ * complete later transactions. Never modify the source. Baseline mismatch,
+ * invalid headers, read failures and malformed decoded records still fail.
+ * Inspect the omitted byte count before adopting the new journal. */
+RT_EXPORT extern enum db_batch_status db_revision_salvage(const char *baseline,
+	const char *source, const char *journal, uint64_t *omitted);
+
 #ifdef __cplusplus
 }
 #endif

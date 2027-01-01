@@ -134,6 +134,19 @@ do not switch a live session. Discard unfinished destinations after a crash.
   whose declared size exceeds the remaining bytes are treated as torn tails.
   A damaged length field can look like truncation. A complete frame with
   invalid contents or checksum stops recovery. Keep the original for review.
+- Use `db_revision_salvage` only when explicitly accepting loss. It also
+  stops before a checksum-damaged frame and discards the entire suffix,
+  including any later valid commits or checkouts. It reports the skipped
+  bytes and never overwrites an existing destination. A baseline mismatch
+  or invalid decoded transaction is still an error.
+
+Append synchronizes the frame before publishing the in-memory change.
+A failed append truncates and synchronizes the prior length. If rollback
+fails, stop editing and inspect the offline journal. A complete frame can
+survive a crash before the caller receives a success result. Check the
+reopened head before retrying an edit. New journal and export files also
+sync their parent directory on POSIX. These guarantees depend on the
+filesystem and storage device honoring flushes.
 
 ## Reproducing the comparison
 
