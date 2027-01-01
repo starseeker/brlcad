@@ -31,6 +31,7 @@
 #define DM_WITH_RT
 #include "dm.h"
 #include "dm/faceplate.h"
+#include "include/private.h"
 
 void
 dm_draw_arrow(struct dm *dmp, point_t A, point_t B, fastf_t tip_length, fastf_t tip_width, fastf_t sf)
@@ -397,7 +398,18 @@ draw_status_text(struct dm *dmp, const char *text, int requested_size)
 
 
 void
-dm_draw_faceplate(struct bview *v)
+dm_set_faceplate_hook(struct dm *dmp, dm_faceplate_hook_t hook, void *data)
+{
+    if (!dmp || !dmp->i)
+	return;
+
+    dmp->i->faceplate_hook = hook;
+    dmp->i->faceplate_hook_data = hook ? data : NULL;
+}
+
+
+static void
+draw_standard_faceplate(struct bview *v, enum dm_faceplate_result handled)
 {
     struct dm *dmp = (struct dm *)v->dmp;
 
@@ -474,7 +486,7 @@ dm_draw_faceplate(struct bview *v)
 
     /* View parameters - drawn last so the FPS incorporates as much as possible
      * of the drawing work. */
-    if (v->gv_s->gv_view_params.draw) {
+    if (v->gv_s->gv_view_params.draw && !(handled & DM_FACEPLATE_PARAMS)) {
 
 	struct bu_vls vls = BU_VLS_INIT_ZERO;
 	point_t center;
@@ -531,6 +543,33 @@ dm_draw_faceplate(struct bview *v)
 	bu_vls_free(&vls);
 
     }
+}
+
+
+void
+dm_draw_faceplate_default(struct bview *v)
+{
+    draw_standard_faceplate(v, DM_FACEPLATE_DEFAULT);
+}
+
+
+void
+dm_draw_faceplate(struct bview *v)
+{
+    struct dm *dmp = v ? (struct dm *)v->dmp : NULL;
+    enum dm_faceplate_result handled = DM_FACEPLATE_DEFAULT;
+
+    if (!dmp || !dmp->i)
+	return;
+
+    if (dmp->i->faceplate_hook && !dmp->i->faceplate_hook_active) {
+	dmp->i->faceplate_hook_active = 1;
+	handled = dmp->i->faceplate_hook(v, dmp->i->faceplate_hook_data);
+	dmp->i->faceplate_hook_active = 0;
+    }
+
+    if (!(handled & DM_FACEPLATE_HANDLED))
+	draw_standard_faceplate(v, handled);
 }
 
 void

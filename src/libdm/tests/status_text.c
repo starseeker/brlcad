@@ -69,6 +69,22 @@ draw_text(struct dm *dmp, const char *text, fastf_t x, fastf_t y,
     return BRLCAD_OK;
 }
 
+struct hook_fixture {
+    int calls;
+    enum dm_faceplate_result result;
+};
+
+
+static enum dm_faceplate_result
+status_hook(struct bview *v, void *data)
+{
+    struct hook_fixture *hook = (struct hook_fixture *)data;
+    hook->calls++;
+    check(v->gv_s->gv_view_params.draw, "hook saw disabled parameters");
+    return hook->result;
+}
+
+
 int
 main(int UNUSED(argc), char **argv)
 {
@@ -76,6 +92,7 @@ main(int UNUSED(argc), char **argv)
     struct dm *dmp = dm_open(NULL, NULL, "nu", 0, NULL);
     struct bview view;
     struct fixture f = {0};
+    struct hook_fixture hook = {0, DM_FACEPLATE_HANDLED};
     check(dmp != NULL, "could not create null display");
     memset(&view, 0, sizeof(view));
     bv_init(&view, NULL);
@@ -104,6 +121,23 @@ main(int UNUSED(argc), char **argv)
     dm_set_height(dmp, 50);
     dm_draw_faceplate(&view);
     check(f.rows == 1 && f.smallest == 18, "short viewport lost its first status row");
+    memset(&f, 0, sizeof(f));
+    dm_set_faceplate_hook(dmp, status_hook, &hook);
+    dm_draw_faceplate(&view);
+    check(!f.rows && hook.calls == 1, "full replacement drew twice");
+    hook.result = DM_FACEPLATE_PARAMS;
+    dm_draw_faceplate(&view);
+    check(!f.rows && hook.calls == 2, "replacement duplicated status");
+    dm_draw_faceplate_default(&view);
+    check(f.rows == 1 && hook.calls == 2, "default helper ran hook");
+    memset(&f, 0, sizeof(f));
+    hook.result = DM_FACEPLATE_DEFAULT;
+    dm_draw_faceplate(&view);
+    check(f.rows == 1 && hook.calls == 3, "hook did not delegate");
+    memset(&f, 0, sizeof(f));
+    dm_set_faceplate_hook(dmp, NULL, NULL);
+    dm_draw_faceplate(&view);
+    check(f.rows == 1 && hook.calls == 3, "hook did not unregister");
     bv_free(&view);
     dm_close(dmp);
     return EXIT_SUCCESS;

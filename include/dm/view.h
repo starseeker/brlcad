@@ -56,6 +56,30 @@ struct dm_view_data {
     int                 refresh_on;
 };
 
+/**
+ * Faceplate overrides are per display manager.  Return the mask of
+ * elements supplied by the application.  Returning DEFAULT delegates
+ * all drawing to libdm, HANDLED replaces the complete faceplate.
+ */
+enum dm_faceplate_result {
+    DM_FACEPLATE_DEFAULT = 0,
+    DM_FACEPLATE_PARAMS = 1,
+    DM_FACEPLATE_HANDLED = 2
+};
+
+typedef enum dm_faceplate_result (*dm_faceplate_hook_t)(struct bview *, void *);
+
+/**
+ * Install a synchronous draw hook, or pass NULL to unregister it.
+ * Data is borrowed until replacement or display closure.  The view
+ * and its drawing context are only valid during the callback.
+ */
+DM_EXPORT extern void dm_set_faceplate_hook(struct dm *dmp, dm_faceplate_hook_t hook, void *data);
+
+/** Draw the standard faceplate without calling the application hook. */
+DM_EXPORT extern void dm_draw_faceplate_default(struct bview *v);
+
+/** Dispatch the registered hook and draw the remaining elements. */
 DM_EXPORT extern void dm_draw_faceplate(struct bview *v);
 
 /* As a temporary measure, require client codes to specifically ask to enable

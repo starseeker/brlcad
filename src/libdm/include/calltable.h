@@ -179,6 +179,9 @@ struct dm_impl {
     struct dm_dlist_sensor *dm_dlist_sensors;
     const struct dm_faceplate_gui *dm_faceplate_gui;
     int dm_fb_refresh_rect;
+    dm_faceplate_hook_t faceplate_hook;
+    void *faceplate_hook_data;
+    int faceplate_hook_active;
 };
 
 struct fb_impl {
