@@ -30,6 +30,7 @@
 #include "bu/cmd.h"
 #include "bu/getopt.h"
 #include "rt/geom.h"
+#include "rt/db_revision.h"
 #include "raytrace.h"
 
 #include "../ged_private.h"
@@ -313,7 +314,7 @@ import_materials(struct ged *gedp, int argc, const char *argv[])
 }
 
 
-static void
+static int
 print_avs_value(struct ged *gedp, const struct bu_attribute_value_set * avp, const char * name, const char * avsName)
 {
     const char * val = bu_avs_get(avp, name);
@@ -323,6 +324,7 @@ print_avs_value(struct ged *gedp, const struct bu_attribute_value_set * avp, con
     } else {
         bu_vls_printf(gedp->ged_result_str, "Error: unable to find the %s property %s.", avsName, name);
     }
+    return val ? BRLCAD_OK : BRLCAD_ERROR;
 }
 
 
@@ -356,7 +358,7 @@ create_material(struct ged *gedp, int argc, const char *argv[])
     source = NULL;
 
     struct rt_wdb *wdbp = wdb_dbopen(gedp->dbip, RT_WDB_TYPE_DB_DEFAULT);
-    mk_material(wdbp,
+    return mk_material(wdbp,
 		db_name,
 		name,
 		parent,
@@ -365,8 +367,6 @@ create_material(struct ged *gedp, int argc, const char *argv[])
 		&mechanicalProperties,
 		&opticalProperties,
 		&thermalProperties);
-
-    return 0;
 }
 
 
@@ -414,6 +414,7 @@ destroy_material(struct ged *gedp, int argc, const char *argv[])
 static int
 get_material(struct ged *gedp, int argc, const char *argv[])
 {
+    int status = BRLCAD_OK;
     struct directory *dp;
     struct rt_db_internal intern;
 
@@ -433,25 +434,27 @@ get_material(struct ged *gedp, int argc, const char *argv[])
         struct rt_material_internal *material = (struct rt_material_internal *)intern.idb_ptr;
 
         if (BU_STR_EQUAL(argv[3], "name")) {
-            bu_vls_printf(gedp->ged_result_str, "%s", material->name.vls_str);
+            bu_vls_printf(gedp->ged_result_str, "%s", bu_vls_cstr(&material->name));
         } else if (BU_STR_EQUAL(argv[3], "parent")) {
-            bu_vls_printf(gedp->ged_result_str, "%s", material->parent.vls_str);
+            bu_vls_printf(gedp->ged_result_str, "%s", bu_vls_cstr(&material->parent));
         } else if (BU_STR_EQUAL(argv[3], "source")) {
-            bu_vls_printf(gedp->ged_result_str, "%s", material->source.vls_str);
+            bu_vls_printf(gedp->ged_result_str, "%s", bu_vls_cstr(&material->source));
         } else {
             if (argc == 4) {
                 bu_vls_printf(gedp->ged_result_str, "the property you requested: %s, could not be found.", argv[3]);
+                rt_db_free_internal(&intern);
                 return BRLCAD_ERROR;
             } else if (BU_STR_EQUAL(argv[3], "physical")) {
-                print_avs_value(gedp, &material->physicalProperties, argv[4], argv[3]);
+                status = print_avs_value(gedp, &material->physicalProperties, argv[4], argv[3]);
             }  else if (BU_STR_EQUAL(argv[3], "mechanical")) {
-                print_avs_value(gedp, &material->mechanicalProperties, argv[4], argv[3]);
+                status = print_avs_value(gedp, &material->mechanicalProperties, argv[4], argv[3]);
             } else if (BU_STR_EQUAL(argv[3], "optical")) {
-                print_avs_value(gedp, &material->opticalProperties, argv[4], argv[3]);
+                status = print_avs_value(gedp, &material->opticalProperties, argv[4], argv[3]);
             } else if (BU_STR_EQUAL(argv[3], "thermal")) {
-                print_avs_value(gedp, &material->thermalProperties, argv[4], argv[3]);
+                status = print_avs_value(gedp, &material->thermalProperties, argv[4], argv[3]);
             } else {
                 bu_vls_printf(gedp->ged_result_str, "an error occurred finding the material property group:  %s", argv[3]);
+                rt_db_free_internal(&intern);
                 return BRLCAD_ERROR;
             }
         }
@@ -460,7 +463,8 @@ get_material(struct ged *gedp, int argc, const char *argv[])
         return BRLCAD_ERROR;
     }
 
-    return BRLCAD_OK;
+    rt_db_free_internal(&intern);
+    return status;
 }
 
 
@@ -487,13 +491,10 @@ set_material(struct ged *gedp, int argc, const char *argv[])
         struct rt_material_internal *material = (struct rt_material_internal *)intern.idb_ptr;
 
         if (BU_STR_EQUAL(argv[3], "name")) {
-            BU_VLS_INIT(&material->name);
             bu_vls_strcpy(&material->name, argv[4]);
         } else if (BU_STR_EQUAL(argv[3], "parent")) {
-            BU_VLS_INIT(&material->parent);
             bu_vls_strcpy(&material->parent, argv[4]);
         } else if (BU_STR_EQUAL(argv[3], "source")) {
-            BU_VLS_INIT(&material->source);
             bu_vls_strcpy(&material->source, argv[4]);
         } else {
             if (BU_STR_EQUAL(argv[3], "physical")) {
@@ -510,6 +511,7 @@ set_material(struct ged *gedp, int argc, const char *argv[])
                 bu_avs_add(&material->thermalProperties, argv[4], argv[5]);
             } else {
                 bu_vls_printf(gedp->ged_result_str, "an error occurred finding the material property group:  %s", argv[3]);
+                rt_db_free_internal(&intern);
                 return BRLCAD_ERROR;
             }
         }
@@ -547,14 +549,11 @@ remove_material(struct ged *gedp, int argc, const char *argv[])
         struct rt_material_internal *material = (struct rt_material_internal *)intern.idb_ptr;
 
         if (BU_STR_EQUAL(argv[3], "name")) {
-            BU_VLS_INIT(&material->name);
-            bu_vls_strcpy(&material->name, NULL);
+            bu_vls_trunc(&material->name, 0);
         } else if (BU_STR_EQUAL(argv[3], "parent")) {
-            BU_VLS_INIT(&material->parent);
-            bu_vls_strcpy(&material->parent, NULL);
+            bu_vls_trunc(&material->parent, 0);
         } else if (BU_STR_EQUAL(argv[3], "source")) {
-            BU_VLS_INIT(&material->source);
-            bu_vls_strcpy(&material->source, NULL);
+            bu_vls_trunc(&material->source, 0);
         } else {
             if (BU_STR_EQUAL(argv[3], "physical")) {
                 bu_avs_remove(&material->physicalProperties, argv[4]);
@@ -566,6 +565,7 @@ remove_material(struct ged *gedp, int argc, const char *argv[])
                 bu_avs_remove(&material->thermalProperties, argv[4]);
             } else {
                 bu_vls_printf(gedp->ged_result_str, "an error occurred finding the material property group:  %s", argv[3]);
+                rt_db_free_internal(&intern);
                 return BRLCAD_ERROR;
             }
         }
@@ -599,38 +599,69 @@ ged_material_core(struct ged *gedp, int argc, const char *argv[])
 
     scmd = get_material_cmd(argv[1]);
 
+    /* The historical dispatcher reports success even on child errors.
+     * A private view must reject invalid targets before casting an internal
+     * to a material, and must propagate any failure to the group owner. */
+    int scoped = db_revision_view_active(gedp->dbip);
+    int status = BRLCAD_ERROR;
+    if (scoped) {
+	if (argc < 3 || scmd == MATERIAL_IMPORT)
+	    return BRLCAD_ERROR;
+	struct directory *target = db_lookup(gedp->dbip, argv[2], LOOKUP_QUIET);
+	if (scmd == MATERIAL_CREATE && target) {
+	    bu_vls_printf(gedp->ged_result_str, "%s already exists", argv[2]);
+	    return BRLCAD_ERROR;
+	}
+	if (scmd != MATERIAL_ASSIGN && scmd != MATERIAL_CREATE &&
+		(!target || target->d_major_type != DB5_MAJORTYPE_BRLCAD ||
+		 target->d_minor_type != ID_MATERIAL)) {
+	    bu_vls_printf(gedp->ged_result_str, "%s is not a material", argv[2]);
+	    return BRLCAD_ERROR;
+	}
+	if (scmd == MATERIAL_GET || scmd == MATERIAL_REMOVE || scmd == MATERIAL_SET) {
+	    if (argc < 4)
+		return BRLCAD_ERROR;
+	    int scalar = BU_STR_EQUAL(argv[3], "name") || BU_STR_EQUAL(argv[3], "parent") ||
+		BU_STR_EQUAL(argv[3], "source");
+	    int required = (scalar ? 4 : 5) + (scmd == MATERIAL_SET);
+	    if (argc != required) {
+		bu_vls_strcat(gedp->ged_result_str, "Incorrect material property arguments");
+		return BRLCAD_ERROR;
+	    }
+	}
+    }
     if (scmd == MATERIAL_ASSIGN) {
         // assign routine
-        assign_material(gedp, argc, argv);
+        status = assign_material(gedp, argc, argv);
     } else if (scmd == MATERIAL_CREATE) {
         // create routine
-        create_material(gedp, argc, argv);
+        status = create_material(gedp, argc, argv);
     } else if (scmd == MATERIAL_DESTROY) {
         // destroy routine
-        destroy_material(gedp, argc, argv);
+        status = destroy_material(gedp, argc, argv);
     } else if (scmd == MATERIAL_IMPORT) {
         // import routine
         import_materials(gedp, argc, argv);
     } else if (scmd == MATERIAL_GET) {
         // get routine
-        get_material(gedp, argc, argv);
+        status = get_material(gedp, argc, argv);
     } else if (scmd == MATERIAL_HELP) {
         bu_vls_printf(gedp->ged_result_str, "Usage: %s %s\n\n\n", argv[0], material_usage);
         bu_vls_printf(gedp->ged_result_str, "%s", possibleProperties);
     }
     else if (scmd == MATERIAL_REMOVE) {
         // set routine
-        remove_material(gedp, argc, argv);
+        status = remove_material(gedp, argc, argv);
     }
     else if (scmd == MATERIAL_SET) {
         // set routine
-        set_material(gedp, argc, argv);
+        status = set_material(gedp, argc, argv);
     } else {
         bu_vls_printf(gedp->ged_result_str, "Error: %s is not a valid subcommand.\n", argv[1]);
         bu_vls_printf(gedp->ged_result_str, "Usage: %s %s", argv[0], material_usage);
     }
 
-    return 0;
+    return scoped && status != BRLCAD_OK ? BRLCAD_ERROR : BRLCAD_OK;
 }
 
 #include "../include/plugin.h"

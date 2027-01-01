@@ -883,6 +883,11 @@ main(int argc, char **argv)
 		    ged_revision_scope_prepare(scope, &pending) == BRLCAD_ERROR && !pending,
 		    "NMG child errors invalidate preceding edits");
 	    ged_revision_scope_free(scope);
+	    const char *material[] = {"material", "set", "pending.s", "name", "steel", nullptr};
+	    const char *import_cmd[] = {"material", "import", "external", nullptr};
+	    CHECK(!ged_revision_accepts(3, import_cmd) &&
+		    ged_revision_prepare(ctx, 5, material, &pending) == BRLCAD_ERROR && !pending,
+		    "material edits require material targets and exclude file import");
 	    const char *dry[] = {"killall", "-n", "leaf.s", nullptr};
 	    CHECK(ged_revision_prepare(ctx, 3, dry, &pending) == BRLCAD_OK && !pending &&
 		    BU_STR_EQUAL(dry[0], "killall"), "nested dry run preserves caller and creates no batch");

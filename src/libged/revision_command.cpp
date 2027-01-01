@@ -88,6 +88,8 @@ ged_revision_commands(const struct ged_revision_rule **out)
 	{"nmg", "make"}, {"nmg", "move"}, {"nmg", "kill"},
 	{"nmg", "cmface"}, {"bot", "exterior"}, {"db", "timestamp"},
 	{"db", "nmg_collapse"}, {"db", "shells"},
+	{"material", "create"}, {"material", "get"}, {"material", "set"},
+	{"material", "remove"}, {"material", "assign"}, {"material", "destroy"},
 	{"bot", "condense"}, {"bot", "face-fuse"}, {"bot", "flip"},
 	{"bot", "fuse"}, {"bot", "merge"}, {"bot", "normals"},
 	{"bot", "set"}, {"bot", "sort"}, {"bot", "split"},
