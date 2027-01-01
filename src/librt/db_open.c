@@ -623,6 +623,7 @@ db_i_internal_destroy(struct db_i_internal *i)
     if (i->mesh_c)
 	bv_mesh_lod_context_destroy(i->mesh_c);
 
+    db_batch_cleanup(i);
     db_timestamp_cache_destroy(i);
 
     /* Free any directory blocks */

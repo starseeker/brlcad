@@ -130,6 +130,9 @@ wdb_export_external(
     RT_CK_WDB(wdbp);
     BU_CK_EXTERNAL(ep);
 
+    if (wdbp->dbip->i->batch_busy)
+	return -1;
+
     /* Stash name into external representation */
     version = db_version(wdbp->dbip);
     if (version < 5) {

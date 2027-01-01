@@ -127,6 +127,12 @@ struct db_i_internal {
 
     struct directory *dbi_directory_hd;         /**< @brief directory entry freelist */
     struct bu_ptbl   dbi_directory_blocks;      /**< @brief Table of malloc'ed blocks */
+    uint64_t batch_session;
+    uint64_t batch_revision;
+    int batch_busy;
+    size_t batch_fail_after; /* private countdown for failure tests */
+    const struct db_receipt *batch_notification;
+    struct db_batch_observers *batch_observers;
 };
 
 /* Look up a literal directory entry name without interpreting '/' as a
@@ -139,6 +145,8 @@ int _db_string_to_path(struct db_full_path *pp, const struct db_i *dbip, const c
 struct db_i_internal * db_i_internal_create(void);
 void db_i_internal_destroy(struct db_i_internal *i);
 int _db4_header_is_valid(const unsigned char *header);
+void db_batch_cleanup(struct db_i_internal *i);
+int db_update_nref_checked(struct db_i *dbip);
 void db_notify_changed(struct db_i *dbip, struct directory *dp, int mode);
 int db5_update_mtime(struct bu_external *ep, struct db_i *dbip);
 void db_timestamp_cache_invalidate(struct db_i *dbip, const struct directory *dp);

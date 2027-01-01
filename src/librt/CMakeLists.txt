@@ -120,6 +120,7 @@ set(
   db5_size.cpp
   db5_scan.c
   db5_types.c
+  db_batch.cpp
   db_alloc.c
   db_anim.c
   db_corrupt.c
@@ -499,6 +500,7 @@ brlcad_addlib(librt "${LIBRT_SOURCES}" "${RT_INCLUDE_DIRS}" "${RT_LOCAL_INCLUDE_
   #   twice.  The many other direct-.c-include patterns in bot make the whole
   #   subdirectory unsafe to batch.
   UNITY_BUILD_SKIP
+    db_batch.cpp
     rt_init.cpp
     search.cpp
     search_old.cpp

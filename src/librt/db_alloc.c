@@ -46,6 +46,8 @@
 int
 db_alloc(register struct db_i *dbip, register struct directory *dp, size_t count)
 {
+    if (dbip->i->batch_busy)
+	return -1;
     size_t len;
     union record rec;
 
@@ -132,6 +134,8 @@ db_delrec(struct db_i *dbip, register struct directory *dp, int recnum)
 int
 db_delete(struct db_i *dbip, struct directory *dp)
 {
+    if (dbip->i->batch_busy)
+	return -1;
     int i = 0;
 
     RT_CK_DBI(dbip);
@@ -140,6 +144,7 @@ db_delete(struct db_i *dbip, struct directory *dp)
 				    dp->d_namep, (void *)dbip, (void *)dp);
 
     if (dp->d_flags & RT_DIR_INMEM) {
+	++dbip->i->batch_revision;
 	db_timestamp_cache_invalidate(dbip, dp);
 	bu_free(dp->d_un.ptr, "db_delete d_un.ptr");
 	dp->d_un.ptr = NULL;

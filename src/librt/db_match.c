@@ -65,9 +65,10 @@ db_count_refs(struct db_i *dbip, struct rt_comb_internal *comb, union tree *comb
 	    comb_leaf->tr_l.tl_name, op, comb_leaf->tr_l.tl_mat);
 }
 
-void
-db_update_nref(struct db_i *dbip)
+int
+db_update_nref_checked(struct db_i *dbip)
 {
+    int status = 0;
     register struct directory *dp;
     struct rt_db_internal intern;
     struct rt_comb_internal *comb;
@@ -95,8 +96,10 @@ db_update_nref(struct db_i *dbip)
 		const char *name = NULL;
 		int submodel = 0;
 		RT_DB_INTERNAL_INIT(&intern);
-		if (rt_db_get_internal(&intern, dp, dbip, NULL) < 0)
+		if (rt_db_get_internal(&intern, dp, dbip, NULL) < 0) {
+		    status = -1;
 		    continue;
+		}
 		switch (intern.idb_type) {
 		    case ID_EXTRUDE:
 			name = ((struct rt_extrude_internal *)intern.idb_ptr)->sketch_name;
@@ -137,11 +140,14 @@ db_update_nref(struct db_i *dbip)
 	    }
 	    if (!(dp->d_flags & RT_DIR_COMB))
 		continue;
-	    if (rt_db_get_internal(&intern, dp, dbip, NULL) < 0)
+	    if (rt_db_get_internal(&intern, dp, dbip, NULL) < 0) {
+		status = -1;
 		continue;
+	    }
 	    if (intern.idb_type != ID_COMBINATION) {
 		bu_log("NOTICE: %s was marked a combination, but isn't one?  Clearing flag\n",
 		       dp->d_namep);
+		status = -1;
 		dp->d_flags &= ~RT_DIR_COMB;
 		rt_db_free_internal(&intern);
 		continue;
@@ -159,8 +165,15 @@ db_update_nref(struct db_i *dbip)
 	(*cb->f)(dbip, NULL, NULL, NULL, DB_OP_SUBTRACT, NULL, cb->u_data);
     }
 
+    return status;
 }
 
+void
+db_update_nref(struct db_i *dbip)
+{
+    if (!dbip->i->batch_busy)
+	(void)db_update_nref_checked(dbip);
+}
 
 /** @} */
 /*

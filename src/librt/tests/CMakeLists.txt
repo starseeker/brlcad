@@ -1,5 +1,8 @@
 set(RT_TEST_LIBS "librt;${M_LIBRARY}")
 
+brlcad_addexec(rt_db_batch_test db_batch.cpp "libwdb;${RT_TEST_LIBS}" TEST)
+brlcad_add_test(NAME rt_db_batch COMMAND rt_db_batch_test)
+
 brlcad_addexec(rt_db_ident_test db_ident.c "${RT_TEST_LIBS}" TEST)
 brlcad_add_test(NAME rt_db_ident COMMAND rt_db_ident_test)
 

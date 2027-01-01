@@ -764,6 +764,8 @@ db_wrap_v5_external(struct bu_external *ep, const char *name)
 int
 db_put_external5(struct bu_external *ep, struct directory *dp, struct db_i *dbip)
 {
+    if (dbip->i->batch_busy)
+	return -1;
     RT_CK_DBI(dbip);
     RT_CK_DIR(dp);
     BU_CK_EXTERNAL(ep);
@@ -826,6 +828,10 @@ rt_db_put_internal_v5(
     BU_ASSERT(dbip->i->dbi_version == 5);
 
     BU_EXTERNAL_INIT(&ext);
+    if (dbip->i->batch_busy) {
+	rt_db_free_internal(ip);
+	return -2;
+    }
     if (db5_export_internal(&ext, dp->d_namep, ip, 1.0, dbip, major, dp->d_flags & RT_DIR_HIDDEN) < 0) {
 	bu_log("rt_db_put_internal5(%s):  export failure\n",
 	       dp->d_namep);

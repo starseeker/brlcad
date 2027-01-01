@@ -262,6 +262,8 @@ db_write(struct db_i *dbip, const void *addr, size_t count, b_off_t offset)
 int
 db_put(struct db_i *dbip, const struct directory *dp, union record *where, b_off_t offset, size_t len)
 {
+    if (dbip->i->batch_busy)
+	return -1;
     RT_CK_DBI(dbip);
     RT_CK_DIR(dp);
 
@@ -389,6 +391,7 @@ db_notify_changed(struct db_i *dbip, struct directory *dp, int mode)
 {
     struct bu_ptbl *callbacks = &dbip->i->dbi_changed_clbks;
 
+    ++dbip->i->batch_revision;
     db_timestamp_cache_invalidate(dbip, dp);
     if (!BU_PTBL_IS_INITIALIZED(callbacks))
 	return;

@@ -40,11 +40,15 @@
 int
 db5_write_free(struct db_i *dbip, struct directory *dp, size_t length)
 {
+    if (dbip->i->batch_busy)
+	return -1;
     struct bu_external ext;
 
     RT_CK_DBI(dbip);
     RT_CK_DIR(dp);
 
+    if (dp->d_flags & RT_DIR_INMEM)
+	++dbip->i->batch_revision;
     db_timestamp_cache_invalidate(dbip, dp);
 
     if (length <= 8192) {
@@ -98,6 +102,8 @@ db5_write_free(struct db_i *dbip, struct directory *dp, size_t length)
 int
 db5_realloc(struct db_i *dbip, struct directory *dp, struct bu_external *ep)
 {
+    if (dbip->i->batch_busy)
+	return -1;
     b_off_t baseaddr;
     size_t baselen;
 
@@ -146,6 +152,7 @@ db5_realloc(struct db_i *dbip, struct directory *dp, struct bu_external *ep)
 		bu_log("db5_realloc(%s) bu_malloc()ing memory resident object\n", dp->d_namep);
 	    dp->d_un.ptr = bu_malloc(ep->ext_nbytes, "db5_realloc() d_un.ptr");
 	}
+	++dbip->i->batch_revision;
 	dp->d_len = ep->ext_nbytes;
 	return 0;
     }

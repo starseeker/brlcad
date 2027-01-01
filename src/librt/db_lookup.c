@@ -112,6 +112,8 @@ db_dircheck(struct db_i *dbip,
 	    int noisy,
 	    struct directory ***headp)
 {
+    if (dbip->i->batch_busy)
+	return -1;
     struct directory *dp;
     char *cp = bu_vls_addr(ret_name);
     char n0 = cp[0];
@@ -348,6 +350,8 @@ db_diradd(struct db_i *dbip, const char *name, b_off_t laddr, size_t len, int fl
 int
 db_dirdelete(struct db_i *dbip, struct directory *dp)
 {
+    if (dbip->i->batch_busy)
+	return -1;
     RT_CK_DBI(dbip);
     RT_CK_DIR(dp);
 
@@ -374,6 +378,8 @@ db_dirdelete(struct db_i *dbip, struct directory *dp)
 int
 db_rename(struct db_i *dbip, struct directory *dp, const char *newname)
 {
+    if (dbip->i->batch_busy)
+	return -1;
     struct directory *findp;
     struct directory **headp;
     struct directory old_entry;
@@ -415,6 +421,8 @@ out:
     dp->d_forw = *headp;
     *headp = dp;
 
+    if (!notify)
+	++dbip->i->batch_revision;
     if (notify) {
 	db_notify_changed(dbip, &old_entry, 2);
 	db_notify_changed(dbip, dp, 1);

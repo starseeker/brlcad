@@ -161,6 +161,8 @@ db_create_inmem(void) {
 int
 db_dir_to_inmem(struct directory *dp, struct bu_external *ext, int flags, struct db_i *dbip)
 {
+    if (dbip->i->batch_busy)
+	return -1;
     BU_CK_EXTERNAL(ext);
     RT_CK_DIR(dp);
 
