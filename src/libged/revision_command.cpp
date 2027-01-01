@@ -197,15 +197,16 @@ const review reviews[] = {
     {"unsupported", GED_CAP_DB_READ | GED_CAP_DB_WRITE, "Geometry generators",
 	{"coil", "human", "importFg4Section", "tire", "track"}},
     {"unsupported", GED_CAP_DB_READ | GED_CAP_DB_WRITE | GED_CAP_FILE_INPUT, "Database and text inputs",
-	{"bo", "concat", "dbconcat", "dup", "rcodes", "rmater"}},
+	{"bo", "concat", "dbconcat", "rcodes", "rmater"}},
+    {"unsupported", GED_CAP_DB_READ | GED_CAP_FILE_INPUT, "Compare external database", {"dup"}},
     {"unsupported", GED_CAP_DB_READ | GED_CAP_DB_WRITE, "Legacy geometry spellings",
 	{"nmg_cmface", "nmg_kill_f", "nmg_kill_v", "nmg_make_v", "nmg_move_v"}},
     {"unsupported", GED_CAP_DB_READ | GED_CAP_FILE_OUTPUT, "File and image outputs",
-	{"bot_dump", "dbot_dump", "dump", "fb2pix", "graph", "idents", "keep", "plot", "png",
+	{"rmap", "bot_dump", "dbot_dump", "dump", "fb2pix", "graph", "idents", "keep", "plot", "png",
 	 "pngwf", "postscript", "ps", "regions", "savekey", "saveview", "screen_grab",
 	 "screengrab", "solids", "tables", "wcodes", "wmater"}},
     {"unsupported", GED_CAP_DB_READ | GED_CAP_DB_WRITE | GED_CAP_FILE_OUTPUT, "Analysis and reports",
-	{"check", "dsp", "gdiff", "gqa", "lint", "rmap"}},
+	{"check", "dsp", "gdiff", "gqa", "lint"}},
     {"unsupported", GED_CAP_DB_READ | GED_CAP_DISPATCH, "Host-specific interfaces",
 	{"dbip", "get_dbip", "set_output_script"}},
     {"unsupported", GED_CAP_DB_READ | GED_CAP_INTERACTIVE, "Defaults, diagnostics and host services",
@@ -215,11 +216,14 @@ const review reviews[] = {
 	{"dm", "dplot", "ev", "fbclear", "loadview", "lod", "overlay", "pix2fb", "png2fb",
 	 "preview", "qray", "set_uplotOutputMode", "sv", "view_func"}},
     {"unsupported", GED_CAP_DB_READ | GED_CAP_DB_WRITE | GED_CAP_FILE_INPUT | GED_CAP_FILE_OUTPUT | GED_CAP_PROCESS | GED_CAP_INTERACTIVE, "Editor round trips",
-	{"edcodes", "edcolor", "editit", "edmater", "red"}},
+	{"edcodes", "edcolor", "edmater", "red"}},
     {"unsupported", GED_CAP_DB_READ | GED_CAP_DB_WRITE | GED_CAP_INTERACTIVE, "Stateful modeling",
 	{"edit", "joint", "joint2"}},
     {"unsupported", GED_CAP_DB_READ | GED_CAP_DB_WRITE | GED_CAP_FILE_OUTPUT, "Document lifecycle",
-	{"exit", "garbage_collect", "q", "quit", "sync"}},
+	{"garbage_collect", "sync"}},
+    {"unsupported", GED_CAP_INTERACTIVE, "Host shutdown", {"exit", "quit", "q"}},
+    {"unsupported", GED_CAP_FILE_INPUT | GED_CAP_FILE_OUTPUT | GED_CAP_PROCESS | GED_CAP_INTERACTIVE,
+	"External editor", {"editit"}},
 };
 
 bool
@@ -243,7 +247,7 @@ extern unsigned ged_registered_effects(const char *name);
 static ged_command_info
 command_policy(const char *name)
 {
-    ged_command_info info = {name, "unsupported", 0, "No revision review"};
+    ged_command_info info = {name, "unsupported", GED_CAP_UNREVIEWED, "No revision review"};
     for (const auto &review : reviews) {
 	if (contains_name(review.names, name)) {
 	    info = {name, review.route, review.flags, review.reason};
@@ -252,6 +256,8 @@ command_policy(const char *name)
     }
     if (ged_revision_command(name) && !BU_STR_EQUAL(info.route, "mixed"))
 	info = {name, "transaction", GED_CAP_DB_READ | GED_CAP_DB_WRITE, ""};
+    if (contains_name({"human", "tire"}, name))
+	info.flags |= GED_CAP_FILE_INPUT | GED_CAP_FILE_OUTPUT;
     if (contains_name({"mvall", "move_all"}, name))
 	info.flags |= GED_CAP_FILE_INPUT;
     if (contains_name({"pipe_append_pnt", "pipe_prepend_pnt", "mouse_append_pipe_pnt",

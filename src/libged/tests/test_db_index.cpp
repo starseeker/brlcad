@@ -745,6 +745,13 @@ main(int argc, char **argv)
 	    CHECK(entry->flags & GED_CAP_DECLARED_READ_ONLY, "reviewed query lacks read declaration");
 	    CHECK(!(entry->flags & GED_CAP_DB_WRITE), "query has conflicting effects");
 	}
+#ifdef BRLCAD_ENABLE_GED_REVISIONS
+	if ((entry->flags & GED_CAP_UNREVIEWED) ||
+		!!(entry->flags & GED_CAP_DB_WRITE) != !!(entry->flags & GED_CAP_DECLARED_WRITE)) {
+	    bu_log("Review command capabilities for %s (%s)\n", entry->name, entry->reason);
+	    ++failures;
+	}
+#endif
 	CHECK(seen->insert(entry->name).second, "unique discovered name");
     }, &names);
     CHECK(entries == names.size(), "catalog enumeration");

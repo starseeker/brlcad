@@ -62,7 +62,9 @@ enum ged_command_capability {
     GED_CAP_SCOPE = 256,
     GED_CAP_SEARCH_ACTION = 512,
     GED_CAP_DECLARED_WRITE = 1024,
-    GED_CAP_DECLARED_READ_ONLY = 2048
+    GED_CAP_DECLARED_READ_ONLY = 2048,
+    /** Discovered without a revision routing decision in this build. */
+    GED_CAP_UNREVIEWED = 4096
 };
 
 struct ged_command_info {
