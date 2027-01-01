@@ -70,6 +70,11 @@ db_read(const struct db_i *dbip, void *addr, size_t count, b_off_t offset)
     if (count == 0) {
 	return -1;
     }
+    if (dbip->i->batch_observers) {
+	const struct db_i *source = db_revision_source(dbip);
+	if (source)
+	    return db_read(source, addr, count, offset);
+    }
     if (dbip->i->batch_observers && dbip->i->dbi_eof >= 0 && offset >= dbip->i->dbi_eof) {
 	int rc = db_revision_read(dbip, addr, count, offset - dbip->i->dbi_eof);
 	if (rc <= 0)

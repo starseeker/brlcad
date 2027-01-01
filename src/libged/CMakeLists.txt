@@ -34,9 +34,9 @@ file(REMOVE ${GED_CMD_LIST})
 # build most (but not all) of the core command set into libged proper via a
 # static registration mechanism.
 # ============================================================================
-option(BRLCAD_ENABLE_GED_REVISIONS "Enable isolation edits on explicit librt revision views" OFF)
+option(BRLCAD_ENABLE_GED_REVISIONS "Enable isolation edits and command transactions on explicit librt revision views" OFF)
 if(BRLCAD_ENABLE_GED_REVISIONS)
-  set_property(SOURCE isolate.cpp APPEND PROPERTY COMPILE_DEFINITIONS BRLCAD_ENABLE_GED_REVISIONS)
+  set_property(SOURCE isolate.cpp revision_command.cpp APPEND PROPERTY COMPILE_DEFINITIONS BRLCAD_ENABLE_GED_REVISIONS)
 endif()
 
 option(LIBGED_STATIC_CORE "Statically register most ged commands into libged" ON)
@@ -362,6 +362,7 @@ set(
   db_change.cpp
   db_index.cpp
   isolate.cpp
+  revision_command.cpp
   dbi_state.cpp
   display_list.c
   draw.cpp
@@ -420,7 +421,7 @@ set(
 brlcad_addlib(libged "${LIBGED_SOURCES}" "" "${GED_LOCAL_INCLUDE_DIRS}"
   PUBLIC_LIBS ${GED_PUBLIC_LIBS}
   PRIVATE_LIBS ${GED_PRIVATE_LIBS}
-  UNITY_BUILD_SKIP ged_init.cpp isolate.cpp
+  UNITY_BUILD_SKIP ged_init.cpp isolate.cpp revision_command.cpp
   # The full static library link is too large for some testing environments -
   # disable this test
   NO_STATIC_LINK_TEST

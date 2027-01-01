@@ -47,6 +47,18 @@ typedef int (*ged_exec_owner_task_t)(void *task_data);
 typedef int (*ged_exec_owner_dispatch_t)(void *client_data,
 	ged_exec_owner_task_t task, void *task_data);
 
+struct db_batch;
+/** Return nonzero for synchronous commands supported by this build. */
+GED_EXPORT extern int ged_revision_command(const char *name);
+
+/** Execute on an isolated DB5 revision view and return the normal GED
+ * result and status. A successful edit returns an unpublished batch.
+ * Commit it once with db_batch_commit or discard it with db_batch_free.
+ * Queries, errors and GED_MORE return no batch. Retry GED_MORE with the
+ * full command. As for ged_exec, supply a null-terminated argv array. */
+GED_EXPORT extern int ged_revision_prepare(struct ged *gedp, int argc,
+	const char *argv[], struct db_batch **out);
+
 /** Execute plugin based command */
 #if !defined(GED_PLUGIN) && !defined(GED_EXEC_NORAW)
 GED_EXPORT extern int ged_exec(struct ged *gedp, int argc, const char *argv[]);

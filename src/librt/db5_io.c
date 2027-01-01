@@ -794,6 +794,7 @@ db_put_external5(struct bu_external *ep, struct directory *dp, struct db_i *dbip
     }
 
     /* Second, obtain storage for final object */
+    db_revision_detach(dbip, dp);
     if (ep->ext_nbytes != dp->d_len || (size_t)dp->d_addr == (size_t)RT_DIR_PHONY_ADDR) {
 	if (db5_realloc(dbip, dp, ep) < 0) {
 	    bu_log("db_put_external(%s) db_realloc5() failed\n", dp->d_namep);
@@ -844,6 +845,7 @@ rt_db_put_internal_v5(
 	goto fail;
     }
 
+    db_revision_detach(dbip, dp);
     if (ext.ext_nbytes != dp->d_len || dp->d_addr == RT_DIR_PHONY_ADDR) {
 	if (db5_realloc(dbip, dp, &ext) < 0) {
 	    bu_log("rt_db_put_internal5(%s) db_realloc5() failed\n", dp->d_namep);

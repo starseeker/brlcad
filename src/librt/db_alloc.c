@@ -143,6 +143,11 @@ db_delete(struct db_i *dbip, struct directory *dp)
     if (RT_G_DEBUG&RT_DEBUG_DB) bu_log("db_delete(%s) %p, %p\n",
 				    dp->d_namep, (void *)dbip, (void *)dp);
 
+    if (db_revision_detach(dbip, dp)) {
+	++dbip->i->batch_revision;
+	db_timestamp_cache_invalidate(dbip, dp);
+	return 0;
+    }
     if (dp->d_flags & RT_DIR_INMEM) {
 	++dbip->i->batch_revision;
 	db_timestamp_cache_invalidate(dbip, dp);

@@ -50,6 +50,8 @@ struct subscriber {
 };
 
 struct db_batch_observers {
+    db_i *source = nullptr;
+    db_stamp origin{};
     revision_state *history = nullptr;
     bool borrowed_history = false;
     bool submodels = false;
@@ -599,6 +601,135 @@ revision_load_metadata(db_i *view, const db5_raw_internal &raw)
     view->i->dbi_store_mtime = mtime && BU_STR_EQUAL(mtime, DB_TIMESTAMP_ENABLE_VALUE);
     bu_avs_free(&avs);
     return true;
+}
+
+db_i *
+db_revision_source(const db_i *view)
+{
+    auto state = view->i->batch_observers;
+    return state ? state->source : nullptr;
+}
+
+/* A command view only borrows offsets. Even same-size replacements must
+ * allocate storage, and deletes must never mark the source offset free. */
+int
+db_revision_detach(db_i *view, directory *dp)
+{
+    if (dp->d_flags & RT_DIR_INMEM || !db_revision_source(view) || dp->d_addr == RT_DIR_PHONY_ADDR)
+	return 0;
+    dp->d_addr = RT_DIR_PHONY_ADDR;
+    dp->d_len = 0;
+    return 1;
+}
+
+db_batch_status
+db_revision_view_open(db_i *source, db_i **out, bu_vls *why)
+{
+    if (!out)
+	return DB_BATCH_INVALID;
+    *out = nullptr;
+    if (!revision_get(source))
+	return DB_BATCH_UNSUPPORTED;
+    db_stamp stamp{};
+    if (db_stamp_get(source, &stamp) != DB_BATCH_OK)
+	return DB_BATCH_INVALID;
+    auto status = current(source, stamp, why);
+    if (status != DB_BATCH_OK)
+	return status;
+    try {
+	std::unique_ptr<db_i, decltype(&db_close)> view(db_open_inmem_ex(
+		    db_uses_instance_specifiers(source) ? DB_OPEN_INMEM_COMB_INSTANCES : DB_OPEN_INMEM_DEFAULT), db_close);
+	if (!view)
+	    return DB_BATCH_LIMIT;
+	auto &state = view->i->batch_observers;
+	if (!state)
+	    state = new db_batch_observers;
+	state->source = source;
+	state->origin = stamp;
+	directory *dp;
+	FOR_ALL_DIRECTORY_START(dp, source) {
+	    if (!valid_storage(source, dp))
+		return DB_BATCH_INVALID;
+	    auto row = db_diradd(view.get(), dp->d_namep, dp->d_addr, dp->d_len, dp->d_flags, &dp->d_minor_type);
+	    if (!row)
+		return DB_BATCH_INVALID;
+	    row->d_major_type = dp->d_major_type;
+	    row->d_nref = dp->d_nref;
+	} FOR_ALL_DIRECTORY_END;
+	bu_external ext = BU_EXTERNAL_INIT_ZERO;
+	auto global = _db_lookup_exact(source, DB5_GLOBAL_OBJECT_NAME);
+	if (!global || db_get_external(&ext, global, source))
+	    return DB_BATCH_IO;
+	db5_raw_internal raw;
+	bool ok = batch_frame(&ext, DB5_GLOBAL_OBJECT_NAME, raw, true) && revision_load_metadata(view.get(), raw);
+	bu_free_external(&ext);
+	if (!ok)
+	    return DB_BATCH_INVALID;
+	*out = view.release();
+	return DB_BATCH_OK;
+    } catch (...) {
+	return DB_BATCH_LIMIT;
+    }
+}
+
+db_batch_status
+db_revision_view_prepare(db_i *view, db_batch **out, bu_vls *why)
+{
+    if (!out || !view)
+	return DB_BATCH_INVALID;
+    *out = nullptr;
+    auto db = db_revision_source(view);
+    if (!db)
+	return DB_BATCH_UNSUPPORTED;
+    db_batch *raw = nullptr;
+    db_batch_options opts{sizeof(opts), DB_BATCH_RESTORE, SIZE_MAX};
+    auto status = db_revision_begin(db, view->i->batch_observers->origin, &opts, &raw, why);
+    if (status != DB_BATCH_OK)
+	return status;
+    std::unique_ptr<db_batch, decltype(&db_batch_free)> batch(raw, db_batch_free);
+    directory *dp;
+    FOR_ALL_DIRECTORY_START(dp, view) {
+	const char *name = dp->d_namep;
+	auto old = _db_lookup_exact(db, name);
+	if (!(dp->d_flags & RT_DIR_INMEM)) {
+	    if (!old || old->d_addr != dp->d_addr || old->d_len != dp->d_len)
+		return problem(why, DB_BATCH_INVALID, "Unwritten command record");
+	    continue;
+	}
+	if (!dp->d_un.ptr || !dp->d_len)
+	    return DB_BATCH_INVALID;
+	bu_external ext = BU_EXTERNAL_INIT_ZERO;
+	ext.ext_buf = static_cast<uint8_t *>(dp->d_un.ptr);
+	ext.ext_nbytes = dp->d_len;
+	if (old && old->d_len == dp->d_len) {
+	    bu_external prior = BU_EXTERNAL_INIT_ZERO;
+	    if (db_get_external(&prior, old, db))
+		return DB_BATCH_IO;
+	    bool same = !memcmp(prior.ext_buf, ext.ext_buf, ext.ext_nbytes);
+	    bu_free_external(&prior);
+	    if (same)
+		continue;
+	}
+	status = db_batch_stage(raw, old ? DB_BATCH_REPLACE : DB_BATCH_ADD, name, &ext, why);
+	if (status != DB_BATCH_OK)
+	    return status;
+    } FOR_ALL_DIRECTORY_END;
+    FOR_ALL_DIRECTORY_START(dp, db) {
+	if (_db_lookup_exact(view, dp->d_namep))
+	    continue;
+	status = db_batch_stage(raw, DB_BATCH_REMOVE, dp->d_namep, nullptr, why);
+	if (status != DB_BATCH_OK)
+	    return status;
+    } FOR_ALL_DIRECTORY_END;
+    if (!raw->writes.empty())
+	*out = batch.release();
+    return DB_BATCH_OK;
+}
+
+const db_receipt *
+db_revision_preview(const db_batch *b)
+{
+    return b && !b->finished && revision_get(b->db) ? b->receipt.get() : nullptr;
 }
 
 struct prepared {

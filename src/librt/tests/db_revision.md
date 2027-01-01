@@ -22,7 +22,24 @@ The parallel librt calls are always available. Configure with
 `-DBRLCAD_ENABLE_GED_REVISIONS=ON` to allow the libged isolation planner to
 edit an explicitly opened revision view and navigate its history. The
 default is OFF. Both configurations use the existing transaction paths for
-ordinary handles. Other GED commands have not been converted.
+ordinary handles. The same switch enables command preparation.
+
+## Command transactions
+
+Use `ged_revision_command` to query support. Pass a null-terminated argument
+array to `ged_revision_prepare`. It creates a disposable GED context with its
+own directory and borrows unchanged record offsets from the current view.
+A write allocates a private record even for same-size replacements. A
+deletion drops only the private directory entry. Synchronous nested calls
+share this context. On error or GED_MORE the entire attempt is discarded.
+For GED_MORE retry with the complete argument list. Only DB5 changes are
+transferred. Scripts, subprocesses and display effects are outside the API.
+
+A successful change returns a pending batch. Inspect its borrowed changes
+with `db_revision_preview`, then commit and release the receipt and batch,
+or free the batch to cancel. Commands with no changes return no batch.
+The source must stay open and stable during preparation. A stale prepared
+batch cannot commit. Ordinary `ged_exec` has unchanged semantics.
 
 ## Storage limits
 

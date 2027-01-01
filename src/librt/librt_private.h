@@ -146,6 +146,8 @@ struct db_i_internal * db_i_internal_create(void);
 void db_i_internal_destroy(struct db_i_internal *i);
 int _db4_header_is_valid(const unsigned char *header);
 /* Revision views place journal records beyond the baseline EOF. */
+struct db_i *db_revision_source(const struct db_i *);
+int db_revision_detach(struct db_i *, struct directory *);
 int db_revision_read(const struct db_i *, void *, size_t, b_off_t);
 void db_batch_cleanup(struct db_i_internal *i);
 int db_update_nref_checked(struct db_i *dbip);

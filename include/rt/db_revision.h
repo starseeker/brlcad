@@ -59,6 +59,21 @@ RT_EXPORT extern enum db_batch_status db_revision_begin(struct db_i *db,
 RT_EXPORT extern enum db_batch_status db_revision_checkout(struct db_i *db,
 	struct db_stamp expected, uint64_t revision, struct bu_vls *why);
 
+
+/** Disposable, single-owner DB5 command view. Keep the revision source
+ * open and unchanged until db_close(view). Directory entries are private,
+ * record reads borrow the source and DB5 writes detach into memory.
+ * Only use normal DB5 record APIs, never raw block writes. */
+RT_EXPORT extern enum db_batch_status db_revision_view_open(struct db_i *source,
+	struct db_i **view, struct bu_vls *why);
+
+/** Produce an independent exact batch for changed records. A successful
+ * no-op returns NULL. Close the view and use db_batch_commit/free as usual.
+ * The preview receipt is borrowed until commit or free. */
+RT_EXPORT extern enum db_batch_status db_revision_view_prepare(struct db_i *view,
+	struct db_batch **out, struct bu_vls *why);
+RT_EXPORT extern const struct db_receipt *db_revision_preview(const struct db_batch *);
+
 /** Stream the current view to a NEW ordinary DB5 file. */
 RT_EXPORT extern enum db_batch_status db_revision_export(struct db_i *db, const char *path);
 

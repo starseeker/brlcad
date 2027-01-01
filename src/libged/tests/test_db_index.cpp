@@ -766,7 +766,32 @@ main(int argc, char **argv)
 	    uint64_t head, latest;
 	    CHECK(db_revision_info(view, &head, &latest) == DB_BATCH_OK &&
 		    !head && latest == 1, "isolation undo and redo move the head");
+	    CHECK(ged_revision_command("make") && !ged_revision_command("opendb"),
+		    "revision command classification");
+	    const char *make[] = {"make", "pending.s", "sph", nullptr};
+	    db_batch *pending = nullptr;
+	    CHECK(ged_revision_prepare(ctx, 3, make, &pending) == BRLCAD_OK && pending,
+		    "stage without changing source");
+	    CHECK(!db_lookup(view, "pending.s", LOOKUP_QUIET) &&
+		    db_receipt_count(db_revision_preview(pending)) == 1, "preview new object");
+	    db_batch_free(pending);
+	    pending = nullptr;
+	    const char *kill[] = {"kill", "-f", "leaf.s", "_GLOBAL", nullptr};
+	    CHECK(ged_revision_prepare(ctx, 4, kill, &pending) == BRLCAD_ERROR && !pending &&
+		    db_lookup(view, "leaf.s", LOOKUP_QUIET), "discard all writes on invalid global deletion");
+	    CHECK(ged_revision_prepare(ctx, 3, make, &pending) == BRLCAD_OK && pending, "retry");
+	    db_batch *stale = nullptr;
+	    CHECK(ged_revision_prepare(ctx, 3, make, &stale) == BRLCAD_OK && stale, "second preview");
+	    db_receipt *receipt = nullptr;
+	    CHECK(db_batch_commit(pending, &receipt, nullptr) == DB_BATCH_OK &&
+		    db_lookup(view, "pending.s", LOOKUP_QUIET), "commit prepared command");
+	    db_receipt_free(receipt);
+	    db_batch_free(pending);
+	    CHECK(db_batch_commit(stale, &receipt, nullptr) == DB_BATCH_STALE && !receipt,
+		    "reject stale command");
+	    db_batch_free(stale);
 #else
+	    CHECK(!ged_revision_command("make"), "ordinary build keeps command transactions disabled");
 	    ged_isolation *plan = nullptr;
 	    CHECK(ged_isolation_plan(ctx, "outer.g/inner.g/leaf.s", nullptr, &plan) == GED_ISOLATION_INVALID &&
 		    !plan, "revision views stay read-only in ordinary GED builds");
