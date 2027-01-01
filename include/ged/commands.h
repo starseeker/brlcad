@@ -67,6 +67,19 @@ GED_EXPORT extern int ged_revision_accepts(int argc, const char *argv[]);
 /** Test standalone command names. For mixed plugins use ged_revision_accepts. */
 GED_EXPORT extern int ged_revision_command(const char *name);
 
+/** Owner-thread group of GED calls on one disposable revision view.
+ * The source context and database must stay open and idle until free.
+ * Each successful exec sees all previous writes. Read the command result
+ * on the source context. Any command error or GED_MORE poisons the group.
+ * Prepare at most once, then free the scope before committing the returned
+ * batch. Free without preparing to abort. No host or file side effects
+ * can be rolled back. This does not change ordinary ged_exec semantics. */
+struct ged_revision_scope;
+GED_EXPORT extern int ged_revision_scope_open(struct ged *, struct ged_revision_scope **);
+GED_EXPORT extern int ged_revision_scope_exec(struct ged_revision_scope *, int, const char **);
+GED_EXPORT extern int ged_revision_scope_prepare(struct ged_revision_scope *, struct db_batch **);
+GED_EXPORT extern void ged_revision_scope_free(struct ged_revision_scope *);
+
 /** Execute on an isolated DB5 revision view and return the normal GED
  * result and status. A successful edit returns an unpublished batch.
  * Commit it once with db_batch_commit or discard it with db_batch_free.

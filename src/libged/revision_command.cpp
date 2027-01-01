@@ -21,6 +21,7 @@
 #include "common.h"
 
 #include <memory>
+#include <new>
 #include <string>
 #include <vector>
 
@@ -36,7 +37,7 @@ ged_revision_commands(const struct ged_revision_rule **out)
      * plugins require an exact first subcommand, without leading options.
      * Never infer safety from a writable-database check in a plugin. */
     static const struct ged_revision_rule rules[] = {
-	{"make", nullptr}, {"in", nullptr}, {"put", nullptr}, {"adjust", nullptr},
+	{"search", "-exec"}, {"make", nullptr}, {"in", nullptr}, {"put", nullptr}, {"adjust", nullptr},
 	{"attr", nullptr}, {"hide", nullptr}, {"unhide", nullptr},
 	{"mv", nullptr}, {"move", nullptr}, {"mvall", nullptr}, {"move_all", nullptr},
 	{"cp", nullptr}, {"copy", nullptr}, {"copyeval", nullptr}, {"cpi", nullptr},
@@ -88,6 +89,38 @@ ged_revision_command(const char *name)
     return revision_match(name, nullptr);
 }
 
+#ifdef BRLCAD_ENABLE_GED_REVISIONS
+namespace {
+/* Keep directory identities and the traversal topology stable. In particular,
+ * do not permit deletion, renaming, recursive search or arbitrary scripts. */
+bool
+search_action(const char *name)
+{
+    return BU_STR_EQUAL(name, "attr") || BU_STR_EQUAL(name, "otranslate") ||
+	BU_STR_EQUAL(name, "orotate") || BU_STR_EQUAL(name, "oscale");
+}
+
+bool
+search_actions(int argc, const char **argv)
+{
+    bool found = false;
+    for (int i = 1; i < argc; ++i) {
+	if (!BU_STR_EQUAL(argv[i], "-exec"))
+	    continue;
+	found = true;
+	if (++i == argc || !search_action(argv[i]))
+	    return false;
+	while (i < argc && !BU_STR_EQUAL(argv[i], ";"))
+	    ++i;
+	if (i == argc)
+	    return false;
+    }
+    return found;
+}
+
+}
+#endif
+
 int
 ged_revision_accepts(int argc, const char *argv[])
 {
@@ -96,6 +129,10 @@ ged_revision_accepts(int argc, const char *argv[])
     for (int i = 0; i < argc; ++i)
 	if (!argv[i])
 	    return 0;
+#ifdef BRLCAD_ENABLE_GED_REVISIONS
+    if (BU_STR_EQUAL(argv[0], "search") && argc > 2)
+	return search_actions(argc, argv);
+#endif
     if (!revision_match(argv[0], argc > 1 ? argv[1] : nullptr))
 	return 0;
     /* copyeval uses the fixed GED trace stack for the source path. */
@@ -112,58 +149,164 @@ ged_revision_accepts(int argc, const char *argv[])
     return 1;
 }
 
+struct ged_revision_scope {
+    std::unique_ptr<ged, decltype(&ged_close)> task{nullptr, ged_close};
+    bu_vls *result = nullptr;
+    bool failed = false;
+    bool finished = false;
+};
+
+void
+ged_revision_scope_free(ged_revision_scope *scope)
+{
+    delete scope;
+}
+
 int
-ged_revision_prepare(struct ged *g, int argc, const char *argv[], struct db_batch **out)
+ged_revision_scope_open(ged *g, ged_revision_scope **out)
 {
     if (!out)
 	return BRLCAD_ERROR;
     *out = nullptr;
-    if (!g || !g->dbip || !g->ged_result_str || argc <= 0 || !argv)
+    if (!g || !g->dbip || !g->ged_result_str)
 	return BRLCAD_ERROR;
+#ifdef BRLCAD_ENABLE_GED_REVISIONS
     auto result = g->ged_result_str;
     bu_vls_trunc(result, 0);
-    if (!ged_revision_accepts(argc, argv)) {
-	bu_vls_strcat(result, "Command does not support revision transactions");
+    std::unique_ptr<ged_revision_scope> scope(new(std::nothrow) ged_revision_scope);
+    if (!scope)
 	return BRLCAD_ERROR;
-    }
-#ifdef BRLCAD_ENABLE_GED_REVISIONS
-    std::unique_ptr<ged, decltype(&ged_close)> task(ged_create(), ged_close);
+    scope->result = result;
+    scope->task.reset(ged_create());
     db_i *view = nullptr;
-    if (!task || db_revision_view_open(g->dbip, &view, result) != DB_BATCH_OK) {
+    if (!scope->task || db_revision_view_open(g->dbip, &view, result) != DB_BATCH_OK) {
 	bu_vls_strcat(result, " Cannot open revision command view");
 	return BRLCAD_ERROR;
     }
-    if (ged_db_attach(task.get(), view) != BRLCAD_OK) {
+    if (ged_db_attach(scope->task.get(), view) != BRLCAD_OK) {
 	db_close(view);
 	bu_vls_strcat(result, "Cannot attach revision command view");
 	return BRLCAD_ERROR;
     }
+    *out = scope.release();
+    return BRLCAD_OK;
+#else
+    return BRLCAD_ERROR;
+#endif
+}
 
-    /* Nested calls see the same private database. GED_MORE discards this
-     * attempt so the caller can retry with the complete argument list. */
-    /* Some legacy commands tokenize paths in place or rearrange argv.
-     * Keep the caller's arguments intact for continuation and retry. */
-    std::vector<std::string> storage;
-    std::vector<const char *> args;
+#ifdef BRLCAD_ENABLE_GED_REVISIONS
+/* Copy arguments since GED plugins may tokenize strings or rearrange argv.
+ * Each nested execution gets its own output buffer on the shared context. */
+static int
+execute_in_scope(ged_revision_scope *scope, int argc, const char **argv)
+{
+    auto task = scope->task.get();
+    bu_vls output = BU_VLS_INIT_ZERO;
+    auto saved = task->ged_result_str;
+    task->ged_result_str = &output;
+    int status = BRLCAD_ERROR;
     try {
-	storage.assign(argv, argv + argc);
+	std::vector<std::string> storage(argv, argv + argc);
+	std::vector<const char *> args;
 	for (auto &arg : storage)
 	    args.push_back(arg.data());
 	args.push_back(nullptr);
-    } catch (const std::bad_alloc &) {
-	bu_vls_strcat(result, "Cannot copy command arguments");
+	status = ged_exec(task, argc, args.data());
+    } catch (...) {
+	bu_vls_strcat(&output, "Cannot execute revision command");
+    }
+    task->ged_result_str = saved;
+    bu_vls_vlscat(scope->result, &output);
+    bu_vls_free(&output);
+    if (status != BRLCAD_OK)
+	scope->failed = true;
+    return status;
+}
+
+/* Predicate false is not a GED error. Latch errors independently so -o,
+ * negation or quiet mode cannot turn partial edits into a successful batch. */
+static int
+run_action(int argc, const char **argv, void *context, void *data)
+{
+    auto scope = static_cast<ged_revision_scope *>(data);
+    if (scope->failed)
+	return 0;
+    if (context != scope->task.get() || argc < 1 || !search_action(argv[0]) ||
+	    !ged_revision_accepts(argc, argv) || execute_in_scope(scope, argc, argv) != BRLCAD_OK) {
+	scope->failed = true;
+	bu_vls_strcat(scope->result, " search -exec failed; all actions discarded");
+	return 0;
+    }
+    return 1;
+}
+#endif
+
+int
+ged_revision_scope_exec(ged_revision_scope *scope, int argc, const char *argv[])
+{
+    if (!scope || scope->finished || scope->failed)
+	return BRLCAD_ERROR;
+#ifdef BRLCAD_ENABLE_GED_REVISIONS
+    bu_vls_trunc(scope->result, 0);
+    if (!ged_revision_accepts(argc, argv)) {
+	scope->failed = true;
+	bu_vls_strcat(scope->result, "Command does not support revision transactions");
 	return BRLCAD_ERROR;
     }
-    int status = ged_exec(task.get(), argc, args.data());
-    bu_vls_vlscat(result, task->ged_result_str);
-    if (status != BRLCAD_OK)
-	return status;
-    if (db_revision_view_prepare(view, out, result) != DB_BATCH_OK) {
-	bu_vls_strcat(result, " Cannot stage revision command");
+    if (BU_STR_EQUAL(argv[0], "search") &&
+	    (ged_clbk_set(scope->task.get(), "search", BU_CLBK_DURING, run_action, scope) & BRLCAD_ERROR)) {
+	scope->failed = true;
+	bu_vls_strcat(scope->result, "Cannot install search action callback");
+	return BRLCAD_ERROR;
+    }
+    int status = execute_in_scope(scope, argc, argv);
+    return status == BRLCAD_OK && scope->failed ? BRLCAD_ERROR : status;
+#else
+    (void)argc;
+    (void)argv;
+    return BRLCAD_ERROR;
+#endif
+}
+
+int
+ged_revision_scope_prepare(ged_revision_scope *scope, db_batch **out)
+{
+    if (!out)
+	return BRLCAD_ERROR;
+    *out = nullptr;
+    if (!scope || scope->failed || scope->finished)
+	return BRLCAD_ERROR;
+    scope->finished = true;
+#ifdef BRLCAD_ENABLE_GED_REVISIONS
+    if (db_revision_view_prepare(scope->task->dbip, out, scope->result) != DB_BATCH_OK) {
+	bu_vls_strcat(scope->result, " Cannot stage revision command");
 	return BRLCAD_ERROR;
     }
     return BRLCAD_OK;
 #else
     return BRLCAD_ERROR;
 #endif
+}
+
+int
+ged_revision_prepare(struct ged *g, int argc, const char *argv[], struct db_batch **out)
+{
+    if (!out)
+	return BRLCAD_ERROR;
+    *out = nullptr;
+    if (!g || !g->ged_result_str)
+	return BRLCAD_ERROR;
+    if (!ged_revision_accepts(argc, argv)) {
+	bu_vls_sprintf(g->ged_result_str, "Command does not support revision transactions");
+	return BRLCAD_ERROR;
+    }
+    ged_revision_scope *scope = nullptr;
+    if (ged_revision_scope_open(g, &scope) != BRLCAD_OK)
+	return BRLCAD_ERROR;
+    int status = ged_revision_scope_exec(scope, argc, argv);
+    if (status == BRLCAD_OK)
+	status = ged_revision_scope_prepare(scope, out);
+    ged_revision_scope_free(scope);
+    return status;
 }

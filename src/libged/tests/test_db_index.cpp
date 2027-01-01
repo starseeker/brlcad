@@ -809,6 +809,32 @@ main(int argc, char **argv)
 		    "reject stale command");
 	    db_batch_free(stale);
 	    pending = nullptr;
+	    ged_revision_scope *scope = nullptr;
+	    const char *set[] = {"attr", "set", "pending.s", "trail", "first", nullptr};
+	    const char *append[] = {"attr", "append", "pending.s", "trail", "-second", nullptr};
+	    const char *get[] = {"attr", "get", "pending.s", "trail", nullptr};
+	    CHECK(ged_revision_scope_open(ctx, &scope) == BRLCAD_OK, "open shared command view");
+	    CHECK(ged_revision_scope_exec(scope, 5, set) == BRLCAD_OK &&
+		    ged_revision_scope_exec(scope, 5, append) == BRLCAD_OK &&
+		    ged_revision_scope_exec(scope, 4, get) == BRLCAD_OK &&
+		    strstr(bu_vls_cstr(ctx->ged_result_str), "first-second"), "read own writes");
+	    CHECK(ged_revision_scope_prepare(scope, &pending) == BRLCAD_OK && pending &&
+		    db_receipt_count(db_revision_preview(pending)) == 1, "coalesce writes");
+	    ged_revision_scope_free(scope);
+	    db_batch_free(pending);
+	    pending = nullptr;
+	    const char *actions[] = {"search", ".", "-name", "pending.s",
+		"-exec", "attr", "set", "{}", "trail", "first", ";",
+		"-exec", "attr", "append", "{}", "trail", "-second", ";", nullptr};
+	    CHECK(ged_revision_scope_open(ctx, &scope) == BRLCAD_OK, "open search scope");
+	    CHECK(ged_revision_scope_exec(scope, 18, actions) == BRLCAD_OK &&
+		    ged_revision_scope_exec(scope, 4, get) == BRLCAD_OK &&
+		    strstr(bu_vls_cstr(ctx->ged_result_str), "first-second"), "search actions share writes");
+	    actions[14] = "missing-target.s";
+	    CHECK(ged_revision_scope_exec(scope, 18, actions) == BRLCAD_ERROR &&
+		    ged_revision_scope_prepare(scope, &pending) == BRLCAD_ERROR && !pending,
+		    "a failed action aborts the entire scope");
+	    ged_revision_scope_free(scope);
 	    const char *dry[] = {"killall", "-n", "leaf.s", nullptr};
 	    CHECK(ged_revision_prepare(ctx, 3, dry, &pending) == BRLCAD_OK && !pending &&
 		    BU_STR_EQUAL(dry[0], "killall"), "nested dry run preserves caller and creates no batch");
