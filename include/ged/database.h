@@ -58,6 +58,15 @@ enum ged_db_change_effect {
 
 __BEGIN_DECLS
 
+/**
+ * Attach an open database to an empty GED context on its owner thread.
+ * On success GED takes ownership of one dbip reference, initializes
+ * change tracking and updates reference counts.  Applications using
+ * retained drawing may then call ged_scene_initialize().  On failure
+ * return BRLCAD_ERROR without taking ownership or replacing a database.
+ */
+GED_EXPORT extern int ged_db_attach(struct ged *gedp, struct db_i *dbip);
+
 /** Return non-zero when GED owns a journal for an open database, regardless
  * of whether a drawing backend is attached. */
 GED_EXPORT extern int ged_db_change_available(struct ged *gedp);

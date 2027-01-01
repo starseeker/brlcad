@@ -590,11 +590,15 @@ memory_copy(struct db_i *source)
 	db_close(db);
 	return nullptr;
     }
-    char address[64];
-    std::snprintf(address, sizeof(address), "%p", (void *)db);
-    auto g = ged_open("inmem", address, 1);
-    if (!g)
+    auto g = ged_create();
+    if (!g || ged_db_attach(g, db) != BRLCAD_OK) {
+	if (g)
+	    ged_close(g);
 	db_close(db);
+	return nullptr;
+    }
+    CHECK(ged_db_attach(g, source) == BRLCAD_ERROR && g->dbip == db,
+	    "attach cannot displace an existing database");
     return g;
 }
 

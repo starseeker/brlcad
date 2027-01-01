@@ -50,6 +50,7 @@
 #include "bv/defines.h"
 #include "dm/fbserv.h"
 
+#include "ged/database.h"
 #include "./ged_private.h"
 #include "./include/plugin.h"
 
@@ -727,6 +728,24 @@ ged_destroy(struct ged *gedp)
     BU_PUT(gedp, struct ged);
 }
 
+int
+ged_db_attach(struct ged *gedp, struct db_i *dbip)
+{
+    if (!gedp || gedp->dbip || !dbip)
+	return BRLCAD_ERROR;
+
+    RT_CK_DBI(dbip);
+    gedp->dbip = dbip;
+    ged_event_database_set_private(gedp, dbip);
+    db_update_nref(dbip);
+    if (gedp->ged_gvp) {
+	gedp->ged_gvp->gv_base2local = dbip->dbi_base2local;
+	gedp->ged_gvp->gv_local2base = dbip->dbi_local2base;
+    }
+    return BRLCAD_OK;
+}
+
+
 struct ged *
 ged_open(const char *dbtype, const char *filename, int existing_only)
 {
@@ -780,10 +799,7 @@ ged_open(const char *dbtype, const char *filename, int existing_only)
     }
 
     gedp = ged_create();
-    gedp->dbip = wdbp->dbip;
-    ged_event_database_set_private(gedp, gedp->dbip);
-
-    db_update_nref(gedp->dbip);
+    (void)ged_db_attach(gedp, wdbp->dbip);
 
     gedp->ged_lod = NULL;
 
