@@ -45,6 +45,7 @@
 #include "raytrace.h"
 #include "wdb.h"
 #include "ged.h"
+#include "rt/db_revision.h"
 
 static int Trackpos = 0;
 static int mat_default = 1;
@@ -426,7 +427,7 @@ track_mk_addmember(
 }
 
 
-static void
+static int
 crregion(struct bu_vls *log_str,
 	 struct rt_wdb *wdbp,
 	 char region[],
@@ -440,7 +441,7 @@ crregion(struct bu_vls *log_str,
     struct bu_list head;
 
     if (wdbp->dbip == DBI_NULL)
-	return;
+	return BRLCAD_ERROR;
 
     BU_LIST_INIT(&head);
 
@@ -453,7 +454,7 @@ crregion(struct bu_vls *log_str,
 	}
 	track_mk_addmember(solidname, &head, NULL, op[i]);
     }
-    (void)track_mk_comb(wdbp, region, &head,
+    return track_mk_comb(wdbp, region, &head,
 			1, NULL, NULL, NULL,
 			500+Trackpos+i, 0, mat_default, los_default,
 			0, 1, 1);
@@ -973,8 +974,10 @@ ged_track2(struct bu_vls *log_str, struct rt_wdb *wdbp, const char *argv[])
     bu_strlcpy(sol.s_name, solname, len);
 
     sol.s_type = ID_ARB8;
-    if (wrobj(log_str, wdbp, solname, RT_DIR_SOLID))
-	return BRLCAD_ERROR;
+    if (wrobj(log_str, wdbp, solname, RT_DIR_SOLID)) {
+	edit_result = BRLCAD_ERROR;
+	goto end;
+    }
 
     solname[grpname_len + extraTypeChars] = '\0';
 
@@ -986,8 +989,10 @@ ged_track2(struct bu_vls *log_str, struct rt_wdb *wdbp, const char *argv[])
     trcurve(iw, tr);
     crname(log_str, solname, 1, len);
     bu_strlcpy(sol.s_name, solname, len);
-    if (wrobj(log_str, wdbp, solname, RT_DIR_SOLID))
-	return BRLCAD_ERROR;
+    if (wrobj(log_str, wdbp, solname, RT_DIR_SOLID)) {
+	edit_result = BRLCAD_ERROR;
+	goto end;
+    }
     solname[grpname_len + extraTypeChars] = '\0';
     /* idler dummy rcc */
     sol.s_values[6] = iw[2];
@@ -997,8 +1002,10 @@ ged_track2(struct bu_vls *log_str, struct rt_wdb *wdbp, const char *argv[])
     /* solid 2 */
     crname(log_str, solname, 2, len);
     bu_strlcpy(sol.s_name, solname, len);
-    if (wrobj(log_str, wdbp, solname, RT_DIR_SOLID))
-	return BRLCAD_ERROR;
+    if (wrobj(log_str, wdbp, solname, RT_DIR_SOLID)) {
+	edit_result = BRLCAD_ERROR;
+	goto end;
+    }
     solname[grpname_len + extraTypeChars] = '\0';
 
     /* solid 3 */
@@ -1009,8 +1016,10 @@ ged_track2(struct bu_vls *log_str, struct rt_wdb *wdbp, const char *argv[])
     bu_strlcpy(sol.s_name, solname, len);
     sol.s_type = ID_ARB8;
     crdummy(iw, tr, 1);
-    if (wrobj(log_str, wdbp, solname, RT_DIR_SOLID))
-	return BRLCAD_ERROR;
+    if (wrobj(log_str, wdbp, solname, RT_DIR_SOLID)) {
+	edit_result = BRLCAD_ERROR;
+	goto end;
+    }
     solname[grpname_len + extraTypeChars] = '\0';
 
     /* solid 4 */
@@ -1021,8 +1030,10 @@ ged_track2(struct bu_vls *log_str, struct rt_wdb *wdbp, const char *argv[])
     VMOVE(temp1, &sol.s_values[0]);
     crname(log_str, solname, 4, len);
     bu_strlcpy(sol.s_name, solname, len);
-    if (wrobj(log_str, wdbp, solname, RT_DIR_SOLID))
-	return BRLCAD_ERROR;
+    if (wrobj(log_str, wdbp, solname, RT_DIR_SOLID)) {
+	edit_result = BRLCAD_ERROR;
+	goto end;
+    }
     solname[grpname_len + extraTypeChars] = '\0';
 
     /* solid 5 */
@@ -1033,8 +1044,10 @@ ged_track2(struct bu_vls *log_str, struct rt_wdb *wdbp, const char *argv[])
     trcurve(dw, tr);
     crname(log_str, solname, 5, len);
     bu_strlcpy(sol.s_name, solname, len);
-    if (wrobj(log_str, wdbp, solname, RT_DIR_SOLID))
-	return BRLCAD_ERROR;
+    if (wrobj(log_str, wdbp, solname, RT_DIR_SOLID)) {
+	edit_result = BRLCAD_ERROR;
+	goto end;
+    }
     solname[grpname_len + extraTypeChars] = '\0';
 
     /* solid 6 */
@@ -1045,8 +1058,10 @@ ged_track2(struct bu_vls *log_str, struct rt_wdb *wdbp, const char *argv[])
     VMOVE(&sol.s_values[15], &sol.s_values[9]);
     crname(log_str, solname, 6, len);
     bu_strlcpy(sol.s_name, solname, len);
-    if (wrobj(log_str, wdbp, solname, RT_DIR_SOLID))
-	return BRLCAD_ERROR;
+    if (wrobj(log_str, wdbp, solname, RT_DIR_SOLID)) {
+	edit_result = BRLCAD_ERROR;
+	goto end;
+    }
     solname[grpname_len + extraTypeChars] = '\0';
 
     /* solid 7 */
@@ -1057,8 +1072,10 @@ ged_track2(struct bu_vls *log_str, struct rt_wdb *wdbp, const char *argv[])
     bu_strlcpy(sol.s_name, solname, len);
     sol.s_type = ID_ARB8;
     crdummy(dw, tr, 2);
-    if (wrobj(log_str, wdbp, solname, RT_DIR_SOLID))
-	return BRLCAD_ERROR;
+    if (wrobj(log_str, wdbp, solname, RT_DIR_SOLID)) {
+	edit_result = BRLCAD_ERROR;
+	goto end;
+    }
     solname[grpname_len + extraTypeChars] = '\0';
 
     /* solid 8 */
@@ -1067,8 +1084,10 @@ ged_track2(struct bu_vls *log_str, struct rt_wdb *wdbp, const char *argv[])
     bottom(temp1, temp2, tr);
     crname(log_str, solname, 8, len);
     bu_strlcpy(sol.s_name, solname, len);
-    if (wrobj(log_str, wdbp, solname, RT_DIR_SOLID))
-	return BRLCAD_ERROR;
+    if (wrobj(log_str, wdbp, solname, RT_DIR_SOLID)) {
+	edit_result = BRLCAD_ERROR;
+	goto end;
+    }
     solname[grpname_len + extraTypeChars] = '\0';
 
     /* solid 9 */
@@ -1081,8 +1100,10 @@ ged_track2(struct bu_vls *log_str, struct rt_wdb *wdbp, const char *argv[])
     top(temp1, temp2, tr);
     crname(log_str, solname, 9, len);
     bu_strlcpy(sol.s_name, solname, len);
-    if (wrobj(log_str, wdbp, solname, RT_DIR_SOLID))
-	return BRLCAD_ERROR;
+    if (wrobj(log_str, wdbp, solname, RT_DIR_SOLID)) {
+	edit_result = BRLCAD_ERROR;
+	goto end;
+    }
     solname[grpname_len + extraTypeChars] = '\0';
 
     /* add the regions */
@@ -1097,7 +1118,8 @@ ged_track2(struct bu_vls *log_str, struct rt_wdb *wdbp, const char *argv[])
     memb[0] = 0;
     memb[1] = 3;
     crname(log_str, regname, 0, len);
-    crregion(log_str, wdbp, regname, oper, memb, 2, solname, len);
+    if (crregion(log_str, wdbp, regname, oper, memb, 2, solname, len) < 0)
+	edit_result = BRLCAD_ERROR;
     solname[grpname_len + extraTypeChars] = '\0';
     regname[grpname_len + extraTypeChars] = '\0';
 
@@ -1106,7 +1128,8 @@ ged_track2(struct bu_vls *log_str, struct rt_wdb *wdbp, const char *argv[])
     memb[0] = 1;
     memb[1] = 2;
     memb[2] = 3;
-    crregion(log_str, wdbp, regname, oper, memb, 3, solname, len);
+    if (crregion(log_str, wdbp, regname, oper, memb, 3, solname, len) < 0)
+	edit_result = BRLCAD_ERROR;
     solname[grpname_len + extraTypeChars] = '\0';
     regname[grpname_len + extraTypeChars] = '\0';
 
@@ -1114,7 +1137,8 @@ ged_track2(struct bu_vls *log_str, struct rt_wdb *wdbp, const char *argv[])
     crname(log_str, regname, 4, len);
     memb[0] = 4;
     memb[1] = 7;
-    crregion(log_str, wdbp, regname, oper, memb, 2, solname, len);
+    if (crregion(log_str, wdbp, regname, oper, memb, 2, solname, len) < 0)
+	edit_result = BRLCAD_ERROR;
     solname[grpname_len + extraTypeChars] = '\0';
     regname[grpname_len + extraTypeChars] = '\0';
 
@@ -1123,7 +1147,8 @@ ged_track2(struct bu_vls *log_str, struct rt_wdb *wdbp, const char *argv[])
     memb[0] = 5;
     memb[1] = 6;
     memb[2] = 7;
-    crregion(log_str, wdbp, regname, oper, memb, 3, solname, len);
+    if (crregion(log_str, wdbp, regname, oper, memb, 3, solname, len) < 0)
+	edit_result = BRLCAD_ERROR;
     solname[grpname_len + extraTypeChars] = '\0';
     regname[grpname_len + extraTypeChars] = '\0';
 
@@ -1133,7 +1158,8 @@ ged_track2(struct bu_vls *log_str, struct rt_wdb *wdbp, const char *argv[])
     memb[1] = 0;
     memb[2] = 4;
     oper[2] = WMOP_SUBTRACT;
-    crregion(log_str, wdbp, regname, oper, memb, 3, solname, len);
+    if (crregion(log_str, wdbp, regname, oper, memb, 3, solname, len) < 0)
+	edit_result = BRLCAD_ERROR;
     solname[grpname_len + extraTypeChars] = '\0';
     regname[grpname_len + extraTypeChars] = '\0';
 
@@ -1142,7 +1168,8 @@ ged_track2(struct bu_vls *log_str, struct rt_wdb *wdbp, const char *argv[])
     memb[0] = 9;
     memb[1] = 3;
     memb[2] = 7;
-    crregion(log_str, wdbp, regname, oper, memb, 3, solname, len);
+    if (crregion(log_str, wdbp, regname, oper, memb, 3, solname, len) < 0)
+	edit_result = BRLCAD_ERROR;
     solname[grpname_len + extraTypeChars] = '\0';
     regname[grpname_len + extraTypeChars] = '\0';
 
@@ -1164,10 +1191,12 @@ ged_track2(struct bu_vls *log_str, struct rt_wdb *wdbp, const char *argv[])
 		      0, NULL, NULL, NULL,
 		      0, 0, 0, 0,
 		      0, 1, 1) < 0) {
+	edit_result = BRLCAD_ERROR;
 	bu_vls_printf(log_str, "An error has occurred while adding '%s' to the database.\n", grpname);
     }
 
-    Trackpos += 10;
+    if (edit_result == BRLCAD_OK && !db_revision_view_active(wdbp->dbip))
+	Trackpos += 10;
     item_default = item;
     mat_default = mat;
     los_default = los;

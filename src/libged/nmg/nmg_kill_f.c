@@ -66,6 +66,7 @@ void remove_face(const struct model* m, long int fid)
 		    * and the face itself.
 		    */
 		   nmg_kfu(fu);
+		   return;
 	       }
 	   }
        }

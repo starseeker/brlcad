@@ -89,6 +89,7 @@
 #include "raytrace.h"
 #include "wdb.h"
 #include "ged.h"
+#include "rt/db_revision.h"
 
 /*
  * Default height is 5 feet, 8 inches, arbitrarily
@@ -217,9 +218,10 @@ struct human_data_t
     int textwrite;
     int verbread;
     int verbwrite;
+    int write_failed;
 
 };
-#define HUMAN_DATA_INIT_ZERO {0.0, 0, male, generic, HEAD_INFO_INIT, TORSO_INFO_INIT, ARM_INFO_INIT, LEG_INFO_INIT, JOINT_INFO_INIT, 0, 0, 0, 0}
+#define HUMAN_DATA_INIT_ZERO {0.0, 0, male, generic, HEAD_INFO_INIT, TORSO_INFO_INIT, ARM_INFO_INIT, LEG_INFO_INIT, JOINT_INFO_INIT, 0, 0, 0, 0, 0}
 
 static void Auto(struct human_data_t *dude);
 static void RandAuto(struct human_data_t *dude);
@@ -388,7 +390,7 @@ makeHead(struct rt_wdb (*file), char *name, struct human_data_t *dude, fastf_t *
     VSET(lengthVector, 0, 0, dude->head.headSize);
     VSET(startVector, 0, 0, 0);
     setDirection(startVector, dude->head.headVector, rotMatrix, direction[X], direction[Y], direction[Z]);
-    mk_sph(file, name, dude->joints.headJoint, head);
+    dude->write_failed |= (db_revision_view_active(file->dbip) && db_lookup(file->dbip, name, LOOKUP_QUIET)) || mk_sph(file, name, dude->joints.headJoint, head) < 0;
 
     VSET(headFix, dude->joints.headJoint[X], dude->joints.headJoint[Y], dude->joints.headJoint[Z]+head);
 
@@ -406,7 +408,7 @@ makeNeck(struct rt_wdb *file, char *name, struct human_data_t *dude, fastf_t *di
     VSET(startVector, 0, 0, dude->head.neckLength);
     setDirection(startVector, dude->head.neckVector, rotMatrix, direction[X], direction[Y], direction[Z]);
     VADD2(dude->joints.neckJoint, dude->joints.headJoint, dude->head.neckVector);
-    mk_rcc(file, name, dude->joints.headJoint, dude->head.neckVector, dude->head.neckWidth);
+    dude->write_failed |= (db_revision_view_active(file->dbip) && db_lookup(file->dbip, name, LOOKUP_QUIET)) || mk_rcc(file, name, dude->joints.headJoint, dude->head.neckVector, dude->head.neckWidth) < 0;
 
     if (showBoxes)
 	boundingBox(file, name, dude->joints.headJoint, startVector, dude->head.neckWidth, rotMatrix);
@@ -441,7 +443,7 @@ makeUpperTorso(struct rt_wdb *file, char *name, struct human_data_t *dude, fastf
     VSET(d, 0, (dude->torso.abWidth), 0);
 
     /* Torso will be an ellipsoidal tgc, for more realistic shape */
-    mk_tgc(file, name, dude->joints.neckJoint, dude->torso.topTorsoVector, a, b, c, d);
+    dude->write_failed |= (db_revision_view_active(file->dbip) && db_lookup(file->dbip, name, LOOKUP_QUIET)) || mk_tgc(file, name, dude->joints.neckJoint, dude->torso.topTorsoVector, a, b, c, d) < 0;
 
     if (showBoxes)
 	boundingRectangle(file, name, dude->joints.neckJoint, startVector, dude->torso.shoulderWidth, (dude->torso.shoulderWidth/2), rotMatrix);
@@ -471,9 +473,9 @@ makeLowerTorso(struct rt_wdb *file, char *name, struct human_data_t *dude, fastf
     VSET(c, (dude->torso.pelvisDepth), 0, 0);
     VSET(d, 0, dude->torso.pelvisWidth, 0);
 
-    mk_tgc(file, name, dude->joints.abdomenJoint, dude->torso.lowTorsoVector, a, b, c, d);
+    dude->write_failed |= (db_revision_view_active(file->dbip) && db_lookup(file->dbip, name, LOOKUP_QUIET)) || mk_tgc(file, name, dude->joints.abdomenJoint, dude->torso.lowTorsoVector, a, b, c, d) < 0;
 /*
- *	mk_trc_h(file, name, abdomenJoint, lowTorsoVector, abWidth, pelvisWidth);
+ *	dude->write_failed |= (db_revision_view_active(file->dbip) && db_lookup(file->dbip, name, LOOKUP_QUIET)) || mk_trc_h(file, name, abdomenJoint, lowTorsoVector, abWidth, pelvisWidth) < 0;
  */
     if (showBoxes)
 	boundingRectangle(file, name, dude->joints.abdomenJoint, startVector, dude->torso.pelvisWidth, (dude->torso.pelvisWidth/2), rotMatrix);
@@ -493,9 +495,9 @@ makeShoulderJoint(struct rt_wdb *file, int isLeft, char *name, struct human_data
     shoulder = dude->arms.upperArmWidth;
 
     if (isLeft)
-	mk_sph(file, name, dude->joints.leftShoulderJoint, (dude->arms.upperArmWidth));
+	dude->write_failed |= (db_revision_view_active(file->dbip) && db_lookup(file->dbip, name, LOOKUP_QUIET)) || mk_sph(file, name, dude->joints.leftShoulderJoint, (dude->arms.upperArmWidth)) < 0;
     else
-	mk_sph(file, name, dude->joints.rightShoulderJoint, (dude->arms.upperArmWidth));
+	dude->write_failed |= (db_revision_view_active(file->dbip) && db_lookup(file->dbip, name, LOOKUP_QUIET)) || mk_sph(file, name, dude->joints.rightShoulderJoint, (dude->arms.upperArmWidth)) < 0;
 
     if (showBoxes) {
 	if (isLeft) {
@@ -529,11 +531,11 @@ makeUpperArm(struct rt_wdb *file, int isLeft, char *partName, struct human_data_
     if (isLeft) {
 	setDirection(startVector, dude->arms.armVector, rotMatrix, dude->arms.lArmDirection[X], dude->arms.lArmDirection[Y], dude->arms.lArmDirection[Z]); /* set y to 180 to point down */
 	VADD2(dude->joints.elbowJoint, dude->joints.leftShoulderJoint, dude->arms.armVector);
-	mk_trc_h(file, partName, dude->joints.leftShoulderJoint, dude->arms.armVector, dude->arms.upperArmWidth, dude->arms.elbowWidth);
+	dude->write_failed |= (db_revision_view_active(file->dbip) && db_lookup(file->dbip, partName, LOOKUP_QUIET)) || mk_trc_h(file, partName, dude->joints.leftShoulderJoint, dude->arms.armVector, dude->arms.upperArmWidth, dude->arms.elbowWidth) < 0;
     } else{
 	setDirection(startVector, dude->arms.armVector, rotMatrix, dude->arms.rArmDirection[X], dude->arms.rArmDirection[Y], dude->arms.rArmDirection[Z]); /* set y to 180 to point down */
 	VADD2(dude->joints.elbowJoint, dude->joints.rightShoulderJoint, dude->arms.armVector);
-	mk_trc_h(file, partName, dude->joints.rightShoulderJoint, dude->arms.armVector, dude->arms.upperArmWidth, dude->arms.elbowWidth);
+	dude->write_failed |= (db_revision_view_active(file->dbip) && db_lookup(file->dbip, partName, LOOKUP_QUIET)) || mk_trc_h(file, partName, dude->joints.rightShoulderJoint, dude->arms.armVector, dude->arms.upperArmWidth, dude->arms.elbowWidth) < 0;
     }
 
 /* Vectors and equations for making TGC arms
@@ -564,9 +566,9 @@ makeElbow(struct rt_wdb *file, int UNUSED(isLeft), char *name, struct human_data
     VSET(b, 0, (dude->arms.elbowWidth), 0);
     VSET(c, 0, 0, dude->arms.elbowWidth);
 
-    mk_ell(file, name, dude->joints.elbowJoint, a, b, c);
+    dude->write_failed |= (db_revision_view_active(file->dbip) && db_lookup(file->dbip, name, LOOKUP_QUIET)) || mk_ell(file, name, dude->joints.elbowJoint, a, b, c) < 0;
 /*
- *	mk_sph(file, name, dude->joints.elbowJoint, dude->arms.elbowWidth);
+ *	dude->write_failed |= (db_revision_view_active(file->dbip) && db_lookup(file->dbip, name, LOOKUP_QUIET)) || mk_sph(file, name, dude->joints.elbowJoint, dude->arms.elbowWidth) < 0;
  */
     return dude->arms.elbowWidth;
 }
@@ -597,7 +599,7 @@ makeLowerArm(struct rt_wdb *file, int isLeft, char *name, struct human_data_t *d
  *
  *	mk_tgc(file, name, elbowJoint, armVector, a, b, c, d);
  */
-    mk_trc_h(file, name, dude->joints.elbowJoint, dude->arms.armVector, dude->arms.elbowWidth, dude->arms.wristWidth);
+    dude->write_failed |= (db_revision_view_active(file->dbip) && db_lookup(file->dbip, name, LOOKUP_QUIET)) || mk_trc_h(file, name, dude->joints.elbowJoint, dude->arms.armVector, dude->arms.elbowWidth, dude->arms.wristWidth) < 0;
 
     if (showBoxes) {
 	if (isLeft)
@@ -613,7 +615,7 @@ makeLowerArm(struct rt_wdb *file, int isLeft, char *name, struct human_data_t *d
 static fastf_t
 makeWrist(struct rt_wdb *file, int UNUSED(isLeft), char *name, struct human_data_t *dude)
 {
-    mk_sph(file, name, dude->joints.wristJoint, dude->arms.wristWidth);
+    dude->write_failed |= (db_revision_view_active(file->dbip) && db_lookup(file->dbip, name, LOOKUP_QUIET)) || mk_sph(file, name, dude->joints.wristJoint, dude->arms.wristWidth) < 0;
     return dude->arms.wristWidth;
 }
 
@@ -630,7 +632,7 @@ makeHand(struct rt_wdb *file, int isLeft, char *name, struct human_data_t *dude,
 	setDirection(startVector, dude->arms.armVector, rotMatrix, dude->arms.rWristDirection[X], dude->arms.rWristDirection[Y], dude->arms.rWristDirection[Z]);
     }
 
-    mk_sph(file, name, dude->joints.wristJoint, dude->arms.wristWidth);
+    dude->write_failed |= (db_revision_view_active(file->dbip) && db_lookup(file->dbip, name, LOOKUP_QUIET)) || mk_sph(file, name, dude->joints.wristJoint, dude->arms.wristWidth) < 0;
 
     if (showBoxes) {
 	boundingRectangle(file, name, dude->joints.wristJoint, startVector, dude->arms.handWidth, dude->arms.handLength, rotMatrix);
@@ -642,9 +644,9 @@ static fastf_t
 makeThighJoint(struct rt_wdb *file, int isLeft, char *name, struct human_data_t *dude)
 {
     if (isLeft)
-	mk_sph(file, name, dude->joints.leftThighJoint, dude->legs.thighWidth);
+	dude->write_failed |= (db_revision_view_active(file->dbip) && db_lookup(file->dbip, name, LOOKUP_QUIET)) || mk_sph(file, name, dude->joints.leftThighJoint, dude->legs.thighWidth) < 0;
     else
-	mk_sph(file, name, dude->joints.rightThighJoint, dude->legs.thighWidth);
+	dude->write_failed |= (db_revision_view_active(file->dbip) && db_lookup(file->dbip, name, LOOKUP_QUIET)) || mk_sph(file, name, dude->joints.rightThighJoint, dude->legs.thighWidth) < 0;
 
     return dude->legs.thighWidth;
 }
@@ -660,11 +662,11 @@ makeThigh(struct rt_wdb *file, int isLeft, char *name, struct human_data_t *dude
     if (isLeft) {
 	setDirection(startVector, dude->legs.thighVector, rotMatrix, dude->legs.lLegDirection[X], dude->legs.lLegDirection[Y], dude->legs.lLegDirection[Z]);
 	VADD2(dude->joints.kneeJoint, dude->joints.leftThighJoint, dude->legs.thighVector);
-	mk_trc_h(file, name, dude->joints.leftThighJoint, dude->legs.thighVector, dude->legs.thighWidth, dude->legs.kneeWidth);
+	dude->write_failed |= (db_revision_view_active(file->dbip) && db_lookup(file->dbip, name, LOOKUP_QUIET)) || mk_trc_h(file, name, dude->joints.leftThighJoint, dude->legs.thighVector, dude->legs.thighWidth, dude->legs.kneeWidth) < 0;
     } else{
 	setDirection(startVector, dude->legs.thighVector, rotMatrix, dude->legs.rLegDirection[X], dude->legs.rLegDirection[Y], dude->legs.rLegDirection[Z]);
 	VADD2(dude->joints.kneeJoint, dude->joints.rightThighJoint, dude->legs.thighVector);
-	mk_trc_h(file, name, dude->joints.rightThighJoint, dude->legs.thighVector, dude->legs.thighWidth, dude->legs.kneeWidth);
+	dude->write_failed |= (db_revision_view_active(file->dbip) && db_lookup(file->dbip, name, LOOKUP_QUIET)) || mk_trc_h(file, name, dude->joints.rightThighJoint, dude->legs.thighVector, dude->legs.thighWidth, dude->legs.kneeWidth) < 0;
     }
     if (showBoxes) {
 	if (isLeft)
@@ -679,7 +681,7 @@ makeThigh(struct rt_wdb *file, int isLeft, char *name, struct human_data_t *dude
 static fastf_t
 makeKnee(struct rt_wdb *file, int UNUSED(isLeft), char *name, struct human_data_t *dude)
 {
-    mk_sph(file, name, dude->joints.kneeJoint, dude->legs.kneeWidth);
+    dude->write_failed |= (db_revision_view_active(file->dbip) && db_lookup(file->dbip, name, LOOKUP_QUIET)) || mk_sph(file, name, dude->joints.kneeJoint, dude->legs.kneeWidth) < 0;
     return dude->legs.kneeWidth;
 }
 
@@ -703,7 +705,7 @@ makeCalf(struct rt_wdb *file, int isLeft, char *name, struct human_data_t *dude,
 	setDirection(startVector, dude->legs.calfVector, rotMatrix, dude->legs.rKneeDirection[X], dude->legs.rKneeDirection[Y], dude->legs.rKneeDirection[Z]);
 
     VADD2(dude->joints.ankleJoint, dude->joints.kneeJoint, dude->legs.calfVector);
-    mk_trc_h(file, name, dude->joints.kneeJoint, dude->legs.calfVector, dude->legs.kneeWidth, dude->legs.ankleWidth);
+    dude->write_failed |= (db_revision_view_active(file->dbip) && db_lookup(file->dbip, name, LOOKUP_QUIET)) || mk_trc_h(file, name, dude->joints.kneeJoint, dude->legs.calfVector, dude->legs.kneeWidth, dude->legs.ankleWidth) < 0;
 
     if (showBoxes) {
 	if (isLeft)
@@ -718,7 +720,7 @@ makeCalf(struct rt_wdb *file, int isLeft, char *name, struct human_data_t *dude,
 static fastf_t
 makeAnkle(struct rt_wdb *file, int UNUSED(isLeftr), char *name, struct human_data_t *dude)
 {
-    mk_sph(file, name, dude->joints.ankleJoint, dude->legs.ankleWidth);
+    dude->write_failed |= (db_revision_view_active(file->dbip) && db_lookup(file->dbip, name, LOOKUP_QUIET)) || mk_sph(file, name, dude->joints.ankleJoint, dude->legs.ankleWidth) < 0;
     return dude->legs.ankleWidth;
 }
 
@@ -736,7 +738,7 @@ makeFoot(struct rt_wdb *file, int isLeft, char *name, struct human_data_t *dude,
     else
 	setDirection(startVector, dude->legs.footVector, rotMatrix, dude->legs.rFootDirection[X], dude->legs.rFootDirection[Y], dude->legs.rFootDirection[Z]);
 
-    mk_particle(file, name, dude->joints.ankleJoint, dude->legs.footVector, dude->legs.ankleWidth, dude->legs.toeWidth);
+    dude->write_failed |= (db_revision_view_active(file->dbip) && db_lookup(file->dbip, name, LOOKUP_QUIET)) || mk_particle(file, name, dude->joints.ankleJoint, dude->legs.footVector, dude->legs.ankleWidth, dude->legs.toeWidth) < 0;
 
     if (showBoxes) {
 	if (isLeft)
@@ -1832,9 +1834,7 @@ read_args(int argc, const char **argv, char *topLevel, struct human_data_t *dude
 
 	    default:
 		show_help(*argv, options);
-		bu_exit(EXIT_SUCCESS, NULL);
-		fflush(stdin);
-		break;
+		return -1;
 	}
     }
     dude->height = (dude->legs.legLength + dude->torso.torsoLength + dude->head.headSize) / IN2MM;
@@ -2196,17 +2196,21 @@ ged_human_core(struct ged *gedp, int ac, const char *av[])
     char topLevel[MAXLENGTH] = "";
 
     bu_log("Entering Human Builder\n");
-    srand(time(NULL));
+    if (!db_revision_view_active(gedp->dbip))
+	srand(time(NULL));
     human_data.height = DEFAULT_HEIGHT_INCHES;
     VSET(location, 0, 0, 0); /* Default standing location */
 
     GED_CHECK_DATABASE_OPEN(gedp, BRLCAD_ERROR);
     GED_CHECK_READ_ONLY(gedp, BRLCAD_ERROR);
 
+    if (db_revision_view_active(gedp->dbip) && ac < 2)
+	return BRLCAD_ERROR;
     /* Process command line arguments */
-    read_args(ac, av, topLevel, &human_data, &percentile, location, &stance, &troops, &showBoxes);
+    if (read_args(ac, av, topLevel, &human_data, &percentile, location, &stance, &troops, &showBoxes) < 0)
+	return BRLCAD_ERROR;
 
-    GED_CHECK_EXISTS(gedp, bu_vls_addr(&name), LOOKUP_QUIET, BRLCAD_ERROR);
+    GED_CHECK_EXISTS(gedp, topLevel, LOOKUP_QUIET, BRLCAD_ERROR);
     struct rt_wdb *wdbp = wdb_dbopen(gedp->dbip, RT_WDB_TYPE_DB_DEFAULT);
 
     bu_log("Center Location: ");
@@ -2226,7 +2230,7 @@ ged_human_core(struct ged *gedp, int ac, const char *av[])
 	verbIn(&human_data);
     if (troops <= 1) {
 	makeBody(wdbp, suffix, &human_data, location, showBoxes);
-	mk_id_units(wdbp, "A single Human", "in");
+	human_data.write_failed |= mk_id_units(wdbp, "A single Human", "in") < 0;
 
 	/*This function dumps out a text file of all dimensions of bounding boxes/anthro-data/whatever on human model.*/
 	if (human_data.textwrite == 1)
@@ -2236,7 +2240,7 @@ ged_human_core(struct ged *gedp, int ac, const char *av[])
     }
     if (troops > 1) {
 	makeArmy(wdbp, &human_data, troops, showBoxes);
-	mk_id_units(wdbp, "An army of people", "in");
+	human_data.write_failed |= mk_id_units(wdbp, "An army of people", "in") < 0;
     }
 /****End Magic****/
 
@@ -2276,14 +2280,14 @@ ged_human_core(struct ged *gedp, int ac, const char *av[])
 
 	is_region = 1;
 	VSET(rgb, 128, 255, 128); /* some wonky bright green color */
-	mk_lcomb(wdbp,
+	human_data.write_failed |= mk_lcomb(wdbp,
 		 humanName,
 		 &human,
 		 is_region,
 		 "plastic",
 		 "di=.99 sp=.01",
 		 rgb,
-		 0);
+		 0) < 0;
 
 /* make the .r for the bounding boxes */
 	if (showBoxes) {
@@ -2310,14 +2314,14 @@ ged_human_core(struct ged *gedp, int ac, const char *av[])
 	    (void)mk_addmember("RightFoot.sBox", &boxes.l, NULL, WMOP_UNION);
 	    is_region = 1;
 	    VSET(rgb2, 255, 128, 128); /* redish color */
-	    mk_lcomb(wdbp,
+	    human_data.write_failed |= mk_lcomb(wdbp,
 		     "Boxes.r",
 		     &boxes,
 		     is_region,
 		     "plastic",
 		     "di=0.5 sp=0.5",
 		     rgb2,
-		     0);
+		     0) < 0;
 	    /*
 	     * Creating a hollow box that would allow for a person to see inside the
 	     * bounding boxes to the actual body representation inside.
@@ -2381,14 +2385,14 @@ ged_human_core(struct ged *gedp, int ac, const char *av[])
 
 	    is_region = 1;
 	    VSET(rgb3, 128, 128, 255); /* blueish color */
-	    mk_lcomb(wdbp,
+	    human_data.write_failed |= mk_lcomb(wdbp,
 		     "Hollow.r",
 		     &hollow,
 		     is_region,
 		     "glass",
 		     "di=0.5 sp=0.5 tr=0.75 ri=1",
 		     rgb3,
-		     0);
+		     0) < 0;
 	}
     }
     if (troops) {
@@ -2442,25 +2446,25 @@ ged_human_core(struct ged *gedp, int ac, const char *av[])
 	    VSET(rgb, 128, 255, 128); /* some wonky bright green color */
 	    bu_log("Combining\n");
 	    is_region = 1;
-	    mk_lcomb(wdbp,
+	    human_data.write_failed |= mk_lcomb(wdbp,
 		     body[0],
 		     &human,
 		     is_region,
 		     "plastic",
 		     "di=.99 sp=.01",
 		     rgb,
-		     0);
+		     0) < 0;
 
 	    if (showBoxes) {
 		VSET(rgb2, 255, 128, 128); /* redish color */
-		mk_lcomb(wdbp,
+		human_data.write_failed |= mk_lcomb(wdbp,
 			 box[0],
 			 &boxes,
 			 is_region,
 			 "plastic",
 			 "di=0.5 sp=0.5",
 			 rgb2,
-			 0);
+			 0) < 0;
 	    }
 	    bu_log("%s\n", body[0]);
 	    num++;
@@ -2477,14 +2481,14 @@ ged_human_core(struct ged *gedp, int ac, const char *av[])
 	}
     }
     if (troops)
-	mk_lcomb(wdbp, "Crowd.c", &crowd, 0, NULL, NULL, NULL, 0);
+	human_data.write_failed |= mk_lcomb(wdbp, "Crowd.c", &crowd, 0, NULL, NULL, NULL, 0) < 0;
 
     /* Close database */
     bu_log("Regions Built\n");
     bu_vls_free(&name);
     bu_vls_free(&str);
 
-    return BRLCAD_OK;
+    return human_data.write_failed ? BRLCAD_ERROR : BRLCAD_OK;
 }
 
 #include "../include/plugin.h"

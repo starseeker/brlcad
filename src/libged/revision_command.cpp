@@ -40,6 +40,10 @@ ged_revision_commands(const struct ged_revision_rule **out)
      * plugins require an exact first subcommand, without leading options.
      * Never infer safety from a writable-database check in a plugin. */
     static const struct ged_revision_rule rules[] = {
+	{"coil", nullptr}, {"track", nullptr}, {"human", nullptr},
+	{"tire", nullptr}, {"importFg4Section", nullptr}, {"nmg_make_v", nullptr},
+	{"nmg_move_v", nullptr}, {"nmg_kill_v", nullptr}, {"nmg_kill_f", nullptr},
+	{"nmg_cmface", nullptr},
 	{"search", "-exec"}, {"make", nullptr}, {"in", nullptr}, {"put", nullptr}, {"adjust", nullptr},
 	{"attr", nullptr}, {"hide", nullptr}, {"unhide", nullptr},
 	{"mv", nullptr}, {"move", nullptr}, {"mvall", nullptr}, {"move_all", nullptr},
@@ -194,13 +198,9 @@ const review reviews[] = {
     {"unsupported", GED_CAP_DB_READ | GED_CAP_PROCESS | GED_CAP_VIEW, "Rendering, ray queries and processes",
 	{"art", "nirt", "process", "query_ray", "rrt", "rt", "rtabort", "rtarea", "rtcheck",
 	 "rtedge", "rtweight", "rtwizard", "vnirt", "vquery_ray"}},
-    {"unsupported", GED_CAP_DB_READ | GED_CAP_DB_WRITE, "Geometry generators",
-	{"coil", "human", "importFg4Section", "tire", "track"}},
     {"unsupported", GED_CAP_DB_READ | GED_CAP_DB_WRITE | GED_CAP_FILE_INPUT, "Database and text inputs",
 	{"bo", "concat", "dbconcat", "rcodes", "rmater"}},
     {"unsupported", GED_CAP_DB_READ | GED_CAP_FILE_INPUT, "Compare external database", {"dup"}},
-    {"unsupported", GED_CAP_DB_READ | GED_CAP_DB_WRITE, "Legacy geometry spellings",
-	{"nmg_cmface", "nmg_kill_f", "nmg_kill_v", "nmg_make_v", "nmg_move_v"}},
     {"unsupported", GED_CAP_DB_READ | GED_CAP_FILE_OUTPUT, "File and image outputs",
 	{"rmap", "bot_dump", "dbot_dump", "dump", "fb2pix", "graph", "idents", "keep", "plot", "png",
 	 "pngwf", "postscript", "ps", "regions", "savekey", "saveview", "screen_grab",
@@ -436,6 +436,21 @@ ged_revision_accepts(int argc, const char *argv[])
 #endif
     if (!revision_match(argv[0], argc > 1 ? argv[1] : nullptr))
 	return 0;
+    /* The human builder also offers stdin prompts, random crowds, and
+     * local file options. Only admit a single automatic figure. */
+    if (BU_STR_EQUAL(argv[0], "human") && argc > 1) {
+	if (!BU_STR_EQUAL(argv[1], "-A") && !BU_STR_EQUAL(argv[1], "-H"))
+	    return 0;
+	int end = BU_STR_EQUAL(argv[1], "-A") ? 2 : 3;
+	if (argc < end || (end == 3 && argv[2][0] == '-'))
+	    return 0;
+	return argc == end || (argc == end+1 && argv[end][0] != '-');
+    }
+    if (BU_STR_EQUAL(argv[0], "tire")) {
+	for (int i = 1; i < argc; ++i)
+	    if (argv[i][0] == '-' && strstr(argv[i], "file"))
+		return 0;
+    }
     /* Creating an annotation normally draws it too. Only admit the
      * explicit database-only form with the switch before any operands. */
     if (BU_STR_EQUAL(argv[0], "annotate") && argc > 2) {

@@ -97,7 +97,7 @@ cap_squared(struct bu_list *head, fastf_t mean_outer_diameter, fastf_t wire_diam
 
 
 fastf_t
-cap_squared_ground(struct rt_wdb *file, struct bu_list *head, char *prefix, struct wmember *coil_subtractions, fastf_t mean_outer_diameter, fastf_t wire_diameter, fastf_t helix_angle, fastf_t pitch, fastf_t starting_pitch, int is_start, int *need_subtraction, int lhf)
+cap_squared_ground(struct rt_wdb *file, struct bu_list *head, char *prefix, struct wmember *coil_subtractions, fastf_t mean_outer_diameter, fastf_t wire_diameter, fastf_t helix_angle, fastf_t pitch, fastf_t starting_pitch, int is_start, int *need_subtraction, int lhf, int *failed)
 {
     fastf_t pipe_bend, coil_radius;
     point_t origin, height, pnt1, pnt2, pnt4, pnt6, pnt8;
@@ -122,7 +122,7 @@ cap_squared_ground(struct rt_wdb *file, struct bu_list *head, char *prefix, stru
 	VSET(origin, 0, 0, starting_pitch);
 	VSET(height, 0, 0, -wire_diameter);
 	bu_vls_sprintf(&str1, "%s-startcap.s", prefix);
-	mk_rcc(file, bu_vls_addr(&str1), origin, height, coil_radius+wire_diameter+.1*wire_diameter);
+	*failed |= mk_rcc(file, bu_vls_addr(&str1), origin, height, coil_radius+wire_diameter+.1*wire_diameter) < 0;
 	(void)mk_addmember(bu_vls_addr(&str1), &(*coil_subtractions).l, NULL, WMOP_UNION);
 	bu_vls_free(&str1);
 	return pitch + starting_pitch;
@@ -140,7 +140,7 @@ cap_squared_ground(struct rt_wdb *file, struct bu_list *head, char *prefix, stru
 	VSET(origin, 0, 0, starting_pitch + pitch + sin(D2R(helix_angle))*coil_radius);
 	VSET(height, 0, 0, wire_diameter);
 	bu_vls_sprintf(&str1, "%s-endcap.s", prefix);
-	mk_rcc(file, bu_vls_addr(&str1), origin, height, coil_radius+wire_diameter+.1*wire_diameter);
+	*failed |= mk_rcc(file, bu_vls_addr(&str1), origin, height, coil_radius+wire_diameter+.1*wire_diameter) < 0;
 	(void)mk_addmember(bu_vls_addr(&str1), &(*coil_subtractions).l, NULL, WMOP_UNION);
 	bu_vls_free(&str1);
 	return starting_pitch + pitch + sin(D2R(helix_angle))*coil_radius;
@@ -149,7 +149,7 @@ cap_squared_ground(struct rt_wdb *file, struct bu_list *head, char *prefix, stru
 
 
 fastf_t
-cap_ground(struct rt_wdb *file, struct bu_list *head, char *prefix, struct wmember *coil_subtractions, fastf_t mean_outer_diameter, fastf_t wire_diameter, fastf_t helix_angle, fastf_t pitch, fastf_t starting_pitch, int is_start, int *need_subtraction, int lhf)
+cap_ground(struct rt_wdb *file, struct bu_list *head, char *prefix, struct wmember *coil_subtractions, fastf_t mean_outer_diameter, fastf_t wire_diameter, fastf_t helix_angle, fastf_t pitch, fastf_t starting_pitch, int is_start, int *need_subtraction, int lhf, int *failed)
 {
     fastf_t coil_radius, pipe_bend, center_height;
     point_t origin, height, pnt1, pnt2, pnt4, pnt6, pnt8;
@@ -177,7 +177,7 @@ cap_ground(struct rt_wdb *file, struct bu_list *head, char *prefix, struct wmemb
 	VSET(height, sin(D2R(helix_angle))*(wire_diameter+0.25*pitch), 0, -wire_diameter - 0.25*pitch);
 	bu_vls_trunc(&str1, 0);
 	bu_vls_printf(&str1, "%s-startcap.s", prefix);
-	mk_rcc(file, bu_vls_addr(&str1), origin, height, coil_radius*(1+sin(D2R(helix_angle)))+wire_diameter+.1*wire_diameter);
+	*failed |= mk_rcc(file, bu_vls_addr(&str1), origin, height, coil_radius*(1+sin(D2R(helix_angle)))+wire_diameter+.1*wire_diameter) < 0;
 	(void)mk_addmember(bu_vls_addr(&str1), &(*coil_subtractions).l, NULL, WMOP_UNION);
 	bu_vls_free(&str1);
 	return pitch + starting_pitch;
@@ -196,7 +196,7 @@ cap_ground(struct rt_wdb *file, struct bu_list *head, char *prefix, struct wmemb
 	VSET(height, -sin(D2R(helix_angle))*(wire_diameter+0.25*pitch), 0, wire_diameter + 0.25*pitch);
 	bu_vls_trunc(&str1, 0);
 	bu_vls_printf(&str1, "%s-endcap.s", prefix);
-	mk_rcc(file, bu_vls_addr(&str1), origin, height, coil_radius*(1+sin(D2R(helix_angle)))+wire_diameter+.1*wire_diameter);
+	*failed |= mk_rcc(file, bu_vls_addr(&str1), origin, height, coil_radius*(1+sin(D2R(helix_angle)))+wire_diameter+.1*wire_diameter) < 0;
 	(void)mk_addmember(bu_vls_addr(&str1), &(*coil_subtractions).l, NULL, WMOP_UNION);
 	bu_vls_free(&str1);
 	return pitch+starting_pitch;
@@ -229,12 +229,13 @@ helical_coil_plain(struct bu_list *head, fastf_t mean_outer_diameter, fastf_t wi
 }
 
 
-void
+int
 make_coil(struct rt_wdb (*file), char *prefix, struct bu_list *sections, int start_cap_type, int end_cap_type)
 {
     struct bu_list head;
     fastf_t last_pitch_pt;
     point_t pnt1;
+    int failed = 0;
     int need_subtractions = 0;
     struct wmember coil;
     struct wmember coil_subtractions;
@@ -261,10 +262,10 @@ make_coil(struct rt_wdb (*file), char *prefix, struct bu_list *sections, int sta
 	    last_pitch_pt = cap_squared(&head, s_data->od, s_data->wd, s_data->ha, s_data->p, 0, 1, &need_subtractions, s_data->lhf);
 	    break;
 	case 2:
-	    last_pitch_pt = cap_ground(file, &head, prefix, &coil_subtractions, s_data->od, s_data->wd, s_data->ha, s_data->p, 0, 1, &need_subtractions, s_data->lhf);
+	    last_pitch_pt = cap_ground(file, &head, prefix, &coil_subtractions, s_data->od, s_data->wd, s_data->ha, s_data->p, 0, 1, &need_subtractions, s_data->lhf, &failed);
 	    break;
 	case 3:
-	    last_pitch_pt = cap_squared_ground(file, &head, prefix, &coil_subtractions, s_data->od, s_data->wd, s_data->ha, s_data->p, 0, 1, &need_subtractions, s_data->lhf);
+	    last_pitch_pt = cap_squared_ground(file, &head, prefix, &coil_subtractions, s_data->od, s_data->wd, s_data->ha, s_data->p, 0, 1, &need_subtractions, s_data->lhf, &failed);
 	    break;
 	default:
 	    break;
@@ -283,10 +284,10 @@ make_coil(struct rt_wdb (*file), char *prefix, struct bu_list *sections, int sta
 	    (void)cap_squared(&head, e_data->od, e_data->wd, e_data->ha, e_data->p, last_pitch_pt, 0, &need_subtractions, s_data->lhf);
 	    break;
 	case 2:
-	    (void)cap_ground(file, &head, prefix, &coil_subtractions, e_data->od, e_data->wd, e_data->ha, e_data->p, last_pitch_pt, 0, &need_subtractions, s_data->lhf);
+	    (void)cap_ground(file, &head, prefix, &coil_subtractions, e_data->od, e_data->wd, e_data->ha, e_data->p, last_pitch_pt, 0, &need_subtractions, s_data->lhf, &failed);
 	    break;
 	case 3:
-	    (void)cap_squared_ground(file, &head, prefix, &coil_subtractions, e_data->od, e_data->wd, e_data->ha, e_data->p, last_pitch_pt, 0, &need_subtractions, s_data->lhf);
+	    (void)cap_squared_ground(file, &head, prefix, &coil_subtractions, e_data->od, e_data->wd, e_data->ha, e_data->p, last_pitch_pt, 0, &need_subtractions, s_data->lhf, &failed);
 	    break;
 	default:
 	    break;
@@ -294,21 +295,22 @@ make_coil(struct rt_wdb (*file), char *prefix, struct bu_list *sections, int sta
 
     bu_vls_trunc(&str, 0);
     bu_vls_printf(&str, "%s_core.s", prefix);
-    mk_pipe(file, bu_vls_addr(&str), &head);
+    failed |= mk_pipe(file, bu_vls_addr(&str), &head) < 0;
 
     (void)mk_addmember(bu_vls_addr(&str), &coil.l, NULL, WMOP_UNION);
 
     if (need_subtractions > 0) {
 	bu_vls_trunc(&str, 0);
 	bu_vls_printf(&str, "%s_subtractions.c", prefix);
-	mk_lcomb(file, bu_vls_addr(&str), &coil_subtractions, 0, NULL, NULL, NULL, 0);
+	failed |= mk_lcomb(file, bu_vls_addr(&str), &coil_subtractions, 0, NULL, NULL, NULL, 0) < 0;
 	(void)mk_addmember(bu_vls_addr(&str), &coil.l, NULL, WMOP_SUBTRACT);
     }
 
-    mk_lcomb(file, prefix, &coil, 0, NULL, NULL, NULL, 0);
+    failed |= mk_lcomb(file, prefix, &coil, 0, NULL, NULL, NULL, 0) < 0;
 
     bu_vls_free(&str);
     mk_pipe_free(&head);
+    return failed ? BRLCAD_ERROR : BRLCAD_OK;
 }
 
 
@@ -342,15 +344,18 @@ ReadArgs(struct ged *gedp, int argc, const char *argv[], struct bu_vls *name, st
     while ((c=bu_getopt(argc, (char * const *)argv, options)) != -1) {
 	switch (c) {
 	    case 'd' :
-		sscanf(bu_optarg, "%f", &mean_od);
+		if (sscanf(bu_optarg, "%f", &mean_od) != 1)
+		    return BRLCAD_ERROR;
 		*mean_outer_diameter = mean_od;
 		break;
 	    case 'w':
-		sscanf(bu_optarg, "%f", &wired);
+		if (sscanf(bu_optarg, "%f", &wired) != 1)
+		    return BRLCAD_ERROR;
 		*wire_diameter = wired;
 		break;
 	    case 'H':
-		sscanf(bu_optarg, "%f", &h_angle);
+		if (sscanf(bu_optarg, "%f", &h_angle) != 1)
+		    return BRLCAD_ERROR;
 		*helix_angle = h_angle;
 		break;
 	    case 'L':
@@ -358,28 +363,34 @@ ReadArgs(struct ged *gedp, int argc, const char *argv[], struct bu_vls *name, st
 		*lhf = lhflag;
 		break;
 	    case 'p':
-		sscanf(bu_optarg, "%f", &ptch);
+		if (sscanf(bu_optarg, "%f", &ptch) != 1)
+		    return BRLCAD_ERROR;
 		*pitch = ptch;
 		break;
 	    case 'n':
-		sscanf(bu_optarg, "%d", &numturns);
+		if (sscanf(bu_optarg, "%d", &numturns) != 1)
+		    return BRLCAD_ERROR;
 		*nt = numturns;
 		break;
 	    case 's':
-		sscanf(bu_optarg, "%d", &stype);
+		if (sscanf(bu_optarg, "%d", &stype) != 1)
+		    return BRLCAD_ERROR;
 		*start_cap_type = stype;
 		break;
 	    case 'e':
-		sscanf(bu_optarg, "%d", &etype);
+		if (sscanf(bu_optarg, "%d", &etype) != 1)
+		    return BRLCAD_ERROR;
 		*end_cap_type = etype;
 		break;
 	    case 'l':
-		sscanf(bu_optarg, "%f", &lngth);
+		if (sscanf(bu_optarg, "%f", &lngth) != 1)
+		    return BRLCAD_ERROR;
 		*overall_length = lngth;
 		break;
 	    case 'S':
+		if (sscanf(bu_optarg, "%d%c%f%c%f%c%f%c%f%c%d", &d1, &s1, &d2, &s2, &d3, &s3, &d4, &s4, &d5, &s5, &d6) != 11 || d1 <= 0 || d2 <= 0 || d3 <= 0 || d5 <= 0)
+		    return BRLCAD_ERROR;
 		BU_ALLOC(coil_data, struct coil_data_t);
-		sscanf(bu_optarg, "%d%c%f%c%f%c%f%c%f%c%d", &d1, &s1, &d2, &s2, &d3, &s3, &d4, &s4, &d5, &s5, &d6);
 		coil_data->nt = d1;
 		coil_data->od = d2;
 		coil_data->wd = d3;
@@ -549,11 +560,14 @@ ged_coil_core(struct ged *gedp, int argc, const char *argv[])
 
     /* do it. */
     struct rt_wdb *db_fp = wdb_dbopen(gedp->dbip, RT_WDB_TYPE_DB_DEFAULT);
-    make_coil(db_fp, bu_vls_addr(&name), &sections, start_cap_type, end_cap_type);
+    int status = make_coil(db_fp, bu_vls_addr(&name), &sections, start_cap_type, end_cap_type);
 
+    while (BU_LIST_WHILE(coil_data, coil_data_t, &sections)) {
+	BU_LIST_DEQUEUE(&coil_data->l);
+	bu_free(coil_data, "coil section");
+    }
     bu_vls_free(&name);
-
-    return BRLCAD_OK;
+    return status;
 }
 
 #include "../include/plugin.h"

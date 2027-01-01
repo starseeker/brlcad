@@ -127,6 +127,8 @@ ged_nmg_cmface_core(struct ged *gedp, int argc, const char *argv[])
 	}
     }
 
+    bu_free(verts, "face vertices");
+
     /* assign face geometry */
     if (s) {
 	for (BU_LIST_FOR (fu, faceuse, &s->fu_hd)) {

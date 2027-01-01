@@ -89,6 +89,7 @@ static int face_count=0;	/* number of faces in above arrays */
 #define COMPSPLT 'h'
 
 static point_t *grid_pts;
+static unsigned char *defined_grid;
 
 
 /*************************** code from libwdb/bot.c ***************************/
@@ -193,7 +194,7 @@ rt_mk_bot(
 
 /*************************** code from conv/fast4-g.c ***************************/
 
-void
+static int
 do_grid(char *line)
 {
     int grid_no;
@@ -204,7 +205,7 @@ do_grid(char *line)
 
     if (grid_no < 1) {
 	bu_log("ERROR: grid id number = %d\n", grid_no);
-	bu_bomb("BAD GRID ID NUMBER\n");
+	return BRLCAD_ERROR;
     }
 
     bu_strlcpy(field,  &line[24], sizeof(field));
@@ -216,15 +217,20 @@ do_grid(char *line)
     bu_strlcpy(field,  &line[40], sizeof(field));
     z = atof(field);
 
-    while (grid_no > grid_size - 1) {
-	grid_size += GRID_BLOCK;
+    if (grid_no >= grid_size) {
+	int old_size = grid_size;
+	grid_size = grid_no + GRID_BLOCK;
+	defined_grid = (unsigned char *)bu_realloc(defined_grid, grid_size, "GRID ids");
+	memset(defined_grid + old_size, 0, grid_size - old_size);
 	grid_pts = (point_t *)bu_realloc((char *)grid_pts, grid_size * sizeof(point_t), "fast4-g: grid_pts");
     }
 
+    defined_grid[grid_no] = 1;
     VSET(grid_pts[grid_no], x*25.4, y*25.4, z*25.4);
 
     if (grid_no > max_grid_no)
 	max_grid_no = grid_no;
+    return BRLCAD_OK;
 }
 
 
@@ -384,17 +390,24 @@ do_quad(const char *line)
 }
 
 
-void
+static int
 make_bot_object(const char *name,
 		struct rt_wdb *wdbp)
 {
     int i;
-    int max_pt=0, min_pt=999999;
+    int max_pt=0, min_pt=max_grid_no;
     int num_vertices;
     struct bu_bitv *bv=NULL;
     int bot_mode;
     int count;
-    struct rt_bot_internal bot_ip;
+    struct rt_bot_internal bot_ip = {0};
+    if (!face_count)
+	return BRLCAD_ERROR;
+    for (i = 0; i < face_count*3; i++) {
+	int id = FACES[i];
+	if (id < 1 || id > max_grid_no || !defined_grid[id])
+	    return BRLCAD_ERROR;
+    }
 
     bot_ip.magic = RT_BOT_INTERNAL_MAGIC;
     for (i = 0; i < face_count; i++) {
@@ -410,7 +423,8 @@ make_bot_object(const char *name,
     bot_ip.num_vertices = num_vertices;
     bot_ip.vertices = (fastf_t *)bu_calloc(num_vertices*3, sizeof(fastf_t), "BOT vertices");
     for (i = 0; i < num_vertices; i++)
-	VMOVE(&bot_ip.vertices[i*3], grid_pts[min_pt+i]);
+	if (defined_grid[min_pt+i])
+	    VMOVE(&bot_ip.vertices[i*3], grid_pts[min_pt+i]);
 
     for (i = 0; i < face_count*3; i++)
 	FACES[i] -= min_pt;
@@ -446,7 +460,7 @@ make_bot_object(const char *name,
     if (count)
 	bu_log("WARNING: %d duplicate faces eliminated from group %d component %d\n", count, group_id, comp_id);
 
-    rt_mk_bot(wdbp, name, bot_mode, RT_BOT_UNORIENTED, 0,
+    int ret = rt_mk_bot(wdbp, name, bot_mode, RT_BOT_UNORIENTED, 0,
 	      bot_ip.num_vertices, bot_ip.num_faces, bot_ip.vertices,
 	      bot_ip.faces, bot_ip.thickness, bot_ip.face_mode);
 
@@ -456,6 +470,7 @@ make_bot_object(const char *name,
     }
     bu_free((char *)bot_ip.vertices, "BOT vertices");
     bu_free((char *)bot_ip.faces, "BOT faces");
+    return ret < 0 ? BRLCAD_ERROR : BRLCAD_OK;
 }
 
 
@@ -487,7 +502,12 @@ wdb_importFg4Section_cmd(void *data,
 	return BRLCAD_ERROR;
     }
 
+    int status = BRLCAD_ERROR;
+    if (strlen(argv[2]) < 25 || bu_strncmp(argv[2], "SECTION", 7))
+	return BRLCAD_ERROR;
+    max_grid_no = face_count = bot_id = 0;
     grid_size = GRID_BLOCK;
+    defined_grid = (unsigned char *)bu_calloc(grid_size, 1, "GRID ids");
     grid_pts = (point_t *)bu_malloc(grid_size * sizeof(point_t) ,
 				    "importFg4Section: grid_pts");
 
@@ -495,6 +515,8 @@ wdb_importFg4Section_cmd(void *data,
     cp = line = lines;
 
     FIND_NEWLINE(cp, eosFlag);
+    if (strlen(line) < 25)
+	goto cleanup;
 
     bu_strlcpy(field, line+8, sizeof(field));
     group_id = atoi(field);
@@ -502,6 +524,8 @@ wdb_importFg4Section_cmd(void *data,
     bu_strlcpy(field, line+16, sizeof(field));
     comp_id = atoi(field);
 
+    if (group_id < 0 || group_id > 99999 || comp_id < 0)
+	goto cleanup;
     region_id = group_id * 1000 + comp_id;
 
     if (comp_id > 999) {
@@ -522,16 +546,23 @@ wdb_importFg4Section_cmd(void *data,
 	line = cp;
 	FIND_NEWLINE(cp, eosFlag);
 
-	if (!bu_strncmp(line, "GRID", 4))
-	    do_grid(line);
-	else if (!bu_strncmp(line, "CTRI", 4))
-	    do_tri(line);
-	else if (!bu_strncmp(line, "CQUAD", 4))
-	    do_quad(line);
+	/* Fixed-width fields can omit trailing whitespace. */
+	char card[81] = {0};
+	bu_strlcpy(card, line, sizeof(card));
+	if (!bu_strncmp(card, "GRID", 4)) {
+	    if (strlen(card) < 41 || do_grid(card) != BRLCAD_OK)
+		goto cleanup;
+	} else if (!bu_strncmp(card, "CTRI", 4)) {
+	    do_tri(card);
+	} else if (!bu_strncmp(card, "CQUAD", 5)) {
+	    do_quad(card);
+	}
     }
 
-    make_bot_object(argv[1], wdbp);
-    free((void *)lines);
+    status = make_bot_object(argv[1], wdbp);
+cleanup:
+    bu_free(defined_grid, "GRID ids");
+    bu_free(lines, "FASTGEN section");
     bu_free((void *)grid_pts, "importFg4Section: grid_pts");
 
     /* free memory associated with globals */
@@ -543,7 +574,7 @@ wdb_importFg4Section_cmd(void *data,
     THICKNESS = NULL;
     facemode = NULL;
 
-    return BRLCAD_OK;
+    return status;
 }
 /** @} */
 

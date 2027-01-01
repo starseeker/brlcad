@@ -45,6 +45,7 @@
 #include "raytrace.h"
 #include "wdb.h"
 #include "ged.h"
+#include "rt/db_revision.h"
 
 #include "tire_private.h"
 
@@ -641,7 +642,8 @@ generate_demo(struct ged *gedp, const char *demo_file)
 	return demo_fail(csg_txn, gedp->ged_result_str, "failed to generate tire demo");
 
     csg_txn.commit();
-    mk_id(wdbp, "Tire demo");
+    if (mk_id(wdbp, "Tire demo") < 0)
+	return BRLCAD_ERROR;
 
     bu_vls_printf(gedp->ged_result_str, "generated tire demo sampler with %zu tires", samples.size());
     if (demo_file && demo_file[0] != '\0')
@@ -720,6 +722,8 @@ ged_tire_core(struct ged *gedp, int argc, const char *argv[])
 	list_tread_patterns(gedp->ged_result_str);
 	return BRLCAD_OK;
     }
+    if (db_revision_view_active(gedp->dbip) && (pattern_file || demo_file))
+	return BRLCAD_ERROR;
     if (demo_file) {
 	if (ret_ac > 0) {
 	    bu_vls_sprintf(gedp->ged_result_str, "unknown args supplied.\n");
@@ -747,7 +751,8 @@ ged_tire_core(struct ged *gedp, int argc, const char *argv[])
     if (builder.build(gedp->ged_result_str) != BRLCAD_OK)
 	return BRLCAD_ERROR;
 
-    mk_id(wdbp, "Tire");
+    if (mk_id(wdbp, "Tire") < 0)
+	return BRLCAD_ERROR;
 
     return BRLCAD_OK;
 }

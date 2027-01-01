@@ -52,6 +52,9 @@ void remove_vertex(const struct model* m, point_t rv)
      * and edgeuses need to be removed that contained the deleted vertexuse.
      */
 
+    /* Killing an owner also frees its children and mate. Restart before
+     * following any links from the deleted topology. */
+restart:
     for (BU_LIST_FOR(r, nmgregion, &m->r_hd)) {
 	NMG_CK_REGION(r);
 
@@ -102,8 +105,8 @@ void remove_vertex(const struct model* m, point_t rv)
 			    NMG_CK_VERTEX_G(v->vg_p);
 
 			    if ( VNEAR_EQUAL(v->vg_p->coord, rv, BN_TOL_DIST) ) {
-				nmg_kvu(vu);
-				nmg_klu(lu);
+				nmg_kfu(fu);
+				goto restart;
 			    }
 			}
 
@@ -136,9 +139,8 @@ void remove_vertex(const struct model* m, point_t rv)
 
 			    if ( VNEAR_EQUAL(v->vg_p->coord,
 				 rv, BN_TOL_DIST) ) {
-				nmg_kvu(vu);
-				nmg_keu(eu);
-				nmg_klu(lu);
+				nmg_kfu(fu);
+				goto restart;
 			    }
 			}
 		    }
@@ -165,8 +167,8 @@ void remove_vertex(const struct model* m, point_t rv)
 		    if (v->vg_p) {
 			NMG_CK_VERTEX_G(v->vg_p);
 			if ( VNEAR_EQUAL(v->vg_p->coord, rv, BN_TOL_DIST) ) {
-			    nmg_kvu(vu);
 			    nmg_klu(lu);
+			    goto restart;
 			}
 		    }
 		    continue;
@@ -193,9 +195,8 @@ void remove_vertex(const struct model* m, point_t rv)
 		    if (v->vg_p) {
 			NMG_CK_VERTEX_G(v->vg_p);
 			if ( VNEAR_EQUAL(v->vg_p->coord, rv, BN_TOL_DIST) ) {
-			    nmg_kvu(vu);
-			    nmg_keu(eu);
 			    nmg_klu(lu);
+			    goto restart;
 			}
 		    }
 		}
@@ -227,8 +228,8 @@ void remove_vertex(const struct model* m, point_t rv)
 		    NMG_CK_VERTEX_G(v->vg_p);
 
 		    if ( VNEAR_EQUAL(v->vg_p->coord, rv, BN_TOL_DIST) ) {
-			nmg_kvu(vu);
 			nmg_keu(eu);
+			goto restart;
 		    }
 		}
 	    }

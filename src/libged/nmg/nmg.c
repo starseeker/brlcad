@@ -282,17 +282,52 @@ ged_nmg_core(struct ged *gedp, int argc, const char *argv[])
 
 #include "../include/plugin.h"
 
+/* Legacy spellings omit the operation and element type. The element
+ * handlers consume object, operation, optional type, and operands. */
+static int
+ged_nmg_alias(struct ged *g, int argc, const char **argv)
+{
+    if (argc < 2)
+	return BRLCAD_ERROR;
+    const char *cmd = argv[0];
+    if (!bu_strncmp(cmd, "_mged_", 6))
+	cmd += 6;
+    int face = BU_STR_EQUAL(cmd, "nmg_cmface");
+    int offset = face ? 2 : 3;
+    const char **args = (const char **)bu_calloc((size_t)argc + 2, sizeof(char *), "NMG arguments");
+    args[0] = argv[1];
+    args[1] = face ? "cmface" : BU_STR_EQUAL(cmd, "nmg_make_v") ? "make" :
+	BU_STR_EQUAL(cmd, "nmg_move_v") ? "move" : "kill";
+    if (!face)
+	args[2] = BU_STR_EQUAL(cmd, "nmg_kill_f") ? "F" : "V";
+    for (int i = 2; i < argc; ++i)
+	args[offset++] = argv[i];
+    int ret = BRLCAD_ERROR;
+    if (face)
+	ret = ged_nmg_cmface_core(g, offset, args);
+    else if (BU_STR_EQUAL(cmd, "nmg_make_v"))
+	ret = ged_nmg_make_v_core(g, offset, args);
+    else if (BU_STR_EQUAL(cmd, "nmg_move_v"))
+	ret = ged_nmg_move_v_core(g, offset, args);
+    else if (BU_STR_EQUAL(cmd, "nmg_kill_v"))
+	ret = ged_nmg_kill_v_core(g, offset, args);
+    else if (BU_STR_EQUAL(cmd, "nmg_kill_f"))
+	ret = ged_nmg_kill_f_core(g, offset, args);
+    bu_free(args, "NMG arguments");
+    return ret;
+}
+
 #define GED_NMG_COMMANDS(X, XID) \
     X(nmg, ged_nmg_core, GED_CMD_MAY_WRITE_DB) \
     X(labelface, ged_labelface_core, GED_CMD_MAY_WRITE_DB) \
-    X(nmg_cmface, ged_nmg_cmface_core, GED_CMD_MAY_WRITE_DB) \
+    X(nmg_cmface, ged_nmg_alias, GED_CMD_MAY_WRITE_DB) \
     X(nmg_collapse, ged_nmg_collapse_core, GED_CMD_MAY_WRITE_DB) \
     X(nmg_fix_normals, ged_nmg_fix_normals_core, GED_CMD_MAY_WRITE_DB) \
-    X(nmg_kill_f, ged_nmg_kill_f_core, GED_CMD_MAY_WRITE_DB) \
-    X(nmg_kill_v, ged_nmg_kill_v_core, GED_CMD_MAY_WRITE_DB) \
-    X(nmg_make_v, ged_nmg_make_v_core, GED_CMD_MAY_WRITE_DB) \
+    X(nmg_kill_f, ged_nmg_alias, GED_CMD_MAY_WRITE_DB) \
+    X(nmg_kill_v, ged_nmg_alias, GED_CMD_MAY_WRITE_DB) \
+    X(nmg_make_v, ged_nmg_alias, GED_CMD_MAY_WRITE_DB) \
     X(nmg_mm, ged_nmg_mm_core, GED_CMD_MAY_WRITE_DB) \
-    X(nmg_move_v, ged_nmg_move_v_core, GED_CMD_MAY_WRITE_DB) \
+    X(nmg_move_v, ged_nmg_alias, GED_CMD_MAY_WRITE_DB) \
     X(nmg_simplify, ged_nmg_simplify_core, GED_CMD_MAY_WRITE_DB) \
 
 GED_DECLARE_COMMAND_SET(GED_NMG_COMMANDS)
