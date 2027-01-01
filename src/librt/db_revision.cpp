@@ -1,0 +1,517 @@
+/* db_revision.cpp
+ * BRL-CAD
+ *
+ * Copyright (c) 2026 United States Government as represented by
+ * the U.S. Army Research Laboratory.
+ *
+ * This library is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public License
+ * version 2.1 as published by the Free Software Foundation.
+ *
+ * This library is distributed in the hope that it will be useful, but
+ * WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with this file; see the file named COPYING for more information.
+ */
+#include "common.h"
+
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
+#include <map>
+#include <deque>
+#include <memory>
+#include <set>
+#include <string>
+#include <vector>
+#ifdef _WIN32
+#  include <io.h>
+#  include <share.h>
+#else
+#  include <sys/file.h>
+#  include <unistd.h>
+#endif
+
+#include "bu/hash.h"
+#include "bu/path.h"
+#include "raytrace.h"
+#include "librt_private.h"
+#include "db_revision_private.h"
+
+namespace {
+using Bytes = std::vector<unsigned char>;
+using File = std::unique_ptr<FILE, decltype(&fclose)>;
+constexpr size_t word = sizeof(uint64_t);
+constexpr size_t block_size = 64 * 1024;
+constexpr uint64_t no_move = UINT64_MAX;
+constexpr unsigned char signature[] = {'B','R','L','R','E','V',1,0};
+
+struct Location {
+    b_off_t offset = 0;
+    size_t length = 0; // zero is a tombstone
+    bool baseline = false;
+};
+
+struct Commit {
+    uint64_t parent = 0;
+    std::map<std::string, Location> records;
+};
+
+void
+encode(Bytes &bytes, uint64_t value)
+{
+    for (size_t i = 0; i < word; ++i) {
+	bytes.push_back((unsigned char)value);
+	value >>= 8;
+    }
+}
+
+uint64_t
+decode(const unsigned char *p)
+{
+    uint64_t value = 0;
+    for (size_t i = word; i; --i)
+	value = (value << 8) | p[i-1];
+    return value;
+}
+
+bool
+sync_file(FILE *fp)
+{
+    if (fflush(fp))
+	return false;
+#ifdef _WIN32
+    return _commit(_fileno(fp)) == 0;
+#else
+    return fsync(fileno(fp)) == 0;
+#endif
+}
+
+bool
+rollback(FILE *fp, b_off_t start)
+{
+    clearerr(fp);
+#ifdef _WIN32
+    if (_chsize_s(_fileno(fp), start))
+#else
+    if (ftruncate(fileno(fp), start))
+#endif
+	return false;
+    return !bu_fseek(fp, start, SEEK_SET) && sync_file(fp);
+}
+
+bool
+fingerprint(FILE *fp, Bytes &header)
+{
+    unsigned char chunk[block_size];
+    std::unique_ptr<bu_data_hash_state, decltype(&bu_data_hash_destroy)>
+	hash(bu_data_hash_create(), bu_data_hash_destroy);
+    if (bu_fseek(fp, 0, SEEK_SET))
+	return false;
+    size_t n;
+    while ((n = fread(chunk, 1, sizeof(chunk), fp)) != 0)
+	bu_data_hash_update(hash.get(), chunk, n);
+    auto length = bu_ftell(fp);
+    if (length < 0 || ferror(fp))
+	return false;
+    header.assign(signature, signature + sizeof(signature));
+    encode(header, (uint64_t)length);
+    encode(header, bu_data_hash_val(hash.get()));
+    return true;
+}
+
+bool
+fail_point(db_i *db)
+{
+    auto &n = db->i->batch_fail_after;
+    return n && !--n;
+}
+}
+
+struct revision_state {
+    File log{nullptr, fclose};
+    b_off_t end = 0;
+    uint64_t head = 0;
+    uint64_t moving = no_move;
+    bool loading = true;
+    bool failed = false;
+    std::deque<Commit> history{1};
+    std::map<std::string, Location> original;
+
+    /* Header: format signature, baseline length and fingerprint. Each
+     * following frame has a length, checksum and payload. The payload
+     * starts with a parent ID and row count. A zero-row frame is a head
+     * move. All integers are little-endian 64-bit values. */
+    db_batch_status append(db_i *db, const Bytes &body)
+    {
+	if (failed)
+	    return DB_BATCH_RECOVERY_REQUIRED;
+	Bytes prefix;
+	encode(prefix, body.size());
+	encode(prefix, bu_data_hash(body.data(), body.size()));
+	auto fp = log.get();
+	if (bu_fseek(fp, 0, SEEK_END) || bu_ftell(fp) != end)
+	    return DB_BATCH_STALE;
+	if (fwrite(prefix.data(), 1, prefix.size(), fp) != prefix.size() ||
+	    fail_point(db) || fwrite(body.data(), 1, body.size(), fp) != body.size() ||
+	    fail_point(db) || !sync_file(fp)) {
+	    if (!rollback(fp, end)) {
+		failed = true;
+		return DB_BATCH_RECOVERY_REQUIRED;
+	    }
+	    return DB_BATCH_IO;
+	}
+	end += (b_off_t)(prefix.size() + body.size());
+	return DB_BATCH_OK;
+    }
+
+    void remember(db_i *db, const std::string &name)
+    {
+	if (original.count(name))
+	    return;
+	auto dp = _db_lookup_exact(db, name.c_str());
+	original.emplace(name, dp ? Location{dp->d_addr, dp->d_len, true} : Location{});
+    }
+
+    bool parse(db_i *db, const Bytes &body)
+    {
+	if (body.size() < 2*word)
+	    return false;
+	Commit commit;
+	commit.parent = decode(body.data());
+	if (commit.parent >= history.size())
+	    return false;
+	uint64_t count = decode(body.data()+word);
+	size_t pos = 2*word;
+	if (!count) {
+	    head = commit.parent;
+	    return pos == body.size();
+	}
+	if (commit.parent != head)
+	    return false;
+	while (count--) {
+	    if (body.size()-pos < 2*word)
+		return false;
+	    uint64_t n = decode(body.data()+pos);
+	    uint64_t length = decode(body.data()+pos+word);
+	    pos += 2*word;
+	    if (!n || n > body.size()-pos || memchr(body.data()+pos, 0, (size_t)n))
+		return false;
+	    std::string name((const char *)body.data()+pos, (size_t)n);
+	    pos += (size_t)n;
+	    if (length > body.size()-pos || name == DB5_GLOBAL_OBJECT_NAME)
+		return false;
+	    remember(db, name);
+	    auto offset = end + (b_off_t)(2*word + pos);
+	    if (!commit.records.emplace(name, Location{offset, (size_t)length, false}).second)
+		return false;
+	    pos += (size_t)length;
+	}
+	if (pos != body.size())
+	    return false;
+	history.push_back(std::move(commit));
+	head = history.size()-1;
+	return true;
+    }
+
+    db_batch_status load(db_i *db)
+    {
+	Bytes header;
+	FILE *fp = log.get();
+	if (!fingerprint(db->i->dbi_fp, header) || bu_fseek(fp, 0, SEEK_END))
+	    return DB_BATCH_IO;
+	auto length = bu_ftell(fp);
+	if (length < 0 || bu_fseek(fp, 0, SEEK_SET))
+	    return DB_BATCH_IO;
+	end = (b_off_t)header.size();
+	if (!length)
+	    return fwrite(header.data(), 1, header.size(), fp) == header.size() &&
+		sync_file(fp) ? DB_BATCH_OK : DB_BATCH_IO;
+	Bytes actual(header.size());
+	if (fread(actual.data(), 1, actual.size(), fp) != actual.size())
+	    return DB_BATCH_RECOVERY_REQUIRED;
+	if (actual != header)
+	    return DB_BATCH_CONFLICT;
+	while (end < length) {
+	    unsigned char prefix[2*word];
+	    if (fread(prefix, 1, sizeof(prefix), fp) != sizeof(prefix))
+		return DB_BATCH_RECOVERY_REQUIRED;
+	    uint64_t n = decode(prefix);
+	    if (!n || n > SIZE_MAX || n > (uint64_t)(length-end)-sizeof(prefix))
+		return DB_BATCH_RECOVERY_REQUIRED;
+	    Bytes body((size_t)n);
+	    if (fread(body.data(), 1, body.size(), fp) != body.size() ||
+		decode(prefix+word) != bu_data_hash(body.data(), body.size()) || !parse(db, body))
+		return DB_BATCH_RECOVERY_REQUIRED;
+	    end += (b_off_t)(sizeof(prefix)+n);
+	}
+	return DB_BATCH_OK;
+    }
+};
+
+void
+revision_destroy(revision_state *state)
+{
+    delete state;
+}
+
+int
+db_revision_active(const db_i *db)
+{
+    return revision_get(db) != nullptr;
+}
+
+db_batch_status
+db_revision_info(const db_i *db, uint64_t *head, uint64_t *latest)
+{
+    auto s = revision_get(db);
+    if (!s || !head || !latest)
+	return DB_BATCH_INVALID;
+    *head = s->head;
+    *latest = s->history.size()-1;
+    return DB_BATCH_OK;
+}
+
+db_batch_status
+db_revision_parent(const db_i *db, uint64_t id, uint64_t *parent)
+{
+    auto s = revision_get(db);
+    if (!s || !parent || !id || id >= s->history.size())
+	return DB_BATCH_INVALID;
+    *parent = s->history[(size_t)id].parent;
+    return DB_BATCH_OK;
+}
+
+/* Called only after preparing the entire new directory and reference
+ * graph. Allocate the index entry before the last fallible I/O step. */
+db_batch_status
+revision_publish(db_i *db, const db_receipt *receipt)
+{
+    auto s = revision_get(db);
+    if (s->loading)
+	return DB_BATCH_OK;
+    Bytes body;
+    if (s->moving != no_move) {
+	encode(body, s->moving);
+	encode(body, 0);
+	auto status = s->append(db, body);
+	if (status == DB_BATCH_OK)
+	    s->head = s->moving;
+	return status;
+    }
+
+    Commit commit;
+    commit.parent = s->head;
+    encode(body, commit.parent);
+    encode(body, db_receipt_count(receipt));
+    for (size_t i = 0; i < db_receipt_count(receipt); ++i) {
+	auto c = db_receipt_at(receipt, i);
+	s->remember(db, c->name);
+	size_t n = std::strlen(c->name);
+	size_t len = c->after ? c->after->ext_nbytes : 0;
+	encode(body, n);
+	encode(body, len);
+	body.insert(body.end(), c->name, c->name+n);
+	auto offset = s->end + (b_off_t)(2*word + body.size());
+	commit.records.emplace(c->name, Location{offset, len, false});
+	if (len)
+	    body.insert(body.end(), c->after->ext_buf, c->after->ext_buf+len);
+    }
+    s->history.push_back(std::move(commit));
+    struct Pending {
+	revision_state *state;
+	~Pending() { if (state) state->history.pop_back(); }
+    } pending{s};
+    auto status = s->append(db, body);
+    if (status == DB_BATCH_OK) {
+	pending.state = nullptr;
+	s->head = s->history.size()-1;
+    }
+    return status;
+}
+
+db_batch_status
+db_revision_checkout(db_i *db, db_stamp stamp, uint64_t target, bu_vls *why)
+{
+    auto s = revision_get(db);
+    if (!s || target >= s->history.size())
+	return DB_BATCH_INVALID;
+    db_batch_options opts{sizeof(opts), DB_BATCH_RESTORE, SIZE_MAX};
+    db_batch *raw = nullptr;
+    auto status = db_revision_begin(db, stamp, &opts, &raw, why);
+    if (status != DB_BATCH_OK)
+	return status;
+    std::unique_ptr<db_batch, decltype(&db_batch_free)> batch(raw, db_batch_free);
+    if (s->head == target)
+	return DB_BATCH_OK;
+    try {
+	/* IDs increase along every branch. Walk only the divergent suffixes,
+	 * then find the nearest inherited value for each unresolved name. */
+	std::set<std::string> names;
+	std::map<std::string, Location> desired;
+	auto from = s->head;
+	auto to = target;
+	while (from != to) {
+	    bool returning = from > to;
+	    auto &id = returning ? from : to;
+	    const auto &commit = s->history[(size_t)id];
+	    for (const auto &row : commit.records) {
+		if (returning)
+		    names.insert(row.first);
+		else
+		    desired.insert(row);
+	    }
+	    id = commit.parent;
+	}
+	for (const auto &name : names) {
+	    if (desired.count(name))
+		continue;
+	    Location inherited = s->original.at(name);
+	    for (auto id = to; id; id = s->history[(size_t)id].parent) {
+		const auto &rows = s->history[(size_t)id].records;
+		auto found = rows.find(name);
+		if (found != rows.end()) {
+		    inherited = found->second;
+		    break;
+		}
+	    }
+	    desired.emplace(name, inherited);
+	}
+
+	bool staged = false;
+	for (const auto &row : desired) {
+	    const char *name = row.first.c_str();
+	    auto dp = _db_lookup_exact(db, name);
+	    const auto &loc = row.second;
+	    if (!loc.length && !dp)
+		continue;
+	    auto op = loc.length ? (dp ? DB_BATCH_REPLACE : DB_BATCH_ADD) : DB_BATCH_REMOVE;
+	    Bytes data(loc.length);
+	    bu_external ext = BU_EXTERNAL_INIT_ZERO;
+	    if (loc.length) {
+		FILE *fp = loc.baseline ? db->i->dbi_fp : s->log.get();
+		if (bu_fseek(fp, loc.offset, SEEK_SET) ||
+		    fread(data.data(), 1, loc.length, fp) != loc.length)
+		    return DB_BATCH_IO;
+		ext.ext_nbytes = loc.length;
+		ext.ext_buf = data.data();
+	    }
+	    status = db_batch_stage(raw, op, name, loc.length ? &ext : nullptr, why);
+	    if (status != DB_BATCH_OK)
+		return status;
+	    staged = true;
+	}
+	s->moving = target;
+	struct Reset {
+	    revision_state *s;
+	    ~Reset() { s->moving = no_move; }
+	} reset{s};
+	if (!staged) {
+	    status = revision_publish(db, nullptr);
+	    if (status == DB_BATCH_OK)
+		++db->i->batch_revision;
+	    return status;
+	}
+	db_receipt *receipt = nullptr;
+	status = db_batch_commit(raw, &receipt, why);
+	db_receipt_free(receipt);
+	return status;
+    } catch (...) {
+	return DB_BATCH_LIMIT;
+    }
+}
+
+db_batch_status
+db_revision_open(const char *baseline, const char *journal, db_i **out, bu_vls *why)
+{
+    if (!out)
+	return DB_BATCH_INVALID;
+    *out = nullptr;
+    if (!baseline || !*baseline || !journal || !*journal ||
+	BU_STR_EQUAL(baseline, journal) || bu_file_same(baseline, journal))
+	return DB_BATCH_INVALID;
+    try {
+	/* A private directory must not reuse db_open's shared read-only
+	 * mapping. Never open the baseline with write permission. */
+	std::unique_ptr<db_i, decltype(&db_close)> db(db_open_inmem(), db_close);
+	if (!db)
+	    return DB_BATCH_LIMIT;
+	db->dbi_read_only = 1;
+	db->dbi_filename = bu_file_realpath(baseline, nullptr);
+	if (!db->dbi_filename)
+	    return DB_BATCH_IO;
+	db->dbi_filepath = (char **)bu_calloc(3, sizeof(char *), "revision DB search path");
+	db->dbi_filepath[0] = bu_strdup(".");
+	db->dbi_filepath[1] = bu_path_dirname(db->dbi_filename);
+	db->i->dbi_fp = fopen(baseline, "rb");
+	if (!db->i->dbi_fp)
+	    return DB_BATCH_IO;
+	bu_free(db->dbi_title, "default title");
+	db->dbi_title = nullptr;
+	if (db_dirbuild(db.get()) < 0 || !_db_lookup_exact(db.get(), DB5_GLOBAL_OBJECT_NAME))
+	    return DB_BATCH_INVALID;
+
+	std::unique_ptr<revision_state> owned(new revision_state);
+	auto s = owned.get();
+#ifdef _WIN32
+	s->log.reset(_fsopen(journal, "a+b", _SH_DENYWR));
+#else
+	s->log.reset(fopen(journal, "a+b"));
+	if (s->log && flock(fileno(s->log.get()), LOCK_EX | LOCK_NB))
+	    return DB_BATCH_BUSY;
+#endif
+	if (!s->log || setvbuf(s->log.get(), nullptr, _IONBF, 0))
+	    return DB_BATCH_IO;
+	auto status = s->load(db.get());
+	if (status != DB_BATCH_OK)
+	    return status;
+	revision_attach(db.get(), s);
+	owned.release();
+	auto target = s->head;
+	s->head = 0;
+	db_stamp stamp{};
+	db_stamp_get(db.get(), &stamp);
+	status = db_revision_checkout(db.get(), stamp, target, why);
+	if (status != DB_BATCH_OK)
+	    return status;
+	s->head = target;
+	s->loading = false;
+	*out = db.release();
+	return DB_BATCH_OK;
+    } catch (...) {
+	return DB_BATCH_LIMIT;
+    }
+}
+
+db_batch_status
+db_revision_export(db_i *db, const char *path)
+{
+    if (!revision_get(db) || !path || !*path)
+	return DB_BATCH_INVALID;
+    if (db->i->batch_busy)
+	return DB_BATCH_BUSY;
+    File out(fopen(path, "wbx"), fclose);
+    if (!out)
+	return DB_BATCH_IO;
+    unsigned char header[8];
+    bool ok = !db_read(db, header, sizeof(header), 0) &&
+	fwrite(header, 1, sizeof(header), out.get()) == sizeof(header);
+    directory *dp;
+    FOR_ALL_DIRECTORY_START(dp, db) {
+	if (!ok)
+	    continue;
+	bu_external ext = BU_EXTERNAL_INIT_ZERO;
+	ok = db_get_external(&ext, dp, db) == 0 &&
+	    fwrite(ext.ext_buf, 1, ext.ext_nbytes, out.get()) == ext.ext_nbytes;
+	bu_free_external(&ext);
+    } FOR_ALL_DIRECTORY_END;
+    ok = ok && sync_file(out.get());
+    if (fclose(out.release()) || !ok) {
+	bu_file_delete(path);
+	return DB_BATCH_IO;
+    }
+    return DB_BATCH_OK;
+}

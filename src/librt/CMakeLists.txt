@@ -121,6 +121,7 @@ set(
   db5_scan.c
   db5_types.c
   db_batch.cpp
+  db_revision.cpp
   db_alloc.c
   db_anim.c
   db_corrupt.c
@@ -335,6 +336,7 @@ set(
   cut_private.h
   diff_numeric.h
   librt_private.h
+  db_revision_private.h
   material/materialX.cpp
   material/materialX.h
   cut_hlbvh.h
@@ -501,6 +503,7 @@ brlcad_addlib(librt "${LIBRT_SOURCES}" "${RT_INCLUDE_DIRS}" "${RT_LOCAL_INCLUDE_
   #   subdirectory unsafe to batch.
   UNITY_BUILD_SKIP
     db_batch.cpp
+    db_revision.cpp
     rt_init.cpp
     search.cpp
     search_old.cpp

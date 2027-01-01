@@ -30,6 +30,9 @@
 
 #include "raytrace.h"
 #include "rt/db_batch.h"
+#ifdef BRLCAD_ENABLE_GED_REVISIONS
+#  include "rt/db_revision.h"
+#endif
 #include "ged/db_index.h"
 #include "ged/isolate.h"
 
@@ -148,6 +151,9 @@ struct ged_isolation {
     unsigned long long revision;
     db_stamp stamp{};
     std::unique_ptr<db_receipt, decltype(&db_receipt_free)> receipt{nullptr, db_receipt_free};
+#ifdef BRLCAD_ENABLE_GED_REVISIONS
+    uint64_t before = 0, after = 0;
+#endif
     bool applied = false;
     bool multiple = false;
     std::vector<std::unique_ptr<Record>> records;
@@ -155,10 +161,20 @@ struct ged_isolation {
 };
 
 static bool
+editable(const db_i *db)
+{
+#ifdef BRLCAD_ENABLE_GED_REVISIONS
+    if (db_revision_active(db))
+	return true;
+#endif
+    return !db->dbi_read_only;
+}
+
+static bool
 isolation_current(ged *g, const ged_isolation *plan)
 {
     return g && plan && plan->revision && plan->owner == g && plan->db == g->dbip &&
-	!g->dbip->dbi_read_only && ged_db_index_refresh(g) == plan->revision;
+	editable(g->dbip) && ged_db_index_refresh(g) == plan->revision;
 }
 
 namespace {
@@ -322,7 +338,7 @@ ged_isolation_plan_paths(ged *g, enum ged_isolation_scope scope, const char *con
 	return GED_ISOLATION_INVALID;
     *out = nullptr;
     bool member = scope == GED_ISOLATION_MEMBER;
-    if (!g || !g->dbip || g->dbip->dbi_read_only || db_version(g->dbip) != 5 ||
+    if (!g || !g->dbip || !editable(g->dbip) || db_version(g->dbip) != 5 ||
 	!paths || !n || n > GED_ISOLATION_MAX_PATHS || (member ? n != 1 : scope != GED_ISOLATION_PATHS))
 	return GED_ISOLATION_INVALID;
     try {
@@ -524,6 +540,31 @@ transition(ged *g, ged_isolation *plan, bool forward)
 	return GED_ISOLATION_STALE;
     db_batch *batch = nullptr;
     const db_batch_options options = {sizeof(options), DB_BATCH_SESSION, SIZE_MAX};
+#ifdef BRLCAD_ENABLE_GED_REVISIONS
+    if (db_revision_active(g->dbip)) {
+	uint64_t latest;
+	if (plan->receipt) {
+	    auto result = db_revision_checkout(g->dbip, plan->stamp,
+		    forward ? plan->after : plan->before, nullptr);
+	    if (result != DB_BATCH_OK)
+		return result == DB_BATCH_STALE ? GED_ISOLATION_STALE : GED_ISOLATION_WRITE_FAILED;
+	    db_stamp_get(g->dbip, &plan->stamp);
+	    plan->applied = forward;
+	    if (!refresh_paths(g, plan)) {
+		plan->revision = 0;
+		return GED_ISOLATION_REFRESH_FAILED;
+	    }
+	    return GED_ISOLATION_OK;
+	}
+	db_revision_info(g->dbip, &plan->before, &latest);
+	auto result = db_revision_begin(g->dbip, plan->stamp, &options, &batch, nullptr);
+	if (result != DB_BATCH_OK)
+	    return result == DB_BATCH_STALE ? GED_ISOLATION_STALE : GED_ISOLATION_WRITE_FAILED;
+	auto applied = publish_batch(g, plan, forward, batch);
+	db_revision_info(g->dbip, &plan->after, &latest);
+	return applied;
+    }
+#endif
     auto status = db_batch_begin(g->dbip, plan->stamp, &options, &batch, nullptr);
     if (status == DB_BATCH_OK)
 	return publish_batch(g, plan, forward, batch);

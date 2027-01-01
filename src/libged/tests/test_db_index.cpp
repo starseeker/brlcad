@@ -32,6 +32,7 @@
 #include "bu/hash.h"
 #include "ged.h"
 #include "rt/db_batch.h"
+#include "rt/db_revision.h"
 #include "ged/database.h"
 #include "ged/db_index.h"
 #include "ged/isolate.h"
@@ -752,6 +753,31 @@ main(int argc, char **argv)
 	bu_file_delete(path);
 	return 1;
     }
+
+    std::string journal = std::string(path) + ".revisions";
+    db_i *view = nullptr;
+    CHECK(db_revision_open(path, journal.c_str(), &view, nullptr) == DB_BATCH_OK, "open revision view");
+    if (view) {
+	auto ctx = ged_create();
+	CHECK(ctx && ged_db_attach(ctx, view) == BRLCAD_OK, "attach revision view");
+	if (ctx && ctx->dbip) {
+#ifdef BRLCAD_ENABLE_GED_REVISIONS
+	    check_isolation(ctx);
+	    uint64_t head, latest;
+	    CHECK(db_revision_info(view, &head, &latest) == DB_BATCH_OK &&
+		    !head && latest == 1, "isolation undo and redo move the head");
+#else
+	    ged_isolation *plan = nullptr;
+	    CHECK(ged_isolation_plan(ctx, "outer.g/inner.g/leaf.s", nullptr, &plan) == GED_ISOLATION_INVALID &&
+		    !plan, "revision views stay read-only in ordinary GED builds");
+#endif
+	} else {
+	    db_close(view);
+	}
+	if (ctx)
+	    ged_close(ctx);
+    }
+    bu_file_delete(journal.c_str());
 
     struct ged *gedp = ged_open("db", path, 1);
     CHECK(gedp != NULL, "fixture opens in a GED context");

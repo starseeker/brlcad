@@ -34,6 +34,11 @@ file(REMOVE ${GED_CMD_LIST})
 # build most (but not all) of the core command set into libged proper via a
 # static registration mechanism.
 # ============================================================================
+option(BRLCAD_ENABLE_GED_REVISIONS "Enable isolation edits on explicit librt revision views" OFF)
+if(BRLCAD_ENABLE_GED_REVISIONS)
+  set_property(SOURCE isolate.cpp APPEND PROPERTY COMPILE_DEFINITIONS BRLCAD_ENABLE_GED_REVISIONS)
+endif()
+
 option(LIBGED_STATIC_CORE "Statically register most ged commands into libged" ON)
 
 # If static core is enabled, make the compile definition visible so REGISTER_GED_COMMAND works.

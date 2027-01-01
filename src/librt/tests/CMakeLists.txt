@@ -1,5 +1,8 @@
 set(RT_TEST_LIBS "librt;${M_LIBRARY}")
 
+brlcad_addexec(rt_db_revision_test db_revision.cpp "libwdb;${RT_TEST_LIBS}" TEST)
+brlcad_add_test(NAME rt_db_revision COMMAND rt_db_revision_test)
+
 brlcad_addexec(rt_db_batch_test db_batch.cpp "libwdb;${RT_TEST_LIBS}" TEST)
 brlcad_add_test(NAME rt_db_batch COMMAND rt_db_batch_test)
 
@@ -330,6 +333,7 @@ set(
   db_version.c
   default_object.c
   dsp_raytrace_check.c
+  db_revision.md
   dsp_sa_vol_check.c
   extrude_bench.c
   extrude_bbox.c

@@ -1,0 +1,395 @@
+/* db_revision.cpp
+ * BRL-CAD
+ *
+ * Copyright (c) 2026 United States Government as represented by
+ * the U.S. Army Research Laboratory.
+ *
+ * This library is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public License
+ * version 2.1 as published by the Free Software Foundation.
+ *
+ * This library is distributed in the hope that it will be useful, but
+ * WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with this file; see the file named COPYING for more information.
+ */
+#include "common.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <vector>
+
+#include "bu/app.h"
+#include "raytrace.h"
+#include "rt/db_revision.h"
+#include "wdb.h"
+#include "../librt_private.h"
+
+#define CHECK(expr) do { if (!(expr)) bu_exit(1, "line %d: %s\n", __LINE__, #expr); } while (0)
+
+namespace {
+constexpr size_t samples = 7;
+const db_batch_options options{sizeof(options), DB_BATCH_RESTORE, SIZE_MAX};
+
+struct Temporary {
+    std::string name;
+    Temporary()
+    {
+	char path[MAXPATHLEN];
+	auto fp = bu_temp_file(path, sizeof(path));
+	CHECK(fp);
+	fclose(fp);
+	name = path;
+    }
+    ~Temporary() { bu_file_delete(name.c_str()); }
+    const char *path() const { return name.c_str(); }
+};
+
+struct External {
+    bu_external data = BU_EXTERNAL_INIT_ZERO;
+    ~External() { bu_free_external(&data); }
+};
+
+db_stamp
+stamp(db_i *db)
+{
+    db_stamp result{};
+    CHECK(db_stamp_get(db, &result) == DB_BATCH_OK);
+    return result;
+}
+
+uint64_t
+head(db_i *db)
+{
+    uint64_t current, latest;
+    CHECK(db_revision_info(db, &current, &latest) == DB_BATCH_OK && current <= latest);
+    return current;
+}
+
+db_i *
+open_view(const char *source, const char *journal)
+{
+    db_i *db = nullptr;
+    CHECK(db_revision_open(source, journal, &db, nullptr) == DB_BATCH_OK);
+    CHECK(db && db_revision_active(db) && db->dbi_read_only);
+    return db;
+}
+
+db_batch *
+begin(db_i *db)
+{
+    db_batch *batch = nullptr;
+    auto start = db_revision_active(db) ? db_revision_begin : db_batch_begin;
+    CHECK(start(db, stamp(db), &options, &batch, nullptr) == DB_BATCH_OK);
+    return batch;
+}
+
+db_receipt *
+commit(db_batch *batch)
+{
+    db_receipt *receipt = nullptr;
+    CHECK(db_batch_commit(batch, &receipt, nullptr) == DB_BATCH_OK && receipt);
+    db_batch_free(batch);
+    return receipt;
+}
+
+void
+verify(db_i *db, const char *name, const bu_external &expected)
+{
+    auto dp = db_lookup(db, name, LOOKUP_QUIET);
+    External actual;
+    CHECK(dp && !db_get_external(&actual.data, dp, db));
+    CHECK(actual.data.ext_nbytes == expected.ext_nbytes &&
+	    !memcmp(actual.data.ext_buf, expected.ext_buf, expected.ext_nbytes));
+}
+
+void
+make_model(const char *path, bool large)
+{
+    auto db = db_create(path, 5);
+    CHECK(db);
+    auto w = wdb_dbopen(db, RT_WDB_TYPE_DB_DISK);
+    point_t center = VINIT_ZERO;
+    CHECK(w && !mk_sph(w, "sphere.s", center, 1));
+    CHECK(!mk_comb1(w, "first.c", "sphere.s", 0));
+    if (large) {
+	constexpr int solids = 8192;
+	constexpr int chunks = 256;
+	constexpr size_t mib = 1024*1024;
+	for (int i = 0; i < solids; ++i) {
+	    center[X] = i;
+	    auto name = "solid_" + std::to_string(i);
+	    CHECK(!mk_sph(w, name.c_str(), center, 1));
+	    auto parent = "comb_" + std::to_string(i);
+	    CHECK(!mk_comb1(w, parent.c_str(), name.c_str(), 0));
+	}
+	std::vector<unsigned char> data(mib);
+	for (int i = 0; i < chunks; ++i) {
+	    for (size_t j = 0; j < mib; ++j)
+		data[j] = (unsigned char)(j+i);
+	    auto name = "binary_" + std::to_string(i);
+	    CHECK(!mk_binunif(w, name.c_str(), data.data(), WDB_BINUNIF_UCHAR, (long)mib));
+	}
+    }
+    db_close(db);
+}
+
+void
+shift(db_i *db, const char *name, double dx, External &out)
+{
+    rt_db_internal ip;
+    RT_DB_INTERNAL_INIT(&ip);
+    auto dp = db_lookup(db, name, LOOKUP_QUIET);
+    CHECK(dp && rt_db_get_internal(&ip, dp, db, nullptr) == ID_ELL);
+    static_cast<rt_ell_internal *>(ip.idb_ptr)->v[X] += dx;
+    CHECK(rt_db_cvt_to_ext5(&out.data, name, &ip, 1.0, db, dp->d_major_type) >= 0);
+    rt_db_free_internal(&ip);
+}
+
+std::string
+bytes(const char *path)
+{
+    std::ifstream stream(path, std::ios::binary);
+    CHECK(stream.good());
+    return {std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
+}
+
+void
+exercise()
+{
+    Temporary source, journal, exported;
+    make_model(source.path(), false);
+    auto base = bytes(source.path());
+    CHECK(bu_file_delete(journal.path()));
+    auto db = open_view(source.path(), journal.path());
+    CHECK(!head(db));
+    db_i *other = nullptr;
+    CHECK(db_revision_open(source.path(), journal.path(), &other, nullptr) != DB_BATCH_OK && !other);
+    CHECK(db_revision_open(source.path(), source.path(), &other, nullptr) == DB_BATCH_INVALID);
+    db_batch *raw = nullptr;
+    CHECK(db_batch_begin(db, stamp(db), &options, &raw, nullptr) == DB_BATCH_UNSUPPORTED && !raw);
+    CHECK(db_revision_export(db, source.path()) != DB_BATCH_OK);
+
+    const char *name = "sphere.s";
+    External prior, first, second, added;
+    auto dp = db_lookup(db, name, LOOKUP_QUIET);
+    CHECK(dp && dp->d_nref == 1 && !db_get_external(&prior.data, dp, db));
+    shift(db, name, 1, first);
+    shift(db, name, 2, second);
+    auto mem = db_create_inmem();
+    CHECK(!mk_comb1(wdb_dbopen(mem, RT_WDB_TYPE_DB_INMEM), "second.c", name, 0));
+    CHECK(!db_get_external(&added.data, db_lookup(mem, "second.c", LOOKUP_QUIET), mem));
+    db_close(mem);
+    const auto initial = bytes(journal.path());
+    auto stale = stamp(db);
+    size_t failures = 0;
+    for (size_t step = 1; step <= 32; ++step) {
+	auto b = begin(db);
+	CHECK(db_batch_stage(b, DB_BATCH_REPLACE, name, &first.data, nullptr) == DB_BATCH_OK);
+	CHECK(db_batch_stage(b, DB_BATCH_REMOVE, "first.c", nullptr, nullptr) == DB_BATCH_OK);
+	CHECK(db_batch_stage(b, DB_BATCH_ADD, "second.c", &added.data, nullptr) == DB_BATCH_OK);
+	db->i->batch_fail_after = step;
+	db_receipt *receipt = nullptr;
+	auto result = db_batch_commit(b, &receipt, nullptr);
+	db_batch_free(b);
+	db->i->batch_fail_after = 0;
+	if (result == DB_BATCH_OK) {
+	    db_receipt_free(receipt);
+	    break;
+	}
+	if (result == DB_BATCH_IO)
+	    ++failures;
+	CHECK(!receipt && !head(db) && stamp(db).revision == stale.revision);
+	CHECK(bytes(journal.path()) == initial && bytes(source.path()) == base);
+	verify(db, name, prior.data);
+	CHECK(db_lookup(db, "first.c", LOOKUP_QUIET) && !db_lookup(db, "second.c", LOOKUP_QUIET));
+    }
+    CHECK(failures == 2 && head(db) == 1 && dp->d_nref == 1);
+    CHECK(db_revision_checkout(db, stale, 0, nullptr) == DB_BATCH_STALE);
+    CHECK(db_revision_checkout(db, stamp(db), 2, nullptr) == DB_BATCH_INVALID);
+    verify(db, name, first.data);
+    CHECK(db_revision_checkout(db, stamp(db), 0, nullptr) == DB_BATCH_OK);
+    verify(db, name, prior.data);
+    auto branch = begin(db);
+    CHECK(db_batch_stage(branch, DB_BATCH_REPLACE, name, &second.data, nullptr) == DB_BATCH_OK);
+    db_receipt_free(commit(branch));
+    uint64_t parent;
+    CHECK(head(db) == 2 && db_revision_parent(db, 2, &parent) == DB_BATCH_OK && !parent);
+    CHECK(db_revision_checkout(db, stamp(db), 1, nullptr) == DB_BATCH_OK);
+    db_close(db);
+    db = open_view(source.path(), journal.path());
+    CHECK(head(db) == 1);
+    verify(db, name, first.data);
+    CHECK(!db_lookup(db, "first.c", LOOKUP_QUIET) && db_lookup(db, "second.c", LOOKUP_QUIET));
+    CHECK(db_revision_checkout(db, stamp(db), 2, nullptr) == DB_BATCH_OK);
+    verify(db, name, second.data);
+    CHECK(bu_file_delete(exported.path()));
+    CHECK(db_revision_export(db, exported.path()) == DB_BATCH_OK);
+    db_close(db);
+    CHECK(bytes(source.path()) == base);
+    db = db_open(exported.path(), DB_OPEN_READWRITE);
+    CHECK(db && !db_dirbuild(db) && !db_revision_active(db));
+    verify(db, name, second.data);
+    CHECK(db_lookup(db, "first.c", LOOKUP_QUIET) && !db_lookup(db, "second.c", LOOKUP_QUIET));
+    db_close(db);
+    CHECK(db_revision_open(exported.path(), journal.path(), &other, nullptr) == DB_BATCH_CONFLICT);
+    auto valid = bytes(journal.path());
+    std::ofstream(journal.path(), std::ios::binary | std::ios::app).put('x');
+    CHECK(db_revision_open(source.path(), journal.path(), &other, nullptr) == DB_BATCH_RECOVERY_REQUIRED);
+    CHECK(bytes(journal.path()) == valid+"x");
+    valid.back() ^= 1;
+    std::ofstream(journal.path(), std::ios::binary).write(valid.data(), (std::streamsize)valid.size());
+    CHECK(db_revision_open(source.path(), journal.path(), &other, nullptr) == DB_BATCH_RECOVERY_REQUIRED);
+    bu_log("Revision branches, atomic failure, checkout, export and corruption checks passed\n");
+}
+
+using Clock = std::chrono::steady_clock;
+
+double
+ms(Clock::time_point start)
+{
+    return std::chrono::duration<double, std::milli>(Clock::now()-start).count();
+}
+
+double
+median(std::vector<double> &times)
+{
+    std::sort(times.begin(), times.end());
+    return times[times.size()/2];
+}
+
+db_receipt *
+inverse(db_i *db, db_receipt *previous)
+{
+    auto b = begin(db);
+    CHECK(db_batch_inverse(b, previous, nullptr) == DB_BATCH_OK);
+    db_receipt_free(previous);
+    return commit(b);
+}
+
+void
+benchmark(const char *path, bool revision)
+{
+    Temporary working;
+    auto start = Clock::now();
+    db_i *db;
+    if (revision) {
+	db = open_view(path, working.path());
+    } else {
+	CHECK(std::filesystem::copy_file(path, working.path(), std::filesystem::copy_options::overwrite_existing));
+	db = db_open(working.path(), DB_OPEN_READWRITE);
+	CHECK(db && !db_dirbuild(db) && db_batch_enable_disk(db) == DB_BATCH_OK);
+    }
+    double opening = ms(start);
+    std::string name;
+    size_t objects = 0;
+    directory *dp;
+    FOR_ALL_DIRECTORY_START(dp, db) {
+	++objects;
+	if (dp->d_major_type == DB5_MAJORTYPE_BRLCAD && dp->d_minor_type == ID_ELL &&
+		(name.empty() || name > dp->d_namep))
+	    name = dp->d_namep;
+    } FOR_ALL_DIRECTORY_END;
+    CHECK(!name.empty());
+    std::vector<double> changes, undos, redos;
+    int64_t written = 0;
+    auto previous = bu_file_size(working.path());
+    for (size_t i = 0; i <= samples; ++i) {
+	External next, current;
+	shift(db, name.c_str(), 1, next);
+	CHECK(!db_get_external(&current.data, db_lookup(db, name.c_str(), LOOKUP_QUIET), db));
+	auto parent = revision ? head(db) : 0;
+	start = Clock::now();
+	auto b = begin(db);
+	CHECK(db_batch_stage(b, DB_BATCH_REPLACE, name.c_str(), &next.data, nullptr) == DB_BATCH_OK);
+	auto receipt = commit(b);
+	double edit = ms(start);
+	auto child = revision ? head(db) : 0;
+	if (revision) {
+	    db_receipt_free(receipt);
+	    receipt = nullptr;
+	}
+	int64_t emitted = bu_file_size(working.path());
+	start = Clock::now();
+	if (revision)
+	    CHECK(db_revision_checkout(db, stamp(db), parent, nullptr) == DB_BATCH_OK);
+	else
+	    receipt = inverse(db, receipt);
+	double undo = ms(start);
+	verify(db, name.c_str(), current.data);
+	emitted += bu_file_size(working.path());
+	start = Clock::now();
+	if (revision)
+	    CHECK(db_revision_checkout(db, stamp(db), child, nullptr) == DB_BATCH_OK);
+	else
+	    receipt = inverse(db, receipt);
+	double redo = ms(start);
+	db_receipt_free(receipt);
+	verify(db, name.c_str(), next.data);
+	auto now = bu_file_size(working.path());
+	if (i) {
+	    changes.push_back(edit);
+	    undos.push_back(undo);
+	    redos.push_back(redo);
+	    written += revision ? now-previous : emitted+now;
+	}
+	previous = now;
+    }
+    db_close(db);
+    double reopen = 0, exporting = 0;
+    if (revision) {
+	start = Clock::now();
+	db = open_view(path, working.path());
+	reopen = ms(start);
+	CHECK(head(db) == samples+1);
+	Temporary exported;
+	CHECK(bu_file_delete(exported.path()));
+	start = Clock::now();
+	CHECK(db_revision_export(db, exported.path()) == DB_BATCH_OK);
+	exporting = ms(start);
+	auto snapshot = db_open(exported.path(), DB_OPEN_READWRITE);
+	CHECK(snapshot && !db_dirbuild(snapshot));
+	size_t checked = 0;
+	FOR_ALL_DIRECTORY_START(dp, db) {
+	    External expected;
+	    CHECK(!db_get_external(&expected.data, dp, db));
+	    verify(snapshot, dp->d_namep, expected.data);
+	    ++checked;
+	} FOR_ALL_DIRECTORY_END;
+	CHECK(checked == objects);
+	db_close(snapshot);
+	db_close(db);
+    }
+    bu_log("BENCH backend=%s records=%zu bytes=%lld open_ms=%.3f commit_ms=%.3f undo_ms=%.3f redo_ms=%.3f bytes_per_cycle=%lld reopen_ms=%.3f export_ms=%.3f\n",
+	    revision ? "revision" : "disk", objects, (long long)bu_file_size(path), opening,
+	    median(changes), median(undos), median(redos), (long long)(written/(int64_t)samples), reopen, exporting);
+}
+}
+
+int
+main(int argc, char **argv)
+{
+    bu_setprogname(argv[0]);
+    exercise();
+    if (argc > 1 && BU_STR_EQUAL(argv[1], "--benchmark")) {
+	for (int i = 2; i < argc; ++i) {
+	    bu_log("Model %s\n", argv[i]);
+	    benchmark(argv[i], false);
+	    benchmark(argv[i], true);
+	}
+	Temporary model;
+	bu_log("Synthetic large DB5\n");
+	make_model(model.path(), true);
+	benchmark(model.path(), false);
+	benchmark(model.path(), true);
+    }
+    return 0;
+}

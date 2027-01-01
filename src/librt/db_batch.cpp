@@ -39,6 +39,7 @@
 #include "raytrace.h"
 #include "rt/db_batch.h"
 #include "librt_private.h"
+#include "db_revision_private.h"
 
 struct subscriber {
     db_committed_cb fn;
@@ -46,6 +47,7 @@ struct subscriber {
 };
 
 struct db_batch_observers {
+    revision_state *history = nullptr;
     bool disk = false;
     db_disk_guard guard = nullptr;
     void *guard_data = nullptr;
@@ -85,7 +87,25 @@ struct db_batch {
 void
 db_batch_cleanup(db_i_internal *i)
 {
+    if (i->batch_observers)
+	revision_destroy(i->batch_observers->history);
     delete i->batch_observers;
+}
+
+revision_state *
+revision_get(const db_i *db)
+{
+    auto state = db && db->i ? db->i->batch_observers : nullptr;
+    return state ? state->history : nullptr;
+}
+
+void
+revision_attach(db_i *db, revision_state *history)
+{
+    auto &state = db->i->batch_observers;
+    if (!state)
+	state = new db_batch_observers;
+    state->history = history;
 }
 
 static db_batch_status
@@ -329,22 +349,24 @@ current(db_i *db, db_stamp expected, bu_vls *why)
 	return DB_BATCH_INVALID;
     if (db->i->batch_busy)
 	return problem(why, DB_BATCH_BUSY, "Batch publication in progress");
-    if ((db->i->dbi_fp && !disk_enabled(db)) || db->i->dbi_mf || db_version(db) != 5)
+    if ((db->i->dbi_fp && !disk_enabled(db) && !revision_get(db)) || db->i->dbi_mf || db_version(db) != 5)
 	return problem(why, DB_BATCH_UNSUPPORTED, "Use fileless DB5 or enable private disk transactions");
-    if (db->dbi_read_only)
+    if (db->dbi_read_only && !revision_get(db))
 	return DB_BATCH_READ_ONLY;
     if (expected.session != now.session || expected.revision != now.revision)
 	return problem(why, DB_BATCH_STALE, "Database changed since planning");
     return DB_BATCH_OK;
 }
 
-db_batch_status
-db_batch_begin(db_i *db, db_stamp stamp, const db_batch_options *opts,
+static db_batch_status
+begin_batch(bool revision, db_i *db, db_stamp stamp, const db_batch_options *opts,
 	db_batch **out, bu_vls *why)
 {
     if (!out)
 	return DB_BATCH_INVALID;
     *out = nullptr;
+    if (revision != (revision_get(db) != nullptr))
+	return DB_BATCH_UNSUPPORTED;
     if (!opts || opts->struct_size < sizeof(*opts) || !opts->byte_limit)
 	return DB_BATCH_INVALID;
     if (opts->mode != DB_BATCH_SESSION && opts->mode != DB_BATCH_RESTORE)
@@ -365,6 +387,18 @@ db_batch_begin(db_i *db, db_stamp stamp, const db_batch_options *opts,
     } catch (...) {
 	return DB_BATCH_LIMIT;
     }
+}
+
+db_batch_status
+db_batch_begin(db_i *db, db_stamp stamp, const db_batch_options *opts, db_batch **out, bu_vls *why)
+{
+    return begin_batch(false, db, stamp, opts, out, why);
+}
+
+db_batch_status
+db_revision_begin(db_i *db, db_stamp stamp, const db_batch_options *opts, db_batch **out, bu_vls *why)
+{
+    return begin_batch(true, db, stamp, opts, out, why);
 }
 
 /* db5_get_raw_internal_ptr has no end pointer.  Bound every variable
@@ -436,6 +470,15 @@ frame(const bu_external *ext, const char *name, db5_raw_internal &raw, bool exac
 	db5_get_raw_internal_ptr(&raw, ext->ext_buf) == end+1;
 }
 
+/* Only a revision view can mix file offsets with owned records. */
+static bool
+valid_storage(db_i *db, const directory *dp)
+{
+    if (dp->d_flags & RT_DIR_INMEM)
+	return dp->d_un.ptr && (!db->i->dbi_fp || revision_get(db));
+    return db->i->dbi_fp && dp->d_addr >= 0;
+}
+
 db_batch_status
 db_batch_stage(db_batch *b, db_batch_op op, const char *name,
 	const bu_external *ext, bu_vls *why)
@@ -444,7 +487,7 @@ db_batch_stage(db_batch *b, db_batch_op op, const char *name,
 	return DB_BATCH_INVALID;
     b->finished = true;
     if (!name || !*name || (BU_STR_EQUAL(name, DB5_GLOBAL_OBJECT_NAME) &&
-	    (!b->exact || op != DB_BATCH_REPLACE)) ||
+	    (revision_get(b->db) || !b->exact || op != DB_BATCH_REPLACE)) ||
 	(op != DB_BATCH_ADD && op != DB_BATCH_REPLACE && op != DB_BATCH_REMOVE) ||
 	(op == DB_BATCH_REMOVE) != !ext)
 	return DB_BATCH_INVALID;
@@ -455,7 +498,7 @@ db_batch_stage(db_batch *b, db_batch_op op, const char *name,
 	directory *old = _db_lookup_exact(b->db, name);
 	if ((op == DB_BATCH_ADD) != !old || b->writes.count(name))
 	    return problem(why, DB_BATCH_CONFLICT, "Conflicting record operation");
-	if (old && ((old->d_flags & RT_DIR_INMEM ? (b->db->i->dbi_fp || !old->d_un.ptr) : old->d_addr < 0) ||
+	if (old && (!valid_storage(b->db, old) ||
 		    (!b->exact && old->d_major_type != DB5_MAJORTYPE_BRLCAD)))
 	    return DB_BATCH_UNSUPPORTED;
 	if (old && op == DB_BATCH_REMOVE && (old->d_uses || old->d_animate || !BU_LIST_IS_EMPTY(&old->d_use_hd)))
@@ -586,7 +629,7 @@ struct prepared {
 	FOR_ALL_DIRECTORY_START(dp, db) {
 	    if (b->writes.count(dp->d_namep))
 		continue;
-	    if ((dp->d_flags & RT_DIR_INMEM) ? (view->i->dbi_fp || !dp->d_un.ptr) : (!view->i->dbi_fp || dp->d_addr < 0))
+	    if (!valid_storage(db, dp))
 		return DB_BATCH_INVALID;
 	    auto copy = db_diradd(view, dp->d_namep, 0, dp->d_len, dp->d_flags, &dp->d_minor_type);
 	    if (!copy)
@@ -665,11 +708,15 @@ struct prepared {
 		    live->d_forw = *link;
 		    *link = live;
 		}
-		if (!db->i->dbi_fp)
+		if (!db->i->dbi_fp || revision_get(db)) {
+		    /* A baseline file offset is not an owned pointer. */
+		    if (!(live->d_flags & RT_DIR_INMEM))
+			live->d_un.ptr = nullptr;
 		    std::swap(live->d_un.ptr, p.pending->d_un.ptr);
+		}
 		live->d_len = p.pending->d_len;
 		live->d_flags = p.pending->d_flags;
-		if (db->i->dbi_fp)
+		if (disk_enabled(db))
 		    live->d_flags &= ~RT_DIR_INMEM;
 		live->d_major_type = p.pending->d_major_type;
 		live->d_minor_type = p.pending->d_minor_type;
@@ -723,6 +770,8 @@ db_batch_commit(db_batch *b, db_receipt **out, bu_vls *why)
 	disk_image image;
 	if (status == DB_BATCH_OK && disk_enabled(b->db) && !image.install(b->db, next.view))
 	    status = DB_BATCH_IO;
+	if (status == DB_BATCH_OK && revision_get(b->db))
+	    status = revision_publish(b->db, b->receipt.get());
 	if (status == DB_BATCH_OK) {
 	    next.publish(*b->receipt);
 	    *out = b->receipt.release();
