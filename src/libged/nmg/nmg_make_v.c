@@ -47,7 +47,7 @@ ged_nmg_make_v_core(struct ged *gedp, int argc, const char *argv[])
     struct model* m;
     const char* name;
     struct nmgregion* r;
-    struct shell* s;
+    struct shell *initial = NULL;
     struct makev_tmp_v* verts;
     struct bn_tol tol;
     int idx;
@@ -92,20 +92,20 @@ ged_nmg_make_v_core(struct ged *gedp, int argc, const char *argv[])
 
     if (BU_LIST_IS_EMPTY(&m->r_hd)) {
 	r = nmg_mrsv(m);
-	s = BU_LIST_FIRST(shell, &r->s_hd);
+	/* nmg_mrsv already supplied a shell and an unpositioned
+	 * vertex. Leaving it unused produces invalid shell bounds. */
+	initial = BU_LIST_FIRST(shell, &r->s_hd);
     } else {
 	r = BU_LIST_FIRST(nmgregion, &m->r_hd);
-	s = BU_LIST_FIRST(shell, &r->s_hd);
     }
 
     NMG_CK_REGION(r);
-    NMG_CK_SHELL(s);
 
     verts = (struct makev_tmp_v *)NULL;
     verts = (struct makev_tmp_v *)bu_calloc(num_verts, sizeof(struct makev_tmp_v), "verts");
 
     for (idx=0; idx < num_verts; idx++){
-	struct shell* ns = nmg_msv(r);
+	struct shell *ns = (idx == 0 && initial) ? initial : nmg_msv(r);
 	NMG_CK_SHELL(ns);
 
 	verts[idx].pt[0] = (fastf_t)atof(argv[idx*3+3]);
@@ -121,6 +121,7 @@ ged_nmg_make_v_core(struct ged *gedp, int argc, const char *argv[])
     tol.perp = 1e-6;
     tol.para = 1 - tol.perp;
 
+    bu_free(verts, "new verts");
     nmg_rebound(m, &tol);
 
     struct rt_wdb *wdbp = wdb_dbopen(gedp->dbip, RT_WDB_TYPE_DB_DEFAULT);
@@ -131,7 +132,6 @@ ged_nmg_make_v_core(struct ged *gedp, int argc, const char *argv[])
     }
 
     rt_db_free_internal(&internal);
-    bu_free(verts, "new verts");
 
     return BRLCAD_OK;
 }
