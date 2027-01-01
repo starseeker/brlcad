@@ -24,7 +24,9 @@
 struct revision_state;
 revision_state *revision_get(const db_i *);
 void revision_attach(db_i *, revision_state *);
+void revision_refresh(db_i *);
 void revision_destroy(revision_state *);
-db_batch_status revision_publish(db_i *, const db_receipt *);
+bool batch_frame(const bu_external *, const char *, db5_raw_internal &, bool);
+db_batch_status revision_publish(db_i *, const db_receipt *, b_off_t *);
 
 #endif

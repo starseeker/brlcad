@@ -22,6 +22,7 @@
 #include <cstdio>
 #include <cstring>
 #include <map>
+#include <limits>
 #include <deque>
 #include <memory>
 #include <set>
@@ -136,6 +137,7 @@ struct revision_state {
     b_off_t end = 0;
     uint64_t head = 0;
     uint64_t moving = no_move;
+    const std::map<std::string, Location> *destination = nullptr;
     bool loading = true;
     bool failed = false;
     std::deque<Commit> history{1};
@@ -252,6 +254,23 @@ struct revision_state {
     }
 };
 
+/* Offsets below EOF always belong to the unchanged baseline. A private
+ * preparation directory borrows the same journal for unchanged records. */
+int
+db_revision_read(const db_i *db, void *data, size_t count, b_off_t offset)
+{
+    auto s = revision_get(db);
+    if (!s)
+	return 1;
+    if (offset < 0 || offset > s->end || count > (uint64_t)(s->end-offset))
+	return -1;
+    auto fp = s->log.get();
+    bu_semaphore_acquire(BU_SEM_SYSCALL);
+    bool ok = !bu_fseek(fp, offset, SEEK_SET) && fread(data, 1, count, fp) == count;
+    bu_semaphore_release(BU_SEM_SYSCALL);
+    return ok ? 0 : -1;
+}
+
 void
 revision_destroy(revision_state *state)
 {
@@ -288,13 +307,19 @@ db_revision_parent(const db_i *db, uint64_t id, uint64_t *parent)
 /* Called only after preparing the entire new directory and reference
  * graph. Allocate the index entry before the last fallible I/O step. */
 db_batch_status
-revision_publish(db_i *db, const db_receipt *receipt)
+revision_publish(db_i *db, const db_receipt *receipt, b_off_t *addresses)
 {
     auto s = revision_get(db);
-    if (s->loading)
-	return DB_BATCH_OK;
+    const auto base = db->i->dbi_eof;
+    const auto room = (std::numeric_limits<b_off_t>::max)() - base;
+    if (s->end > room)
+	return DB_BATCH_LIMIT;
     Bytes body;
     if (s->moving != no_move) {
+	for (size_t i = 0; receipt && i < db_receipt_count(receipt); ++i) {
+	    const auto &loc = s->destination->at(db_receipt_at(receipt, i)->name);
+	    addresses[i] = loc.baseline ? loc.offset : base + loc.offset;
+	}
 	encode(body, s->moving);
 	encode(body, 0);
 	auto status = s->append(db, body);
@@ -315,7 +340,10 @@ revision_publish(db_i *db, const db_receipt *receipt)
 	encode(body, n);
 	encode(body, len);
 	body.insert(body.end(), c->name, c->name+n);
+	if ((uint64_t)(room-s->end) < 2*word + body.size() + len)
+	    return DB_BATCH_LIMIT;
 	auto offset = s->end + (b_off_t)(2*word + body.size());
+	addresses[i] = base + offset;
 	commit.records.emplace(c->name, Location{offset, len, false});
 	if (len)
 	    body.insert(body.end(), c->after->ext_buf, c->after->ext_buf+len);
@@ -399,18 +427,34 @@ db_revision_checkout(db_i *db, db_stamp stamp, uint64_t target, bu_vls *why)
 		ext.ext_nbytes = loc.length;
 		ext.ext_buf = data.data();
 	    }
+	    /* During open the directory is still private. Install offsets
+	     * one object at a time without building a history-sized receipt. */
+	    if (s->loading) {
+		if (dp && db_dirdelete(db, dp))
+		    return DB_BATCH_INVALID;
+		if (loc.length) {
+		    db5_raw_internal record;
+		    if (!batch_frame(&ext, name, record, true) ||
+			    !db5_diradd(db, &record, db->i->dbi_eof + loc.offset, nullptr))
+			return DB_BATCH_RECOVERY_REQUIRED;
+		}
+		continue;
+	    }
 	    status = db_batch_stage(raw, op, name, loc.length ? &ext : nullptr, why);
 	    if (status != DB_BATCH_OK)
 		return status;
 	    staged = true;
 	}
+	if (s->loading)
+	    return DB_BATCH_OK;
+	s->destination = &desired;
 	s->moving = target;
 	struct Reset {
 	    revision_state *s;
-	    ~Reset() { s->moving = no_move; }
+	    ~Reset() { s->moving = no_move; s->destination = nullptr; }
 	} reset{s};
 	if (!staged) {
-	    status = revision_publish(db, nullptr);
+	    status = revision_publish(db, nullptr, nullptr);
 	    if (status == DB_BATCH_OK)
 		++db->i->batch_revision;
 	    return status;
@@ -451,7 +495,7 @@ db_revision_open(const char *baseline, const char *journal, db_i **out, bu_vls *
 	    return DB_BATCH_IO;
 	bu_free(db->dbi_title, "default title");
 	db->dbi_title = nullptr;
-	if (db_dirbuild(db.get()) < 0 || db_update_nref_checked(db.get()) < 0 || !_db_lookup_exact(db.get(), DB5_GLOBAL_OBJECT_NAME))
+	if (db_dirbuild(db.get()) < 0 || db->i->dbi_eof < 0 || !_db_lookup_exact(db.get(), DB5_GLOBAL_OBJECT_NAME))
 	    return DB_BATCH_INVALID;
 
 	std::unique_ptr<revision_state> owned(new revision_state);
@@ -468,6 +512,8 @@ db_revision_open(const char *baseline, const char *journal, db_i **out, bu_vls *
 	auto status = s->load(db.get());
 	if (status != DB_BATCH_OK)
 	    return status;
+	if (s->end > (std::numeric_limits<b_off_t>::max)() - db->i->dbi_eof)
+	    return DB_BATCH_LIMIT;
 	revision_attach(db.get(), s);
 	owned.release();
 	auto target = s->head;
@@ -477,6 +523,9 @@ db_revision_open(const char *baseline, const char *journal, db_i **out, bu_vls *
 	status = db_revision_checkout(db.get(), stamp, target, why);
 	if (status != DB_BATCH_OK)
 	    return status;
+	if (db_update_nref_checked(db.get()) < 0)
+	    return DB_BATCH_INVALID;
+	revision_refresh(db.get());
 	s->head = target;
 	s->loading = false;
 	*out = db.release();

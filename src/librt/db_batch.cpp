@@ -49,6 +49,7 @@ struct subscriber {
 
 struct db_batch_observers {
     revision_state *history = nullptr;
+    bool borrowed_history = false;
     bool submodels = false;
     bool disk = false;
     db_disk_guard guard = nullptr;
@@ -89,7 +90,7 @@ struct db_batch {
 void
 db_batch_cleanup(db_i_internal *i)
 {
-    if (i->batch_observers)
+    if (i->batch_observers && !i->batch_observers->borrowed_history)
 	revision_destroy(i->batch_observers->history);
     delete i->batch_observers;
 }
@@ -119,7 +120,12 @@ revision_attach(db_i *db, revision_state *history)
     if (!state)
 	state = new db_batch_observers;
     state->history = history;
-    state->submodels = has_submodels(db);
+}
+
+void
+revision_refresh(db_i *db)
+{
+    db->i->batch_observers->submodels = has_submodels(db);
 }
 
 static db_batch_status
@@ -429,8 +435,8 @@ length_field(const unsigned char *&p, const unsigned char *end, unsigned width, 
     return true;
 }
 
-static bool
-frame(const bu_external *ext, const char *name, db5_raw_internal &raw, bool exact)
+bool
+batch_frame(const bu_external *ext, const char *name, db5_raw_internal &raw, bool exact)
 {
     if (!ext || ext->ext_magic != BU_EXTERNAL_MAGIC || !ext->ext_buf || ext->ext_nbytes < 8 || ext->ext_nbytes % 8)
 	return false;
@@ -484,12 +490,11 @@ frame(const bu_external *ext, const char *name, db5_raw_internal &raw, bool exac
 	db5_get_raw_internal_ptr(&raw, ext->ext_buf) == end+1;
 }
 
-/* Only a revision view can mix file offsets with owned records. */
 static bool
 valid_storage(db_i *db, const directory *dp)
 {
     if (dp->d_flags & RT_DIR_INMEM)
-	return dp->d_un.ptr && (!db->i->dbi_fp || revision_get(db));
+	return dp->d_un.ptr && !db->i->dbi_fp;
     return db->i->dbi_fp && dp->d_addr >= 0;
 }
 
@@ -522,7 +527,7 @@ db_batch_stage(db_batch *b, db_batch_op op, const char *name,
 	if (prior > b->remaining || next > b->remaining-prior || checkpoint(b->db))
 	    return DB_BATCH_LIMIT;
 	db5_raw_internal raw;
-	if (ext && (!frame(ext, name, raw, b->exact) || (!b->exact && old && old->d_minor_type != raw.minor_type)))
+	if (ext && (!batch_frame(ext, name, raw, b->exact) || (!b->exact && old && old->d_minor_type != raw.minor_type)))
 	    return problem(why, DB_BATCH_INVALID, "Invalid DB5 record or object type");
 	b->receipt->records.emplace_back();
 	batch_record &r = b->receipt->records.back();
@@ -562,6 +567,7 @@ struct prepared {
     db_i *db;
     db_i *view;
     std::vector<patch> changes;
+    std::vector<b_off_t> addresses;
     std::vector<directory *> borrowed;
     std::vector<subscriber> subscribers;
     std::vector<dbi_changed_clbk> changed;
@@ -634,7 +640,7 @@ struct prepared {
 		return false;
 	    auto dp = _db_lookup_exact(db, r.name.c_str());
 	    db5_raw_internal raw;
-	    if (!dp || !frame(&r.after, r.name.c_str(), raw, b->exact) ||
+	    if (!dp || !batch_frame(&r.after, r.name.c_str(), raw, b->exact) ||
 		    dp->d_major_type != raw.major_type || dp->d_minor_type != raw.minor_type)
 		return false;
 	    if (dp->d_major_type == DB5_MAJORTYPE_BRLCAD &&
@@ -699,6 +705,12 @@ struct prepared {
 	for (size_t i = 0; i < BU_PTBL_LEN(&counts); ++i)
 	    refs.push_back(*(dbi_update_nref_clbk *)BU_PTBL_GET(&counts, i));
 
+	if (auto s = revision_get(db)) {
+	    addresses.resize(b->writes.size());
+	    view->i->batch_observers = new db_batch_observers;
+	    view->i->batch_observers->history = s;
+	    view->i->batch_observers->borrowed_history = true;
+	}
 	incremental = stable_names(b);
 	if (!incremental) {
 	    /* The private directory borrows unchanged records.  Only modified
@@ -738,7 +750,7 @@ struct prepared {
 		return DB_BATCH_LIMIT;
 	    b->remaining -= r.after.ext_nbytes;
 	    db5_raw_internal raw;
-	    if (!frame(&r.after, r.name.c_str(), raw, b->exact))
+	    if (!batch_frame(&r.after, r.name.c_str(), raw, b->exact))
 		return DB_BATCH_INVALID;
 	    int inmem = 1;
 	    p.pending = db5_diradd(view, &raw, 0, &inmem);
@@ -783,6 +795,7 @@ struct prepared {
 
     void publish(db_receipt &receipt)
     {
+	size_t index = 0;
 	for (auto &p : changes) {
 	    auto live = p.live;
 	    directory **link = &db->i->dbi_Head[db_dirhash(live->d_namep)];
@@ -796,19 +809,18 @@ struct prepared {
 		    live->d_forw = *link;
 		    *link = live;
 		}
-		if (!db->i->dbi_fp || revision_get(db)) {
-		    /* A baseline file offset is not an owned pointer. */
-		    if (!(live->d_flags & RT_DIR_INMEM))
-			live->d_un.ptr = nullptr;
+		if (revision_get(db))
+		    live->d_addr = addresses[index];
+		else if (!db->i->dbi_fp)
 		    std::swap(live->d_un.ptr, p.pending->d_un.ptr);
-		}
 		live->d_len = p.pending->d_len;
 		live->d_flags = p.pending->d_flags;
-		if (disk_enabled(db))
+		if (db->i->dbi_fp)
 		    live->d_flags &= ~RT_DIR_INMEM;
 		live->d_major_type = p.pending->d_major_type;
 		live->d_minor_type = p.pending->d_minor_type;
 	    }
+	    ++index;
 	    db_timestamp_cache_invalidate(db, live);
 	}
 	if (incremental) {
@@ -820,7 +832,7 @@ struct prepared {
 		static_cast<directory *>(dp->u_data)->d_nref = dp->d_nref;
 	    } FOR_ALL_DIRECTORY_END;
 	    if (revision_get(db))
-		db->i->batch_observers->submodels = has_submodels(db);
+		revision_refresh(db);
 	}
 	published = true;
 	++db->i->batch_revision;
@@ -866,7 +878,7 @@ db_batch_commit(db_batch *b, db_receipt **out, bu_vls *why)
 	if (status == DB_BATCH_OK && disk_enabled(b->db) && !image.install(b->db, next.view))
 	    status = DB_BATCH_IO;
 	if (status == DB_BATCH_OK && revision_get(b->db))
-	    status = revision_publish(b->db, b->receipt.get());
+	    status = revision_publish(b->db, b->receipt.get(), next.addresses.data());
 	if (status == DB_BATCH_OK) {
 	    next.publish(*b->receipt);
 	    *out = b->receipt.release();

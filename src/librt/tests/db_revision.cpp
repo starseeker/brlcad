@@ -105,6 +105,8 @@ void
 verify(db_i *db, const char *name, const bu_external &expected)
 {
     auto dp = db_lookup(db, name, LOOKUP_QUIET);
+    if (db_revision_active(db))
+	CHECK(dp && !(dp->d_flags & RT_DIR_INMEM));
     External actual;
     CHECK(dp && !db_get_external(&actual.data, dp, db));
     CHECK(actual.data.ext_nbytes == expected.ext_nbytes &&
@@ -214,6 +216,14 @@ exercise()
 	CHECK(!receipt && !head(db) && dp->d_nref == 1 && !other_leaf->d_nref);
 	CHECK(bytes(journal.path()) == initial);
     }
+    auto parent_dp = db_lookup(db, "first.c", LOOKUP_QUIET);
+    CHECK(parent_dp && !(parent_dp->d_flags & RT_DIR_INMEM));
+    auto file_offset = parent_dp->d_addr;
+    db->i->batch_fail_after = 1;
+    CHECK(db_revision_checkout(db, stamp(db), 0, nullptr) != DB_BATCH_OK);
+    db->i->batch_fail_after = 0;
+    CHECK(parent_dp->d_addr == file_offset);
+    verify(db, "first.c", replacement.data);
     CHECK(head(db) == 1 && !dp->d_nref && other_leaf->d_nref == 1);
     CHECK(db_revision_checkout(db, stamp(db), 0, nullptr) == DB_BATCH_OK);
     CHECK(dp->d_nref == 1 && !other_leaf->d_nref);
@@ -306,6 +316,43 @@ inverse(db_i *db, db_receipt *previous)
     CHECK(db_batch_inverse(b, previous, nullptr) == DB_BATCH_OK);
     db_receipt_free(previous);
     return commit(b);
+}
+
+/* Touch more than a single payload and verify the directory never owns
+ * the accumulated data, including after replay. */
+void
+payloads(const char *path)
+{
+    constexpr size_t records = 16;
+    Temporary log;
+    auto db = open_view(path, log.path());
+    for (size_t i = 0; i < records; ++i) {
+	auto name = "binary_" + std::to_string(i);
+	External next;
+	CHECK(!db_get_external(&next.data, db_lookup(db, name.c_str(), LOOKUP_QUIET), db));
+	db5_raw_internal raw;
+	CHECK(db5_get_raw_internal_ptr(&raw, next.data.ext_buf) && raw.body.ext_nbytes);
+	raw.body.ext_buf[0] ^= 0xff;
+	auto b = begin(db);
+	CHECK(db_batch_stage(b, DB_BATCH_REPLACE, name.c_str(), &next.data, nullptr) == DB_BATCH_OK);
+	db_receipt_free(commit(b));
+	verify(db, name.c_str(), next.data);
+    }
+    db_close(db);
+    db = open_view(path, log.path());
+    CHECK(head(db) == records);
+    for (size_t i = 0; i < records; ++i) {
+	auto name = "binary_" + std::to_string(i);
+	auto dp = db_lookup(db, name.c_str(), LOOKUP_QUIET);
+	CHECK(dp && !(dp->d_flags & RT_DIR_INMEM));
+	External ext;
+	CHECK(!db_get_external(&ext.data, dp, db));
+	db5_raw_internal raw;
+	CHECK(db5_get_raw_internal_ptr(&raw, ext.data.ext_buf) && raw.body.ext_nbytes);
+	CHECK(raw.body.ext_buf[0] == (unsigned char)(i ^ 0xff));
+    }
+    db_close(db);
+    bu_log("Checked %zu changed binary records with no resident directory payloads\n", records);
 }
 
 void
@@ -423,6 +470,7 @@ main(int argc, char **argv)
 	make_model(model.path(), true);
 	benchmark(model.path(), false);
 	benchmark(model.path(), true);
+	payloads(model.path());
     }
     return 0;
 }

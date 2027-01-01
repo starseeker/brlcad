@@ -145,6 +145,8 @@ int _db_string_to_path(struct db_full_path *pp, const struct db_i *dbip, const c
 struct db_i_internal * db_i_internal_create(void);
 void db_i_internal_destroy(struct db_i_internal *i);
 int _db4_header_is_valid(const unsigned char *header);
+/* Revision views place journal records beyond the baseline EOF. */
+int db_revision_read(const struct db_i *, void *, size_t, b_off_t);
 void db_batch_cleanup(struct db_i_internal *i);
 int db_update_nref_checked(struct db_i *dbip);
 void db_notify_changed(struct db_i *dbip, struct directory *dp, int mode);

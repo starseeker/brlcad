@@ -70,6 +70,11 @@ db_read(const struct db_i *dbip, void *addr, size_t count, b_off_t offset)
     if (count == 0) {
 	return -1;
     }
+    if (dbip->i->batch_observers && dbip->i->dbi_eof >= 0 && offset >= dbip->i->dbi_eof) {
+	int rc = db_revision_read(dbip, addr, count, offset - dbip->i->dbi_eof);
+	if (rc <= 0)
+	    return rc;
+    }
     if (offset+count > (size_t)dbip->i->dbi_eof) {
 	/* Attempt to read off the end of the file */
 	bu_log("db_read(%s) ERROR offset=%jd, count=%zu, dbi_eof=%jd\n",
