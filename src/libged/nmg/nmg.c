@@ -31,6 +31,7 @@
 
 #include "raytrace.h"
 #include "rt/geom.h"
+#include "rt/db_revision.h"
 #include "wdb.h"
 
 
@@ -235,48 +236,47 @@ ged_nmg_core(struct ged *gedp, int argc, const char *argv[])
     return GED_HELP;
     }
 
-    if (argc < 3) {
-	bu_vls_printf(gedp->ged_result_str, "Usage: %s %s", argv[0], usage);
-	return BRLCAD_ERROR;
-    }
-
-    /* advance CLI arguments for subcommands */
+    /* Historical dispatch ignores nested status. Revision groups must
+     * propagate it, and vertex/face handlers expect the object in argv[0]
+     * followed by the operation. mm takes ordinary command-first argv. */
+    int scoped = db_revision_view_active(gedp->dbip);
+    int status = BRLCAD_ERROR;
     --argc;
     ++argv;
-
     const char *subcmd = argv[0];
-    if( BU_STR_EQUAL( "mm", subcmd ) ) {
-	ged_nmg_mm_core(gedp, argc, argv);
-    }
-    else if( BU_STR_EQUAL( "cmface", subcmd ) ) {
-	ged_nmg_cmface_core(gedp, argc, argv);
-    }
-    else if( BU_STR_EQUAL( "kill", subcmd ) ) {
-	const char* opt = argv[2];
-	if ( BU_STR_EQUAL( "V", opt ) ) {
-	    ged_nmg_kill_v_core(gedp, argc, argv);
-	} else if ( BU_STR_EQUAL( "F", opt ) ) {
-	    ged_nmg_kill_f_core(gedp, argc, argv);
+    if (BU_STR_EQUAL("mm", subcmd)) {
+	status = ged_nmg_mm_core(gedp, argc, argv);
+    } else {
+	if (scoped) {
+	    argv[0] = argv[1];
+	    argv[1] = subcmd;
+	}
+	const char *opt = argc > 2 ? argv[2] : "";
+	if (BU_STR_EQUAL("cmface", subcmd))
+	    status = ged_nmg_cmface_core(gedp, argc, argv);
+	else if (BU_STR_EQUAL("kill", subcmd)) {
+	    if (BU_STR_EQUAL("V", opt))
+		status = ged_nmg_kill_v_core(gedp, argc, argv);
+	    else if (BU_STR_EQUAL("F", opt))
+		status = ged_nmg_kill_f_core(gedp, argc, argv);
+	} else if (BU_STR_EQUAL("move", subcmd)) {
+	    if (BU_STR_EQUAL("V", opt))
+		status = ged_nmg_move_v_core(gedp, argc, argv);
+	} else if (BU_STR_EQUAL("make", subcmd)) {
+	    if (BU_STR_EQUAL("V", opt))
+		status = ged_nmg_make_v_core(gedp, argc, argv);
+	} else {
+	    bu_vls_printf(gedp->ged_result_str, "%s is not a subcommand.", subcmd);
+	    status = BRLCAD_ERROR;
+	    if (!scoped)
+		return status;
+	}
+	if (scoped) {
+	    argv[1] = argv[0];
+	    argv[0] = subcmd;
 	}
     }
-    else if( BU_STR_EQUAL( "move", subcmd ) ) {
-	const char* opt = argv[2];
-	if ( BU_STR_EQUAL( "V", opt ) ) {
-	    ged_nmg_move_v_core(gedp, argc, argv);
-	}
-    }
-    else if( BU_STR_EQUAL( "make", subcmd ) ) {
-	const char* opt = argv[2];
-	if ( BU_STR_EQUAL( "V", opt ) ) {
-	    ged_nmg_make_v_core(gedp, argc, argv);
-	}
-    }
-    else {
-	bu_vls_printf(gedp->ged_result_str, "%s is not a subcommand.", subcmd );
-	return BRLCAD_ERROR;
-    }
-
-    return BRLCAD_OK;
+    return scoped ? status : BRLCAD_OK;
 }
 
 

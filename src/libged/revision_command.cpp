@@ -79,6 +79,15 @@ ged_revision_commands(const struct ged_revision_rule **out)
 	{"db", "touch"}, {"bot", "chull"}, {"bot", "decimate"},
 	{"bot", "extrude"}, {"bot", "smooth"}, {"bot", "subd"},
 	{"bot", "strip"}, {"bot", "vertex"}, {"bot", "repair"},
+	{"3ptarb", nullptr}, {"rfarb", nullptr}, {"bb", nullptr},
+	{"sphgroup", nullptr}, {"nmg_mm", nullptr}, {"nmg_collapse", nullptr},
+	{"nmg_fix_normals", nullptr}, {"nmg_simplify", nullptr}, {"fracture", nullptr},
+	{"decompose", nullptr}, {"shells", nullptr}, {"repair", nullptr},
+	{"bot_exterior", nullptr}, {"interior", nullptr}, {"voxelize", nullptr},
+	{"shrinkwrap", nullptr}, {"heal", nullptr}, {"nmg", "mm"},
+	{"nmg", "make"}, {"nmg", "move"}, {"nmg", "kill"},
+	{"nmg", "cmface"}, {"bot", "exterior"}, {"db", "timestamp"},
+	{"db", "nmg_collapse"}, {"db", "shells"},
 	{"bot", "condense"}, {"bot", "face-fuse"}, {"bot", "flip"},
 	{"bot", "fuse"}, {"bot", "merge"}, {"bot", "normals"},
 	{"bot", "set"}, {"bot", "sort"}, {"bot", "split"},
@@ -164,7 +173,8 @@ ged_revision_accepts(int argc, const char *argv[])
 	return 0;
     /* Validate the forwarded arguments too. In particular, db mvall
      * must not re-enable file-driven rename through the dispatcher. */
-    if (BU_STR_EQUAL(argv[0], "db") && !BU_STR_EQUAL(argv[1], "touch"))
+    if (BU_STR_EQUAL(argv[0], "db") && !BU_STR_EQUAL(argv[1], "touch") &&
+	    !BU_STR_EQUAL(argv[1], "timestamp"))
 	return ged_revision_accepts(argc - 1, argv + 1);
     if (BU_STR_EQUAL(argv[0], "mater") && argc > 1)
 	return !BU_STR_EQUAL(argv[1], "density") && !BU_STR_EQUAL(argv[1], "-d");

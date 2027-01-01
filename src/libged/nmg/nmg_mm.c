@@ -30,6 +30,7 @@
 #include "bu/cmd.h"
 #include "bu/interrupt.h"
 #include "rt/geom.h"
+#include "rt/db_revision.h"
 
 #include "../ged_private.h"
 
@@ -64,8 +65,9 @@ ged_nmg_mm_core(struct ged *gedp, int argc, const char *argv[])
     internal.idb_meth = &OBJ[ID_NMG];
     internal.idb_ptr = (void *)m;
 
-    /* no interrupts */
-    (void)signal(SIGINT, SIG_IGN);
+    /* Private commands must not alter the host application signal mask. */
+    if (!db_revision_view_active(gedp->dbip))
+	(void)signal(SIGINT, SIG_IGN);
 
     /* add model to database */
     GED_DB_DIRADD(gedp, dp, name, RT_DIR_PHONY_ADDR, 0, RT_DIR_SOLID, (void *)&internal.idb_type, BRLCAD_ERROR);
