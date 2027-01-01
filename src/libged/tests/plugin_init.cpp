@@ -133,6 +133,23 @@ main(int argc, char **argv)
 	ged_free(&session);
 	if (status != BRLCAD_OK)
 	    return 1;
+	database = ged_open("db", database_path, 0);
+	if (!database)
+	    return 1;
+	const char *read[] = {"loader-reader", nullptr};
+	const char *attempt[] = {"loader-reader", "write", nullptr};
+	bool scoped = ged_command_describe(1, read, &info) &&
+	    (info.flags & GED_CAP_DECLARED_READ_ONLY) &&
+	    BU_STR_EQUAL(info.route, "unsupported") &&
+	    ged_exec(database, 1, read) == BRLCAD_OK &&
+	    ged_exec(database, 2, attempt) == BRLCAD_ERROR &&
+	    ged_exec(database, 1, read) == BRLCAD_OK &&
+	    ged_exec(database, 1, command) == BRLCAD_OK;
+	ged_close(database);
+	bu_file_delete(database_path);
+	if (!scoped)
+	    return 1;
+
     }
     return 0;
 }

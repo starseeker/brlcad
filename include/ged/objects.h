@@ -31,6 +31,7 @@
 
 #include "common.h"
 #include "ged/defines.h"
+#include "rt/db_batch.h"
 
 __BEGIN_DECLS
 
@@ -56,7 +57,7 @@ __BEGIN_DECLS
 
 /** Check if the database is read only */
 #define	GED_CHECK_READ_ONLY(_gedp, _flags) \
-    if ((_gedp)->dbip->dbi_read_only) { \
+    if (db_read_scope_block_write((_gedp)->dbip) || (_gedp)->dbip->dbi_read_only) { \
 	int ged_check_read_only_quiet = (_flags) & GED_QUIET; \
 	if (!ged_check_read_only_quiet) { \
 	    bu_vls_trunc((_gedp)->ged_result_str, 0); \

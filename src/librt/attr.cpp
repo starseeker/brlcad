@@ -46,6 +46,7 @@
 #include "rt/cmd.h"
 #include "rt/binunif.h"
 #include "rt/db_attr.h"
+#include "rt/db_batch.h"
 #include "rt/db_internal.h"
 #include "rt/db_io.h"
 #include "rt/functab.h"
@@ -610,7 +611,7 @@ rt_cmd_attr(struct bu_vls *msg, struct db_i *dbip, int argc, const char **argv)
 	}
 
     } else if (scmd == ATTR_SET) {
-	if (dbip->dbi_read_only) {
+	if (db_read_scope_block_write(dbip) || dbip->dbi_read_only) {
 	    if (msg)
 		bu_vls_printf(msg, "rt_cmd_attr: attribute set operation attempted on read-only database\n");
 	    return BRLCAD_ERROR;
@@ -653,7 +654,7 @@ rt_cmd_attr(struct bu_vls *msg, struct db_i *dbip, int argc, const char **argv)
 	}
 
     } else if (scmd == ATTR_RM) {
-	if (dbip->dbi_read_only) {
+	if (db_read_scope_block_write(dbip) || dbip->dbi_read_only) {
 	    if (msg)
 		bu_vls_printf(msg, "rt_cmd_attr: database is read-only\n");
 	    return BRLCAD_ERROR;
@@ -691,7 +692,7 @@ rt_cmd_attr(struct bu_vls *msg, struct db_i *dbip, int argc, const char **argv)
 	}
 
     } else if (scmd == ATTR_APPEND) {
-	if (dbip->dbi_read_only) {
+	if (db_read_scope_block_write(dbip) || dbip->dbi_read_only) {
 	    if (msg)
 		bu_vls_printf(msg, "rt_cmd_attr: attribute append operation attempted on read-only database\n");
 	    return BRLCAD_ERROR;

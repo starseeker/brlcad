@@ -217,7 +217,7 @@ ged_get_type_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_GET_TYPE_COMMANDS(X, XID) \
-    X(get_type, ged_get_type_core, GED_CMD_DEFAULT) \
+    X(get_type, ged_get_type_core, GED_CMD_READ_ONLY) \
 
 GED_DECLARE_COMMAND_SET(GED_GET_TYPE_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_get_type", 1, GED_GET_TYPE_COMMANDS)

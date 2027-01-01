@@ -40,6 +40,7 @@
 #include "bu/hash.h"
 #include "bu/path.h"
 #include "raytrace.h"
+#include "rt/db_batch.h"
 #include "librt_private.h"
 #include "db_revision_private.h"
 
@@ -899,6 +900,8 @@ db_revision_compact(db_i *db, const char *journal)
     auto s = revision_get(db);
     if (!s || !journal || !*journal)
 	return DB_BATCH_INVALID;
+    if (db_read_scope_block_write(db))
+	return DB_BATCH_READ_ONLY;
     if (db->i->batch_busy)
 	return DB_BATCH_BUSY;
     if (s->failed)
@@ -972,6 +975,8 @@ db_revision_pack_begin(db_i *db, uint64_t tip, const char *journal, db_revision_
     auto s = revision_get(db);
     if (!s || !journal || !*journal)
 	return DB_BATCH_INVALID;
+    if (db_read_scope_block_write(db))
+	return DB_BATCH_READ_ONLY;
     if (db->i->batch_busy)
 	return DB_BATCH_BUSY;
     if (s->failed)
@@ -1047,6 +1052,8 @@ db_revision_pack_install(db_i *db, db_revision_pack *plan)
     db_stamp now{};
     if (!s || !plan || !plan->ready || db_stamp_get(db, &now) != DB_BATCH_OK)
 	return DB_BATCH_INVALID;
+    if (db_read_scope_block_write(db))
+	return DB_BATCH_READ_ONLY;
     if (db->i->batch_busy || db_revision_writer_id(db))
 	return DB_BATCH_BUSY;
     if (s->failed)

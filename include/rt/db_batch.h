@@ -53,6 +53,23 @@ enum db_batch_status {
     DB_BATCH_RECOVERY_REQUIRED
 };
 
+/** A temporary write restriction shared by aliases, revision views and
+ * workers using the same database. Keep the database open, serialize
+ * entry with writers and join workers before ending the scope. This is
+ * a permission check, not a substitute for database synchronization.
+ * Each successful begin needs one end. A rejected write marks every
+ * enclosing scope even if its caller ignores the error. */
+struct db_read_scope;
+RT_EXPORT extern enum db_batch_status db_read_scope_begin(const struct db_i *, struct db_read_scope **);
+RT_EXPORT extern enum db_batch_status db_read_scope_end(struct db_read_scope *);
+RT_EXPORT extern int db_read_scope_active(const struct db_i *);
+/** Query ordinary direct write permission without recording an attempt.
+ * Revision roots always require a transaction even outside read scopes. */
+RT_EXPORT extern int db_write_allowed(const struct db_i *);
+/** Mutation entry points call this before changing state. Returns nonzero
+ * and records a denial if a scope applies. Does not test file permissions. */
+RT_EXPORT extern int db_read_scope_block_write(const struct db_i *);
+
 enum db_batch_mode {
     DB_BATCH_SESSION,  /* fileless or opted-in private disk DB5 */
     DB_BATCH_DURABLE,  /* reject unless crash recovery is implemented */

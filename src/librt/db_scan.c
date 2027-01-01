@@ -38,6 +38,7 @@
 #include "vmath.h"
 #include "rt/db4.h"
 #include "raytrace.h"
+#include "rt/db_batch.h"
 
 #include "./librt_private.h"
 
@@ -388,6 +389,8 @@ db_scan(struct db_i *dbip, int (*handler) (struct db_i *, const char *, b_off_t,
 int
 db_update_ident(struct db_i *dbip, const char *new_title, double local2mm)
 {
+    if (db_read_scope_block_write(dbip))
+	return -1;
     int put;
     struct directory dir;
     union record rec;

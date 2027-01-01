@@ -82,7 +82,7 @@ ged_get_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_GET_COMMANDS(X, XID) \
-    X(get, ged_get_core, GED_CMD_DEFAULT) \
+    X(get, ged_get_core, GED_CMD_READ_ONLY) \
 
 GED_DECLARE_COMMAND_SET(GED_GET_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_get", 1, GED_GET_COMMANDS)

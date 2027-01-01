@@ -35,12 +35,13 @@
 #include "vmath.h"
 #include "rt/db5.h"
 #include "raytrace.h"
+#include "rt/db_batch.h"
 #include "librt_private.h"
 
 int
 db5_write_free(struct db_i *dbip, struct directory *dp, size_t length)
 {
-    if (dbip->i->batch_busy)
+    if (db_read_scope_block_write(dbip) || dbip->i->batch_busy)
 	return -1;
     struct bu_external ext;
 
@@ -102,7 +103,7 @@ db5_write_free(struct db_i *dbip, struct directory *dp, size_t length)
 int
 db5_realloc(struct db_i *dbip, struct directory *dp, struct bu_external *ep)
 {
-    if (dbip->i->batch_busy)
+    if (db_read_scope_block_write(dbip) || dbip->i->batch_busy)
 	return -1;
     b_off_t baseaddr;
     size_t baselen;

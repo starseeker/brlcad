@@ -32,8 +32,23 @@ fixture_command(struct ged *, int, const char **)
     return BRLCAD_OK;
 }
 
-static const bu_plugin_cmd commands[] = { { "loader-test", fixture_command } };
-static const unsigned long long options[] = {GED_CMD_MAY_WRITE_DB};
+static int
+fixture_reader(struct ged *gedp, int argc, const char **)
+{
+    if (!gedp->dbip)
+	return BRLCAD_ERROR;
+    if (argc == 1)
+	return BRLCAD_OK;
+    const char *args[] = {"loader-test", nullptr};
+    /* Deliberately swallow a nested writer's failure. */
+    (void)ged_exec(gedp, 1, args);
+    return BRLCAD_OK;
+}
+
+static const bu_plugin_cmd commands[] = {
+    {"loader-test", fixture_command}, {"loader-reader", fixture_reader}
+};
+static const unsigned long long options[] = {GED_CMD_MAY_WRITE_DB, GED_CMD_READ_ONLY};
 static ged_plugin_manifest manifest = {{
     "libged_loader_test", 1,
     static_cast<unsigned int>(sizeof(commands)/sizeof(commands[0])),

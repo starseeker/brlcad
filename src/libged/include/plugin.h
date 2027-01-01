@@ -36,6 +36,10 @@
 
 /* Advisory only. Missing flags do not grant live access. */
 #define GED_CMD_MAY_WRITE_DB  (1ULL << 6)
+/* Scope the attached database for this entire command. This promises
+ * no geometry or metadata writes, including through nested commands.
+ * It grants no permission to access external files or run in revisions. */
+#define GED_CMD_READ_ONLY     (1ULL << 7)
 #define GED_CMD_DEFAULT       0
 #define GED_CMD_INTERACTIVE   (1ULL << 0)
 #define GED_CMD_UPDATE_SCENE  (1ULL << 1)

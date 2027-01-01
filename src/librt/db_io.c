@@ -40,6 +40,7 @@
 #include "rt/db_internal.h"
 #include "rt/db_io.h"
 #include "raytrace.h"
+#include "rt/db_batch.h"
 #include "librt_private.h"
 
 
@@ -238,7 +239,7 @@ db_write(struct db_i *dbip, const void *addr, size_t count, b_off_t offset)
 	       (void *)dbip, addr, count, (intmax_t)offset);
     }
 
-    if (dbip->dbi_read_only) {
+    if (db_read_scope_block_write(dbip) || dbip->dbi_read_only) {
 	bu_log("db_write(%s):  READ-ONLY file\n", dbip->dbi_filename);
 	return -1;
     }
@@ -272,7 +273,7 @@ db_write(struct db_i *dbip, const void *addr, size_t count, b_off_t offset)
 int
 db_put(struct db_i *dbip, const struct directory *dp, union record *where, b_off_t offset, size_t len)
 {
-    if (dbip->i->batch_busy)
+    if (db_read_scope_block_write(dbip) || dbip->i->batch_busy)
 	return -1;
     RT_CK_DBI(dbip);
     RT_CK_DIR(dp);
@@ -294,7 +295,7 @@ db_put(struct db_i *dbip, const struct directory *dp, union record *where, b_off
 	return 0;		/* OK */
     }
 
-    if (dbip->dbi_read_only) {
+    if (db_read_scope_block_write(dbip) || dbip->dbi_read_only) {
 	bu_log("db_put(%s):  READ-ONLY file\n",
 	       dbip->dbi_filename);
 	return -1;
@@ -352,7 +353,7 @@ db_put_external(struct bu_external *ep, struct directory *dp, struct db_i *dbip)
 				    dp->d_namep, (void *)ep, (void *)dbip, (void *)dp);
 
 
-    if (dbip->dbi_read_only) {
+    if (db_read_scope_block_write(dbip) || dbip->dbi_read_only) {
 	bu_log("db_put_external(%s):  READ-ONLY file\n",
 	       dbip->dbi_filename);
 	return -1;

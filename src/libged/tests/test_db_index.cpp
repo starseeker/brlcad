@@ -969,6 +969,22 @@ main(int argc, char **argv)
     struct ged *gedp = ged_open("db", path, 1);
     CHECK(gedp != NULL, "fixture opens in a GED context");
     if (gedp) {
+	auto attempt = [](int, const char **, void *context, void *data) -> int {
+	    auto db = static_cast<struct ged *>(context)->dbip;
+	    auto dp = db_lookup(db, "leaf.s", LOOKUP_QUIET);
+	    *static_cast<bool *>(data) = db_read_scope_active(db) && dp &&
+		db_rename(db, dp, "bad.s") < 0;
+	    return BRLCAD_OK;
+	};
+	bool blocked = false;
+	const char *get[] = {"get", "leaf.s", nullptr};
+	CHECK(ged_clbk_set(gedp, "get", BU_CLBK_PRE, attempt, &blocked) == BRLCAD_OK,
+		"install read-only callback");
+	CHECK(ged_exec(gedp, 2, get) == BRLCAD_ERROR && blocked &&
+		!db_read_scope_active(gedp->dbip), "ignored callback write fails the command");
+	CHECK(ged_clbk_set(gedp, "get", BU_CLBK_PRE, nullptr, nullptr) == GED_OVERRIDE,
+		"remove read-only callback");
+	CHECK(ged_exec(gedp, 2, get) == BRLCAD_OK, "ordinary reader works after denial");
 	CHECK(ged_db_index_available(gedp) == 1,
 	    "public database index is available");
 	CHECK(ged_db_index_refresh(gedp) > 0,

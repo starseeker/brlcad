@@ -25,6 +25,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "bu/app.h"
@@ -177,6 +178,7 @@ live_pack()
     External first, second, third;
     shift(db, name, 1, first);
     shift(db, name, 2, second);
+
     shift(db, name, 3, third);
     auto replace = [&](External &ext) {
 	auto b = begin(db);
@@ -327,6 +329,44 @@ exercise()
     CHECK(db_revision_view_open(parent_view, &child_view, nullptr) == DB_BATCH_OK);
     CHECK(db_revision_writer_id(parent_view) == db_revision_writer_id(db) &&
 	    db_revision_writer_id(child_view) == db_revision_writer_id(parent_view));
+    db_read_scope *outer = nullptr, *inner = nullptr;
+    CHECK(db_write_allowed(parent_view) && !db_write_allowed(db));
+    CHECK(db_read_scope_begin(parent_view, &outer) == DB_BATCH_OK);
+    CHECK(db_read_scope_active(db) && db_read_scope_active(child_view));
+    CHECK(!db_write_allowed(child_view) && !child_view->dbi_read_only);
+    CHECK(db_read_scope_begin(child_view, &inner) == DB_BATCH_OK);
+    db_i alias = *parent_view;
+    auto protected_dp = db_lookup(&alias, "sphere.s", LOOKUP_QUIET);
+    CHECK(protected_dp && db_rename(&alias, protected_dp, "bad.s") < 0);
+    CHECK(db_read_scope_end(inner) == DB_BATCH_READ_ONLY);
+    CHECK(db_read_scope_active(parent_view));
+    CHECK(db_read_scope_begin(db, &inner) == DB_BATCH_OK);
+    std::thread worker([&]() {
+	CHECK(db_dirdelete(parent_view, protected_dp) < 0);
+    });
+    worker.join();
+    CHECK(db_read_scope_end(inner) == DB_BATCH_READ_ONLY);
+    CHECK(db_delete(parent_view, protected_dp) < 0);
+    CHECK(db_update_ident(parent_view, "bad", 2.0) < 0);
+    auto colors = parent_view->i->material_head;
+    db_mater_add(parent_view, 1, 10, 20, 30, 40, MATER_NO_ADDR);
+    CHECK(parent_view->i->material_head == colors);
+    unsigned char minor = ID_SPH;
+    CHECK(!db_diradd(parent_view, "bad.s", RT_DIR_PHONY_ADDR, 0, RT_DIR_SOLID, &minor));
+    CHECK(db5_update_attribute("sphere.s", "blocked", "yes", parent_view) < 0);
+    CHECK(db_revision_view_open(child_view, &other, nullptr) == DB_BATCH_READ_ONLY && !other);
+    CHECK(db_revision_writer_acquire(db, &other_owner, nullptr) == DB_BATCH_READ_ONLY && !other_owner);
+    CHECK(db_revision_checkout(db, stamp(db), 0, nullptr) == DB_BATCH_READ_ONLY);
+    CHECK(db_revision_begin(db, stamp(db), &options, &raw, nullptr) == DB_BATCH_READ_ONLY && !raw);
+    CHECK(db_revision_view_prepare(parent_view, &raw, nullptr) == DB_BATCH_READ_ONLY && !raw);
+    CHECK(db_lookup(parent_view, "sphere.s", LOOKUP_QUIET) == protected_dp);
+    auto unrelated = db_create_inmem();
+    CHECK(db_write_allowed(unrelated) && !db_update_ident(unrelated, "unrelated", 1.0));
+    db_close(unrelated);
+    CHECK(db_read_scope_end(outer) == DB_BATCH_READ_ONLY);
+    CHECK(db_write_allowed(child_view) && !db_read_scope_active(db));
+    CHECK(db_read_scope_begin(db, &outer) == DB_BATCH_OK);
+    CHECK(db_read_scope_end(outer) == DB_BATCH_OK);
     db_close(parent_view);
     CHECK(db_revision_writer_id(db) && db_revision_checkout(db, stamp(db), 0, nullptr) == DB_BATCH_BUSY);
     db_close(child_view);
@@ -342,6 +382,19 @@ exercise()
     CHECK(dp && dp->d_nref == 1 && !db_get_external(&prior.data, dp, db));
     shift(db, name, 1, first);
     shift(db, name, 2, second);
+    auto pending = begin(db);
+    auto pending_id = db_revision_writer_id(db);
+    CHECK(db_read_scope_begin(db, &outer) == DB_BATCH_OK);
+    CHECK(db_batch_stage(pending, DB_BATCH_REPLACE, name, &first.data, nullptr) == DB_BATCH_READ_ONLY);
+    CHECK(db_read_scope_end(outer) == DB_BATCH_READ_ONLY);
+    CHECK(db_batch_stage(pending, DB_BATCH_REPLACE, name, &first.data, nullptr) == DB_BATCH_OK);
+    CHECK(db_read_scope_begin(db, &outer) == DB_BATCH_OK);
+    db_receipt *denied = nullptr;
+    CHECK(db_batch_commit(pending, &denied, nullptr) == DB_BATCH_READ_ONLY && !denied);
+    CHECK(db_revision_writer_id(db) == pending_id && !head(db));
+    CHECK(db_read_scope_end(outer) == DB_BATCH_READ_ONLY);
+    db_batch_free(pending);
+    verify(db, name, prior.data);
     auto mem = db_create_inmem();
     CHECK(!mk_comb1(wdb_dbopen(mem, RT_WDB_TYPE_DB_INMEM), "second.c", name, 0));
     CHECK(!db_get_external(&added.data, db_lookup(mem, "second.c", LOOKUP_QUIET), mem));

@@ -33,6 +33,7 @@
 #include "vmath.h"
 #include "rt/db4.h"
 #include "raytrace.h"
+#include "rt/db_batch.h"
 #include "librt_private.h"
 
 
@@ -46,7 +47,7 @@
 int
 db_alloc(register struct db_i *dbip, register struct directory *dp, size_t count)
 {
-    if (dbip->i->batch_busy)
+    if (db_read_scope_block_write(dbip) || dbip->i->batch_busy)
 	return -1;
     size_t len;
     union record rec;
@@ -134,7 +135,7 @@ db_delrec(struct db_i *dbip, register struct directory *dp, int recnum)
 int
 db_delete(struct db_i *dbip, struct directory *dp)
 {
-    if (dbip->i->batch_busy)
+    if (db_read_scope_block_write(dbip) || dbip->i->batch_busy)
 	return -1;
     int i = 0;
 
@@ -185,6 +186,8 @@ db_delete(struct db_i *dbip, struct directory *dp)
 int
 db_zapper(struct db_i *dbip, struct directory *dp, size_t start)
 {
+    if (db_read_scope_block_write(dbip))
+	return -1;
     union record *rp;
     size_t i;
     size_t todo;

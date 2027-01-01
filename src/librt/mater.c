@@ -35,6 +35,7 @@
 
 #include "vmath.h"
 #include "raytrace.h"
+#include "rt/db_batch.h"
 #include "./librt_private.h"
 
 /*
@@ -171,6 +172,10 @@ void
 db_mater_insert(struct db_i *dbip, struct mater *newp)
 {
     RT_CK_DBI(dbip);
+    if (db_read_scope_block_write(dbip)) {
+	bu_free(newp, "rejected material entry");
+	return;
+    }
     _db_mater_insert_impl(&dbip->i->material_head, newp);
 }
 
@@ -281,6 +286,8 @@ void
 db_mater_set_head(struct db_i *dbip, struct mater *newmat)
 {
     RT_CK_DBI(dbip);
+    if (db_read_scope_block_write(dbip))
+	return;
     dbip->i->material_head = newmat;
 }
 
@@ -322,6 +329,8 @@ db_mater_free(struct db_i *dbip)
 
     RT_CK_DBI(dbip);
 
+    if (db_read_scope_block_write(dbip))
+	return;
     while ((mp = dbip->i->material_head) != MATER_NULL) {
 	dbip->i->material_head = mp->mt_forw;	/* Dequeue 'mp' */
 	bu_free((char *)mp, "getstruct mater");

@@ -31,6 +31,7 @@
 #include "bu/hash.h"
 #include "bu/parallel.h"
 #include "raytrace.h"
+#include "rt/db_batch.h"
 #include "librt_private.h"
 
 
@@ -475,7 +476,7 @@ db5_replace_attributes(struct directory *dp, struct bu_attribute_value_set *avsp
 	bu_avs_print(avsp, "new attributes");
     }
 
-    if (dbip->dbi_read_only) {
+    if (db_read_scope_block_write(dbip) || dbip->dbi_read_only) {
 	bu_log("db5_replace_attributes(%s):  READ-ONLY file\n",
 	       dbip->dbi_filename);
 	return -1;
@@ -538,7 +539,7 @@ db5_update_attributes(struct directory *dp, struct bu_attribute_value_set *avsp,
 	bu_avs_print(avsp, "new attributes");
     }
 
-    if (dbip->dbi_read_only) {
+    if (db_read_scope_block_write(dbip) || dbip->dbi_read_only) {
 	bu_log("db5_update_attributes(%s):  READ-ONLY file\n",
 	       dbip->dbi_filename);
 	return -1;
@@ -630,6 +631,8 @@ db5_update_attribute(const char *obj_name, const char *name, const char *value, 
     if ((dp = db_lookup(dbip, obj_name, LOOKUP_NOISY)) == RT_DIR_NULL)
 	return -1;
 
+    if (db_read_scope_block_write(dbip))
+	return -1;
     bu_avs_init(&avs, 2, "db5_update_attribute");
     bu_avs_add(&avs, name, value);
 
@@ -639,6 +642,8 @@ db5_update_attribute(const char *obj_name, const char *name, const char *value, 
 
 int db5_update_ident(struct db_i *dbip, const char *title, double local2mm)
 {
+    if (db_read_scope_block_write(dbip))
+	return -1;
     struct bu_attribute_value_set avs;
     struct directory *dp;
     struct bu_vls units = BU_VLS_INIT_ZERO;
@@ -881,7 +886,7 @@ db_timestamp_touch(struct db_i *dbip, struct directory *dp)
     int64_t timestamp;
     int ret;
 
-    if (!dbip || !dp || db_version(dbip) != 5 || dbip->dbi_read_only)
+    if (!dbip || !dp || db_version(dbip) != 5 || db_read_scope_block_write(dbip) || dbip->dbi_read_only)
 	return DB_TIMESTAMP_ERROR;
     if (!dbip->i->dbi_store_mtime)
 	return DB_TIMESTAMP_DISABLED;
@@ -975,7 +980,7 @@ db_timestamp_apply(struct db_i *dbip, int64_t timestamp,
 
     if (changed)
 	*changed = 0;
-    if (!dbip || db_version(dbip) != 5 || dbip->dbi_read_only)
+    if (!dbip || db_version(dbip) != 5 || db_read_scope_block_write(dbip) || dbip->dbi_read_only)
 	return DB_TIMESTAMP_ERROR;
 
     if (action != DB_TIMESTAMP_CLEAR && timestamp < 0) {

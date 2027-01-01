@@ -31,6 +31,7 @@
 #include "bn.h"
 #include "rt/geom.h"
 #include "raytrace.h"
+#include "rt/db_batch.h"
 #include "wdb.h"
 #include "librt_private.h"
 
@@ -130,7 +131,7 @@ wdb_export_external(
     RT_CK_WDB(wdbp);
     BU_CK_EXTERNAL(ep);
 
-    if (wdbp->dbip->i->batch_busy)
+    if (db_read_scope_block_write(wdbp->dbip) || wdbp->dbip->i->batch_busy)
 	return -1;
 
     /* Stash name into external representation */

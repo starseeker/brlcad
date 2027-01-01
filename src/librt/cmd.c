@@ -41,6 +41,7 @@
 #include "rt/db4.h"
 #include "rt/mater.h"
 #include "raytrace.h"
+#include "rt/db_batch.h"
 
 char *
 rt_read_cmd(register FILE *fp)
@@ -232,7 +233,7 @@ rt_cmd_color(struct bu_vls *msg, struct db_i *dbip, int argc, const char **argv)
     if (dbip == DBI_NULL || !argv)
 	return BRLCAD_ERROR;
 
-    if (dbip->dbi_read_only) {
+    if (db_read_scope_block_write(dbip) || dbip->dbi_read_only) {
 	if (msg)
 	    bu_vls_printf(msg, "rt_cmd_color: database is read-only\n");
 	return BRLCAD_ERROR;
@@ -330,7 +331,7 @@ rt_cmd_put(struct bu_vls *msg, struct rt_wdb *wdbp, int argc, const char **argv)
 
     struct db_i *dbip = wdbp->dbip;
 
-    if (dbip->dbi_read_only) {
+    if (db_read_scope_block_write(dbip) || dbip->dbi_read_only) {
 	if (msg)
 	    bu_vls_printf(msg, "rt_cmd_put: database is read-only\n");
 	return BRLCAD_ERROR;
@@ -427,7 +428,7 @@ rt_cmd_title(struct bu_vls *msg, struct db_i *dbip, int argc, const char **argv)
     /* If doing anything other than reporting, we need to be able to
      * write.
      */
-    if (dbip->dbi_read_only) {
+    if (db_read_scope_block_write(dbip) || dbip->dbi_read_only) {
 	if (msg)
 	    bu_vls_printf(msg, "rt_cmd_title: database is read-only\n");
 	return BRLCAD_ERROR;
@@ -496,7 +497,7 @@ rt_cmd_units(struct bu_vls *msg, struct db_i *dbip, int argc, const char **argv)
 	return BRLCAD_OK;
     }
 
-    if (dbip->dbi_read_only) {
+    if (db_read_scope_block_write(dbip) || dbip->dbi_read_only) {
 	if (msg)
 	    bu_vls_printf(msg, "rt_cmd_units: database is read-only\n");
 	return BRLCAD_ERROR;

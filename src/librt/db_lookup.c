@@ -34,6 +34,7 @@
 #include "bu/vls.h"
 #include "rt/db4.h"
 #include "raytrace.h"
+#include "rt/db_batch.h"
 #include "librt_private.h"
 
 int
@@ -112,7 +113,7 @@ db_dircheck(struct db_i *dbip,
 	    int noisy,
 	    struct directory ***headp)
 {
-    if (dbip->i->batch_busy)
+    if (db_read_scope_block_write(dbip) || dbip->i->batch_busy)
 	return -1;
     struct directory *dp;
     char *cp = bu_vls_addr(ret_name);
@@ -350,7 +351,7 @@ db_diradd(struct db_i *dbip, const char *name, b_off_t laddr, size_t len, int fl
 int
 db_dirdelete(struct db_i *dbip, struct directory *dp)
 {
-    if (dbip->i->batch_busy)
+    if (db_read_scope_block_write(dbip) || dbip->i->batch_busy)
 	return -1;
     RT_CK_DBI(dbip);
     RT_CK_DIR(dp);
@@ -378,7 +379,7 @@ db_dirdelete(struct db_i *dbip, struct directory *dp)
 int
 db_rename(struct db_i *dbip, struct directory *dp, const char *newname)
 {
-    if (dbip->i->batch_busy)
+    if (db_read_scope_block_write(dbip) || dbip->i->batch_busy)
 	return -1;
     struct directory *findp;
     struct directory **headp;

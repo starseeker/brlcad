@@ -31,6 +31,7 @@
 #include "./include/plugin.h"
 
 extern "C" void libged_init(void);
+extern unsigned ged_registered_effects(const char *name);
 
 extern "C" int
 ged_exec_owner_dispatch_set(struct ged *gedp, ged_exec_owner_dispatch_t dispatch,
@@ -204,6 +205,28 @@ ged_exec(struct ged *gedp, int argc, const char *argv[])
 	return gedp->ged_results->ret;
     }
 
+    /* Include callbacks and nested GED dispatch in the promise. Do not
+     * swap dbip or change the shared file permissions. */
+    struct read_guard {
+	db_read_scope *scope = nullptr;
+	~read_guard() { if (scope) db_read_scope_end(scope); }
+    } guard;
+    const auto effects = ged_registered_effects(cmdname.c_str());
+    bool declared = (effects & GED_CAP_DECLARED_READ_ONLY) != 0;
+    if (gedp->dbip && db_read_scope_active(gedp->dbip) && !declared) {
+	ged_command_info info;
+	if (!ged_command_describe(argc, argv, &info) || !BU_STR_EQUAL(info.route, "query")) {
+	    db_read_scope_block_write(gedp->dbip);
+	    bu_vls_printf(gedp->ged_result_str, "Command %s is unavailable in a read scope", cmdname.c_str());
+	    return gedp->ged_results->ret = BRLCAD_ERROR;
+	}
+    }
+    if (declared && ((effects & GED_CAP_DECLARED_WRITE) ||
+	    (gedp->dbip && db_read_scope_begin(gedp->dbip, &guard.scope) != DB_BATCH_OK))) {
+	bu_vls_printf(gedp->ged_result_str, "Cannot establish read scope for %s", cmdname.c_str());
+	return gedp->ged_results->ret = BRLCAD_ERROR;
+    }
+
     // Check for a pre-exec callback.
     bu_clbk_t callback = NULL;
     void *callback_data = NULL;
@@ -235,6 +258,15 @@ ged_exec(struct ged *gedp, int argc, const char *argv[])
 	if (cret != BRLCAD_OK) {
 	    bu_log("error running %s post-execution callback\n", cmdname.c_str());
 	    gedp->ged_results->ret = cret;
+	}
+    }
+
+    if (guard.scope) {
+	auto status = db_read_scope_end(guard.scope);
+	guard.scope = nullptr;
+	if (status != DB_BATCH_OK) {
+	    bu_vls_printf(gedp->ged_result_str, "Database write denied during read-only command %s", cmdname.c_str());
+	    gedp->ged_results->ret = BRLCAD_ERROR;
 	}
     }
 

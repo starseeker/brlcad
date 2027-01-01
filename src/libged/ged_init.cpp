@@ -84,6 +84,8 @@ ged_registered_effects(const char *name)
 	flags |= GED_CAP_INTERACTIVE;
     if (it->second & GED_CMD_MAY_WRITE_DB)
 	flags |= GED_CAP_DECLARED_WRITE | GED_CAP_DB_WRITE;
+    if (it->second & GED_CMD_READ_ONLY)
+	flags |= GED_CAP_DECLARED_READ_ONLY;
     return flags;
 }
 
@@ -110,7 +112,8 @@ ged_register_command(const struct ged_cmd *cmd)
     if (bu_plugin_cmd_register(key.c_str(), cmd->i->cmd) == 0)
 	record_options(key.c_str(), cmd->i->opts);
     std::string mged_key = std::string("_mged_") + key;
-    (void)bu_plugin_cmd_register(mged_key.c_str(), cmd->i->cmd);
+    if (bu_plugin_cmd_register(mged_key.c_str(), cmd->i->cmd) == 0)
+	record_options(mged_key.c_str(), cmd->i->opts);
 
     return 0;
 }

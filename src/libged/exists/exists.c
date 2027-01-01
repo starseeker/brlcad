@@ -672,7 +672,7 @@ ged_exists_core(struct ged *gedp, int argc, const char *argv_orig[])
 #include "../include/plugin.h"
 
 #define GED_EXISTS_COMMANDS(X, XID) \
-    X(exists, ged_exists_core, GED_CMD_DEFAULT) \
+    X(exists, ged_exists_core, GED_CMD_READ_ONLY) \
 
 GED_DECLARE_COMMAND_SET(GED_EXISTS_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_exists", 1, GED_EXISTS_COMMANDS)

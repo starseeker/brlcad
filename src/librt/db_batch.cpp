@@ -35,6 +35,7 @@
 #include <cstring>
 #include <deque>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -222,6 +223,8 @@ db_batch_enable_disk(db_i *db)
 	return DB_BATCH_UNSUPPORTED;
     if (db->dbi_read_only)
 	return DB_BATCH_READ_ONLY;
+    if (db_read_scope_block_write(db))
+	return DB_BATCH_READ_ONLY;
     if (db->i->batch_busy)
 	return DB_BATCH_BUSY;
     auto &obs = db->i->batch_observers;
@@ -256,6 +259,8 @@ db_batch_set_disk_guard(db_i *db, db_disk_guard guard, void *data)
 {
     if (!db || !db->i || !disk_enabled(db))
 	return DB_BATCH_UNSUPPORTED;
+    if (db_read_scope_block_write(db))
+	return DB_BATCH_READ_ONLY;
     if (db->i->batch_busy)
 	return DB_BATCH_BUSY;
     db->i->batch_observers->guard = guard;
@@ -395,6 +400,8 @@ current(db_i *db, db_stamp expected, bu_vls *why)
     db_stamp now;
     if (db_stamp_get(db, &now) != DB_BATCH_OK)
 	return DB_BATCH_INVALID;
+    if (db_read_scope_block_write(db))
+	return DB_BATCH_READ_ONLY;
     if (db->i->batch_busy)
 	return problem(why, DB_BATCH_BUSY, "Batch publication in progress");
     if ((db->i->dbi_fp && !disk_enabled(db) && !revision_get(db)) || db->i->dbi_mf || db_version(db) != 5)
@@ -444,6 +451,8 @@ db_revision_writer_acquire(db_i *db, db_revision_writer **out, bu_vls *why)
     *out = nullptr;
     if (!revision_get(db))
 	return DB_BATCH_UNSUPPORTED;
+    if (db_read_scope_block_write(db))
+	return DB_BATCH_READ_ONLY;
     if (db->i->batch_busy)
 	return DB_BATCH_BUSY;
     try {
@@ -602,6 +611,8 @@ db_batch_stage(db_batch *b, db_batch_op op, const char *name,
 {
     if (!b || b->finished)
 	return DB_BATCH_INVALID;
+    if (db_read_scope_block_write(b->db))
+	return DB_BATCH_READ_ONLY;
     b->finished = true;
     if (!name || !*name || (BU_STR_EQUAL(name, DB5_GLOBAL_OBJECT_NAME) &&
 	    (!b->exact || op != DB_BATCH_REPLACE)) ||
@@ -702,6 +713,110 @@ db_revision_source(const db_i *view)
 {
     auto state = view->i->batch_observers;
     return state ? state->source : nullptr;
+}
+
+struct db_read_scope {
+    const db_i_internal *identity;
+    db_read_scope *next;
+    bool denied;
+};
+
+namespace {
+struct read_guards {
+    std::mutex mutex;
+    std::atomic<db_read_scope *> first{nullptr};
+};
+
+read_guards &
+guards()
+{
+    static read_guards state;
+    return state;
+}
+
+const db_i_internal *
+read_identity(const db_i *db)
+{
+    auto source = db_revision_source(db);
+    return source ? source->i : db->i;
+}
+
+bool
+restricted(const db_i *db, bool attempted)
+{
+    auto &state = guards();
+    if (!state.first.load() || !db || !db->i)
+	return false;
+    auto id = read_identity(db);
+    std::lock_guard<std::mutex> lock(state.mutex);
+    bool found = false;
+    for (auto guard = state.first.load(); guard; guard = guard->next) {
+	if (guard->identity != id)
+	    continue;
+	if (!attempted)
+	    return true;
+	guard->denied = true;
+	found = true;
+    }
+    return found;
+}
+}
+
+db_batch_status
+db_read_scope_begin(const db_i *db, db_read_scope **out)
+{
+    if (!out)
+	return DB_BATCH_INVALID;
+    *out = nullptr;
+    if (!db || !db->i)
+	return DB_BATCH_INVALID;
+    auto &state = guards();
+    std::lock_guard<std::mutex> lock(state.mutex);
+    auto guard = new (std::nothrow) db_read_scope{read_identity(db), state.first.load(), false};
+    if (!guard)
+	return DB_BATCH_LIMIT;
+    state.first.store(guard);
+    *out = guard;
+    return DB_BATCH_OK;
+}
+
+db_batch_status
+db_read_scope_end(db_read_scope *scope)
+{
+    auto &state = guards();
+    std::lock_guard<std::mutex> lock(state.mutex);
+    db_read_scope *prev = nullptr;
+    for (auto guard = state.first.load(); guard; guard = guard->next) {
+	if (guard == scope) {
+	    if (prev)
+		prev->next = guard->next;
+	    else
+		state.first.store(guard->next);
+	    bool denied = guard->denied;
+	    delete guard;
+	    return denied ? DB_BATCH_READ_ONLY : DB_BATCH_OK;
+	}
+	prev = guard;
+    }
+    return DB_BATCH_INVALID;
+}
+
+int
+db_read_scope_active(const db_i *db)
+{
+    return restricted(db, false);
+}
+
+int
+db_write_allowed(const db_i *db)
+{
+    return db && db->i && !db->dbi_read_only && !db_read_scope_active(db);
+}
+
+int
+db_read_scope_block_write(const db_i *db)
+{
+    return restricted(db, true);
 }
 
 int
@@ -1168,6 +1283,8 @@ db_batch_commit(db_batch *b, db_receipt **out, bu_vls *why)
     *out = nullptr;
     if (!b || b->finished)
 	return DB_BATCH_INVALID;
+    if (db_read_scope_block_write(b->db))
+	return DB_BATCH_READ_ONLY;
     /* Hold ownership through callbacks, then release even if publication
      * fails and the caller retains the now-consumed batch. */
     writer_slot publishing;
@@ -1224,6 +1341,8 @@ db_batch_inverse(db_batch *b, const db_receipt *r, bu_vls *why)
 {
     if (!b || b->finished || !r || !b->writes.empty())
 	return DB_BATCH_INVALID;
+    if (db_read_scope_block_write(b->db))
+	return DB_BATCH_READ_ONLY;
     b->finished = true;
     auto status = current(b->db, b->expected, why);
     if (status != DB_BATCH_OK)

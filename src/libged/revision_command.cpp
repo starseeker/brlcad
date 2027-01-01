@@ -247,6 +247,11 @@ command_policy(const char *name)
     if (eligible_action(name))
 	info.flags |= GED_CAP_SEARCH_ACTION;
     info.flags |= ged_registered_effects(name);
+    if ((info.flags & GED_CAP_DECLARED_READ_ONLY) && (info.flags & GED_CAP_DB_WRITE)) {
+	info.route = "unsupported";
+	info.reason = "Conflicting read-only and write capabilities";
+	info.flags &= ~(GED_CAP_SCOPE | GED_CAP_SEARCH_ACTION);
+    }
     if ((info.flags & GED_CAP_DB_WRITE) &&
 	    (BU_STR_EQUAL(info.route, "query") || BU_STR_EQUAL(info.route, "display"))) {
 	info.route = "unsupported";
@@ -307,6 +312,8 @@ ged_command_describe(int argc, const char **argv, struct ged_command_info *out)
 	    }
 	}
     }
+    if (BU_STR_EQUAL(out->route, "unsupported"))
+	return 1;
     if (ged_revision_accepts(argc, argv)) {
 	out->route = "transaction";
 	out->flags |= GED_CAP_SCOPE;
@@ -544,7 +551,19 @@ ged_revision_scope_exec(ged_revision_scope *scope, int argc, const char *argv[])
 	bu_vls_strcat(scope->result, "Cannot install search action callback");
 	return BRLCAD_ERROR;
     }
+    /* Legacy reviewed queries must not modify the staged view either. */
+    db_read_scope *read = nullptr;
+    if (BU_STR_EQUAL(info.route, "query") && !(info.flags & GED_CAP_DECLARED_READ_ONLY) &&
+	    db_read_scope_begin(scope->task->dbip, &read) != DB_BATCH_OK) {
+	scope->failed = true;
+	bu_vls_strcat(scope->result, "Cannot establish read scope");
+	return BRLCAD_ERROR;
+    }
     int status = execute_in_scope(scope, argc, argv);
+    if (read && db_read_scope_end(read) != DB_BATCH_OK) {
+	scope->failed = true;
+	bu_vls_strcat(scope->result, "Database write denied during staged query");
+    }
     return status == BRLCAD_OK && scope->failed ? BRLCAD_ERROR : status;
 #else
     (void)argc;

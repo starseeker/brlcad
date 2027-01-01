@@ -39,6 +39,7 @@
 #include "bn.h"
 #include "rt/db5.h"
 #include "raytrace.h"
+#include "rt/db_batch.h"
 #include "librt_private.h"
 
 
@@ -764,7 +765,7 @@ db_wrap_v5_external(struct bu_external *ep, const char *name)
 int
 db_put_external5(struct bu_external *ep, struct directory *dp, struct db_i *dbip)
 {
-    if (dbip->i->batch_busy)
+    if (db_read_scope_block_write(dbip) || dbip->i->batch_busy)
 	return -1;
     RT_CK_DBI(dbip);
     RT_CK_DIR(dp);
@@ -829,7 +830,7 @@ rt_db_put_internal_v5(
     BU_ASSERT(dbip->i->dbi_version == 5);
 
     BU_EXTERNAL_INIT(&ext);
-    if (dbip->i->batch_busy) {
+    if (db_read_scope_block_write(dbip) || dbip->i->batch_busy) {
 	rt_db_free_internal(ip);
 	return -2;
     }
