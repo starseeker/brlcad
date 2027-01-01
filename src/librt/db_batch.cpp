@@ -27,6 +27,7 @@
 #  include <unistd.h>
 #endif
 #include <atomic>
+#include <climits>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -48,6 +49,7 @@ struct subscriber {
 
 struct db_batch_observers {
     revision_state *history = nullptr;
+    bool submodels = false;
     bool disk = false;
     db_disk_guard guard = nullptr;
     void *guard_data = nullptr;
@@ -99,6 +101,17 @@ revision_get(const db_i *db)
     return state ? state->history : nullptr;
 }
 
+static bool
+has_submodels(db_i *db)
+{
+    directory *dp;
+    FOR_ALL_DIRECTORY_START(dp, db) {
+	if (dp->d_major_type == DB5_MAJORTYPE_BRLCAD && dp->d_minor_type == ID_SUBMODEL)
+	    return true;
+    } FOR_ALL_DIRECTORY_END;
+    return false;
+}
+
 void
 revision_attach(db_i *db, revision_state *history)
 {
@@ -106,6 +119,7 @@ revision_attach(db_i *db, revision_state *history)
     if (!state)
 	state = new db_batch_observers;
     state->history = history;
+    state->submodels = has_submodels(db);
 }
 
 static db_batch_status
@@ -604,6 +618,69 @@ struct prepared {
 	}
     }
 
+    /* A stable namespace lets us resolve old and new combination leaves
+     * against the same directory. A full notification cycle, a submodel
+     * path, or a reference-bearing primitive needs the complete graph. */
+    bool incremental = false;
+    std::unordered_map<directory *, long> next_counts;
+    long direction = 0;
+
+    bool stable_names(db_batch *b)
+    {
+	if (!revision_get(db) || b->inverse || !refs.empty() || db->i->batch_observers->submodels)
+	    return false;
+	for (auto &r : b->receipt->records) {
+	    if (r.change.op != DB_BATCH_REPLACE)
+		return false;
+	    auto dp = _db_lookup_exact(db, r.name.c_str());
+	    db5_raw_internal raw;
+	    if (!dp || !frame(&r.after, r.name.c_str(), raw, b->exact) ||
+		    dp->d_major_type != raw.major_type || dp->d_minor_type != raw.minor_type)
+		return false;
+	    if (dp->d_major_type == DB5_MAJORTYPE_BRLCAD &&
+		    (dp->d_minor_type == ID_EXTRUDE || dp->d_minor_type == ID_REVOLVE ||
+		     dp->d_minor_type == ID_DSP || dp->d_minor_type == ID_SUBMODEL))
+		return false;
+	}
+	return true;
+    }
+
+    static void leaf(db_i *, rt_comb_internal *, union tree *node,
+	    void *data, void *, void *, void *)
+    {
+	auto &self = *static_cast<prepared *>(data);
+	auto child = db_lookup(self.db, node->tr_l.tl_name, LOOKUP_QUIET);
+	if (!child || self.failed)
+	    return;
+	try {
+	    auto &count = self.next_counts.emplace(child, child->d_nref).first->second;
+	    if ((self.direction < 0 && !count) || (self.direction > 0 && count == LONG_MAX))
+		self.failed = true;
+	    else
+		count += self.direction;
+	} catch (...) {
+	    self.failed = true;
+	}
+    }
+
+    bool count_comb(db_i *source, directory *dp, long sign)
+    {
+	if (!(dp->d_flags & RT_DIR_COMB))
+	    return true;
+	rt_db_internal ip;
+	RT_DB_INTERNAL_INIT(&ip);
+	if (rt_db_get_internal(&ip, dp, source, nullptr) < 0)
+	    return false;
+	bool ok = ip.idb_type == ID_COMBINATION;
+	if (ok) {
+	    direction = sign;
+	    auto comb = static_cast<rt_comb_internal *>(ip.idb_ptr);
+	    db_tree_funcleaf(source, comb, comb->tree, leaf, this, nullptr, nullptr, nullptr);
+	}
+	rt_db_free_internal(&ip);
+	return ok;
+    }
+
     db_batch_status prepare(db_batch *b)
     {
 	if (!view)
@@ -622,24 +699,27 @@ struct prepared {
 	for (size_t i = 0; i < BU_PTBL_LEN(&counts); ++i)
 	    refs.push_back(*(dbi_update_nref_clbk *)BU_PTBL_GET(&counts, i));
 
-	/* The private directory borrows unchanged records.  Only modified
-	 * objects need new payload storage.  u_data maps back to the final
-	 * live directory entries, including unpublished additions. */
-	directory *dp;
-	FOR_ALL_DIRECTORY_START(dp, db) {
-	    if (b->writes.count(dp->d_namep))
-		continue;
-	    if (!valid_storage(db, dp))
-		return DB_BATCH_INVALID;
-	    auto copy = db_diradd(view, dp->d_namep, 0, dp->d_len, dp->d_flags, &dp->d_minor_type);
-	    if (!copy)
-		return DB_BATCH_INVALID;
-	    borrowed.push_back(copy);
-	    copy->d_major_type = dp->d_major_type;
-	    copy->d_flags = dp->d_flags;
-	    copy->d_un = dp->d_un;
-	    copy->u_data = dp;
-	} FOR_ALL_DIRECTORY_END;
+	incremental = stable_names(b);
+	if (!incremental) {
+	    /* The private directory borrows unchanged records.  Only modified
+	     * objects need new payload storage.  u_data maps back to the final
+	     * live directory entries, including unpublished additions. */
+	    directory *dp;
+	    FOR_ALL_DIRECTORY_START(dp, db) {
+		if (b->writes.count(dp->d_namep))
+		    continue;
+		if (!valid_storage(db, dp))
+		    return DB_BATCH_INVALID;
+		auto copy = db_diradd(view, dp->d_namep, 0, dp->d_len, dp->d_flags, &dp->d_minor_type);
+		if (!copy)
+		    return DB_BATCH_INVALID;
+		borrowed.push_back(copy);
+		copy->d_major_type = dp->d_major_type;
+		copy->d_flags = dp->d_flags;
+		copy->d_un = dp->d_un;
+		copy->u_data = dp;
+	    } FOR_ALL_DIRECTORY_END;
+	}
 	if (checkpoint(db))
 	    return DB_BATCH_LIMIT;
 
@@ -676,6 +756,14 @@ struct prepared {
 	    p.pending->u_data = p.live;
 	    if (checkpoint(db))
 		return DB_BATCH_LIMIT;
+	}
+
+	if (incremental) {
+	    for (auto &p : changes) {
+		if (!count_comb(db, p.live, -1) || !count_comb(view, p.pending, 1))
+		    return DB_BATCH_INVALID;
+	    }
+	    return failed || checkpoint(db) ? DB_BATCH_LIMIT : DB_BATCH_OK;
 	}
 
 	if (!refs.empty() || b->inverse)
@@ -723,10 +811,17 @@ struct prepared {
 	    }
 	    db_timestamp_cache_invalidate(db, live);
 	}
-	directory *dp;
-	FOR_ALL_DIRECTORY_START(dp, view) {
-	    static_cast<directory *>(dp->u_data)->d_nref = dp->d_nref;
-	} FOR_ALL_DIRECTORY_END;
+	if (incremental) {
+	    for (const auto &row : next_counts)
+		row.first->d_nref = row.second;
+	} else {
+	    directory *dp;
+	    FOR_ALL_DIRECTORY_START(dp, view) {
+		static_cast<directory *>(dp->u_data)->d_nref = dp->d_nref;
+	    } FOR_ALL_DIRECTORY_END;
+	    if (revision_get(db))
+		db->i->batch_observers->submodels = has_submodels(db);
+	}
 	published = true;
 	++db->i->batch_revision;
 	db_stamp_get(db, &receipt.stamp);

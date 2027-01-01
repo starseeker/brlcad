@@ -120,6 +120,8 @@ make_model(const char *path, bool large)
     point_t center = VINIT_ZERO;
     CHECK(w && !mk_sph(w, "sphere.s", center, 1));
     CHECK(!mk_comb1(w, "first.c", "sphere.s", 0));
+    if (!large)
+	CHECK(!mk_sph(w, "other.s", center, 2));
     if (large) {
 	constexpr int solids = 8192;
 	constexpr int chunks = 256;
@@ -189,6 +191,37 @@ exercise()
     CHECK(!db_get_external(&added.data, db_lookup(mem, "second.c", LOOKUP_QUIET), mem));
     db_close(mem);
     const auto initial = bytes(journal.path());
+    /* Changing a combination must update both children atomically. */
+    External replacement;
+    auto other_leaf = db_lookup(db, "other.s", LOOKUP_QUIET);
+    CHECK(other_leaf && !other_leaf->d_nref);
+    mem = db_create_inmem();
+    CHECK(!mk_comb1(wdb_dbopen(mem, RT_WDB_TYPE_DB_INMEM), "first.c", "other.s", 0));
+    CHECK(!db_get_external(&replacement.data, db_lookup(mem, "first.c", LOOKUP_QUIET), mem));
+    db_close(mem);
+    for (size_t step = 1; step <= 32; ++step) {
+	auto b = begin(db);
+	CHECK(db_batch_stage(b, DB_BATCH_REPLACE, "first.c", &replacement.data, nullptr) == DB_BATCH_OK);
+	db->i->batch_fail_after = step;
+	db_receipt *receipt = nullptr;
+	auto result = db_batch_commit(b, &receipt, nullptr);
+	db->i->batch_fail_after = 0;
+	db_batch_free(b);
+	if (result == DB_BATCH_OK) {
+	    db_receipt_free(receipt);
+	    break;
+	}
+	CHECK(!receipt && !head(db) && dp->d_nref == 1 && !other_leaf->d_nref);
+	CHECK(bytes(journal.path()) == initial);
+    }
+    CHECK(head(db) == 1 && !dp->d_nref && other_leaf->d_nref == 1);
+    CHECK(db_revision_checkout(db, stamp(db), 0, nullptr) == DB_BATCH_OK);
+    CHECK(dp->d_nref == 1 && !other_leaf->d_nref);
+    db_close(db);
+    CHECK(bu_file_delete(journal.path()));
+    db = open_view(source.path(), journal.path());
+    dp = db_lookup(db, name, LOOKUP_QUIET);
+    CHECK(dp && dp->d_nref == 1);
     auto stale = stamp(db);
     size_t failures = 0;
     for (size_t step = 1; step <= 32; ++step) {

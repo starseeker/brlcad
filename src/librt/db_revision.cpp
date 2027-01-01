@@ -451,7 +451,7 @@ db_revision_open(const char *baseline, const char *journal, db_i **out, bu_vls *
 	    return DB_BATCH_IO;
 	bu_free(db->dbi_title, "default title");
 	db->dbi_title = nullptr;
-	if (db_dirbuild(db.get()) < 0 || !_db_lookup_exact(db.get(), DB5_GLOBAL_OBJECT_NAME))
+	if (db_dirbuild(db.get()) < 0 || db_update_nref_checked(db.get()) < 0 || !_db_lookup_exact(db.get(), DB5_GLOBAL_OBJECT_NAME))
 	    return DB_BATCH_INVALID;
 
 	std::unique_ptr<revision_state> owned(new revision_state);
