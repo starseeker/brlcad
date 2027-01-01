@@ -114,7 +114,7 @@ verify(db_i *db, const char *name, const bu_external &expected)
 }
 
 void
-make_model(const char *path, bool large)
+make_model(const char *path, bool large, int chunks = 256)
 {
     auto db = db_create(path, 5);
     CHECK(db);
@@ -126,7 +126,6 @@ make_model(const char *path, bool large)
 	CHECK(!mk_sph(w, "other.s", center, 2));
     if (large) {
 	constexpr int solids = 8192;
-	constexpr int chunks = 256;
 	constexpr size_t mib = 1024*1024;
 	for (int i = 0; i < solids; ++i) {
 	    center[X] = i;
@@ -500,7 +499,7 @@ payloads(const char *path)
 	CHECK(!db_get_external(&next.data, db_lookup(db, name.c_str(), LOOKUP_QUIET), db));
 	db5_raw_internal raw;
 	CHECK(db5_get_raw_internal_ptr(&raw, next.data.ext_buf) && raw.body.ext_nbytes);
-	raw.body.ext_buf[0] ^= 0xff;
+	raw.body.ext_buf[raw.body.ext_nbytes-1] ^= 0xff;
 	auto b = begin(db);
 	CHECK(db_batch_stage(b, DB_BATCH_REPLACE, name.c_str(), &next.data, nullptr) == DB_BATCH_OK);
 	db_receipt_free(commit(b));
@@ -509,6 +508,23 @@ payloads(const char *path)
     db_close(db);
     db = open_view(path, log.path());
     CHECK(head(db) == records);
+    Temporary exported;
+    CHECK(bu_file_delete(exported.path()));
+    CHECK(db_revision_export(db, exported.path()) == DB_BATCH_OK);
+    db_i *original = nullptr, *saved = nullptr;
+    CHECK(db5_open_stream(path, &original) == DB_BATCH_OK);
+    CHECK(db5_open_stream(exported.path(), &saved) == DB_BATCH_OK);
+    CHECK(!original->i->dbi_mf && !saved->i->dbi_mf && original->dbi_read_only);
+    int equal = 0;
+    CHECK(db5_records_equal(db, saved, "missing", &equal) == DB_BATCH_INVALID);
+    CHECK(db5_records_equal(db, original, "binary_255", &equal) == DB_BATCH_OK && equal);
+    for (size_t i = 0; i < records; ++i) {
+	auto name = "binary_" + std::to_string(i);
+	CHECK(db5_records_equal(db, original, name.c_str(), &equal) == DB_BATCH_OK && !equal);
+	CHECK(db5_records_equal(db, saved, name.c_str(), &equal) == DB_BATCH_OK && equal);
+    }
+    db_close(original);
+    db_close(saved);
     for (size_t i = 0; i < records; ++i) {
 	auto name = "binary_" + std::to_string(i);
 	auto dp = db_lookup(db, name.c_str(), LOOKUP_QUIET);
@@ -517,7 +533,7 @@ payloads(const char *path)
 	CHECK(!db_get_external(&ext.data, dp, db));
 	db5_raw_internal raw;
 	CHECK(db5_get_raw_internal_ptr(&raw, ext.data.ext_buf) && raw.body.ext_nbytes);
-	CHECK(raw.body.ext_buf[0] == (unsigned char)(i ^ 0xff));
+	CHECK(raw.body.ext_buf[raw.body.ext_nbytes-1] == (unsigned char)((i+raw.body.ext_nbytes-1) ^ 0xff));
     }
     db_close(db);
     bu_log("Checked %zu changed binary records with no resident directory payloads\n", records);
@@ -650,6 +666,14 @@ main(int argc, char **argv)
     live_pack();
     metadata();
     exercise();
+    if (argc == 3 && BU_STR_EQUAL(argv[1], "--generate-large")) {
+	CHECK(!bu_file_exists(argv[2], nullptr));
+	/* Cross the former 512 MiB whole-database job limit. */
+	constexpr int stress_chunks = 640;
+	make_model(argv[2], true, stress_chunks);
+	payloads(argv[2]);
+	return 0;
+    }
     if (argc > 1 && BU_STR_EQUAL(argv[1], "--benchmark")) {
 	for (int i = 2; i < argc; ++i) {
 	    bu_log("Model %s\n", argv[i]);

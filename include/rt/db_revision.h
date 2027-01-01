@@ -74,6 +74,15 @@ RT_EXPORT extern enum db_batch_status db_revision_view_prepare(struct db_i *view
 	struct db_batch **out, struct bu_vls *why);
 RT_EXPORT extern const struct db_receipt *db_revision_preview(const struct db_batch *);
 
+/** Open an independent read-only DB5 directory without a whole-file mapping.
+ * The caller must keep the input immutable until db_close. */
+RT_EXPORT extern enum db_batch_status db5_open_stream(const char *path, struct db_i **out);
+
+/** Compare serialized DB5 bytes, including timestamps, with bounded scratch
+ * space. Both records must exist. A read failure is distinct from inequality. */
+RT_EXPORT extern enum db_batch_status db5_records_equal(const struct db_i *left,
+	const struct db_i *right, const char *name, int *equal);
+
 /** Stream the current view to a NEW ordinary DB5 file. */
 RT_EXPORT extern enum db_batch_status db_revision_export(struct db_i *db, const char *path);
 

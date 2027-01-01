@@ -178,3 +178,19 @@ A separate check changes sixteen one-MiB binary objects in the synthetic
 database. After each commit and again after reopening, the test verifies
 journal-backed reads and checks that no changed directory entry owns its
 payload. This measures directory retention, not total process memory.
+
+## Large record streaming
+
+Run `rt_db_revision_test --generate-large NEW.g` in a scratch directory.
+The generator leaves a reusable DB5 with 8192 spheres, 8192 combinations
+and 640 one-MiB binary attachments in addition to the seed records.
+It exercises journal edits to sixteen attachments, including differences
+at the end of the payload, then checks an independent exported view.
+Allow space for the generated database, its export and journal.
+
+`db5_open_stream` opens a private read-only directory for immutable DB5 input.
+Close it with `db_close`. Ordinary database open behavior is unchanged.
+`db5_records_equal` compares exact serialized records (including timestamps)
+using two 64 KiB buffers. Revision export uses one 64 KiB transfer buffer.
+Directory construction still needs per-object metadata and can read a
+whole individual record. Editing an attachment still stages its replacement.

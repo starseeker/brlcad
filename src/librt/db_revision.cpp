@@ -519,14 +519,13 @@ db_revision_checkout(db_i *db, db_stamp stamp, uint64_t target, bu_vls *why)
     }
 }
 
-static db_batch_status
-open_history(const char *baseline, const char *journal, db_i **out, bu_vls *why, uint64_t *omitted)
+db_batch_status
+db5_open_stream(const char *baseline, db_i **out)
 {
     if (!out)
 	return DB_BATCH_INVALID;
     *out = nullptr;
-    if (!baseline || !*baseline || !journal || !*journal ||
-	BU_STR_EQUAL(baseline, journal) || bu_file_same(baseline, journal))
+    if (!baseline || !*baseline)
 	return DB_BATCH_INVALID;
     try {
 	/* A private directory must not reuse db_open's shared read-only
@@ -546,9 +545,70 @@ open_history(const char *baseline, const char *journal, db_i **out, bu_vls *why,
 	    return DB_BATCH_IO;
 	bu_free(db->dbi_title, "default title");
 	db->dbi_title = nullptr;
-	if (db_dirbuild(db.get()) < 0 || db->i->dbi_eof < 0 || !_db_lookup_exact(db.get(), DB5_GLOBAL_OBJECT_NAME))
+	if (db_dirbuild(db.get()) < 0 || db_version(db.get()) != 5 || db->i->dbi_eof < 0 || !_db_lookup_exact(db.get(), DB5_GLOBAL_OBJECT_NAME))
 	    return DB_BATCH_INVALID;
 
+	*out = db.release();
+	return DB_BATCH_OK;
+    } catch (...) {
+	return DB_BATCH_LIMIT;
+    }
+}
+
+static bool
+record_chunk(const db_i *db, const directory *dp, size_t pos, unsigned char *buf, size_t n)
+{
+    if (dp->d_flags & RT_DIR_INMEM) {
+	if (!dp->d_un.ptr)
+	    return false;
+	memcpy(buf, static_cast<const unsigned char *>(dp->d_un.ptr)+pos, n);
+	return true;
+    }
+    if (dp->d_addr < 0 || pos > (size_t)((std::numeric_limits<b_off_t>::max)()-dp->d_addr))
+	return false;
+    return db_read(db, buf, n, dp->d_addr+(b_off_t)pos) == 0;
+}
+
+db_batch_status
+db5_records_equal(const db_i *left, const db_i *right, const char *name, int *equal)
+{
+    if (!left || !right || !name || !*name || !equal || db_version(left) != 5 || db_version(right) != 5)
+	return DB_BATCH_INVALID;
+    *equal = 0;
+    auto a = _db_lookup_exact(left, name);
+    auto b = _db_lookup_exact(right, name);
+    if (!a || !b || !a->d_len || !b->d_len)
+	return DB_BATCH_INVALID;
+    if (a->d_len != b->d_len)
+	return DB_BATCH_OK;
+    unsigned char x[block_size], y[block_size];
+    for (size_t pos = 0; pos < a->d_len;) {
+	size_t n = std::min(block_size, a->d_len-pos);
+	if (!record_chunk(left, a, pos, x, n) || !record_chunk(right, b, pos, y, n))
+	    return DB_BATCH_IO;
+	if (memcmp(x, y, n))
+	    return DB_BATCH_OK;
+	pos += n;
+    }
+    *equal = 1;
+    return DB_BATCH_OK;
+}
+
+static db_batch_status
+open_history(const char *baseline, const char *journal, db_i **out, bu_vls *why, uint64_t *omitted)
+{
+    if (!out)
+	return DB_BATCH_INVALID;
+    *out = nullptr;
+    if (!baseline || !*baseline || !journal || !*journal ||
+	BU_STR_EQUAL(baseline, journal) || bu_file_same(baseline, journal))
+	return DB_BATCH_INVALID;
+    try {
+	db_i *raw = nullptr;
+	auto opened_db = db5_open_stream(baseline, &raw);
+	if (opened_db != DB_BATCH_OK)
+	    return opened_db;
+	std::unique_ptr<db_i, decltype(&db_close)> db(raw, db_close);
 	std::unique_ptr<revision_state> owned(new revision_state);
 	auto s = owned.get();
 	const char *mode = omitted ? "rb" : "a+b";
@@ -605,14 +665,16 @@ db_revision_export(db_i *db, const char *path)
     unsigned char header[8];
     bool ok = !db_read(db, header, sizeof(header), 0) &&
 	fwrite(header, 1, sizeof(header), out.get()) == sizeof(header);
+    unsigned char chunk[block_size];
     directory *dp;
     FOR_ALL_DIRECTORY_START(dp, db) {
-	if (!ok)
-	    continue;
-	bu_external ext = BU_EXTERNAL_INIT_ZERO;
-	ok = db_get_external(&ext, dp, db) == 0 &&
-	    fwrite(ext.ext_buf, 1, ext.ext_nbytes, out.get()) == ext.ext_nbytes;
-	bu_free_external(&ext);
+	if (!dp->d_len)
+	    ok = false;
+	for (size_t pos = 0; ok && pos < dp->d_len;) {
+	    size_t n = std::min(block_size, dp->d_len-pos);
+	    ok = record_chunk(db, dp, pos, chunk, n) && fwrite(chunk, 1, n, out.get()) == n;
+	    pos += n;
+	}
     } FOR_ALL_DIRECTORY_END;
     ok = ok && sync_file(out.get());
     if (fclose(out.release()) || !ok) {
