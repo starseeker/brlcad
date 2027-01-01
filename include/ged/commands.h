@@ -64,7 +64,8 @@ enum ged_command_capability {
     GED_CAP_DECLARED_WRITE = 1024,
     GED_CAP_DECLARED_READ_ONLY = 2048,
     /** Discovered without a revision routing decision in this build. */
-    GED_CAP_UNREVIEWED = 4096
+    GED_CAP_UNREVIEWED = 4096,
+    GED_CAP_STAGED_FILE = 8192
 };
 
 struct ged_command_info {
@@ -127,6 +128,14 @@ GED_EXPORT extern int ged_revision_scope_rollback(struct ged_revision_scope *);
 GED_EXPORT extern int ged_revision_scope_release(struct ged_revision_scope *);
 
 GED_EXPORT extern int ged_revision_scope_prepare(struct ged_revision_scope *, struct db_batch **);
+/** Transfer data to/from an application-owned private path. Never pass
+ * a public destination. Inputs must remain immutable, outputs must be new.
+ * argv is the operation followed by its object names or concat prefix.
+ * The caller publishes outputs only after successful database commit. */
+#define GED_REVISION_FILES 1
+GED_EXPORT extern int ged_revision_scope_file(struct ged_revision_scope *,
+	const char *path, int argc, const char **argv);
+
 /** Freeze an unfinished scope and export its unpublished state to a new
  * DB5 path. Only the owner thread may use these calls. The caller owns
  * the file and must keep worker output immutable during merge. A token

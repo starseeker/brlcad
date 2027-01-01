@@ -88,7 +88,10 @@ ged_wmater_core(struct ged *gedp, int argc, const char *argv[])
 	rt_db_free_internal(&intern);
     }
 
-    (void)fclose(fp);
+    if (ferror(fp))
+	status = BRLCAD_ERROR;
+    if (fclose(fp))
+	status = BRLCAD_ERROR;
     return status;
 }
 

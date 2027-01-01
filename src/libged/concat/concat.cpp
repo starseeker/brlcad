@@ -25,6 +25,7 @@
 
 #include "common.h"
 
+#include <memory>
 #include <string>
 #include <unordered_set>
 #include <unordered_map>
@@ -398,12 +399,14 @@ ged_concat_core(struct ged *gedp, int argc, const char *argv[])
 	bu_vls_printf(gedp->ged_result_str, "%s: Can't open geometry database file %s", commandName, incoming_file);
 	return BRLCAD_ERROR;
     }
+    std::unique_ptr<db_i, decltype(&db_close)> incoming(cc_data.incoming_dbip, db_close);
     if (db_version(cc_data.incoming_dbip) != db_version(gedp->dbip)) {
 	bu_vls_printf(gedp->ged_result_str, "%s: databases are incompatible, use dbupgrade on %s first", commandName, incoming_file);
 	return BRLCAD_ERROR;
     }
 
-    db_dirbuild(cc_data.incoming_dbip);
+    if (db_dirbuild(cc_data.incoming_dbip) < 0)
+	return BRLCAD_ERROR;
 
     // If we have an affix, set it
     if (argc > 1)
@@ -481,13 +484,14 @@ ged_concat_core(struct ged *gedp, int argc, const char *argv[])
     FOR_ALL_DIRECTORY_START(dp, cc_data.incoming_dbip) {
 	if (dp->d_major_type == DB5_MAJORTYPE_ATTRIBUTE_ONLY)
 	    continue;
-	copy_object(gedp, dp, &cc_data);
+	if (copy_object(gedp, dp, &cc_data) != BRLCAD_OK)
+	    return BRLCAD_ERROR;
     } FOR_ALL_DIRECTORY_END;
 
     rt_mempurge(&(cc_data.incoming_dbip->i->dbi_freep));
 
     /* Free all the directory entries, and close the incoming database */
-    db_close(cc_data.incoming_dbip);
+    incoming.reset();
 
     if (cc_data.overwrite) {
 	bu_vls_printf(gedp->ged_result_str, "    [%ld] objects overwritten", cc_data.overwritten);

@@ -49,7 +49,7 @@ static int wcodes_printcodes(struct ged *gedp, FILE *fp, struct directory *dp, s
 
 
 static void
-wcodes_printnode(struct db_i *dbip, struct rt_comb_internal *UNUSED(comb), union tree *comb_leaf, void *user_ptr1, void *user_ptr2, void *user_ptr3, void *UNUSED(user_ptr4))
+wcodes_printnode(struct db_i *dbip, struct rt_comb_internal *UNUSED(comb), union tree *comb_leaf, void *user_ptr1, void *user_ptr2, void *user_ptr3, void *user_ptr4)
 {
     FILE *fp;
     size_t *pathpos;
@@ -60,8 +60,11 @@ wcodes_printnode(struct db_i *dbip, struct rt_comb_internal *UNUSED(comb), union
     RT_CK_TREE(comb_leaf);
 
     nextdp = db_lookup(dbip, comb_leaf->tr_l.tl_name, LOOKUP_NOISY);
-    if (nextdp == RT_DIR_NULL)
+    int *status = (int *)user_ptr4;
+    if (nextdp == RT_DIR_NULL || *status != BRLCAD_OK) {
+	*status = BRLCAD_ERROR;
 	return;
+    }
 
     fp = (FILE *)user_ptr1;
     pathpos = (size_t *)user_ptr2;
@@ -69,7 +72,7 @@ wcodes_printnode(struct db_i *dbip, struct rt_comb_internal *UNUSED(comb), union
 
     /* recurse on combinations */
     if (nextdp->d_flags & RT_DIR_COMB)
-	(void)wcodes_printcodes(gedp, fp, nextdp, (*pathpos)+1);
+	*status = wcodes_printcodes(gedp, fp, nextdp, (*pathpos)+1);
 }
 
 
@@ -80,6 +83,13 @@ wcodes_printcodes(struct ged *gedp, FILE *fp, struct directory *dp, size_t pathp
     struct rt_db_internal intern;
     struct rt_comb_internal *comb;
     int id;
+    int status = BRLCAD_OK;
+    for (i = 0; i < pathpos; ++i) {
+	if (path[i] == dp) {
+	    bu_vls_printf(gedp->ged_result_str, "Cycle at %s", dp->d_namep);
+	    return BRLCAD_ERROR;
+	}
+    }
 
     if (!(dp->d_flags & RT_DIR_COMB))
 	return BRLCAD_OK;
@@ -118,11 +128,11 @@ wcodes_printcodes(struct ged *gedp, FILE *fp, struct directory *dp, size_t pathp
 	}
 	path[pathpos] = dp;
 	db_tree_funcleaf(gedp->dbip, comb, comb->tree, wcodes_printnode,
-			 (void *)fp, (void *)&pathpos, (void *)gedp, (void *)gedp);
+			 (void *)fp, (void *)&pathpos, (void *)gedp, (void *)&status);
     }
 
     intern.idb_meth->ft_ifree(&intern);
-    return BRLCAD_OK;
+    return status;
 }
 
 
@@ -130,7 +140,7 @@ int
 ged_wcodes_core(struct ged *gedp, int argc, const char *argv[])
 {
     int i;
-    int status;
+    int status = BRLCAD_OK;
     FILE *fp;
     struct directory *dp;
     static const char *usage = "filename object(s)";
@@ -164,18 +174,20 @@ ged_wcodes_core(struct ged *gedp, int argc, const char *argv[])
 	    status = wcodes_printcodes(gedp, fp, dp, 0);
 
 	    if (status & BRLCAD_ERROR) {
-		(void)fclose(fp);
-		return BRLCAD_ERROR;
+		break;
 	    }
 	}
     }
 
-    (void)fclose(fp);
+    if (ferror(fp))
+	status = BRLCAD_ERROR;
+    if (fclose(fp))
+	status = BRLCAD_ERROR;
     bu_free(path, "dealloc path");
     path = NULL;
     path_capacity = 0;
 
-    return BRLCAD_OK;
+    return status;
 }
 
 

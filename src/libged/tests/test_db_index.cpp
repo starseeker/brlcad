@@ -889,6 +889,15 @@ main(int argc, char **argv)
 		    "a failed action aborts the entire scope");
 	    ged_revision_scope_free(scope);
 	    CHECK(ged_revision_scope_open(ctx, &scope) == BRLCAD_OK, "open savepoint scope");
+	    const char *write_db[] = {"dump", nullptr};
+	    std::string private_db = journal + ".export";
+	    CHECK(ged_revision_scope_savepoint(scope) == BRLCAD_OK &&
+		    ged_revision_scope_file(scope, private_db.c_str(), 1, write_db) == BRLCAD_OK &&
+		    ged_revision_scope_file(scope, private_db.c_str(), 1, write_db) == BRLCAD_ERROR &&
+		    ged_revision_scope_prepare(scope, &pending) == BRLCAD_ERROR && !pending &&
+		    ged_revision_scope_rollback(scope) == BRLCAD_OK,
+		    "output collision poisons file group until rollback");
+	    bu_file_delete(private_db.c_str());
 	    writer_id = db_revision_writer_id(view);
 	    ged_revision_scope *other_scope = nullptr;
 	    CHECK(writer_id && ged_revision_scope_open(ctx, &other_scope) == BRLCAD_ERROR &&

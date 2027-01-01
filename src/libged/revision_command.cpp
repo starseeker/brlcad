@@ -28,6 +28,11 @@
 #include <new>
 #include <string>
 #include <vector>
+#include <fstream>
+#include <iomanip>
+#include <map>
+#include <sstream>
+#include "rt/mater.h"
 
 #include "ged.h"
 #include "ged/debug.h"
@@ -264,6 +269,10 @@ command_policy(const char *name)
     if (contains_name({"pipe_append_pnt", "pipe_prepend_pnt", "mouse_append_pipe_pnt",
 		"mouse_prepend_pipe_pnt", "mouse_add_metaball_pnt"}, name))
 	info.flags |= GED_CAP_VIEW;
+    if (contains_name({"rcodes", "rmater", "wcodes", "wmater", "keep", "dump",
+		"concat", "dbconcat", "tree", "lc", "stat", "edcodes", "edmater",
+		"edcolor", "red", "editit"}, name))
+	info.flags |= GED_CAP_STAGED_FILE;
     if (eligible_action(name))
 	info.flags |= GED_CAP_SEARCH_ACTION;
     bool reviewed_write = (info.flags & GED_CAP_DB_WRITE) != 0;
@@ -286,7 +295,7 @@ command_policy(const char *name)
 	info.flags &= ~GED_CAP_SCOPE;
     }
 #ifndef BRLCAD_ENABLE_GED_REVISIONS
-    info.flags &= ~(GED_CAP_SCOPE | GED_CAP_SEARCH_ACTION);
+    info.flags &= ~(GED_CAP_SCOPE | GED_CAP_SEARCH_ACTION | GED_CAP_STAGED_FILE);
 #endif
     return info;
 }
@@ -663,6 +672,221 @@ execute_in_scope(ged_revision_scope *scope, int argc, const char **argv)
     return status;
 }
 
+/* The legacy row readers deliberately skip some invalid records. A staged
+ * import must instead fail the whole group, including earlier valid rows. */
+static bool
+revision_rows(ged_revision_scope *scope, const char *path, const std::string &op)
+{
+    auto db = scope->task->dbip;
+    std::ifstream input(path);
+    std::string line;
+    std::map<std::string, std::string> seen;
+    std::ostringstream colors;
+    int last = -1;
+    size_t row = 0;
+    while (std::getline(input, line)) {
+	++row;
+	std::istringstream in(line);
+	in >> std::ws;
+	if (in.eof())
+	    continue;
+	bu_vls_trunc(scope->result, 0);
+	bu_vls_printf(scope->result, "Invalid %s row %zu", op.c_str(), row);
+	if (line.find('\0') != std::string::npos)
+	    return false;
+	std::string name, shader, extra;
+	int a, b, c, d, e = 0;
+	if (op == "rcodes") {
+	    if (!(in >> a >> b >> c >> d))
+		return false;
+	    std::getline(in >> std::ws, name);
+	    if (name.empty())
+		return false;
+	    name.erase(0, name.rfind('/') + 1);
+	} else {
+	    if (op == "rmater" && !(in >> std::quoted(name) >> std::quoted(shader)))
+		return false;
+	    if (!(in >> a >> b >> c >> d >> e) || in >> extra)
+		return false;
+	    if (op == "rcolors") {
+		if (a <= last || b < a || c < 0 || c > 255 || d < 0 || d > 255 || e < 0 || e > 255)
+		    return false;
+		colors << "{" << a << " " << b << " " << c << " " << d << " " << e << "} ";
+		last = b;
+		continue;
+	    }
+	    if (a < 0 || a > 255 || b < 0 || b > 255 || c < 0 || c > 255 ||
+		    d < 0 || d > 1 || e < 0 || e > 1)
+		return false;
+	}
+	if (name.empty())
+	    return false;
+	std::ostringstream values;
+	values << a << ' ' << b << ' ' << c << ' ' << d << ' ' << e << ' ' << shader;
+	auto prior = seen.emplace(name, values.str());
+	if (!prior.second) {
+	    if (prior.first->second != values.str())
+		return false;
+	    continue;
+	}
+	auto dp = db_lookup(db, name.c_str(), LOOKUP_QUIET);
+	if (!dp || !(dp->d_flags & RT_DIR_COMB))
+	    return false;
+	rt_db_internal intern;
+	RT_DB_INTERNAL_INIT(&intern);
+	if (rt_db_get_internal(&intern, dp, db, nullptr) < 0)
+	    return false;
+	if (intern.idb_type != ID_COMBINATION) {
+	    rt_db_free_internal(&intern);
+	    return false;
+	}
+	auto comb = static_cast<rt_comb_internal *>(intern.idb_ptr);
+	if (op == "rcodes") {
+	    if (!comb->region_flag) {
+		rt_db_free_internal(&intern);
+		return false;
+	    }
+	    comb->region_id = a;
+	    comb->aircode = b;
+	    comb->GIFTmater = c;
+	    comb->los = d;
+	} else {
+	    bu_vls_strcpy(&comb->shader, shader == "-" ? "" : shader.c_str());
+	    comb->rgb[0] = (unsigned char)a;
+	    comb->rgb[1] = (unsigned char)b;
+	    comb->rgb[2] = (unsigned char)c;
+	    comb->rgb_valid = d;
+	    comb->inherit = e;
+	}
+	if (rt_db_put_internal(dp, db, &intern) < 0)
+	    return false;
+    }
+    bu_vls_trunc(scope->result, 0);
+    if (!input.eof() || input.bad())
+	return false;
+    if (op != "rcolors")
+	return !seen.empty();
+    if (last < 0 || db5_update_attribute("_GLOBAL", "regionid_colortable", colors.str().c_str(), db))
+	return false;
+    db_mater_free(db);
+    auto table = colors.str();
+    db5_import_color_table(db, table.data());
+    return true;
+}
+
+/* Inspect only the reachable combination graph. Do not make full database
+ * snapshots or revalidate unrelated geometry for a text tree edit. */
+static bool
+revision_graph(db_i *db, directory *root)
+{
+    std::map<directory *, int> state;
+    std::vector<std::pair<directory *, bool>> stack{{root, false}};
+    while (!stack.empty()) {
+	auto frame = stack.back();
+	stack.pop_back();
+	auto dp = frame.first;
+	if (!dp)
+	    return false;
+	if (!(dp->d_flags & RT_DIR_COMB))
+	    continue;
+	int &mark = state[dp];
+	if (frame.second) {
+	    mark = 2;
+	    continue;
+	}
+	if (mark == 1)
+	    return false;
+	if (mark == 2)
+	    continue;
+	mark = 1;
+	stack.emplace_back(dp, true);
+	rt_db_internal intern;
+	RT_DB_INTERNAL_INIT(&intern);
+	if (rt_db_get_internal(&intern, dp, db, nullptr) < 0)
+	    return false;
+	std::unique_ptr<rt_db_internal, decltype(&rt_db_free_internal)> guard(&intern, rt_db_free_internal);
+	if (intern.idb_type != ID_COMBINATION)
+	    return false;
+	auto comb = static_cast<rt_comb_internal *>(intern.idb_ptr);
+	if (!comb->tree)
+	    continue;
+	auto collect = [](db_i *source, rt_comb_internal *, union tree *leaf,
+		void *data, void *, void *, void *) {
+	    auto pending = static_cast<decltype(stack) *>(data);
+	    pending->emplace_back(db_lookup(source, leaf->tr_l.tl_name, LOOKUP_QUIET), false);
+	};
+	db_tree_funcleaf(db, comb, comb->tree, collect, &stack, nullptr, nullptr, nullptr);
+    }
+    return true;
+}
+
+static bool
+revision_transfer(ged_revision_scope *scope, const char *path, int argc, const char **argv)
+{
+    if (!path || !*path || *path == '-' || !argv || argc < 1)
+	return false;
+    for (int i = 0; i < argc; ++i)
+	if (!argv[i] || !*argv[i] || *argv[i] == '-')
+	    return false;
+    auto db = scope->task->dbip;
+    std::string op(argv[0]);
+    if (op == "rcodes" || op == "rmater" || op == "rcolors")
+	return argc == 1 && revision_rows(scope, path, op);
+    if (op == "rtree") {
+	auto dp = argc == 2 ? db_lookup(db, argv[1], LOOKUP_QUIET) : nullptr;
+	if (!dp || !(dp->d_flags & RT_DIR_COMB))
+	    return false;
+	std::ifstream input(path);
+	std::string tree_text;
+	if (!std::getline(input, tree_text, '\0') || !input.eof() || input.bad())
+	    return false;
+	const char *args[] = {"adjust", argv[1], "tree", tree_text.c_str()};
+	if (execute_in_scope(scope, 4, args) != BRLCAD_OK)
+	    return false;
+	if (!revision_graph(db, db_lookup(db, argv[1], LOOKUP_QUIET))) {
+	    bu_vls_strcat(scope->result, "Combination contains a cycle or missing reference");
+	    return false;
+	}
+	return true;
+    }
+    if (op == "concat" || op == "dbconcat") {
+	if (argc > 2 || (argc == 2 && strchr(argv[1], '/')))
+	    return false;
+	const char *args[] = {"concat", "-p", path, argc == 2 ? argv[1] : nullptr};
+	return execute_in_scope(scope, argc+2, args) == BRLCAD_OK;
+    }
+    if (bu_file_exists(path, nullptr))
+	return false;
+    if (op == "dump")
+	return argc == 1 && db_revision_export(db, path) == DB_BATCH_OK;
+    if (op == "wcolors") {
+	if (argc != 1)
+	    return false;
+	std::ofstream output(path);
+	for (auto m = db_mater_head(db); m; m = m->mt_forw)
+	    output << m->mt_low << ' ' << m->mt_high << ' ' << int(m->mt_r)
+		<< ' ' << int(m->mt_g) << ' ' << int(m->mt_b) << '\n';
+	output.close();
+	return output.good();
+    }
+    if (argc < 2 || !contains_name({"wmater", "wcodes", "keep", "tree", "lc", "stat"}, argv[0]))
+	return false;
+    std::vector<const char *> args{argv[0]};
+    if (op == "tree" || op == "stat" || op == "lc")
+	args.push_back(op == "lc" ? "-f" : "-o");
+    args.push_back(path);
+    for (int i = 1; i < argc; ++i) {
+	auto dp = db_lookup(db, argv[i], LOOKUP_QUIET);
+	if (!dp || ((op == "keep" || op == "wcodes" || op == "tree") && !revision_graph(db, dp)))
+	    return false;
+	args.push_back(argv[i]);
+    }
+    int status = execute_in_scope(scope, (int)args.size(), args.data());
+    if (op == "keep")
+	db_update_nref(db);
+    return status == BRLCAD_OK && bu_file_exists(path, nullptr);
+}
+
 /* Predicate false is not a GED error. Latch errors independently so -o,
  * negation or quiet mode cannot turn partial edits into a successful batch. */
 static int
@@ -680,6 +904,28 @@ run_action(int argc, const char **argv, void *context, void *data)
     return 1;
 }
 #endif
+
+int
+ged_revision_scope_file(ged_revision_scope *scope, const char *path, int argc, const char **argv)
+{
+#ifdef BRLCAD_ENABLE_GED_REVISIONS
+    if (!scope || scope->worker || scope->finished || scope->failed)
+	return BRLCAD_ERROR;
+    bu_vls_trunc(scope->result, 0);
+    try {
+	if (revision_transfer(scope, path, argc, argv))
+	    return BRLCAD_OK;
+    } catch (...) {
+	/* No C++ exception may escape the C API. */
+    }
+    scope->failed = true;
+    if (!bu_vls_strlen(scope->result))
+	bu_vls_strcat(scope->result, "Invalid or failed private file transfer");
+#else
+    (void)scope; (void)path; (void)argc; (void)argv;
+#endif
+    return BRLCAD_ERROR;
+}
 
 int
 ged_revision_scope_exec(ged_revision_scope *scope, int argc, const char *argv[])

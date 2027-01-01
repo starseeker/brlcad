@@ -37,6 +37,7 @@
 struct keep_node_data {
     struct rt_wdb *wdbp;
     struct ged *gedp;
+    int status;
 };
 
 
@@ -56,6 +57,7 @@ node_write(struct db_i *dbip, struct directory *dp, void *ptr)
 	return;		/* already written */
 
     if (rt_db_get_internal(&intern, dp, dbip, NULL) < 0) {
+	kndp->status = BRLCAD_ERROR;
 	bu_vls_printf(kndp->gedp->ged_result_str, "Database read error, aborting\n");
 	return;
     }
@@ -99,6 +101,7 @@ node_write(struct db_i *dbip, struct directory *dp, void *ptr)
     }
 
     if (wdb_put_internal(kndp->wdbp, dp->d_namep, &intern, 1.0) < 0) {
+	kndp->status = BRLCAD_ERROR;
 	bu_vls_printf(kndp->gedp->ged_result_str, "Database write error, aborting\n");
 	return;
     }
@@ -193,6 +196,7 @@ ged_keep_core(struct ged *gedp, int argc, const char *argv[])
 
     knd.wdbp = keepfp;
     knd.gedp = gedp;
+    knd.status = BRLCAD_OK;
 
     /* ident record */
     if (bu_strncmp(gedp->dbip->dbi_title, "Parts of: ", 10) != 0) {
@@ -228,7 +232,7 @@ ged_keep_core(struct ged *gedp, int argc, const char *argv[])
 
     db_close(keepfp->dbip);
 
-    return BRLCAD_OK;
+    return knd.status;
 }
 
 #include "../include/plugin.h"
