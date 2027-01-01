@@ -844,6 +844,37 @@ main(int argc, char **argv)
 		    ged_revision_scope_prepare(scope, &pending) == BRLCAD_ERROR && !pending,
 		    "a failed action aborts the entire scope");
 	    ged_revision_scope_free(scope);
+	    CHECK(ged_revision_scope_open(ctx, &scope) == BRLCAD_OK, "open savepoint scope");
+	    const char *rename[] = {"mv", "pending.s", "changed.s", nullptr};
+	    const char *read[] = {"get_type", "pending.s", nullptr};
+	    CHECK(ged_revision_scope_rollback(scope) == BRLCAD_ERROR &&
+		    ged_revision_scope_exec(scope, 5, set) == BRLCAD_OK &&
+		    ged_revision_scope_savepoint(scope) == BRLCAD_OK &&
+		    ged_revision_scope_exec(scope, 5, append) == BRLCAD_OK &&
+		    ged_revision_scope_savepoint(scope) == BRLCAD_OK &&
+		    ged_revision_scope_exec(scope, 3, rename) == BRLCAD_OK &&
+		    ged_revision_scope_exec(scope, 4, get) == BRLCAD_ERROR &&
+		    ged_revision_scope_release(scope) == BRLCAD_ERROR &&
+		    ged_revision_scope_prepare(scope, &pending) == BRLCAD_ERROR && !pending,
+		    "failed inner edit cannot release or publish");
+	    CHECK(ged_revision_scope_rollback(scope) == BRLCAD_OK &&
+		    ged_revision_scope_exec(scope, 4, get) == BRLCAD_OK &&
+		    strstr(bu_vls_cstr(ctx->ged_result_str), "first-second") &&
+		    ged_revision_scope_prepare(scope, &pending) == BRLCAD_ERROR &&
+		    ged_revision_scope_rollback(scope) == BRLCAD_OK &&
+		    ged_revision_scope_exec(scope, 4, get) == BRLCAD_OK &&
+		    BU_STR_EQUAL(bu_vls_cstr(ctx->ged_result_str), "first"),
+		    "rollback restores directory and detached records independently");
+	    CHECK(ged_revision_scope_savepoint(scope) == BRLCAD_OK &&
+		    ged_revision_scope_exec(scope, 5, append) == BRLCAD_OK &&
+		    ged_revision_scope_release(scope) == BRLCAD_OK &&
+		    ged_revision_scope_exec(scope, 2, read) == BRLCAD_OK &&
+		    ged_revision_scope_prepare(scope, &pending) == BRLCAD_OK && pending &&
+		    db_receipt_count(db_revision_preview(pending)) == 1 &&
+		    ged_revision_scope_savepoint(scope) == BRLCAD_ERROR, "release and prepare once");
+	    ged_revision_scope_free(scope);
+	    db_batch_free(pending);
+	    pending = nullptr;
 	    const char *dry[] = {"killall", "-n", "leaf.s", nullptr};
 	    CHECK(ged_revision_prepare(ctx, 3, dry, &pending) == BRLCAD_OK && !pending &&
 		    BU_STR_EQUAL(dry[0], "killall"), "nested dry run preserves caller and creates no batch");

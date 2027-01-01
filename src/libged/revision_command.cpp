@@ -183,7 +183,9 @@ ged_revision_accepts(int argc, const char *argv[])
 }
 
 struct ged_revision_scope {
-    std::unique_ptr<ged, decltype(&ged_close)> task{nullptr, ged_close};
+    using context = std::unique_ptr<ged, decltype(&ged_close)>;
+    context task{nullptr, ged_close};
+    std::vector<context> saved;
     bu_vls *result = nullptr;
     bool failed = false;
     bool finished = false;
@@ -228,7 +230,70 @@ ged_revision_scope_open(ged *g, ged_revision_scope **out)
 #endif
 }
 
+int
+ged_revision_scope_savepoint(ged_revision_scope *scope)
+{
+    if (!scope || scope->finished || scope->failed)
+	return BRLCAD_ERROR;
+    ged_revision_scope *fork = nullptr;
+    if (ged_revision_scope_open(scope->task.get(), &fork) != BRLCAD_OK)
+	return BRLCAD_ERROR;
+    std::unique_ptr<ged_revision_scope> snapshot(fork);
+    try {
+	scope->saved.push_back(std::move(snapshot->task));
+    } catch (...) {
+	return BRLCAD_ERROR;
+    }
+    return BRLCAD_OK;
+}
+
+int
+ged_revision_scope_rollback(ged_revision_scope *scope)
+{
+    if (!scope || scope->finished || scope->saved.empty())
+	return BRLCAD_ERROR;
+    scope->task = std::move(scope->saved.back());
+    scope->saved.pop_back();
+    scope->failed = false;
+    return BRLCAD_OK;
+}
+
+int
+ged_revision_scope_release(ged_revision_scope *scope)
+{
+    if (!scope || scope->finished || scope->failed || scope->saved.empty())
+	return BRLCAD_ERROR;
+    scope->saved.pop_back();
+    return BRLCAD_OK;
+}
+
 #ifdef BRLCAD_ENABLE_GED_REVISIONS
+/* Keep read-only lookups local to the scope. The ordinary dispatcher
+ * should not start opening disposable views for standalone queries. */
+static bool
+scope_query(int argc, const char **argv)
+{
+    if (argc < 1 || !argv)
+	return false;
+    for (int i = 0; i < argc; ++i)
+	if (!argv[i])
+	    return false;
+    static const char *queries[] = {
+	"get", "get_type", "get_comb", "exists", "ls", "tops", "l", "list",
+	"cat", "tree", "paths", "pathlist", "pathsum", "find", "dbfind",
+	"whatid", "whichair", "whichid", "stat", "lt", "prcolor", "showmats"
+    };
+    for (auto name : queries)
+	if (BU_STR_EQUAL(argv[0], name))
+	    return true;
+    if (!BU_STR_EQUAL(argv[0], "search"))
+	return false;
+    for (int i = 1; i < argc; ++i)
+	if (BU_STR_EQUAL(argv[i], "-exec"))
+	    return false;
+    return true;
+}
+
 /* Copy arguments since GED plugins may tokenize strings or rearrange argv.
  * Each nested execution gets its own output buffer on the shared context. */
 static int
@@ -282,7 +347,7 @@ ged_revision_scope_exec(ged_revision_scope *scope, int argc, const char *argv[])
 	return BRLCAD_ERROR;
 #ifdef BRLCAD_ENABLE_GED_REVISIONS
     bu_vls_trunc(scope->result, 0);
-    if (!ged_revision_accepts(argc, argv)) {
+    if (!ged_revision_accepts(argc, argv) && !scope_query(argc, argv)) {
 	scope->failed = true;
 	bu_vls_strcat(scope->result, "Command does not support revision transactions");
 	return BRLCAD_ERROR;
@@ -308,7 +373,7 @@ ged_revision_scope_prepare(ged_revision_scope *scope, db_batch **out)
     if (!out)
 	return BRLCAD_ERROR;
     *out = nullptr;
-    if (!scope || scope->failed || scope->finished)
+    if (!scope || scope->failed || scope->finished || !scope->saved.empty())
 	return BRLCAD_ERROR;
     scope->finished = true;
 #ifdef BRLCAD_ENABLE_GED_REVISIONS

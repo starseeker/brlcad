@@ -635,12 +635,16 @@ db_revision_view_open(db_i *source, db_i **out, bu_vls *why)
     if (!out)
 	return DB_BATCH_INVALID;
     *out = nullptr;
-    if (!revision_get(source))
+    bool fork = db_revision_view_active(source);
+    auto root = fork ? db_revision_source(source) : source;
+    if (!revision_get(root))
 	return DB_BATCH_UNSUPPORTED;
     db_stamp stamp{};
-    if (db_stamp_get(source, &stamp) != DB_BATCH_OK)
+    if (fork)
+	stamp = source->i->batch_observers->origin;
+    else if (db_stamp_get(root, &stamp) != DB_BATCH_OK)
 	return DB_BATCH_INVALID;
-    auto status = current(source, stamp, why);
+    auto status = current(root, stamp, why);
     if (status != DB_BATCH_OK)
 	return status;
     try {
@@ -651,15 +655,27 @@ db_revision_view_open(db_i *source, db_i **out, bu_vls *why)
 	auto &state = view->i->batch_observers;
 	if (!state)
 	    state = new db_batch_observers;
-	state->source = source;
+	state->source = root;
 	state->origin = stamp;
 	directory *dp;
 	FOR_ALL_DIRECTORY_START(dp, source) {
-	    if (!valid_storage(source, dp))
+	    /* A sibling view borrows unchanged offsets directly from the root.
+	     * Detached bytes belong to the parent and must survive its close. */
+	    bool detached = dp->d_flags & RT_DIR_INMEM;
+	    if (!valid_storage(detached ? source : root, dp))
 		return DB_BATCH_INVALID;
-	    auto row = db_diradd(view.get(), dp->d_namep, dp->d_addr, dp->d_len, dp->d_flags, &dp->d_minor_type);
+	    auto row = db_diradd(view.get(), dp->d_namep, detached ? RT_DIR_PHONY_ADDR : dp->d_addr,
+		    dp->d_len, dp->d_flags & ~RT_DIR_INMEM, &dp->d_minor_type);
 	    if (!row)
 		return DB_BATCH_INVALID;
+	    if (detached) {
+		bu_external record = BU_EXTERNAL_INIT_ZERO;
+		if (db_get_external(&record, dp, source))
+		    return DB_BATCH_IO;
+		row->d_un.ptr = record.ext_buf;
+		row->d_len = record.ext_nbytes;
+		row->d_flags |= RT_DIR_INMEM;
+	    }
 	    row->d_major_type = dp->d_major_type;
 	    row->d_nref = dp->d_nref;
 	} FOR_ALL_DIRECTORY_END;

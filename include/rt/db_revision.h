@@ -74,6 +74,9 @@ RT_EXPORT extern enum db_batch_status db_revision_checkout(struct db_i *db,
 /** Disposable, single-owner DB5 command view. Keep the revision source
  * open and unchanged until db_close(view). Directory entries are private,
  * record reads borrow the source and DB5 writes detach into memory.
+ * Opening from another command view copies its detached records and
+ * directory. Both views then independently borrow the same revision root
+ * and retain its original stamp. The parent view may be closed first.
  * Only use normal DB5 record APIs, never raw block writes. */
 RT_EXPORT extern enum db_batch_status db_revision_view_open(struct db_i *source,
 	struct db_i **view, struct bu_vls *why);

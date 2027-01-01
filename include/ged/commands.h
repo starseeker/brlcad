@@ -70,13 +70,24 @@ GED_EXPORT extern int ged_revision_command(const char *name);
 /** Owner-thread group of GED calls on one disposable revision view.
  * The source context and database must stay open and idle until free.
  * Each successful exec sees all previous writes. Read the command result
- * on the source context. Any command error or GED_MORE poisons the group.
+ * on the source context. Any command error or GED_MORE
+ * poisons the group until rollback to a prior savepoint.
  * Prepare at most once, then free the scope before committing the returned
  * batch. Free without preparing to abort. No host or file side effects
  * can be rolled back. This does not change ordinary ged_exec semantics. */
 struct ged_revision_scope;
 GED_EXPORT extern int ged_revision_scope_open(struct ged *, struct ged_revision_scope **);
 GED_EXPORT extern int ged_revision_scope_exec(struct ged_revision_scope *, int, const char **);
+/** Owner-thread LIFO savepoints. A successful push stores an independent
+ * directory and the detached DB5 records only. Rollback consumes the top
+ * savepoint and clears a latched command error. Release consumes the top
+ * savepoint and keeps the writes. Resolve all savepoints before prepare.
+ * Failed stack operations leave both the view and stack unchanged.
+ * Only database state is covered. No shell or external effects are saved. */
+GED_EXPORT extern int ged_revision_scope_savepoint(struct ged_revision_scope *);
+GED_EXPORT extern int ged_revision_scope_rollback(struct ged_revision_scope *);
+GED_EXPORT extern int ged_revision_scope_release(struct ged_revision_scope *);
+
 GED_EXPORT extern int ged_revision_scope_prepare(struct ged_revision_scope *, struct db_batch **);
 GED_EXPORT extern void ged_revision_scope_free(struct ged_revision_scope *);
 
