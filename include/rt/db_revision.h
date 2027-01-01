@@ -61,6 +61,26 @@ RT_EXPORT extern enum db_batch_status db_revision_checkout(struct db_i *db,
 /** Stream the current view to a NEW ordinary DB5 file. */
 RT_EXPORT extern enum db_batch_status db_revision_export(struct db_i *db, const char *path);
 
+/** Write a new standalone baseline and a fresh revision-zero journal.
+ * The input pair stays live. Switch only after success. All maintenance
+ * destinations must be new paths. Never reuse partial output after a crash.
+ */
+RT_EXPORT extern enum db_batch_status db_revision_checkpoint(struct db_i *db,
+	const char *baseline, const char *journal);
+
+/** Copy only the current head's ancestry into a new journal for the same
+ * baseline. IDs are renumbered from one. The original keeps all branches.
+ */
+RT_EXPORT extern enum db_batch_status db_revision_compact(struct db_i *db,
+	const char *journal);
+
+/** Copy a verified prefix to a new journal. Only an incomplete final
+ * frame may be dropped. Reject checksum errors and incorrect baselines.
+ * The source must be offline. Report the number of omitted bytes.
+ */
+RT_EXPORT extern enum db_batch_status db_revision_recover(const char *baseline,
+	const char *source, const char *journal, uint64_t *omitted);
+
 #ifdef __cplusplus
 }
 #endif

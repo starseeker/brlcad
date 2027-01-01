@@ -32,12 +32,47 @@ head move. Publication follows successful journal sync. A failed append
 attempts to truncate to the previous boundary. A damaged tail requires
 recovery and is never automatically discarded.
 
-Use trusted local files. Opening scans the baseline and journal. The
-directory, history index, and materialized changed records consume memory.
-Checkout may walk ancestors and publication still rebuilds reference
-counts. There is no history compaction, automatic recovery, concurrent
-editing, or support for editing global metadata. The journal format is
-experimental.
+Use trusted local files and serialize readers and writers. Opening scans
+the baseline and journal and initializes reference counts. The format is
+experimental. Concurrent editing and global metadata edits are unsupported.
+
+## Reference updates and storage
+
+For same-type replacements in a stable namespace, ordinary geometry has
+no outgoing database references. Combination edits subtract the old leaves
+and add the new leaves in a private count table before publication. Adding
+or deleting names, changing types, inverse batches, submodel paths, edits
+to reference-bearing primitives and full reference callback cycles use the
+complete graph. The optimization only applies to explicit revision views.
+
+A revision directory stores offsets into either the baseline or the journal.
+Use librt reads. An offset past baseline EOF is meaningful only in its view.
+Committed payloads have no resident directory cache. Replay installs one
+record at a time. The history index, directory, largest frame, active batch
+(including a multi-record checkout) and any retained receipts still require
+memory. Use the batch byte limit to constrain staged data and release
+receipts when navigating by revision ID.
+
+## Maintaining history
+
+Use fresh destination paths. Close and reopen the new generation before
+retiring the old one. These operations leave the source untouched. They
+do not switch a live session. Discard unfinished destinations after a crash.
+
+- `db_revision_compact` writes a journal for the same baseline. It retains
+  the current head and its ancestors, renumbers them in order, and omits
+  abandoned branches, redo descendants and head-move frames. Keep the old
+  journal if those revisions or their IDs matter. A long linear history of
+  edits can still be large.
+- `db_revision_checkpoint` streams a new ordinary DB5 and writes its paired
+  journal header. This starts at revision zero and bounds replay work after
+  switching. Budget enough disk for another full database.
+- `db_revision_recover` requires an offline source. It checks the baseline,
+  validates complete frames and writes the readable prefix to a new file.
+  Inspect the reported omitted byte count. Incomplete prefixes and frames
+  whose declared size exceeds the remaining bytes are treated as torn tails.
+  A damaged length field can look like truncation. A complete frame with
+  invalid contents or checksum stops recovery. Keep the original for review.
 
 ## Reproducing the comparison
 
@@ -58,12 +93,12 @@ application staging and rendering are outside this measurement.
 
 | Model (records) | Backend | Commit | Undo | Redo | Logical bytes/cycle |
 | --- | --- | ---: | ---: | ---: | ---: |
-| pinewood (184) | Disk | 13.490 | 14.379 | 14.410 | 10,511,760 |
-| | Revision | 2.592 | 2.542 | 2.428 | 261 |
-| Generic Twin (4,824) | Disk | 97.784 | 109.049 | 107.352 | 13,099,032 |
-| | Revision | 49.435 | 49.803 | 48.601 | 241 |
-| Synthetic (16,643) | Disk | 901.857 | 847.917 | 849.009 | 809,263,656 |
-| | Revision | 95.600 | 95.349 | 100.865 | 239 |
+| pinewood (184) | Disk | 14.623 | 14.024 | 13.130 | 10,511,760 |
+|  | Revision | 0.781 | 0.783 | 0.796 | 261 |
+| Generic Twin (4,824) | Disk | 91.149 | 89.942 | 92.008 | 13,099,032 |
+|  | Revision | 0.781 | 0.712 | 0.750 | 241 |
+| Synthetic (16,643) | Disk | 684.891 | 688.896 | 713.436 | 809,263,656 |
+|  | Revision | 0.757 | 0.741 | 0.721 | 239 |
 
 Single samples in milliseconds, sensitive to filesystem cache and run
 order. Disk setup includes copying the source and runs first. Revision
@@ -71,9 +106,27 @@ setup includes fingerprinting. Export time excludes verification.
 
 | Model (source bytes) | Disk setup | Revision setup | Reopen revision | Export |
 | --- | ---: | ---: | ---: | ---: |
-| pinewood (4,246,568) | 18.317 | 8.427 | 10.733 | 9.873 |
-| Generic Twin (4,366,360) | 84.307 | 83.617 | 117.010 | 65.305 |
-| Synthetic (269,754,552) | 568.173 | 435.805 | 552.916 | 833.347 |
+| pinewood (4,246,568) | 23.250 | 8.095 | 8.714 | 9.910 |
+| Generic Twin (4,366,360) | 71.987 | 103.394 | 102.234 | 61.101 |
+| Synthetic (269,754,552) | 423.707 | 521.044 | 491.447 | 651.130 |
 
 The synthetic case favors small edits with large unchanged binary payloads.
 Editing a large binary object would append its entire replacement record.
+
+## Maintenance measurements
+
+Single samples after eight edits and sixteen head moves. Compaction removes
+the sixteen 32-byte moves, retaining the eight edits. Checkpoint time
+includes writing and fingerprinting a complete baseline. The test reopens
+both outputs and verifies the edited record and head separately from timing.
+
+| Model | Compact (ms) | Checkpoint (ms) | Journal bytes before | After compaction |
+| --- | ---: | ---: | ---: | ---: |
+| pinewood | 4.122 | 27.168 | 2,112 | 1,600 |
+| Generic Twin | 1.177 | 72.895 | 1,952 | 1,440 |
+| Synthetic | 12.028 | 735.769 | 1,936 | 1,424 |
+
+A separate check changes sixteen one-MiB binary objects in the synthetic
+database. After each commit and again after reopening, the test verifies
+journal-backed reads and checks that no changed directory entry owns its
+payload. This measures directory retention, not total process memory.

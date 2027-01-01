@@ -274,6 +274,38 @@ exercise()
     CHECK(!db_lookup(db, "first.c", LOOKUP_QUIET) && db_lookup(db, "second.c", LOOKUP_QUIET));
     CHECK(db_revision_checkout(db, stamp(db), 2, nullptr) == DB_BATCH_OK);
     verify(db, name, second.data);
+    Temporary compact, fresh, checkpoint;
+    CHECK(bu_file_delete(compact.path()) && bu_file_delete(fresh.path()) && bu_file_delete(checkpoint.path()));
+    auto history = bytes(journal.path());
+    CHECK(db_revision_compact(db, journal.path()) != DB_BATCH_OK);
+    CHECK(db_revision_checkpoint(db, checkpoint.path(), source.path()) != DB_BATCH_OK);
+    for (size_t step = 1; step <= 2; ++step) {
+	db->i->batch_fail_after = step;
+	CHECK(db_revision_compact(db, compact.path()) == DB_BATCH_IO);
+	db->i->batch_fail_after = step;
+	CHECK(db_revision_checkpoint(db, checkpoint.path(), fresh.path()) == DB_BATCH_IO);
+	db->i->batch_fail_after = 0;
+	CHECK(!bu_file_exists(compact.path(), nullptr) && !bu_file_exists(checkpoint.path(), nullptr));
+	CHECK(!bu_file_exists(fresh.path(), nullptr) && head(db) == 2 && bytes(journal.path()) == history);
+	verify(db, name, second.data);
+    }
+    db->i->batch_fail_after = 3;
+    CHECK(db_revision_compact(db, compact.path()) == DB_BATCH_IO);
+    CHECK(!bu_file_exists(compact.path(), nullptr));
+    CHECK(db_revision_compact(db, compact.path()) == DB_BATCH_OK);
+    CHECK(bytes(compact.path()).size() < history.size());
+    other = open_view(source.path(), compact.path());
+    CHECK(head(other) == 1);
+    verify(other, name, second.data);
+    CHECK(db_revision_checkout(other, stamp(other), 0, nullptr) == DB_BATCH_OK);
+    verify(other, name, prior.data);
+    db_close(other);
+    CHECK(db_revision_checkpoint(db, checkpoint.path(), fresh.path()) == DB_BATCH_OK);
+    other = open_view(checkpoint.path(), fresh.path());
+    CHECK(head(other) == 0);
+    verify(other, name, second.data);
+    db_close(other);
+    CHECK(bytes(journal.path()) == history);
     CHECK(bu_file_delete(exported.path()));
     CHECK(db_revision_export(db, exported.path()) == DB_BATCH_OK);
     db_close(db);
@@ -288,10 +320,32 @@ exercise()
     std::ofstream(journal.path(), std::ios::binary | std::ios::app).put('x');
     CHECK(db_revision_open(source.path(), journal.path(), &other, nullptr) == DB_BATCH_RECOVERY_REQUIRED);
     CHECK(bytes(journal.path()) == valid+"x");
+    Temporary recovered;
+    uint64_t lost = 0;
+    CHECK(bu_file_delete(recovered.path()));
+    CHECK(db_revision_recover(source.path(), journal.path(), recovered.path(), &lost) == DB_BATCH_OK);
+    CHECK(db_revision_recover(source.path(), journal.path(), recovered.path(), &lost) == DB_BATCH_IO);
+    CHECK(!lost && bytes(recovered.path()) == valid);
+    CHECK(bu_file_delete(recovered.path()));
+    CHECK(db_revision_recover(source.path(), journal.path(), recovered.path(), &lost) == DB_BATCH_OK);
+    CHECK(lost == 1 && bytes(recovered.path()) == valid && bytes(journal.path()) == valid+"x");
+    CHECK(bu_file_delete(recovered.path()));
+    /* Lose the last byte of a head move. The prior branch must reopen. */
+    std::ofstream(journal.path(), std::ios::binary).write(valid.data(), (std::streamsize)valid.size()-1);
+    CHECK(db_revision_recover(source.path(), journal.path(), recovered.path(), &lost) == DB_BATCH_OK);
+    constexpr uint64_t head_frame = 4*sizeof(uint64_t);
+    CHECK(lost == head_frame-1);
+    other = open_view(source.path(), recovered.path());
+    CHECK(head(other) == 1);
+    verify(other, name, first.data);
+    db_close(other);
+    CHECK(bu_file_delete(recovered.path()));
     valid.back() ^= 1;
     std::ofstream(journal.path(), std::ios::binary).write(valid.data(), (std::streamsize)valid.size());
     CHECK(db_revision_open(source.path(), journal.path(), &other, nullptr) == DB_BATCH_RECOVERY_REQUIRED);
-    bu_log("Revision branches, atomic failure, checkout, export and corruption checks passed\n");
+    CHECK(db_revision_recover(source.path(), journal.path(), recovered.path(), &lost) == DB_BATCH_RECOVERY_REQUIRED);
+    CHECK(!bu_file_exists(recovered.path(), nullptr));
+    bu_log("Revision branches, rollback, checkpoint, compaction and recovery checks passed\n");
 }
 
 using Clock = std::chrono::steady_clock;
@@ -446,6 +500,27 @@ benchmark(const char *path, bool revision)
 	} FOR_ALL_DIRECTORY_END;
 	CHECK(checked == objects);
 	db_close(snapshot);
+	Temporary compact, checkpoint, fresh;
+	CHECK(bu_file_delete(compact.path()) && bu_file_delete(checkpoint.path()) && bu_file_delete(fresh.path()));
+	start = Clock::now();
+	CHECK(db_revision_compact(db, compact.path()) == DB_BATCH_OK);
+	auto compacting = ms(start);
+	start = Clock::now();
+	CHECK(db_revision_checkpoint(db, checkpoint.path(), fresh.path()) == DB_BATCH_OK);
+	auto checkpointing = ms(start);
+	External expected;
+	CHECK(!db_get_external(&expected.data, db_lookup(db, name.c_str(), LOOKUP_QUIET), db));
+	auto clean = open_view(checkpoint.path(), fresh.path());
+	CHECK(head(clean) == 0);
+	verify(clean, name.c_str(), expected.data);
+	db_close(clean);
+	clean = open_view(path, compact.path());
+	CHECK(head(clean) == head(db));
+	verify(clean, name.c_str(), expected.data);
+	db_close(clean);
+	bu_log("MAINT records=%zu compact_ms=%.3f checkpoint_ms=%.3f bytes_before=%lld bytes_after=%lld\n",
+		objects, compacting, checkpointing, (long long)bu_file_size(working.path()),
+		(long long)bu_file_size(compact.path()));
 	db_close(db);
     }
     bu_log("BENCH backend=%s records=%zu bytes=%lld open_ms=%.3f commit_ms=%.3f undo_ms=%.3f redo_ms=%.3f bytes_per_cycle=%lld reopen_ms=%.3f export_ms=%.3f\n",
