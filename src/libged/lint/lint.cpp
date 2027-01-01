@@ -529,6 +529,10 @@ ged_lint_core(struct ged *gedp, int argc, const char *argv[])
 	std::ofstream jfile(bu_vls_cstr(&ofile));
 	jfile << std::setw(2) << ldata.j << "\n";
 	jfile.close();
+	if (!jfile) {
+	    bu_vls_printf(gedp->ged_result_str, "Could not write lint report");
+	    ret = BRLCAD_ERROR;
+	}
     }
 
     if (bu_vls_strlen(&gname)) {
@@ -563,7 +567,10 @@ ged_lint_core(struct ged *gedp, int argc, const char *argv[])
 	    std::set<std::string>::iterator o_it;
 	    for (o_it = onames.begin(); o_it != onames.end(); o_it++)
 		(void)mk_addmember(o_it->c_str(), &(wcomb.l), NULL, DB_OP_UNION);
-	    mk_lcomb(wdbp, bu_vls_cstr(&gname), &wcomb, 1, NULL, NULL, NULL, 0);
+	    if (mk_lcomb(wdbp, bu_vls_cstr(&gname), &wcomb, 1, NULL, NULL, NULL, 0) < 0) {
+		bu_vls_printf(gedp->ged_result_str, "Could not create lint group");
+		ret = BRLCAD_ERROR;
+	    }
 	}
     }
 

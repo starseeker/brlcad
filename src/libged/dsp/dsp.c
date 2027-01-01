@@ -49,7 +49,6 @@ ged_dsp_core(struct ged *gedp, int argc, const char *argv[])
     static const char *usage = "<obj> [command]\n";
 
     GED_CHECK_DATABASE_OPEN(gedp, BRLCAD_ERROR);
-    GED_CHECK_READ_ONLY(gedp, BRLCAD_ERROR);
     GED_CHECK_ARGC_GT_0(gedp, argc, BRLCAD_ERROR);
 
     /* initialize result */
@@ -66,7 +65,7 @@ ged_dsp_core(struct ged *gedp, int argc, const char *argv[])
 
     /* get dsp */
     primitive = argv[1];
-    GED_DB_LOOKUP(gedp, dsp_dp, primitive, LOOKUP_NOISY, BRLCAD_ERROR & GED_QUIET);
+    GED_DB_LOOKUP(gedp, dsp_dp, primitive, LOOKUP_NOISY, BRLCAD_ERROR);
     GED_DB_GET_INTERN(gedp, &intern, dsp_dp, bn_mat_identity, BRLCAD_ERROR);
 
     if (intern.idb_major_type != DB5_MAJORTYPE_BRLCAD || intern.idb_minor_type != DB5_MINORTYPE_BRLCAD_DSP) {
@@ -82,11 +81,15 @@ ged_dsp_core(struct ged *gedp, int argc, const char *argv[])
     sub = argv[2];
     if (BU_STR_EQUAL(sub, "xy")) {
 	unsigned short elev;
-	unsigned int gx = 0;
-	unsigned int gy = 0;
-	(void)bu_opt_int(NULL, 1, &argv[3], &gx);
-	(void)bu_opt_int(NULL, 1, &argv[4], &gy);
-	if (gx > dsp->dsp_xcnt || gy > dsp->dsp_ycnt) {
+	int gx = 0;
+	int gy = 0;
+	if (argc != 5 || bu_opt_int(NULL, 1, &argv[3], &gx) != 1 ||
+		bu_opt_int(NULL, 1, &argv[4], &gy) != 1) {
+	    bu_vls_printf(gedp->ged_result_str, "Expected two integer coordinates");
+	    rt_db_free_internal(&intern);
+	    return BRLCAD_ERROR;
+	}
+	if (gx < 0 || gy < 0 || (unsigned int)gx >= dsp->dsp_xcnt || (unsigned int)gy >= dsp->dsp_ycnt) {
 	    bu_vls_printf(gedp->ged_result_str, "Error - xy coordinate (%d,%d) is outside max data bounds of dsp: (%d,%d)", gx, gy, dsp->dsp_xcnt, dsp->dsp_ycnt);
 	    rt_db_free_internal(&intern);
 	    return BRLCAD_ERROR;
@@ -106,8 +109,13 @@ ged_dsp_core(struct ged *gedp, int argc, const char *argv[])
 	    rt_db_free_internal(&intern);
 	    return BRLCAD_ERROR;
 	}
-	GED_DB_LOOKUP(gedp, dsp_dp2, argv[3], LOOKUP_NOISY, BRLCAD_ERROR & GED_QUIET);
-	GED_DB_GET_INTERN(gedp, &intern2, dsp_dp2, bn_mat_identity, BRLCAD_ERROR);
+	dsp_dp2 = db_lookup(gedp->dbip, argv[3], LOOKUP_QUIET);
+	RT_DB_INTERNAL_INIT(&intern2);
+	if (!dsp_dp2 || rt_db_get_internal(&intern2, dsp_dp2, gedp->dbip, bn_mat_identity) < 0) {
+	    bu_vls_printf(gedp->ged_result_str, "Cannot read %s", argv[3]);
+	    rt_db_free_internal(&intern);
+	    return BRLCAD_ERROR;
+	}
 
 	if (intern2.idb_major_type != DB5_MAJORTYPE_BRLCAD || intern2.idb_minor_type != DB5_MINORTYPE_BRLCAD_DSP) {
 	    bu_vls_printf(gedp->ged_result_str, "%s: %s is not a DSP solid!", cmd, argv[3]);
@@ -116,7 +124,7 @@ ged_dsp_core(struct ged *gedp, int argc, const char *argv[])
 	    return BRLCAD_ERROR;
 	}
 
-	dsp2 = (struct rt_dsp_internal *)intern.idb_ptr;
+	dsp2 = (struct rt_dsp_internal *)intern2.idb_ptr;
 	RT_DSP_CK_MAGIC(dsp2);
 
 	if (dsp->dsp_xcnt != dsp2->dsp_xcnt || dsp->dsp_ycnt != dsp2->dsp_ycnt) {
@@ -151,7 +159,7 @@ ged_dsp_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_DSP_COMMANDS(X, XID) \
-    X(dsp, ged_dsp_core, GED_CMD_MAY_WRITE_DB) \
+    X(dsp, ged_dsp_core, GED_CMD_READ_ONLY) \
 
 GED_DECLARE_COMMAND_SET(GED_DSP_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_dsp", 1, GED_DSP_COMMANDS)

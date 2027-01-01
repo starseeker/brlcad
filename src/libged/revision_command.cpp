@@ -183,7 +183,7 @@ const review reviews[] = {
 	 "solids_on_ray", "summary", "t", "v2m_point", "version", "view2grid_lu", "view2model",
 	 "view2model_lu", "view2model_vec", "viewdir", "which", "which_shader", "who", "x"}},
     {"query", GED_CAP_DB_READ | GED_CAP_SCOPE, "",
-	{"cat", "dbfind", "exists", "find", "get", "get_comb", "get_type", "l", "list", "ls", "lt",
+	{"cat", "dbfind", "dsp", "exists", "find", "get", "get_comb", "get_type", "l", "list", "ls", "lt",
 	 "pathlist", "paths", "pathsum", "prcolor", "showmats", "stat", "tops", "tree", "whatid",
 	 "whichair", "whichid"}},
     {"display", GED_CAP_DB_READ | GED_CAP_VIEW, "",
@@ -214,7 +214,7 @@ const review reviews[] = {
 	 "pngwf", "postscript", "ps", "regions", "savekey", "saveview", "screen_grab",
 	 "screengrab", "solids", "tables", "wcodes", "wmater"}},
     {"unsupported", GED_CAP_DB_READ | GED_CAP_DB_WRITE | GED_CAP_FILE_OUTPUT, "Analysis and reports",
-	{"check", "dsp", "gdiff", "gqa", "lint"}},
+	{"check", "gdiff", "gqa", "lint"}},
     {"unsupported", GED_CAP_DB_READ | GED_CAP_DISPATCH, "Host-specific interfaces",
 	{"dbip", "get_dbip", "set_output_script"}},
     {"unsupported", GED_CAP_DB_READ | GED_CAP_INTERACTIVE, "Defaults, diagnostics and host services",
@@ -275,6 +275,10 @@ command_policy(const char *name)
 		"concat", "dbconcat", "tree", "lc", "stat", "edcodes", "edmater",
 		"edcolor", "red", "editit"}, name))
 	info.flags |= GED_CAP_STAGED_FILE;
+    /* Managed analyses run against a private snapshot in a worker. No
+     * raw argument vector acquires permission to write the live view. */
+    if (contains_name({"analyze", "lint", "check", "gqa", "gdiff"}, name))
+	info.flags |= GED_CAP_STAGED_FILE | GED_CAP_PROCESS;
     if (eligible_action(name))
 	info.flags |= GED_CAP_SEARCH_ACTION;
     bool reviewed_write = (info.flags & GED_CAP_DB_WRITE) != 0;
