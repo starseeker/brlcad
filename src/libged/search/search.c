@@ -769,7 +769,7 @@ ged_search_core(struct ged *gedp, int argc, const char *argv_orig[])
 #include "../include/plugin.h"
 
 #define GED_SEARCH_COMMANDS(X, XID) \
-    X(search, ged_search_core, GED_CMD_DEFAULT) \
+    X(search, ged_search_core, GED_CMD_MAY_WRITE_DB) \
 
 GED_DECLARE_COMMAND_SET(GED_SEARCH_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_search", 1, GED_SEARCH_COMMANDS)

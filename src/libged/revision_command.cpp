@@ -20,6 +20,9 @@
 
 #include "common.h"
 
+#include <cstdlib>
+#include <cstring>
+#include <initializer_list>
 #include <memory>
 #include <new>
 #include <string>
@@ -127,17 +130,213 @@ ged_revision_command(const char *name)
     return revision_match(name, nullptr);
 }
 
+namespace {
+/* These rules constrain revision routing only. Registration and enumeration
+ * belong to the plugin loader. A missing review never hides a command. */
+struct review {
+    const char *route;
+    unsigned flags;
+    const char *reason;
+    std::initializer_list<const char *> names;
+};
+
+const review reviews[] = {
+    {"mixed", GED_CAP_DB_READ | GED_CAP_DB_WRITE | GED_CAP_FILE_INPUT | GED_CAP_FILE_OUTPUT, "",
+	{"bot", "mater"}},
+    {"mixed", GED_CAP_DB_READ | GED_CAP_DB_WRITE | GED_CAP_DISPATCH | GED_CAP_FILE_INPUT | GED_CAP_FILE_OUTPUT, "",
+	{"db"}},
+    {"mixed", GED_CAP_DB_READ | GED_CAP_DB_WRITE | GED_CAP_FILE_INPUT, "",
+	{"material"}},
+    {"mixed", GED_CAP_DB_READ | GED_CAP_DB_WRITE, "",
+	{"nmg"}},
+    {"mixed", GED_CAP_DB_READ | GED_CAP_DB_WRITE | GED_CAP_DISPATCH, "",
+	{"search"}},
+    {"query", GED_CAP_DB_READ, "",
+	{"?", "ae2dir", "apropos", "db_glob", "dbversion", "dir2ae", "echo", "expand",
+	 "find_arb_edge", "find_bot_edge", "find_bot_pnt", "find_metaball_pnt", "find_pipe_pnt",
+	 "form", "get_autoview", "get_bot_edges", "get_eyemodel", "glob", "grid2model_lu",
+	 "grid2view_lu", "help", "how", "info", "isize", "lc", "listeval", "m2v_point",
+	 "make_name", "mat4x3pnt", "mat_ae", "mat_mul", "mat_scale_about_pnt", "match",
+	 "model2grid_lu", "model2view", "model2view_lu", "pmodel2view", "solid_report",
+	 "solids_on_ray", "summary", "t", "v2m_point", "version", "view2grid_lu", "view2model",
+	 "view2model_lu", "view2model_vec", "viewdir", "which", "which_shader", "who", "x"}},
+    {"query", GED_CAP_DB_READ | GED_CAP_SCOPE, "",
+	{"cat", "dbfind", "exists", "find", "get", "get_comb", "get_type", "l", "list", "ls", "lt",
+	 "pathlist", "paths", "pathsum", "prcolor", "showmats", "stat", "tops", "tree", "whatid",
+	 "whichair", "whichid"}},
+    {"display", GED_CAP_DB_READ | GED_CAP_VIEW, "",
+	{"B", "E", "Z", "adc", "ae", "aet", "arot", "autoview", "blast", "center", "clear", "d",
+	 "data_lines", "draw", "e", "eac", "erase", "eye", "eye_pos", "eye_pt", "grid", "illum",
+	 "keypoint", "label", "labelface", "labelvert", "lookat", "mrot", "orient", "orientation",
+	 "perspective", "pmat", "print", "quat", "qvrot", "rect", "redraw", "rmat", "rot",
+	 "rot_about", "rot_point", "rselect", "sca", "scale", "sdata_lines", "select",
+	 "set_transparency", "setview", "shaded_mode", "size", "slew", "tra", "vdraw", "view",
+	 "view2", "vrot", "vslew", "ypr", "zap", "zoom"}},
+    {"document", GED_CAP_DB_READ | GED_CAP_FILE_INPUT | GED_CAP_FILE_OUTPUT, "",
+	{"close", "closedb", "open", "opendb", "reopen"}},
+    {"job", GED_CAP_DB_READ | GED_CAP_PROCESS, "",
+	{"ert"}},
+    {"unsupported", GED_CAP_DB_READ | GED_CAP_DB_WRITE | GED_CAP_FILE_INPUT | GED_CAP_FILE_OUTPUT, "Mixed and expensive operations",
+	{"analyze", "arrange", "brep", "facetize", "make_pnts", "pnts", "simulate"}},
+    {"unsupported", GED_CAP_DB_READ | GED_CAP_DB_WRITE | GED_CAP_VIEW, "View-dependent geometry",
+	{"annotate", "mouse_add_metaball_pnt", "mouse_append_pipe_pnt", "mouse_move_metaball_pnt",
+	 "mouse_move_pipe_pnt", "mouse_prepend_pipe_pnt", "pipe_append_pnt", "pipe_prepend_pnt"}},
+    {"unsupported", GED_CAP_DB_READ | GED_CAP_PROCESS | GED_CAP_VIEW, "Rendering, ray queries and processes",
+	{"art", "nirt", "process", "query_ray", "rrt", "rt", "rtabort", "rtarea", "rtcheck",
+	 "rtedge", "rtweight", "rtwizard", "vnirt", "vquery_ray"}},
+    {"unsupported", GED_CAP_DB_READ | GED_CAP_DB_WRITE, "Geometry generators",
+	{"bev", "coil", "human", "importFg4Section", "tire", "track"}},
+    {"unsupported", GED_CAP_DB_READ | GED_CAP_DB_WRITE | GED_CAP_FILE_INPUT, "Database and text inputs",
+	{"bo", "concat", "dbconcat", "dup", "rcodes", "rmater"}},
+    {"unsupported", GED_CAP_DB_READ | GED_CAP_DB_WRITE, "Legacy geometry spellings",
+	{"bot_decimate", "nmg_cmface", "nmg_kill_f", "nmg_kill_v", "nmg_make_v", "nmg_move_v"}},
+    {"unsupported", GED_CAP_DB_READ | GED_CAP_FILE_OUTPUT, "File and image outputs",
+	{"bot_dump", "dbot_dump", "dump", "fb2pix", "graph", "idents", "keep", "plot", "png",
+	 "pngwf", "postscript", "ps", "regions", "savekey", "saveview", "screen_grab",
+	 "screengrab", "solids", "tables", "wcodes", "wmater"}},
+    {"unsupported", GED_CAP_DB_READ | GED_CAP_DB_WRITE | GED_CAP_FILE_OUTPUT, "Analysis and reports",
+	{"check", "dsp", "gdiff", "gqa", "lint", "rmap"}},
+    {"unsupported", GED_CAP_DB_READ | GED_CAP_DISPATCH, "Host-specific interfaces",
+	{"dbip", "get_dbip", "set_output_script"}},
+    {"unsupported", GED_CAP_DB_READ | GED_CAP_INTERACTIVE, "Defaults, diagnostics and host services",
+	{"debug", "debugbu", "debugdir", "debuglib", "debugnmg", "delay", "env", "log", "man",
+	 "regdef", "tol"}},
+    {"unsupported", GED_CAP_DB_READ | GED_CAP_VIEW | GED_CAP_FILE_INPUT | GED_CAP_FILE_OUTPUT, "Display, framebuffer and view",
+	{"dm", "dplot", "ev", "fbclear", "loadview", "lod", "overlay", "pix2fb", "png2fb",
+	 "preview", "qray", "set_uplotOutputMode", "sv", "view_func"}},
+    {"unsupported", GED_CAP_DB_READ | GED_CAP_DB_WRITE | GED_CAP_FILE_INPUT | GED_CAP_FILE_OUTPUT | GED_CAP_PROCESS | GED_CAP_INTERACTIVE, "Editor round trips",
+	{"edcodes", "edcolor", "editit", "edmater", "red"}},
+    {"unsupported", GED_CAP_DB_READ | GED_CAP_DB_WRITE | GED_CAP_INTERACTIVE, "Stateful modeling",
+	{"edit", "joint", "joint2"}},
+    {"unsupported", GED_CAP_DB_READ | GED_CAP_DB_WRITE | GED_CAP_FILE_OUTPUT, "Document lifecycle",
+	{"exit", "garbage_collect", "q", "quit", "sync"}},
+};
+
+bool
+contains_name(std::initializer_list<const char *> names, const char *name)
+{
+    for (auto item : names)
+	if (BU_STR_EQUAL(item, name))
+	    return true;
+    return false;
+}
+}
+
+static bool
+eligible_action(const char *name)
+{
+    return name && contains_name({"attr", "otranslate", "orotate", "oscale"}, name);
+}
+
+extern unsigned ged_registered_effects(const char *name);
+
+static ged_command_info
+command_policy(const char *name)
+{
+    ged_command_info info = {name, "unsupported", 0, "No revision review"};
+    for (const auto &review : reviews) {
+	if (contains_name(review.names, name)) {
+	    info = {name, review.route, review.flags, review.reason};
+	    break;
+	}
+    }
+    if (ged_revision_command(name) && !BU_STR_EQUAL(info.route, "mixed"))
+	info = {name, "transaction", GED_CAP_DB_READ | GED_CAP_DB_WRITE, ""};
+    if (contains_name({"mvall", "move_all"}, name))
+	info.flags |= GED_CAP_FILE_INPUT;
+    if (eligible_action(name))
+	info.flags |= GED_CAP_SEARCH_ACTION;
+    info.flags |= ged_registered_effects(name);
+    if ((info.flags & GED_CAP_DB_WRITE) &&
+	    (BU_STR_EQUAL(info.route, "query") || BU_STR_EQUAL(info.route, "display"))) {
+	info.route = "unsupported";
+	info.reason = "Plugin declares a potential database write";
+	info.flags &= ~GED_CAP_SCOPE;
+    }
+#ifndef BRLCAD_ENABLE_GED_REVISIONS
+    info.flags &= ~(GED_CAP_SCOPE | GED_CAP_SEARCH_ACTION);
+#endif
+    return info;
+}
+
+size_t
+ged_command_catalog(ged_command_visitor_t visit, void *data)
+{
+    const char * const *names = nullptr;
+    size_t count = ged_cmd_list(&names);
+    for (size_t i = 0; i < count; ++i) {
+	if (visit) {
+	    const auto info = command_policy(names[i]);
+	    visit(&info, data);
+	}
+	bu_free((void *)names[i], "command");
+    }
+    bu_free((void *)names, "command list");
+    return count;
+}
+
+int
+ged_command_describe(int argc, const char **argv, struct ged_command_info *out)
+{
+    if (!out)
+	return 0;
+    *out = {"", "unsupported", 0, "Unknown command or invalid arguments"};
+    if (!argv || argc < 1)
+	return 0;
+    for (int i = 0; i < argc; ++i)
+	if (!argv[i])
+	    return 0;
+    if (!ged_cmd_exists(argv[0]))
+	return 0;
+    *out = command_policy(argv[0]);
+    /* Evaluated shading creates and deletes a temporary database BREP.
+     * Account for attached, separate and bundled getopt arguments. */
+    if (contains_name({"draw", "e", "E", "B", "blast", "redraw"}, argv[0])) {
+	for (int i = 1; i < argc; ++i) {
+	    if (argv[i][0] != '-')
+		continue;
+	    const char *mode = strchr(argv[i]+1, 'm');
+	    if (!mode)
+		continue;
+	    const char *value = mode[1] ? mode+1 : (i+1 < argc ? argv[i+1] : "");
+	    if (strtol(value, nullptr, 10) == 3) {
+		out->flags |= GED_CAP_DB_WRITE | GED_CAP_DISPATCH;
+		out->route = "unsupported";
+		out->reason = "Evaluated shading requires temporary geometry";
+		return 1;
+	    }
+	}
+    }
+    if (ged_revision_accepts(argc, argv)) {
+	out->route = "transaction";
+	out->flags |= GED_CAP_SCOPE;
+	out->flags &= ~(GED_CAP_FILE_INPUT | GED_CAP_FILE_OUTPUT);
+    } else if (BU_STR_EQUAL(argv[0], "search")) {
+	bool action = false;
+	for (int i = 1; i < argc; ++i)
+	    if (BU_STR_EQUAL(argv[i], "-exec"))
+		action = true;
+	if (!action) {
+	    out->route = "query";
+	    out->flags &= ~(GED_CAP_DB_WRITE | GED_CAP_DISPATCH);
+#ifdef BRLCAD_ENABLE_GED_REVISIONS
+	    out->flags |= GED_CAP_SCOPE;
+#endif
+	}
+    }
+    if (BU_STR_EQUAL(out->route, "mixed") ||
+	    (BU_STR_EQUAL(out->route, "transaction") && !(out->flags & GED_CAP_SCOPE))) {
+	out->route = "unsupported";
+	out->reason = "No reviewed transaction for this invocation";
+	out->flags &= ~(GED_CAP_SCOPE | GED_CAP_SEARCH_ACTION);
+    }
+    return 1;
+}
+
 #ifdef BRLCAD_ENABLE_GED_REVISIONS
 namespace {
 /* Keep directory identities and the traversal topology stable. In particular,
  * do not permit deletion, renaming, recursive search or arbitrary scripts. */
-bool
-search_action(const char *name)
-{
-    return BU_STR_EQUAL(name, "attr") || BU_STR_EQUAL(name, "otranslate") ||
-	BU_STR_EQUAL(name, "orotate") || BU_STR_EQUAL(name, "oscale");
-}
-
 bool
 search_actions(int argc, const char **argv)
 {
@@ -146,7 +345,7 @@ search_actions(int argc, const char **argv)
 	if (!BU_STR_EQUAL(argv[i], "-exec"))
 	    continue;
 	found = true;
-	if (++i == argc || !search_action(argv[i]))
+	if (++i == argc || !eligible_action(argv[i]))
 	    return false;
 	while (i < argc && !BU_STR_EQUAL(argv[i], ";"))
 	    ++i;
@@ -280,32 +479,6 @@ ged_revision_scope_release(ged_revision_scope *scope)
 }
 
 #ifdef BRLCAD_ENABLE_GED_REVISIONS
-/* Keep read-only lookups local to the scope. The ordinary dispatcher
- * should not start opening disposable views for standalone queries. */
-static bool
-scope_query(int argc, const char **argv)
-{
-    if (argc < 1 || !argv)
-	return false;
-    for (int i = 0; i < argc; ++i)
-	if (!argv[i])
-	    return false;
-    static const char *queries[] = {
-	"get", "get_type", "get_comb", "exists", "ls", "tops", "l", "list",
-	"cat", "tree", "paths", "pathlist", "pathsum", "find", "dbfind",
-	"whatid", "whichair", "whichid", "stat", "lt", "prcolor", "showmats"
-    };
-    for (auto name : queries)
-	if (BU_STR_EQUAL(argv[0], name))
-	    return true;
-    if (!BU_STR_EQUAL(argv[0], "search"))
-	return false;
-    for (int i = 1; i < argc; ++i)
-	if (BU_STR_EQUAL(argv[i], "-exec"))
-	    return false;
-    return true;
-}
-
 /* Copy arguments since GED plugins may tokenize strings or rearrange argv.
  * Each nested execution gets its own output buffer on the shared context. */
 static int
@@ -342,7 +515,7 @@ run_action(int argc, const char **argv, void *context, void *data)
     auto scope = static_cast<ged_revision_scope *>(data);
     if (scope->failed)
 	return 0;
-    if (context != scope->task.get() || argc < 1 || !search_action(argv[0]) ||
+    if (context != scope->task.get() || argc < 1 || !eligible_action(argv[0]) ||
 	    !ged_revision_accepts(argc, argv) || execute_in_scope(scope, argc, argv) != BRLCAD_OK) {
 	scope->failed = true;
 	bu_vls_strcat(scope->result, " search -exec failed; all actions discarded");
@@ -359,7 +532,8 @@ ged_revision_scope_exec(ged_revision_scope *scope, int argc, const char *argv[])
 	return BRLCAD_ERROR;
 #ifdef BRLCAD_ENABLE_GED_REVISIONS
     bu_vls_trunc(scope->result, 0);
-    if (!ged_revision_accepts(argc, argv) && !scope_query(argc, argv)) {
+    ged_command_info info;
+    if (!ged_command_describe(argc, argv, &info) || !(info.flags & GED_CAP_SCOPE)) {
 	scope->failed = true;
 	bu_vls_strcat(scope->result, "Command does not support revision transactions");
 	return BRLCAD_ERROR;

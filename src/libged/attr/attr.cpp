@@ -70,7 +70,7 @@ ged_attr_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_ATTR_COMMANDS(X, XID) \
-    X(attr, ged_attr_core, GED_CMD_DEFAULT) \
+    X(attr, ged_attr_core, GED_CMD_MAY_WRITE_DB) \
 
 GED_DECLARE_COMMAND_SET(GED_ATTR_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_attr", 1, GED_ATTR_COMMANDS)

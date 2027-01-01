@@ -109,6 +109,13 @@ main(int argc, char **argv)
 	}
     }
 
+    bool found = false;
+    ged_command_catalog([](const ged_command_info *entry, void *data) {
+	if (BU_STR_EQUAL(entry->name, "loader-test"))
+	    *static_cast<bool *>(data) = true;
+    }, &found);
+    if (found != (automatic || (manual && !invalid)))
+	return 1;
     const bool has_messages = ged_init_msgs()[0] != '\0';
     if (has_messages != invalid) {
 	bu_log("Unexpected GED discovery diagnostics: %s\n", ged_init_msgs());
@@ -117,6 +124,11 @@ main(int argc, char **argv)
     if (automatic || (manual && !invalid)) {
 	ged_init(&session);
 	const char *command[] = { "loader-test" };
+	ged_command_info info;
+	if (!ged_command_describe(1, command, &info) ||
+		!(info.flags & GED_CAP_DECLARED_WRITE) || !(info.flags & GED_CAP_DB_WRITE) ||
+		(info.flags & GED_CAP_SCOPE) || !BU_STR_EQUAL(info.route, "unsupported"))
+	    return 1;
 	const int status = ged_exec(&session, 1, command);
 	ged_free(&session);
 	if (status != BRLCAD_OK)

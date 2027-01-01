@@ -33,12 +33,13 @@ fixture_command(struct ged *, int, const char **)
 }
 
 static const bu_plugin_cmd commands[] = { { "loader-test", fixture_command } };
-static bu_plugin_manifest manifest = {
+static const unsigned long long options[] = {GED_CMD_MAY_WRITE_DB};
+static ged_plugin_manifest manifest = {{
     "libged_loader_test", 1,
     static_cast<unsigned int>(sizeof(commands)/sizeof(commands[0])),
     commands, BU_PLUGIN_ABI_VERSION,
-    sizeof(bu_plugin_manifest)
-};
+    sizeof(ged_plugin_manifest)
+}, GED_OPTIONS_TAG, options};
 
 struct reentrant_plugin {
     reentrant_plugin()
@@ -47,13 +48,13 @@ struct reentrant_plugin {
 	    ged_load_plugins() == BRLCAD_ERROR;
 	bu_setenv("GED_TEST_PLUGIN_STATE", ready ? "loaded" : "failed", 1);
 	if (BU_STR_EQUAL(getenv("GED_TEST_INVALID_PLUGIN"), "1"))
-	    manifest.abi_version = BU_PLUGIN_ABI_VERSION + 1;
+	    manifest.base.abi_version = BU_PLUGIN_ABI_VERSION + 1;
     }
 };
 
 static reentrant_plugin plugin;
 
-BU_PLUGIN_DECLARE_MANIFEST(manifest)
+BU_PLUGIN_DECLARE_MANIFEST(manifest.base)
 
 
 /*

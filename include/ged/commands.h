@@ -47,6 +47,41 @@ typedef int (*ged_exec_owner_task_t)(void *task_data);
 typedef int (*ged_exec_owner_dispatch_t)(void *client_data,
 	ged_exec_owner_task_t task, void *task_data);
 
+/** Potential effects and reviewed permissions. Absence of a write
+ * declaration is not a promise of read-only behavior. Unknown commands
+ * never acquire permissions, even when a plugin declares its effects. */
+enum ged_command_capability {
+    GED_CAP_DB_READ = 1,
+    GED_CAP_DB_WRITE = 2,
+    GED_CAP_VIEW = 4,
+    GED_CAP_FILE_INPUT = 8,
+    GED_CAP_FILE_OUTPUT = 16,
+    GED_CAP_PROCESS = 32,
+    GED_CAP_INTERACTIVE = 64,
+    GED_CAP_DISPATCH = 128,
+    GED_CAP_SCOPE = 256,
+    GED_CAP_SEARCH_ACTION = 512,
+    GED_CAP_DECLARED_WRITE = 1024
+};
+
+struct ged_command_info {
+    const char *name;
+    const char *route;
+    unsigned flags;
+    const char *reason;
+};
+
+/** Visit each discovered public command once, including unreviewed plugins.
+ * The entry and name are valid only during the callback. Resolve mixed
+ * commands with the actual arguments before dispatch. */
+typedef void (*ged_command_visitor_t)(const struct ged_command_info *, void *);
+GED_EXPORT extern size_t ged_command_catalog(ged_command_visitor_t visit, void *data);
+
+/** Resolve a spelling and arguments, including installed plugin declarations.
+ * Returns zero for unknown or malformed input. Always initializes a supplied
+ * output. The name borrows argv[0]. Other strings are static. Does not validate syntax. */
+GED_EXPORT extern int ged_command_describe(int argc, const char **argv, struct ged_command_info *out);
+
 struct db_batch;
 /** One supported routing prefix. A null subcommand denotes a standalone
  * command. Entries describe this build's transaction policy, independent

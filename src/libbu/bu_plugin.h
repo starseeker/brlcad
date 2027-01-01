@@ -1245,6 +1245,9 @@ extern "C" {
 	    if (cmd->name && cmd->impl) {
 		int result = bu_plugin_cmd_register(cmd->name, cmd->impl);
 		if (result == 0) {
+#ifdef BU_PLUGIN_COMMAND_LOADED
+		    BU_PLUGIN_COMMAND_LOADED(manifest, i);
+#endif
 		    registered++;
 		}
 		/* result == 1 means duplicate (logged by register function) */

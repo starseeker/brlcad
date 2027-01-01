@@ -738,6 +738,37 @@ int
 main(int argc, char **argv)
 {
     bu_setprogname(argv[0]);
+    std::set<std::string> names;
+    size_t entries = ged_command_catalog([](const ged_command_info *entry, void *data) {
+	auto seen = static_cast<std::set<std::string> *>(data);
+	CHECK(seen->insert(entry->name).second, "unique discovered name");
+    }, &names);
+    CHECK(entries == names.size(), "catalog enumeration");
+    const char * const *installed = nullptr;
+    size_t ncmd = ged_cmd_list(&installed);
+    CHECK(ncmd > 0, "installed command list");
+    for (size_t i = 0; i < ncmd; ++i) {
+	if (!names.count(installed[i])) {
+	    bu_log("Missing catalog entry for %s\n", installed[i]);
+	    ++failures;
+	}
+	bu_free((void *)installed[i], "command");
+    }
+    bu_free((void *)installed, "command list");
+    ged_command_info info;
+    const char *unknown[] = {"_mged_make"};
+    ged_command_describe(1, unknown, &info);
+    CHECK(BU_STR_EQUAL(info.route, "unsupported"),
+	    "no alias fallback");
+    const char *make_args[] = {"make"};
+    CHECK(ged_command_describe(1, make_args, &info) && (info.flags & GED_CAP_DECLARED_WRITE),
+	    "plugin write declaration survives registration");
+    const char *eval_draw[] = {"B", "-m", "3", "obj"};
+    CHECK(ged_command_describe(4, eval_draw, &info) && BU_STR_EQUAL(info.route, "unsupported") &&
+	    (info.flags & GED_CAP_DB_WRITE), "temporary evaluated BREP cannot use live view");
+    const char *query[] = {"search", "/"};
+    CHECK(ged_command_describe(2, query, &info) && BU_STR_EQUAL(info.route, "query") &&
+	    !(info.flags & GED_CAP_DB_WRITE), "plain search is read only");
     if (argc > 1) {
 	for (int i = 1; i < argc; ++i)
 	    check_model(argv[i]);
@@ -778,7 +809,8 @@ main(int argc, char **argv)
 		if (args[1])
 		    key += std::string(" ") + args[1];
 		CHECK(prefixes.insert(key).second, "unique routing prefix");
-		CHECK(ged_revision_accepts(args[1] ? 2 : 1, args), "catalog agrees with dispatch");
+		CHECK(ged_command_describe(args[1] ? 2 : 1, args, &info) && (info.flags & GED_CAP_SCOPE) &&
+			ged_revision_accepts(args[1] ? 2 : 1, args), "catalog agrees with dispatch");
 	    }
 	    const char *flip[] = {"bot", "flip", "mesh", nullptr};
 	    const char *dump[] = {"bot", "dump", "mesh", nullptr};

@@ -34,6 +34,8 @@
 
 #define GED_API (2*1000000 + (BRLCAD_VERSION_MAJOR*10000) + (BRLCAD_VERSION_MINOR*100) + BRLCAD_VERSION_PATCH)
 
+/* Advisory only. Missing flags do not grant live access. */
+#define GED_CMD_MAY_WRITE_DB  (1ULL << 6)
 #define GED_CMD_DEFAULT       0
 #define GED_CMD_INTERACTIVE   (1ULL << 0)
 #define GED_CMD_UPDATE_SCENE  (1ULL << 1)
@@ -284,20 +286,31 @@ extern "C" {
 #define GED__DECL_PCMD_X(token, fn, opts) { GED_STR(token), fn },
 #define GED__DECL_PCMD_XID(sym, cmdstr, fn, opts) { cmdstr, fn },
 
+/* Optional tail. Old hosts consume the manifest prefix only. */
+#define GED_OPTIONS_TAG 0x47454431u
+struct ged_plugin_manifest {
+    bu_plugin_manifest base;
+    unsigned int tag;
+    const unsigned long long *options;
+};
+#define GED__OPT_X(token, fn, opts) opts,
+#define GED__OPT_XID(sym, cmdstr, fn, opts) opts,
+
 #ifdef GED_PLUGIN
 #  define GED_DECLARE_PLUGIN_MANIFEST(plugin_name_str, plugin_version_u32, LIST_MACRO) \
     static bu_plugin_cmd pcommands[] = {                                               \
         LIST_MACRO(GED__DECL_PCMD_X, GED__DECL_PCMD_XID)                               \
     };                                                                                 \
-    static bu_plugin_manifest pinfo = {                                                \
-        plugin_name_str,                                                               \
-        (unsigned int)(plugin_version_u32),                                            \
-        (unsigned int)(sizeof(pcommands)/sizeof(pcommands[0])),                        \
-        pcommands,                                                                     \
-        BU_PLUGIN_ABI_VERSION,                                                         \
-        sizeof(bu_plugin_manifest)                                                     \
+    static const unsigned long long poptions[] = {                                     \
+        LIST_MACRO(GED__OPT_X, GED__OPT_XID)                                           \
     };                                                                                 \
-    BU_PLUGIN_DECLARE_MANIFEST(pinfo)
+    static struct ged_plugin_manifest pinfo = {                                        \
+        {plugin_name_str, (unsigned int)(plugin_version_u32),                           \
+         (unsigned int)(sizeof(pcommands)/sizeof(pcommands[0])),                        \
+         pcommands, BU_PLUGIN_ABI_VERSION, sizeof(struct ged_plugin_manifest)},          \
+        GED_OPTIONS_TAG, poptions                                                      \
+    };                                                                                 \
+    BU_PLUGIN_DECLARE_MANIFEST(pinfo.base)
 #else
 /* File-scope safe no-op (no variables, no statements) */
 #  define GED_DECLARE_PLUGIN_MANIFEST(plugin_name_str, plugin_version_u32, LIST_MACRO) \

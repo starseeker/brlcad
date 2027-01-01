@@ -41,8 +41,51 @@
 #include "bu/vls.h"
 #include "ged.h"
 
+static void record_dynamic_options(const void *, unsigned int);
+#define BU_PLUGIN_COMMAND_LOADED record_dynamic_options
 #define BU_PLUGIN_IMPLEMENTATION
 #include "./include/plugin.h"
+
+/* Keep optional GED metadata separate from the generic command ABI.
+ * Only the winning registration may supply flags. */
+static std::mutex option_mutex;
+static std::map<std::string, unsigned long long> command_options;
+
+static void
+record_options(const char *name, unsigned long long opts)
+{
+    if (!opts)
+	return;
+    std::lock_guard<std::mutex> lock(option_mutex);
+    command_options[name] = opts;
+}
+
+static void
+record_dynamic_options(const void *data, unsigned int index)
+{
+    auto base = static_cast<const bu_plugin_manifest *>(data);
+    if (base->struct_size != sizeof(ged_plugin_manifest))
+	return;
+    auto ext = static_cast<const ged_plugin_manifest *>(data);
+    if (ext->tag == GED_OPTIONS_TAG && ext->options)
+	record_options(base->commands[index].name, ext->options[index]);
+}
+
+unsigned
+ged_registered_effects(const char *name)
+{
+    ged_ensure_initialized();
+    std::lock_guard<std::mutex> lock(option_mutex);
+    auto it = command_options.find(name);
+    if (it == command_options.end())
+	return 0;
+    unsigned flags = 0;
+    if (it->second & GED_CMD_INTERACTIVE)
+	flags |= GED_CAP_INTERACTIVE;
+    if (it->second & GED_CMD_MAY_WRITE_DB)
+	flags |= GED_CAP_DECLARED_WRITE | GED_CAP_DB_WRITE;
+    return flags;
+}
 
 static struct bu_vls init_msgs = BU_VLS_INIT_ZERO;
 static thread_local bool scanning_plugins = false;
@@ -64,7 +107,8 @@ ged_register_command(const struct ged_cmd *cmd)
     }
 
     /* Register name and historical _mged_ alias in generalized registry */
-    (void)bu_plugin_cmd_register(key.c_str(), cmd->i->cmd);
+    if (bu_plugin_cmd_register(key.c_str(), cmd->i->cmd) == 0)
+	record_options(key.c_str(), cmd->i->opts);
     std::string mged_key = std::string("_mged_") + key;
     (void)bu_plugin_cmd_register(mged_key.c_str(), cmd->i->cmd);
 
