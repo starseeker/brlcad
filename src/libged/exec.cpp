@@ -27,6 +27,7 @@
 #include "bu/path.h"
 #include "bu/vls.h"
 #include "ged.h"
+#include "ged/hotshot.h"
 #include "./ged_private.h"
 #include "./include/plugin.h"
 
@@ -105,19 +106,44 @@ ged_exec_active(const struct ged *gedp)
 	gedp->i->i->exec_state.load() != Ged_Internal::command_state::idle;
 }
 
-static int
-ged_exec_callback(struct ged *gedp, bu_clbk_t callback, void *client_data,
-    int argc, const char *argv[])
+namespace {
+
+struct callback_request {
+    struct ged *gedp;
+    bu_clbk_t callback;
+    void *data;
+    int argc;
+    const char **argv;
+    const struct ged_hotshot_update *update;
+};
+
+/* Scope borrowed data to the owner thread, including nested dispatch.
+ * Unrelated commands and concurrent GED sessions cannot see the sample. */
+thread_local const callback_request *active_callback = nullptr;
+
+struct callback_scope {
+    const callback_request *previous = active_callback;
+    ~callback_scope() { active_callback = previous; }
+};
+
+} // namespace
+
+const struct ged_hotshot_update *
+ged_hotshot_current(const struct ged *gedp)
 {
-    struct callback_request {
-	struct ged *gedp;
-	bu_clbk_t callback;
-	void *data;
-	int argc;
-	const char **argv;
-    } request{gedp, callback, client_data, argc, argv};
+    return active_callback && active_callback->gedp == gedp ? active_callback->update : nullptr;
+}
+
+
+int
+ged_exec_callback(struct ged *gedp, bu_clbk_t callback, void *client_data,
+    int argc, const char *argv[], const struct ged_hotshot_update *update)
+{
+    callback_request request{gedp, callback, client_data, argc, argv, update};
     return ged_exec_owner_invoke(gedp, [](void *data) -> int {
 	const auto *pending = static_cast<const callback_request *>(data);
+	callback_scope scope;
+	active_callback = pending;
 	return ged_clbk_exec(pending->gedp->ged_result_str, pending->gedp,
 	    GED_CMD_RECURSION_LIMIT, pending->callback, pending->argc,
 	    pending->argv, pending->gedp, pending->data);
@@ -208,7 +234,7 @@ ged_exec(struct ged *gedp, int argc, const char *argv[])
     bu_clbk_t callback = NULL;
     void *callback_data = NULL;
     if (!gedp->ged_skip_clbks && (ged_clbk_get(&callback, &callback_data, gedp, cmdname.c_str(), BU_CLBK_PRE) == BRLCAD_OK) && callback) {
-	cret = ged_exec_callback(gedp, callback, callback_data, argc, argv);
+	cret = ged_exec_callback(gedp, callback, callback_data, argc, argv, nullptr);
 	if (cret != BRLCAD_OK) {
 	    bu_log("error running %s pre-execution callback\n", cmdname.c_str());
 	    gedp->ged_results->ret = cret;
@@ -231,7 +257,7 @@ ged_exec(struct ged *gedp, int argc, const char *argv[])
     // check the return code with ged_results_ret(gedp->results) to learn what
     // it is.
     if (!gedp->ged_skip_clbks && (ged_clbk_get(&callback, &callback_data, gedp, cmdname.c_str(), BU_CLBK_POST) == BRLCAD_OK) && callback) {
-	cret = ged_exec_callback(gedp, callback, callback_data, argc, argv);
+	cret = ged_exec_callback(gedp, callback, callback_data, argc, argv, nullptr);
 	if (cret != BRLCAD_OK) {
 	    bu_log("error running %s post-execution callback\n", cmdname.c_str());
 	    gedp->ged_results->ret = cret;

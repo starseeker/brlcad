@@ -29,6 +29,11 @@ if(BUILD_TESTING)
 endif()
 
 if(BUILD_TESTING)
+  brlcad_addexec(ged_test_hotshot ged_hotshot.cpp "libged;libwdb;librt;libbu" TEST)
+  add_dependencies(ged_test_hotshot ged_plugins)
+  brlcad_add_test(NAME ged_hotshot COMMAND ged_test_hotshot)
+  set_property(TEST ged_hotshot APPEND PROPERTY ENVIRONMENT BRLCAD_ROOT=${CMAKE_BINARY_DIR})
+
   brlcad_addexec(ged_test_view_rect view_rect.cpp libged TEST)
   add_dependencies(ged_test_view_rect ged_plugins)
   brlcad_add_test(NAME ged_view_rect COMMAND ged_test_view_rect)

@@ -26,12 +26,14 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstring>
 #include <exception>
 #include <vector>
 
 #include "bu/log.h"
 #include "bu/parallel.h"
 #include "raytrace.h"
+#include "rt/db4.h"
 #include "analyze/hotshot.h"
 #include "../librt/shot_profile.h"
 
@@ -59,6 +61,9 @@ merge_cost(struct analyze_hotshot_cost &cost, const struct rt_work_count &work)
 {
     cost.calls += work.calls;
     cost.positive += work.positive;
+    if (work.timed && (!cost.timed_calls || work.min_ns < cost.min_ns))
+	cost.min_ns = work.min_ns;
+    cost.max_ns = std::max(cost.max_ns, work.max_ns);
     cost.timed_calls += work.timed;
     cost.elapsed_ns += work.ns;
 }
@@ -117,6 +122,18 @@ publish(void *data, size_t rays, size_t crossings, double area, double volume)
 }
 
 
+/* Use directory lengths once at setup. Loading external representations
+ * would copy the largest solids just to determine their size. */
+static size_t
+disk_bytes(const struct directory *dp, size_t granule)
+{
+    if (!dp || (dp->d_flags & RT_DIR_INMEM) || dp->d_addr == RT_DIR_PHONY_ADDR ||
+	    dp->d_len > SIZE_MAX / granule)
+	return 0;
+    return dp->d_len * granule;
+}
+
+
 static bool
 init_profile(HotshotRun &run, struct rt_i *scene, size_t workers)
 {
@@ -126,20 +143,35 @@ init_profile(HotshotRun &run, struct rt_i *scene, size_t workers)
 	nr > run.tests.max_size() / workers)
 	return false;
 
+    struct db_i *dbip = scene->rti_dbip;
+    size_t granule = db_version(dbip) < 5 ? sizeof(union record) : 1;
     run.solids.resize(ns);
     run.regions.resize(nr);
     struct soltab *stp;
     RT_VISIT_ALL_SOLTABS_START(stp, scene) {
 	if (stp->st_bit < 0 || (size_t)stp->st_bit >= ns)
 	    return false;
-	run.solids[stp->st_bit].name = stp->st_name;
+	auto &solid = run.solids[stp->st_bit];
+	solid.name = stp->st_name;
+	solid.type = stp->st_meth->ft_label;
+	solid.disk_bytes = disk_bytes(stp->st_dp, granule);
     } RT_VISIT_ALL_SOLTABS_END;
 
     struct region *regp;
     for (BU_LIST_FOR(regp, region, &scene->HeadRegion)) {
 	if (regp->reg_bit < 0 || (size_t)regp->reg_bit >= nr)
 	    return false;
-	run.regions[regp->reg_bit].path = regp->reg_name;
+	auto &entry = run.regions[regp->reg_bit];
+	entry.path = regp->reg_name;
+	entry.tree_leaves = db_tree_nleaves(regp->reg_treetop);
+	/* Resolve instance suffixes with the path parser. In the common
+	 * case the leaf name suffices and avoids another tree walk. */
+	const char *leaf = std::strrchr(entry.path, '/');
+	leaf = leaf ? leaf + 1 : entry.path;
+	const struct directory *dp = db_lookup(dbip,
+		std::strchr(leaf, '@') ? entry.path : leaf, LOOKUP_QUIET);
+	if (dp && (dp->d_flags & RT_DIR_COMB))
+	    entry.disk_bytes = disk_bytes(dp, granule);
     }
     run.view.solid_count = ns;
     run.view.region_count = nr;

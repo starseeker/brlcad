@@ -34,7 +34,22 @@ struct rt_work_count {
     uint64_t positive;
     uint64_t timed;
     uint64_t ns;
+    uint64_t min_ns;
+    uint64_t max_ns;
 };
+
+/* Keep extrema local to the timing worker. Zero is a valid measurement
+ * for calls shorter than the clock's resolution. */
+static inline void
+rt_profile_record(struct rt_work_count *work, uint64_t elapsed)
+{
+    if (!work->timed || elapsed < work->min_ns)
+	work->min_ns = elapsed;
+    if (elapsed > work->max_ns)
+	work->max_ns = elapsed;
+    work->ns += elapsed;
+    work->timed++;
+}
 
 struct rt_region_work {
     struct rt_work_count eval;
