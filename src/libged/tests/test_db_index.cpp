@@ -786,6 +786,15 @@ main(int argc, char **argv)
 	    CHECK(!ged_revision_command("bot") && ged_revision_accepts(3, flip) &&
 		    !ged_revision_accepts(3, dump) && !ged_revision_accepts(4, rename_file),
 		    "mixed command and file option routing");
+	    const char *nested[] = {"db", "make", "nested.s", "sph", nullptr};
+	    const char *unsafe[] = {"db", "mvall", "-f", "pairs", nullptr};
+	    const char *density[] = {"db", "mater", "-d", "export", "file", nullptr};
+	    db_batch *prepared = nullptr;
+	    CHECK(!ged_revision_accepts(4, unsafe) && !ged_revision_accepts(5, density),
+		    "forwarders respect operation-specific file restrictions");
+	    CHECK(ged_revision_prepare(ctx, 4, nested, &prepared) == BRLCAD_OK && prepared &&
+		    !db_lookup(view, "nested.s", LOOKUP_QUIET), "forwarded creation is private");
+	    db_batch_free(prepared);
 	    const char *make[] = {"make", "pending.s", "sph", nullptr};
 	    db_batch *pending = nullptr;
 	    CHECK(ged_revision_prepare(ctx, 3, make, &pending) == BRLCAD_OK && pending,

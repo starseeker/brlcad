@@ -52,6 +52,33 @@ ged_revision_commands(const struct ged_revision_rule **out)
 	{"arb", nullptr}, {"edarb", nullptr}, {"move_arb_edge", nullptr},
 	{"move_arb_face", nullptr}, {"rotate_arb_face", nullptr},
 	{"title", nullptr}, {"units", nullptr}, {"color", nullptr},
+	{"group", nullptr}, {"clone", nullptr}, {"combmem", nullptr},
+	{"prefix", nullptr}, {"put_comb", nullptr}, {"mirror", nullptr},
+	{"push", nullptr}, {"pull", nullptr}, {"npush", nullptr},
+	{"unpush", nullptr}, {"xpush", nullptr}, {"shader", nullptr},
+	{"mater", nullptr}, {"inside", nullptr}, {"cc", nullptr},
+	{"constraint", nullptr}, {"pipe", nullptr}, {"pipe_move_pnt", nullptr},
+	{"pipe_delete_pnt", nullptr}, {"metaball_move_pnt", nullptr}, {"metaball_delete_pnt", nullptr},
+	{"bot_condense", nullptr}, {"bot_face_fuse", nullptr}, {"bot_face_sort", nullptr},
+	{"bot_flip", nullptr}, {"bot_fuse", nullptr}, {"bot_merge", nullptr},
+	{"bot_smooth", nullptr}, {"bot_split", nullptr}, {"bot_sync", nullptr},
+	{"bot_vertex_fuse", nullptr}, {"db", "adjust"}, {"db", "arced"},
+	{"db", "attr"}, {"db", "bot_face_sort"}, {"db", "bot_smooth"},
+	{"db", "c"}, {"db", "cc"}, {"db", "color"},
+	{"db", "comb"}, {"db", "comb_color"}, {"db", "copyeval"},
+	{"db", "cp"}, {"db", "edcomb"}, {"db", "g"},
+	{"db", "hide"}, {"db", "i"}, {"db", "item"},
+	{"db", "kill"}, {"db", "killall"}, {"db", "killtree"},
+	{"db", "make"}, {"db", "mater"}, {"db", "mirror"},
+	{"db", "move_arb_edge"}, {"db", "move_arb_face"}, {"db", "mv"},
+	{"db", "mvall"}, {"db", "ocenter"}, {"db", "orotate"},
+	{"db", "oscale"}, {"db", "otranslate"}, {"db", "push"},
+	{"db", "put"}, {"db", "r"}, {"db", "rm"},
+	{"db", "rotate_arb_face"}, {"db", "shader"}, {"db", "title"},
+	{"db", "unhide"}, {"db", "units"}, {"db", "xpush"},
+	{"db", "touch"}, {"bot", "chull"}, {"bot", "decimate"},
+	{"bot", "extrude"}, {"bot", "smooth"}, {"bot", "subd"},
+	{"bot", "strip"}, {"bot", "vertex"}, {"bot", "repair"},
 	{"bot", "condense"}, {"bot", "face-fuse"}, {"bot", "flip"},
 	{"bot", "fuse"}, {"bot", "merge"}, {"bot", "normals"},
 	{"bot", "set"}, {"bot", "sort"}, {"bot", "split"},
@@ -135,6 +162,12 @@ ged_revision_accepts(int argc, const char *argv[])
 #endif
     if (!revision_match(argv[0], argc > 1 ? argv[1] : nullptr))
 	return 0;
+    /* Validate the forwarded arguments too. In particular, db mvall
+     * must not re-enable file-driven rename through the dispatcher. */
+    if (BU_STR_EQUAL(argv[0], "db") && !BU_STR_EQUAL(argv[1], "touch"))
+	return ged_revision_accepts(argc - 1, argv + 1);
+    if (BU_STR_EQUAL(argv[0], "mater") && argc > 1)
+	return !BU_STR_EQUAL(argv[1], "density") && !BU_STR_EQUAL(argv[1], "-d");
     /* copyeval uses the fixed GED trace stack for the source path. */
     if (BU_STR_EQUAL(argv[0], "copyeval") && argc > 1) {
 	int levels = 0;
