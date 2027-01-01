@@ -21,6 +21,8 @@
 #include "common.h"
 
 #include <atomic>
+#include <cmath>
+#include "bu/units.h"
 #include <cstdlib>
 #include <cstring>
 #include <initializer_list>
@@ -269,7 +271,7 @@ command_policy(const char *name)
     if (contains_name({"pipe_append_pnt", "pipe_prepend_pnt", "mouse_append_pipe_pnt",
 		"mouse_prepend_pipe_pnt", "mouse_add_metaball_pnt"}, name))
 	info.flags |= GED_CAP_VIEW;
-    if (contains_name({"rcodes", "rmater", "wcodes", "wmater", "keep", "dump",
+    if (contains_name({"bo", "dup", "make_pnts", "rcodes", "rmater", "wcodes", "wmater", "keep", "dump",
 		"concat", "dbconcat", "tree", "lc", "stat", "edcodes", "edmater",
 		"edcolor", "red", "editit"}, name))
 	info.flags |= GED_CAP_STAGED_FILE;
@@ -820,6 +822,91 @@ revision_graph(db_i *db, directory *root)
     return true;
 }
 
+/* Point reader conversion accepts non-numeric text as zero. Check the
+ * captured file before handing it to the legacy importer. */
+static bool
+revision_points(const char *path, const char *format, const char *units, const char *size)
+{
+    std::string fmt(format);
+    if (fmt.size() > 10 || fmt.find_first_not_of("xyzijksrgb") != std::string::npos)
+	return false;
+    for (char field : fmt)
+	if (fmt.find(field) != fmt.rfind(field))
+	    return false;
+    char *end = nullptr;
+    double radius = strtod(size, &end);
+    if (*end || !std::isfinite(radius) || radius < 0)
+	return false;
+    double scale = strtod(units, &end);
+    if (*end)
+	scale = bu_mm_value(units);
+    if (!std::isfinite(scale) || scale <= 0)
+	return false;
+    std::ifstream input(path);
+    std::string line;
+    size_t count = 0;
+    while (std::getline(input, line)) {
+	std::istringstream row(line);
+	row >> std::ws;
+	if (row.eof())
+	    continue;
+	for (char field : fmt) {
+	    std::string token;
+	    if (!(row >> token) || token.find('\0') != std::string::npos)
+		return false;
+	    double value = strtod(token.c_str(), &end);
+	    if (*end || !std::isfinite(value) || !std::isfinite(value * scale) ||
+		    (field == 's' && value < 0))
+		return false;
+	}
+	row >> std::ws;
+	if (!row.eof())
+	    return false;
+	++count;
+    }
+    return count && input.eof() && !input.bad();
+}
+
+static bool
+revision_binary(ged_revision_scope *scope, const char *path, int argc, const char **argv)
+{
+    auto db = scope->task->dbip;
+    if (argc == 3 && BU_STR_EQUAL(argv[1], "out") && !bu_file_exists(path, nullptr)) {
+	auto dp = db_lookup(db, argv[2], LOOKUP_QUIET);
+	if (!dp || dp->d_major_type != DB5_MAJORTYPE_BINARY_UNIF)
+	    return false;
+	rt_db_internal intern;
+	RT_DB_INTERNAL_INIT(&intern);
+	if (rt_db_get_internal(&intern, dp, db, nullptr) < 0)
+	    return false;
+	std::unique_ptr<rt_db_internal, decltype(&rt_db_free_internal)> guard(&intern, rt_db_free_internal);
+	auto binary = static_cast<rt_binunif_internal *>(intern.idb_ptr);
+	size_t stride = db5_type_sizeof_h_binu(binary->type);
+	if (!stride || !binary->count || binary->count > SIZE_MAX / stride)
+	    return false;
+	std::ofstream output(path, std::ios::binary);
+	output.write(reinterpret_cast<const char *>(binary->u.int8), binary->count * stride);
+	output.close();
+	return output.good();
+    }
+    if (argc != 4 || !BU_STR_EQUAL(argv[1], "in"))
+	return false;
+    std::string type(argv[2]);
+    if (type.size() == 2 && (type[0] == 'h' || type[0] == 'n'))
+	type.erase(0, 1);
+    if (type.size() != 1 || !strchr("cCsSiIlLfd", type[0]))
+	return false;
+    size_t stride = strchr("cC", type[0]) ? 1 : strchr("sS", type[0]) ? 2 :
+	strchr("iIf", type[0]) ? 4 : 8;
+    std::ifstream input(path, std::ios::binary | std::ios::ate);
+    std::streamoff length = input.tellg();
+    if (length <= 0 || length % stride)
+	return false;
+    input.close();
+    const char *args[] = {"bo", "-i", "u", argv[2], argv[3], path};
+    return execute_in_scope(scope, 6, args) == BRLCAD_OK && db_lookup(db, argv[3], LOOKUP_QUIET);
+}
+
 static bool
 revision_transfer(ged_revision_scope *scope, const char *path, int argc, const char **argv)
 {
@@ -832,6 +919,16 @@ revision_transfer(ged_revision_scope *scope, const char *path, int argc, const c
     std::string op(argv[0]);
     if (op == "rcodes" || op == "rmater" || op == "rcolors")
 	return argc == 1 && revision_rows(scope, path, op);
+    if (op == "bo")
+	return revision_binary(scope, path, argc, argv);
+    if (op == "dup" && argc <= 2) {
+	const char *args[] = {"dup", path, argc == 2 ? argv[1] : nullptr};
+	return execute_in_scope(scope, argc + 1, args) == BRLCAD_OK;
+    }
+    if (op == "make_pnts" && argc == 5 && revision_points(path, argv[2], argv[3], argv[4])) {
+	const char *args[] = {"make_pnts", argv[1], path, argv[2], argv[3], argv[4]};
+	return execute_in_scope(scope, 6, args) == BRLCAD_OK && db_lookup(db, argv[1], LOOKUP_QUIET);
+    }
     if (op == "rtree") {
 	auto dp = argc == 2 ? db_lookup(db, argv[1], LOOKUP_QUIET) : nullptr;
 	if (!dp || !(dp->d_flags & RT_DIR_COMB))
