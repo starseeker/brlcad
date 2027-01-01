@@ -33,6 +33,7 @@ set(
   contour.cpp
   density.cpp
   globals.c
+  hotshot.cpp
   inside.c
   interior.cpp
   mass.c
