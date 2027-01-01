@@ -125,6 +125,15 @@ RT_EXPORT extern enum db_batch_status db5_open_stream(const char *path, struct d
 RT_EXPORT extern enum db_batch_status db5_records_equal(const struct db_i *left,
 	const struct db_i *right, const char *name, int *equal);
 
+/** Validate an immutable DB5 worker result against an unpublished view.
+ * Return a new private view with only the specified additions/replacements.
+ * All named outputs must change. Deletions, global metadata changes, and
+ * undeclared changes are refused. The input is unaffected on failure.
+ * The caller owns the returned view and closes it with db_close. */
+RT_EXPORT extern enum db_batch_status db_revision_view_merge(struct db_i *source,
+	const char *path, size_t count, const char * const *outputs,
+	struct db_i **out, struct bu_vls *why);
+
 /** Stream the current view to a NEW ordinary DB5 file. */
 RT_EXPORT extern enum db_batch_status db_revision_export(struct db_i *db, const char *path);
 

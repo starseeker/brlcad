@@ -127,6 +127,18 @@ GED_EXPORT extern int ged_revision_scope_rollback(struct ged_revision_scope *);
 GED_EXPORT extern int ged_revision_scope_release(struct ged_revision_scope *);
 
 GED_EXPORT extern int ged_revision_scope_prepare(struct ged_revision_scope *, struct db_batch **);
+/** Freeze an unfinished scope and export its unpublished state to a new
+ * DB5 path. Only the owner thread may use these calls. The caller owns
+ * the file and must keep worker output immutable during merge. A token
+ * belongs to exactly one snapshot. Cancel releases the freeze without
+ * changing the scope. A failed merge requires rollback or abort. */
+#define GED_REVISION_WORKERS 1
+GED_EXPORT extern int ged_revision_scope_snapshot(struct ged_revision_scope *,
+	const char *path, uint64_t *token);
+GED_EXPORT extern int ged_revision_scope_cancel_worker(struct ged_revision_scope *, uint64_t token);
+GED_EXPORT extern int ged_revision_scope_merge(struct ged_revision_scope *, uint64_t token,
+	const char *result, size_t count, const char * const *outputs);
+
 GED_EXPORT extern void ged_revision_scope_free(struct ged_revision_scope *);
 
 /** Execute on an isolated DB5 revision view and return the normal GED

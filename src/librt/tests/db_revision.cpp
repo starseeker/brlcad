@@ -367,6 +367,34 @@ exercise()
     CHECK(db_write_allowed(child_view) && !db_read_scope_active(db));
     CHECK(db_read_scope_begin(db, &outer) == DB_BATCH_OK);
     CHECK(db_read_scope_end(outer) == DB_BATCH_OK);
+    /* Inject failures after each replacement in a worker result. The
+     * disposable candidate must never leak changes into the source. */
+    Temporary worker_file;
+    CHECK(bu_file_delete(worker_file.path()));
+    const char *outputs[] = {"sphere.s", "first.c"};
+    for (auto name : outputs)
+	CHECK(!db5_update_attribute(name, "worker", "updated", child_view));
+    CHECK(db_revision_export(child_view, worker_file.path()) == DB_BATCH_OK);
+    db_i *merged = nullptr;
+    CHECK(db_revision_view_merge(parent_view, worker_file.path(), 1, outputs, &merged, nullptr)
+	    == DB_BATCH_INVALID && !merged);
+    for (size_t step = 1; step <= 2; ++step) {
+	db->i->batch_fail_after = step;
+	CHECK(db_revision_view_merge(parent_view, worker_file.path(), 2, outputs, &merged, nullptr)
+		== DB_BATCH_LIMIT && !merged);
+	db->i->batch_fail_after = 0;
+	for (auto name : outputs) {
+	    int equal = 0;
+	    CHECK(db5_records_equal(parent_view, db, name, &equal) == DB_BATCH_OK && equal);
+	}
+    }
+    CHECK(db_revision_view_merge(parent_view, worker_file.path(), 2, outputs, &merged, nullptr)
+	    == DB_BATCH_OK && merged);
+    for (auto name : outputs) {
+	int equal = 0;
+	CHECK(db5_records_equal(merged, child_view, name, &equal) == DB_BATCH_OK && equal);
+    }
+    db_close(merged);
     db_close(parent_view);
     CHECK(db_revision_writer_id(db) && db_revision_checkout(db, stamp(db), 0, nullptr) == DB_BATCH_BUSY);
     db_close(child_view);

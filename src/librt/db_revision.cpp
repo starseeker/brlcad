@@ -703,7 +703,7 @@ db_revision_open(const char *baseline, const char *journal, db_i **out, bu_vls *
 db_batch_status
 db_revision_export(db_i *db, const char *path)
 {
-    if (!revision_get(db) || !path || !*path)
+    if ((!revision_get(db) && !db_revision_view_active(db)) || !path || !*path)
 	return DB_BATCH_INVALID;
     if (db->i->batch_busy)
 	return DB_BATCH_BUSY;

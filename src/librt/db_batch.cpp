@@ -909,6 +909,81 @@ db_revision_view_open(db_i *source, db_i **out, bu_vls *why)
 }
 
 db_batch_status
+db_revision_view_merge(db_i *source, const char *path, size_t count,
+	const char * const *outputs, db_i **out, bu_vls *why)
+{
+    if (!out)
+	return DB_BATCH_INVALID;
+    *out = nullptr;
+    if (!db_revision_view_active(source) || !count || !outputs || !path)
+	return DB_BATCH_INVALID;
+    try {
+	std::unordered_map<std::string, bool> expected;
+	for (size_t i = 0; i < count; ++i) {
+	    if (!outputs[i] || !*outputs[i] || BU_STR_EQUAL(outputs[i], DB5_GLOBAL_OBJECT_NAME) ||
+		    !expected.emplace(outputs[i], false).second)
+		return problem(why, DB_BATCH_INVALID, "Invalid worker output list");
+	}
+	db_i *raw = nullptr;
+	auto status = db5_open_stream(path, &raw);
+	if (status != DB_BATCH_OK)
+	    return problem(why, status, "Cannot read worker database");
+	std::unique_ptr<db_i, decltype(&db_close)> result(raw, db_close);
+	/* A missing input might mean a truncated file. Require explicit
+	 * deletions through GED after merge, never infer one from absence. */
+	directory *dp;
+	FOR_ALL_DIRECTORY_START(dp, source) {
+	    if (!_db_lookup_exact(result.get(), dp->d_namep))
+		return problem(why, DB_BATCH_INVALID, "Worker removed an input record");
+	} FOR_ALL_DIRECTORY_END;
+	status = db_revision_view_open(source, &raw, why);
+	if (status != DB_BATCH_OK)
+	    return status;
+	std::unique_ptr<db_i, decltype(&db_close)> fork(raw, db_close);
+	FOR_ALL_DIRECTORY_START(dp, result.get()) {
+	    const char *name = dp->d_namep;
+	    auto old = _db_lookup_exact(fork.get(), name);
+	    int equal = 0;
+	    if (old && db5_records_equal(source, result.get(), name, &equal) != DB_BATCH_OK)
+		return DB_BATCH_IO;
+	    if (equal)
+		continue;
+	    auto item = expected.find(name);
+	    if (item == expected.end())
+		return problem(why, DB_BATCH_INVALID, "Worker changed an undeclared record");
+	    bu_external ext = BU_EXTERNAL_INIT_ZERO;
+	    if (db_get_external(&ext, dp, result.get()) < 0)
+		return DB_BATCH_IO;
+	    db5_raw_internal record;
+	    if (!batch_frame(&ext, name, record, true) ||
+		    (old && db_dirdelete(fork.get(), old) < 0)) {
+		bu_free_external(&ext);
+		return problem(why, DB_BATCH_INVALID, "Invalid worker record");
+	    }
+	    int inmem = 1;
+	    auto row = db5_diradd(fork.get(), &record, 0, &inmem);
+	    if (!row) {
+		bu_free_external(&ext);
+		return DB_BATCH_INVALID;
+	    }
+	    row->d_un.ptr = ext.ext_buf;
+	    item->second = true;
+	    if (checkpoint(db_revision_source(source)))
+		return DB_BATCH_LIMIT;
+	} FOR_ALL_DIRECTORY_END;
+	for (const auto &item : expected)
+	    if (!item.second)
+		return problem(why, DB_BATCH_INVALID, "Missing or unchanged worker output");
+	if (db_update_nref_checked(fork.get()) < 0)
+	    return problem(why, DB_BATCH_INVALID, "Invalid worker combination");
+	*out = fork.release();
+	return DB_BATCH_OK;
+    } catch (...) {
+	return DB_BATCH_LIMIT;
+    }
+}
+
+db_batch_status
 db_revision_view_prepare(db_i *view, db_batch **out, bu_vls *why)
 {
     if (!out || !view)

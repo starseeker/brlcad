@@ -20,6 +20,7 @@
 
 #include "common.h"
 
+#include <atomic>
 #include <cstdlib>
 #include <cstring>
 #include <initializer_list>
@@ -486,12 +487,30 @@ struct ged_revision_scope {
     bu_vls *result = nullptr;
     bool failed = false;
     bool finished = false;
+    uint64_t worker = 0;
 };
 
 void
 ged_revision_scope_free(ged_revision_scope *scope)
 {
     delete scope;
+}
+
+static void
+copy_projection(ged *task, ged *g)
+{
+    /* Point placement consumes the caller's projection. Copy only the
+     * numerical inputs, never the display manager, scene or live view.
+     * Savepoints fork this same snapshot. */
+    if (g->ged_gvp && task->ged_gvp) {
+	auto dst = task->ged_gvp;
+	auto src = g->ged_gvp;
+	MAT_COPY(dst->gv_model2view, src->gv_model2view);
+	MAT_COPY(dst->gv_view2model, src->gv_view2model);
+	dst->gv_scale = src->gv_scale;
+	dst->gv_width = src->gv_width;
+	dst->gv_height = src->gv_height;
+    }
 }
 
 int
@@ -520,18 +539,7 @@ ged_revision_scope_open(ged *g, ged_revision_scope **out)
 	bu_vls_strcat(result, "Cannot attach revision command view");
 	return BRLCAD_ERROR;
     }
-    /* Point placement consumes the caller's projection. Copy only the
-     * numerical inputs, never the display manager, scene or live view.
-     * Savepoints fork this same snapshot. */
-    if (g->ged_gvp && scope->task->ged_gvp) {
-	auto dst = scope->task->ged_gvp;
-	auto src = g->ged_gvp;
-	MAT_COPY(dst->gv_model2view, src->gv_model2view);
-	MAT_COPY(dst->gv_view2model, src->gv_view2model);
-	dst->gv_scale = src->gv_scale;
-	dst->gv_width = src->gv_width;
-	dst->gv_height = src->gv_height;
-    }
+    copy_projection(scope->task.get(), g);
     *out = scope.release();
     return BRLCAD_OK;
 #else
@@ -540,9 +548,59 @@ ged_revision_scope_open(ged *g, ged_revision_scope **out)
 }
 
 int
+ged_revision_scope_snapshot(ged_revision_scope *scope, const char *path, uint64_t *token)
+{
+    if (!token)
+	return BRLCAD_ERROR;
+    *token = 0;
+    if (!scope || scope->finished || scope->failed || scope->worker)
+	return BRLCAD_ERROR;
+    if (db_revision_export(scope->task->dbip, path) != DB_BATCH_OK)
+	return BRLCAD_ERROR;
+    static std::atomic<uint64_t> serial{0};
+    do {
+	scope->worker = ++serial;
+    } while (!scope->worker);
+    *token = scope->worker;
+    return BRLCAD_OK;
+}
+
+int
+ged_revision_scope_cancel_worker(ged_revision_scope *scope, uint64_t token)
+{
+    if (!scope || !token || scope->worker != token)
+	return BRLCAD_ERROR;
+    scope->worker = 0;
+    return BRLCAD_OK;
+}
+
+int
+ged_revision_scope_merge(ged_revision_scope *scope, uint64_t token, const char *path,
+	size_t count, const char * const *outputs)
+{
+    if (ged_revision_scope_cancel_worker(scope, token) != BRLCAD_OK)
+	return BRLCAD_ERROR;
+    scope->failed = true;
+    bu_vls_trunc(scope->result, 0);
+    db_i *view = nullptr;
+    if (db_revision_view_merge(scope->task->dbip, path, count, outputs, &view,
+		scope->result) != DB_BATCH_OK)
+	return BRLCAD_ERROR;
+    ged_revision_scope::context next(ged_create(), ged_close);
+    if (!next || ged_db_attach(next.get(), view) != BRLCAD_OK) {
+	db_close(view);
+	return BRLCAD_ERROR;
+    }
+    copy_projection(next.get(), scope->task.get());
+    scope->task.swap(next);
+    scope->failed = false;
+    return BRLCAD_OK;
+}
+
+int
 ged_revision_scope_savepoint(ged_revision_scope *scope)
 {
-    if (!scope || scope->finished || scope->failed)
+    if (!scope || scope->worker || scope->finished || scope->failed)
 	return BRLCAD_ERROR;
     ged_revision_scope *fork = nullptr;
     if (ged_revision_scope_open(scope->task.get(), &fork) != BRLCAD_OK)
@@ -559,7 +617,7 @@ ged_revision_scope_savepoint(ged_revision_scope *scope)
 int
 ged_revision_scope_rollback(ged_revision_scope *scope)
 {
-    if (!scope || scope->finished || scope->saved.empty())
+    if (!scope || scope->worker || scope->finished || scope->saved.empty())
 	return BRLCAD_ERROR;
     scope->task = std::move(scope->saved.back());
     scope->saved.pop_back();
@@ -570,7 +628,7 @@ ged_revision_scope_rollback(ged_revision_scope *scope)
 int
 ged_revision_scope_release(ged_revision_scope *scope)
 {
-    if (!scope || scope->finished || scope->failed || scope->saved.empty())
+    if (!scope || scope->worker || scope->finished || scope->failed || scope->saved.empty())
 	return BRLCAD_ERROR;
     scope->saved.pop_back();
     return BRLCAD_OK;
@@ -626,7 +684,7 @@ run_action(int argc, const char **argv, void *context, void *data)
 int
 ged_revision_scope_exec(ged_revision_scope *scope, int argc, const char *argv[])
 {
-    if (!scope || scope->finished || scope->failed)
+    if (!scope || scope->worker || scope->finished || scope->failed)
 	return BRLCAD_ERROR;
 #ifdef BRLCAD_ENABLE_GED_REVISIONS
     bu_vls_trunc(scope->result, 0);
@@ -669,7 +727,7 @@ ged_revision_scope_prepare(ged_revision_scope *scope, db_batch **out)
     if (!out)
 	return BRLCAD_ERROR;
     *out = nullptr;
-    if (!scope || scope->failed || scope->finished || !scope->saved.empty())
+    if (!scope || scope->worker || scope->failed || scope->finished || !scope->saved.empty())
 	return BRLCAD_ERROR;
     scope->finished = true;
 #ifdef BRLCAD_ENABLE_GED_REVISIONS
