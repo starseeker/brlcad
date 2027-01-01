@@ -227,6 +227,30 @@ check_shared_chain(struct ged *g, int mode)
     CHECK(ged_isolation_undo(g, plan) == GED_ISOLATION_OK &&
 	ged_db_index_path_exists(g, target), "restore the original full chain");
     ged_isolation_free(plan);
+
+    const char *paths[] = {target, unchanged[0]};
+    CHECK(ged_isolation_plan_paths(g, GED_ISOLATION_MEMBER, paths, 1, nullptr, &plan) == GED_ISOLATION_OK &&
+	ged_isolation_count(plan) == 2, "member redirects just the immediate parent");
+    CHECK(ged_isolation_apply(g, plan) == GED_ISOLATION_OK &&
+	ged_db_index_path_exists(g, "other_inner/inner/pin_ng1") &&
+	ged_db_index_path_exists(g, "other_pin/pin"), "all uses of inner follow the member");
+    CHECK(ged_isolation_undo(g, plan) == GED_ISOLATION_OK, "undo member rewrite");
+    ged_isolation_free(plan);
+    if (mode != RT_WDB_TYPE_DB_INMEM)
+	return;
+
+    CHECK(ged_isolation_plan_paths(g, GED_ISOLATION_PATHS, paths, 2, nullptr, &plan) == GED_ISOLATION_OK &&
+	ged_isolation_count(plan) == 4, "both uses of left can share a single rewrite");
+    CHECK(ged_isolation_apply(g, plan) == GED_ISOLATION_OK &&
+	BU_STR_EQUAL(ged_isolation_path(plan, 0), "top/left/shared_ng1/inner_ng1/pin_ng1") &&
+	BU_STR_EQUAL(ged_isolation_path(plan, 1), "other_left/left/shared_ng1/inner_ng1/pin_ng1"),
+	"shared variant, stable tracked input order");
+    CHECK(ged_db_index_path_exists(g, unchanged[1]), "unselected branch stays independent");
+    CHECK(ged_isolation_undo(g, plan) == GED_ISOLATION_OK, "undo grouped edit");
+    ged_isolation_free(plan);
+    paths[1] = target;
+    CHECK(ged_isolation_plan_paths(g, GED_ISOLATION_PATHS, paths, 2, nullptr, &plan) == GED_ISOLATION_INVALID &&
+	!plan, "reject duplicate paths");
 }
 
 static void

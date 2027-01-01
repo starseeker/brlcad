@@ -51,14 +51,33 @@ GED_EXPORT extern enum ged_isolation_status
 ged_isolation_plan(struct ged *gedp, const char *path,
 	const struct rt_db_internal *replacement, struct ged_isolation **out);
 
-/** Row zero is rewritten in place. Later rows are copied. Strings
+#define GED_ISOLATION_MAX_DEPTH 256
+#define GED_ISOLATION_MAX_PATHS 4096
+
+enum ged_isolation_scope {
+    GED_ISOLATION_MEMBER, /**< One Boolean operand, wherever its parent occurs. */
+    GED_ISOLATION_PATHS   /**< Exact set of full occurrence paths. */
+};
+
+/** Plan one shared private primitive. Member takes exactly one full path.
+ * Paths must be distinct, acyclic, start at tops and end at the same solid.
+ * Multi-path publication requires atomic DB5 batch support. Original input
+ * paths occupy tracked slots [0, count) in caller order.
+ */
+GED_EXPORT extern enum ged_isolation_status
+ged_isolation_plan_paths(struct ged *gedp, enum ged_isolation_scope scope,
+	const char *const *paths, size_t count, const struct rt_db_internal *replacement,
+	struct ged_isolation **out);
+
+/** Equal source/destination names are rewritten in place. Other rows
+ * are copies. The last row is the single private primitive. Strings
  * returned by these queries belong to the plan. */
 GED_EXPORT extern size_t ged_isolation_count(const struct ged_isolation *plan);
 GED_EXPORT extern const char *ged_isolation_source(const struct ged_isolation *plan, size_t row);
 GED_EXPORT extern const char *ged_isolation_destination(const struct ged_isolation *plan, size_t row);
 
-/** Register additional sibling/selection paths before apply. Index zero
- * is the target. A negative return means the path could not be tracked.
+/** Register additional sibling/selection paths before apply. The first slots
+ * correspond to the input paths. A negative return means the path could not be tracked.
  * Query mapped paths after apply, including renumbered duplicate members.
  */
 GED_EXPORT extern int ged_isolation_track(struct ged *gedp, struct ged_isolation *plan, const char *path);
@@ -66,10 +85,10 @@ GED_EXPORT extern const char *ged_isolation_path(const struct ged_isolation *pla
 
 /**
  * Operate on the planning GED context with exclusive writer access.
- * Reject stale plans. Fileless DB5 publishes all objects, references and
- * events together. Disk databases use parent-last compensating writes
- * without crash recovery or callback isolation. A rollback failure
- * requires database recovery.
+ * Reject stale plans. Fileless DB5 and opted-in private disk databases
+ * publish all objects, references and events together. Other disk
+ * databases support single-path operations with compensating writes
+ * only. A rollback failure requires database recovery.
  * After undo the plan may be applied again. Release with free below.
  */
 GED_EXPORT extern enum ged_isolation_status
