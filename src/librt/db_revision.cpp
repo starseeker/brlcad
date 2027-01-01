@@ -212,7 +212,7 @@ struct revision_state {
 		return false;
 	    std::string name((const char *)body.data()+pos, (size_t)n);
 	    pos += (size_t)n;
-	    if (length > body.size()-pos || name == DB5_GLOBAL_OBJECT_NAME)
+	    if (length > body.size()-pos || (!length && name == DB5_GLOBAL_OBJECT_NAME))
 		return false;
 	    remember(db, name);
 	    auto offset = end + (b_off_t)(2*word + pos);
@@ -453,6 +453,7 @@ db_revision_checkout(db_i *db, db_stamp stamp, uint64_t target, bu_vls *why)
 		if (loc.length) {
 		    db5_raw_internal record;
 		    if (!batch_frame(&ext, name, record, true) ||
+			(BU_STR_EQUAL(name, DB5_GLOBAL_OBJECT_NAME) && !revision_load_metadata(db, record)) ||
 			    !db5_diradd(db, &record, db->i->dbi_eof + loc.offset, nullptr))
 			return DB_BATCH_RECOVERY_REQUIRED;
 		}

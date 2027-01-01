@@ -28,6 +28,8 @@
 #endif
 #include <atomic>
 #include <climits>
+#include <cmath>
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -506,7 +508,7 @@ db_batch_stage(db_batch *b, db_batch_op op, const char *name,
 	return DB_BATCH_INVALID;
     b->finished = true;
     if (!name || !*name || (BU_STR_EQUAL(name, DB5_GLOBAL_OBJECT_NAME) &&
-	    (revision_get(b->db) || !b->exact || op != DB_BATCH_REPLACE)) ||
+	    (!b->exact || op != DB_BATCH_REPLACE)) ||
 	(op != DB_BATCH_ADD && op != DB_BATCH_REPLACE && op != DB_BATCH_REMOVE) ||
 	(op == DB_BATCH_REMOVE) != !ext)
 	return DB_BATCH_INVALID;
@@ -563,7 +565,44 @@ struct patch {
     db_batch_op op;
 };
 
+/* Prepare cached state in a private view before publishing the journal.
+ * On checkout this also handles the transition back to revision zero. */
+bool
+revision_load_metadata(db_i *view, const db5_raw_internal &raw)
+{
+    struct bu_attribute_value_set avs = BU_AVS_INIT_ZERO;
+    if (db5_import_attributes(&avs, &raw.attributes) < 0)
+	return false;
+    const char *units = bu_avs_get(&avs, "units");
+    double scale = 1.0;
+    if (units) {
+	char *end = nullptr;
+	scale = std::strtod(units, &end);
+	while (*end && std::isspace((unsigned char)*end))
+	    ++end;
+	if (end == units || *end || !std::isfinite(scale) || scale <= VUNITIZE_TOL) {
+	    bu_avs_free(&avs);
+	    return false;
+	}
+    }
+    const char *title = bu_avs_get(&avs, "title");
+    if (view->dbi_title)
+	bu_free(view->dbi_title, "old title");
+    view->dbi_title = bu_strdup(title ? title : "Untitled BRL-CAD database");
+    view->dbi_local2base = scale;
+    view->dbi_base2local = 1.0 / scale;
+    const char *colors = bu_avs_get(&avs, "regionid_colortable");
+    db_mater_free(view);
+    if (colors)
+	db5_import_color_table(view, const_cast<char *>(colors));
+    const char *mtime = bu_avs_get(&avs, DB_TIMESTAMP_ENABLE_ATTRIBUTE);
+    view->i->dbi_store_mtime = mtime && BU_STR_EQUAL(mtime, DB_TIMESTAMP_ENABLE_VALUE);
+    bu_avs_free(&avs);
+    return true;
+}
+
 struct prepared {
+    bool metadata = false;
     db_i *db;
     db_i *view;
     std::vector<patch> changes;
@@ -752,6 +791,11 @@ struct prepared {
 	    db5_raw_internal raw;
 	    if (!batch_frame(&r.after, r.name.c_str(), raw, b->exact))
 		return DB_BATCH_INVALID;
+	    if (revision_get(db) && r.name == DB5_GLOBAL_OBJECT_NAME) {
+		if (!revision_load_metadata(view, raw))
+		    return DB_BATCH_INVALID;
+		metadata = true;
+	    }
 	    int inmem = 1;
 	    p.pending = db5_diradd(view, &raw, 0, &inmem);
 	    if (!p.pending)
@@ -833,6 +877,13 @@ struct prepared {
 	    } FOR_ALL_DIRECTORY_END;
 	    if (revision_get(db))
 		revision_refresh(db);
+	}
+	if (metadata) {
+	    std::swap(db->dbi_title, view->dbi_title);
+	    std::swap(db->dbi_local2base, view->dbi_local2base);
+	    std::swap(db->dbi_base2local, view->dbi_base2local);
+	    std::swap(db->i->material_head, view->i->material_head);
+	    std::swap(db->i->dbi_store_mtime, view->i->dbi_store_mtime);
 	}
 	published = true;
 	++db->i->batch_revision;

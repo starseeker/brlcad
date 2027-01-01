@@ -34,7 +34,9 @@ recovery and is never automatically discarded.
 
 Use trusted local files and serialize readers and writers. Opening scans
 the baseline and journal and initializes reference counts. The format is
-experimental. Concurrent editing and global metadata edits are unsupported.
+experimental. Concurrent editing is unsupported. Exact replacement of `_GLOBAL`
+updates the cached title, units, region colors and timestamp policy on
+publication and checkout. Deleting the global record is prohibited.
 
 ## Reference updates and storage
 

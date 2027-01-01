@@ -48,7 +48,8 @@ RT_EXPORT extern enum db_batch_status db_revision_parent(const struct db_i *db,
 	uint64_t revision, uint64_t *parent);
 
 /** Stage and commit with db_batch_stage/commit/free as usual. Geometry
- * and binary records are supported. Global metadata cannot be edited.
+ * and binary records are supported. DB_BATCH_RESTORE may replace
+ * _GLOBAL atomically, including its cached title, scale and colors.
  * A new edit after checkout creates a branch. A receipt inverse creates
  * another commit. Use checkout for history navigation without new commits.
  */

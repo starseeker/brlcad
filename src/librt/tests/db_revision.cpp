@@ -167,6 +167,50 @@ bytes(const char *path)
 }
 
 void
+metadata()
+{
+    Temporary source, journal, updated;
+    make_model(source.path(), false);
+    CHECK(bu_file_delete(journal.path()));
+    auto db = open_view(source.path(), journal.path());
+    const std::string title(db->dbi_title);
+    double scale = db->dbi_local2base;
+    auto tmp = db_create(updated.path(), 5);
+    CHECK(tmp && !db_update_ident(tmp, "Modified", 10.0));
+    const char *name = DB5_GLOBAL_OBJECT_NAME;
+    CHECK(!db5_update_attribute(name, "regionid_colortable", "{1 9 10 20 30}", tmp));
+    External ext;
+    CHECK(!db_get_external(&ext.data, db_lookup(tmp, name, LOOKUP_QUIET), tmp));
+    db_close(tmp);
+    auto b = begin(db);
+    CHECK(db_batch_stage(b, DB_BATCH_REMOVE, name, nullptr, nullptr) == DB_BATCH_INVALID);
+    db_batch_free(b);
+    for (size_t step = 1; step <= 32; ++step) {
+	b = begin(db);
+	CHECK(db_batch_stage(b, DB_BATCH_REPLACE, name, &ext.data, nullptr) == DB_BATCH_OK);
+	db->i->batch_fail_after = step;
+	db_receipt *receipt = nullptr;
+	auto status = db_batch_commit(b, &receipt, nullptr);
+	db->i->batch_fail_after = 0;
+	db_batch_free(b);
+	if (status == DB_BATCH_OK) {
+	    db_receipt_free(receipt);
+	    break;
+	}
+	CHECK(!head(db) && !receipt && title == db->dbi_title && EQUAL(scale, db->dbi_local2base));
+	CHECK(!db->i->material_head);
+    }
+    CHECK(head(db) == 1 && EQUAL(db->dbi_local2base, 10.0) && db->i->material_head);
+    db_close(db);
+    db = open_view(source.path(), journal.path());
+    CHECK(BU_STR_EQUAL(db->dbi_title, "Modified") && EQUAL(db->dbi_base2local, 0.1));
+    CHECK(db->i->material_head);
+    CHECK(db_revision_checkout(db, stamp(db), 0, nullptr) == DB_BATCH_OK);
+    CHECK(title == db->dbi_title && EQUAL(scale, db->dbi_local2base) && !db->i->material_head);
+    db_close(db);
+}
+
+void
 exercise()
 {
     Temporary source, journal, exported;
@@ -533,6 +577,7 @@ int
 main(int argc, char **argv)
 {
     bu_setprogname(argv[0]);
+    metadata();
     exercise();
     if (argc > 1 && BU_STR_EQUAL(argv[1], "--benchmark")) {
 	for (int i = 2; i < argc; ++i) {

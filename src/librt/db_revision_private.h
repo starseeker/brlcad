@@ -24,6 +24,7 @@
 struct revision_state;
 revision_state *revision_get(const db_i *);
 void revision_attach(db_i *, revision_state *);
+bool revision_load_metadata(db_i *, const db5_raw_internal &);
 void revision_refresh(db_i *);
 void revision_destroy(revision_state *);
 bool batch_frame(const bu_external *, const char *, db5_raw_internal &, bool);
