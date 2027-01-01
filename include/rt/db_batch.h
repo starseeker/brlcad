@@ -54,13 +54,14 @@ enum db_batch_status {
 };
 
 enum db_batch_mode {
-    DB_BATCH_SESSION,  /* in-memory database only in the first milestone */
-    DB_BATCH_DURABLE   /* reject unless crash recovery is implemented */
+    DB_BATCH_SESSION,  /* fileless or opted-in private disk DB5 */
+    DB_BATCH_DURABLE,  /* reject unless crash recovery is implemented */
+    DB_BATCH_RESTORE   /* exact trusted DB5 snapshots, including type changes */
 };
 
 enum db_batch_op {
     DB_BATCH_ADD,      /* name must be absent */
-    DB_BATCH_REPLACE,  /* existing object, same kind */
+    DB_BATCH_REPLACE,  /* same kind unless restoring exact snapshots */
     DB_BATCH_REMOVE    /* existing object, record must be NULL */
 };
 
@@ -77,7 +78,20 @@ struct db_change {
     const struct bu_external *after;  /* NULL for remove */
 };
 
-/* Fileless DB5 only. Caller serializes all access, quiesces readers and
+/* Enable atomic session batches on an exclusively owned, writable DB5
+ * working file. Requires a private directory, no aliases, no concurrent
+ * readers or writers, and atomic sibling replacement. Each commit streams
+ * a compact file, synchronizes it and replaces the directory entry. File
+ * identity changes. Not a durable journal or a multi-process lock. */
+RT_EXPORT extern enum db_batch_status db_batch_enable_disk(struct db_i *);
+
+/* Optional cancellation point after sync, immediately before rename.
+ * Return nonzero to proceed. Do not access the database from the callback.
+ * The caller owns data until the callback is replaced or the DB closes. */
+typedef int (*db_disk_guard)(void *data);
+RT_EXPORT extern enum db_batch_status db_batch_set_disk_guard(struct db_i *, db_disk_guard, void *);
+
+/* Caller serializes all access, quiesces readers and
  * keeps the database open until free. Callbacks are read-only. Outputs are cleared on failure. Diagnostic text is
  * appended when supplied. No write lock is held across caller interaction. */
 RT_EXPORT extern enum db_batch_status db_stamp_get(struct db_i *, struct db_stamp *);

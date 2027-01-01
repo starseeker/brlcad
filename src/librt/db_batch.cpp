@@ -18,7 +18,17 @@
  */
 #include "common.h"
 
+#ifdef _WIN32
+#  include <filesystem>
+#  include <windows.h>
+#  include <io.h>
+#  include <fcntl.h>
+#else
+#  include <unistd.h>
+#endif
 #include <atomic>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <deque>
 #include <memory>
@@ -36,6 +46,9 @@ struct subscriber {
 };
 
 struct db_batch_observers {
+    bool disk = false;
+    db_disk_guard guard = nullptr;
+    void *guard_data = nullptr;
     std::vector<subscriber> list;
 };
 
@@ -54,6 +67,7 @@ struct batch_record {
 
 struct db_receipt {
     db_stamp stamp;
+    bool exact = false;
     std::deque<batch_record> records;
 };
 
@@ -63,6 +77,7 @@ struct db_batch {
     size_t remaining;
     bool finished = false;
     bool inverse = false;
+    bool exact = false;
     std::unique_ptr<db_receipt> receipt;
     std::unordered_map<std::string, batch_record *> writes;
 };
@@ -103,6 +118,209 @@ db_stamp_get(db_i *db, db_stamp *out)
     return DB_BATCH_OK;
 }
 
+/* The owner opts in only for a private, exclusively managed file.  Keep
+ * a usable stream on both sides of the rename: reopening after commit
+ * would make an ordinary open failure impossible to roll back. */
+#ifdef _WIN32
+static FILE *
+shared_stream(HANDLE h)
+{
+    if (h == INVALID_HANDLE_VALUE)
+	return nullptr;
+    int fd = _open_osfhandle((intptr_t)h, _O_RDWR | _O_BINARY);
+    if (fd < 0) {
+	CloseHandle(h);
+	return nullptr;
+    }
+    FILE *fp = _fdopen(fd, "r+b");
+    if (!fp)
+	_close(fd);
+    return fp;
+}
+
+static constexpr DWORD sharing = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
+static HANDLE
+native_file(FILE *fp)
+{
+    return (HANDLE)_get_osfhandle(_fileno(fp));
+}
+#endif
+
+db_batch_status
+db_batch_enable_disk(db_i *db)
+{
+    if (!db || !db->i || !db->i->dbi_fp || !db->dbi_filename ||
+	!db->i->dbi_dir_built || db->i->dbi_mf || db->i->dbi_inmem || db_version(db) != 5)
+	return DB_BATCH_UNSUPPORTED;
+    if (db->dbi_read_only)
+	return DB_BATCH_READ_ONLY;
+    if (db->i->batch_busy)
+	return DB_BATCH_BUSY;
+    auto &obs = db->i->batch_observers;
+    if (!obs)
+	obs = new (std::nothrow) db_batch_observers;
+    if (!obs)
+	return DB_BATCH_LIMIT;
+    if (obs->disk)
+	return DB_BATCH_OK;
+#ifdef _WIN32
+    auto &fp = db->i->dbi_fp;
+    if (fflush(fp))
+	return DB_BATCH_IO;
+    auto stream = shared_stream(ReOpenFile(native_file(fp), GENERIC_READ | GENERIC_WRITE, sharing, 0));
+    if (!stream)
+	return DB_BATCH_IO;
+    fclose(fp);
+    fp = stream;
+#endif
+    obs->disk = true;
+    return DB_BATCH_OK;
+}
+
+static bool
+disk_enabled(db_i *db)
+{
+    return db->i->batch_observers && db->i->batch_observers->disk;
+}
+
+db_batch_status
+db_batch_set_disk_guard(db_i *db, db_disk_guard guard, void *data)
+{
+    if (!db || !db->i || !disk_enabled(db))
+	return DB_BATCH_UNSUPPORTED;
+    if (db->i->batch_busy)
+	return DB_BATCH_BUSY;
+    db->i->batch_observers->guard = guard;
+    db->i->batch_observers->guard_data = data;
+    return DB_BATCH_OK;
+}
+
+struct disk_image {
+    std::string path;
+    FILE *fp = nullptr;
+    std::vector<std::pair<directory *, b_off_t>> offsets;
+
+
+    ~disk_image()
+    {
+	if (fp)
+	    fclose(fp);
+	if (!path.empty())
+	    bu_file_delete(path.c_str());
+    }
+
+    bool create(const char *target)
+    {
+	std::string tmp = std::string(target) + ".batch-";
+#ifdef _WIN32
+	static std::atomic<unsigned long> serial{0};
+	tmp += std::to_string(GetCurrentProcessId()) + "-" + std::to_string(++serial);
+	auto h = CreateFileA(tmp.c_str(), GENERIC_READ | GENERIC_WRITE, sharing,
+		nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+	if (h == INVALID_HANDLE_VALUE)
+	    return false;
+	path.swap(tmp);
+	fp = shared_stream(h);
+#else
+	tmp += "XXXXXX";
+	int fd = mkstemp(&tmp[0]);
+	if (fd < 0)
+	    return false;
+	path.swap(tmp);
+	fp = fdopen(fd, "r+b");
+	if (!fp)
+	    close(fd);
+#endif
+	return fp != nullptr;
+    }
+
+    bool copy(db_i *db, b_off_t start, size_t bytes)
+    {
+	constexpr size_t chunk_size = 64 * 1024;
+	unsigned char buffer[chunk_size];
+	while (bytes) {
+	    size_t n = bytes < sizeof(buffer) ? bytes : sizeof(buffer);
+	    if (db_read(db, buffer, n, start) || fwrite(buffer, 1, n, fp) != n)
+		return false;
+	    bytes -= n;
+	    start += n;
+	}
+	return true;
+    }
+
+    bool replace(const char *target)
+    {
+#ifdef _WIN32
+	/* POSIX rename semantics permit replacing the open destination.
+	 * Fail closed on systems that cannot supply them. */
+	WCHAR name[MAX_PATH];
+	DWORD count = GetFullPathNameW(std::filesystem::path(target).c_str(), MAX_PATH, name, nullptr);
+	if (!count || count >= MAX_PATH)
+	    return false;
+	const DWORD bytes = count * sizeof(WCHAR);
+	std::vector<unsigned char> storage(sizeof(FILE_RENAME_INFO) + bytes);
+	auto info = reinterpret_cast<FILE_RENAME_INFO *>(storage.data());
+	info->Flags = FILE_RENAME_FLAG_REPLACE_IF_EXISTS | FILE_RENAME_FLAG_POSIX_SEMANTICS;
+	info->FileNameLength = bytes;
+	memcpy(info->FileName, name, bytes);
+	HANDLE h = ReOpenFile(native_file(fp), DELETE, sharing, 0);
+	if (h == INVALID_HANDLE_VALUE)
+	    return false;
+	BOOL ok = SetFileInformationByHandle(h, FileRenameInfoEx, info, (DWORD)storage.size());
+	CloseHandle(h);
+	if (!ok)
+	    return false;
+#else
+	if (rename(path.c_str(), target))
+	    return false;
+#endif
+	path.clear();
+	return true;
+    }
+
+    bool install(db_i *db, db_i *view)
+    {
+	/* DB5 starts with one eight-byte header. The directory includes
+	 * _GLOBAL. Skip free records and rebuild offsets without holes. */
+	constexpr size_t header = 8;
+	if (fflush(db->i->dbi_fp) || checkpoint(db) || !create(db->dbi_filename) ||
+	    !copy(db, 0, header) || checkpoint(db))
+	    return false;
+	b_off_t length = header;
+	directory *dp;
+	FOR_ALL_DIRECTORY_START(dp, view) {
+	    offsets.emplace_back(static_cast<directory *>(dp->u_data), length);
+	    if (dp->d_flags & RT_DIR_INMEM) {
+		if (fwrite(dp->d_un.ptr, 1, dp->d_len, fp) != dp->d_len)
+		    return false;
+	    } else if (!copy(db, dp->d_addr, dp->d_len)) {
+		return false;
+	    }
+	    length += dp->d_len;
+	} FOR_ALL_DIRECTORY_END;
+	if (checkpoint(db) || fflush(fp))
+	    return false;
+#ifdef _WIN32
+	if (_commit(_fileno(fp)))
+	    return false;
+#else
+	if (fsync(fileno(fp)))
+	    return false;
+#endif
+	auto obs = db->i->batch_observers;
+	if (checkpoint(db) || (obs->guard && !obs->guard(obs->guard_data)) ||
+		!replace(db->dbi_filename))
+	    return false;
+	std::swap(fp, db->i->dbi_fp);
+	db->i->dbi_eof = length;
+	db->i->dbi_nrec = offsets.size();
+	rt_mempurge(&db->i->dbi_freep);
+	for (const auto &entry : offsets)
+	    entry.first->d_addr = entry.second;
+	return true;
+    }
+};
+
 static db_batch_status
 current(db_i *db, db_stamp expected, bu_vls *why)
 {
@@ -111,8 +329,8 @@ current(db_i *db, db_stamp expected, bu_vls *why)
 	return DB_BATCH_INVALID;
     if (db->i->batch_busy)
 	return problem(why, DB_BATCH_BUSY, "Batch publication in progress");
-    if (db->i->dbi_fp || db->i->dbi_mf || db_version(db) != 5)
-	return problem(why, DB_BATCH_UNSUPPORTED, "A fileless DB5 database is required");
+    if ((db->i->dbi_fp && !disk_enabled(db)) || db->i->dbi_mf || db_version(db) != 5)
+	return problem(why, DB_BATCH_UNSUPPORTED, "Use fileless DB5 or enable private disk transactions");
     if (db->dbi_read_only)
 	return DB_BATCH_READ_ONLY;
     if (expected.session != now.session || expected.revision != now.revision)
@@ -129,7 +347,7 @@ db_batch_begin(db_i *db, db_stamp stamp, const db_batch_options *opts,
     *out = nullptr;
     if (!opts || opts->struct_size < sizeof(*opts) || !opts->byte_limit)
 	return DB_BATCH_INVALID;
-    if (opts->mode != DB_BATCH_SESSION)
+    if (opts->mode != DB_BATCH_SESSION && opts->mode != DB_BATCH_RESTORE)
 	return DB_BATCH_UNSUPPORTED;
     auto status = current(db, stamp, why);
     if (status != DB_BATCH_OK)
@@ -138,8 +356,10 @@ db_batch_begin(db_i *db, db_stamp stamp, const db_batch_options *opts,
 	std::unique_ptr<db_batch> b(new db_batch);
 	b->db = db;
 	b->expected = stamp;
+	b->exact = opts->mode == DB_BATCH_RESTORE;
 	b->remaining = opts->byte_limit;
 	b->receipt.reset(new db_receipt);
+	b->receipt->exact = b->exact;
 	*out = b.release();
 	return DB_BATCH_OK;
     } catch (...) {
@@ -162,7 +382,7 @@ length_field(const unsigned char *&p, const unsigned char *end, unsigned width, 
 }
 
 static bool
-frame(const bu_external *ext, const char *name, db5_raw_internal &raw)
+frame(const bu_external *ext, const char *name, db5_raw_internal &raw, bool exact)
 {
     if (!ext || ext->ext_magic != BU_EXTERNAL_MAGIC || !ext->ext_buf || ext->ext_nbytes < 8 || ext->ext_nbytes % 8)
 	return false;
@@ -170,10 +390,20 @@ frame(const bu_external *ext, const char *name, db5_raw_internal &raw)
     const unsigned char *end = p + ext->ext_nbytes - 1;
     const auto *h = (const db5_ondisk_header *)p;
     const unsigned flags = h->db5h_hflags;
+    bool global = BU_STR_EQUAL(name, DB5_GLOBAL_OBJECT_NAME);
+    bool binary = h->db5h_major_type == DB5_MAJORTYPE_BINARY_UNIF ||
+	h->db5h_major_type == DB5_MAJORTYPE_BINARY_MIME;
+    if (global) {
+	if (!exact || h->db5h_major_type != DB5_MAJORTYPE_ATTRIBUTE_ONLY ||
+	    !(h->db5h_aflags & DB5HDR_AFLAGS_PRESENT) || (h->db5h_bflags & DB5HDR_BFLAGS_PRESENT))
+	    return false;
+    } else if (!(exact && binary) && (h->db5h_major_type != DB5_MAJORTYPE_BRLCAD ||
+	!h->db5h_minor_type || h->db5h_minor_type > ID_MAXIMUM)) {
+	return false;
+    }
     if (h->db5h_magic1 != DB5HDR_MAGIC1 || *end != DB5HDR_MAGIC2 ||
 	(flags & DB5HDR_HFLAGS_DLI_MASK) || !(flags & DB5HDR_HFLAGS_NAME_PRESENT) ||
-	h->db5h_major_type != DB5_MAJORTYPE_BRLCAD || !h->db5h_minor_type ||
-	h->db5h_minor_type > ID_MAXIMUM || !(h->db5h_bflags & DB5HDR_BFLAGS_PRESENT) ||
+	(!global && !(h->db5h_bflags & DB5HDR_BFLAGS_PRESENT)) ||
 	(h->db5h_aflags & DB5HDR_AFLAGS_ZZZ_MASK) || (h->db5h_bflags & DB5HDR_BFLAGS_ZZZ_MASK))
 	return false;
     p += sizeof(*h);
@@ -199,6 +429,8 @@ frame(const bu_external *ext, const char *name, db5_raw_internal &raw)
 	}
 	++p;
     }
+    if (global)
+	return end-p < 8 && db5_get_raw_internal_ptr(&raw, ext->ext_buf) == end+1;
     return length_field(p, end, h->db5h_bflags >> DB5HDR_BFLAGS_WIDTH_SHIFT, n) &&
 	n && n <= (size_t)(end-p) && (size_t)(end-p)-n < 8 &&
 	db5_get_raw_internal_ptr(&raw, ext->ext_buf) == end+1;
@@ -211,7 +443,8 @@ db_batch_stage(db_batch *b, db_batch_op op, const char *name,
     if (!b || b->finished)
 	return DB_BATCH_INVALID;
     b->finished = true;
-    if (!name || !*name || BU_STR_EQUAL(name, DB5_GLOBAL_OBJECT_NAME) ||
+    if (!name || !*name || (BU_STR_EQUAL(name, DB5_GLOBAL_OBJECT_NAME) &&
+	    (!b->exact || op != DB_BATCH_REPLACE)) ||
 	(op != DB_BATCH_ADD && op != DB_BATCH_REPLACE && op != DB_BATCH_REMOVE) ||
 	(op == DB_BATCH_REMOVE) != !ext)
 	return DB_BATCH_INVALID;
@@ -222,8 +455,8 @@ db_batch_stage(db_batch *b, db_batch_op op, const char *name,
 	directory *old = _db_lookup_exact(b->db, name);
 	if ((op == DB_BATCH_ADD) != !old || b->writes.count(name))
 	    return problem(why, DB_BATCH_CONFLICT, "Conflicting record operation");
-	if (old && (!(old->d_flags & RT_DIR_INMEM) || !old->d_un.ptr ||
-		    old->d_major_type != DB5_MAJORTYPE_BRLCAD))
+	if (old && ((old->d_flags & RT_DIR_INMEM ? (b->db->i->dbi_fp || !old->d_un.ptr) : old->d_addr < 0) ||
+		    (!b->exact && old->d_major_type != DB5_MAJORTYPE_BRLCAD)))
 	    return DB_BATCH_UNSUPPORTED;
 	if (old && op == DB_BATCH_REMOVE && (old->d_uses || old->d_animate || !BU_LIST_IS_EMPTY(&old->d_use_hd)))
 	    return DB_BATCH_BUSY;
@@ -232,7 +465,7 @@ db_batch_stage(db_batch *b, db_batch_op op, const char *name,
 	if (prior > b->remaining || next > b->remaining-prior || checkpoint(b->db))
 	    return DB_BATCH_LIMIT;
 	db5_raw_internal raw;
-	if (ext && (!frame(ext, name, raw) || (old && old->d_minor_type != raw.minor_type)))
+	if (ext && (!frame(ext, name, raw, b->exact) || (!b->exact && old && old->d_minor_type != raw.minor_type)))
 	    return problem(why, DB_BATCH_INVALID, "Invalid DB5 record or object type");
 	b->receipt->records.emplace_back();
 	batch_record &r = b->receipt->records.back();
@@ -290,7 +523,7 @@ struct prepared {
 	for (auto &p : changes) {
 	    if (p.live && ((!published && p.op == DB_BATCH_ADD) ||
 			    (published && p.op == DB_BATCH_REMOVE))) {
-		if (published)
+		if (published && (p.live->d_flags & RT_DIR_INMEM))
 		    bu_free(p.live->d_un.ptr, "removed record");
 		RT_DIR_FREE_NAMEP(p.live);
 		p.live->d_forw = db->i->dbi_directory_hd;
@@ -300,6 +533,7 @@ struct prepared {
 	for (auto dp : borrowed)
 	    dp->d_un.ptr = nullptr;
 	if (view) {
+	    view->i->dbi_fp = nullptr;
 	    db_rm_update_nref_clbk(view, collect, this);
 	    db_close(view);
 	}
@@ -334,6 +568,8 @@ struct prepared {
 	view->dbi_local2base = db->dbi_local2base;
 	view->dbi_base2local = db->dbi_base2local;
 	changes.reserve(b->writes.size());
+	view->i->dbi_fp = db->i->dbi_fp;
+	view->i->dbi_eof = db->i->dbi_eof;
 	if (db->i->batch_observers)
 	    subscribers = db->i->batch_observers->list;
 	auto &mods = db->i->dbi_changed_clbks;
@@ -350,7 +586,7 @@ struct prepared {
 	FOR_ALL_DIRECTORY_START(dp, db) {
 	    if (b->writes.count(dp->d_namep))
 		continue;
-	    if (!(dp->d_flags & RT_DIR_INMEM) || !dp->d_un.ptr)
+	    if ((dp->d_flags & RT_DIR_INMEM) ? (view->i->dbi_fp || !dp->d_un.ptr) : (!view->i->dbi_fp || dp->d_addr < 0))
 		return DB_BATCH_INVALID;
 	    auto copy = db_diradd(view, dp->d_namep, 0, dp->d_len, dp->d_flags, &dp->d_minor_type);
 	    if (!copy)
@@ -358,7 +594,7 @@ struct prepared {
 	    borrowed.push_back(copy);
 	    copy->d_major_type = dp->d_major_type;
 	    copy->d_flags = dp->d_flags;
-	    copy->d_un.ptr = dp->d_un.ptr;
+	    copy->d_un = dp->d_un;
 	    copy->u_data = dp;
 	} FOR_ALL_DIRECTORY_END;
 	if (checkpoint(db))
@@ -372,14 +608,14 @@ struct prepared {
 	    if (p.op == DB_BATCH_REMOVE)
 		continue;
 	    size_t original = r.after.ext_nbytes;
-	    if (!b->inverse && db5_update_mtime(&r.after, db) < 0)
+	    if (!b->inverse && !b->exact && db5_update_mtime(&r.after, db) < 0)
 		return DB_BATCH_IO;
 	    b->remaining += original;
 	    if (r.after.ext_nbytes > b->remaining || checkpoint(db))
 		return DB_BATCH_LIMIT;
 	    b->remaining -= r.after.ext_nbytes;
 	    db5_raw_internal raw;
-	    if (!frame(&r.after, r.name.c_str(), raw))
+	    if (!frame(&r.after, r.name.c_str(), raw, b->exact))
 		return DB_BATCH_INVALID;
 	    int inmem = 1;
 	    p.pending = db5_diradd(view, &raw, 0, &inmem);
@@ -429,9 +665,12 @@ struct prepared {
 		    live->d_forw = *link;
 		    *link = live;
 		}
-		std::swap(live->d_un.ptr, p.pending->d_un.ptr);
+		if (!db->i->dbi_fp)
+		    std::swap(live->d_un.ptr, p.pending->d_un.ptr);
 		live->d_len = p.pending->d_len;
 		live->d_flags = p.pending->d_flags;
+		if (db->i->dbi_fp)
+		    live->d_flags &= ~RT_DIR_INMEM;
 		live->d_major_type = p.pending->d_major_type;
 		live->d_minor_type = p.pending->d_minor_type;
 	    }
@@ -481,6 +720,9 @@ db_batch_commit(db_batch *b, db_receipt **out, bu_vls *why)
     try {
 	prepared next(b->db);
 	status = next.prepare(b);
+	disk_image image;
+	if (status == DB_BATCH_OK && disk_enabled(b->db) && !image.install(b->db, next.view))
+	    status = DB_BATCH_IO;
 	if (status == DB_BATCH_OK) {
 	    next.publish(*b->receipt);
 	    *out = b->receipt.release();
@@ -525,11 +767,19 @@ db_batch_inverse(db_batch *b, const db_receipt *r, bu_vls *why)
     if (r->stamp.session != b->expected.session)
 	return DB_BATCH_STALE;
     b->inverse = true;
+    b->receipt->exact = b->exact = r->exact;
     for (auto it = r->records.rbegin(); it != r->records.rend(); ++it) {
 	auto &c = it->change;
 	auto dp = _db_lookup_exact(b->db, c.name);
-	if (c.after ? (!dp || !(dp->d_flags & RT_DIR_INMEM) || !dp->d_un.ptr ||
-		dp->d_len != c.after->ext_nbytes || memcmp(dp->d_un.ptr, c.after->ext_buf, dp->d_len)) : dp != nullptr)
+	bool matches = !dp && !c.after;
+	if (dp && c.after && dp->d_len == c.after->ext_nbytes) {
+	    bu_external ext = BU_EXTERNAL_INIT_ZERO;
+	    if (db_get_external(&ext, dp, b->db) < 0)
+		return DB_BATCH_IO;
+	    matches = !memcmp(ext.ext_buf, c.after->ext_buf, dp->d_len);
+	    bu_free_external(&ext);
+	}
+	if (!matches)
 	    return problem(why, DB_BATCH_CONFLICT, "Record changed since commit");
 	auto op = c.op == DB_BATCH_REPLACE ? c.op :
 	    (c.op == DB_BATCH_ADD ? DB_BATCH_REMOVE : DB_BATCH_ADD);

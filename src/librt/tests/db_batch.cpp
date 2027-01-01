@@ -19,6 +19,9 @@
 #include "common.h"
 
 #include <cstring>
+#include <fstream>
+#include <iterator>
+#include <string>
 #include "bu/app.h"
 #include "raytrace.h"
 #include "rt/db_batch.h"
@@ -91,17 +94,39 @@ invert(db_i *db, db_receipt *r)
     return undo;
 }
 
-int
-main(int, char **argv)
+static bool
+equal_record(db_i *db, directory *dp, const bu_external &expected)
 {
-    bu_setprogname(argv[0]);
-    auto db = db_create_inmem();
+    bu_external ext = BU_EXTERNAL_INIT_ZERO;
+    CHECK(dp && !db_get_external(&ext, dp, db));
+    bool same = ext.ext_nbytes == expected.ext_nbytes &&
+	!memcmp(ext.ext_buf, expected.ext_buf, ext.ext_nbytes);
+    bu_free_external(&ext);
+    return same;
+}
+
+static std::string
+image(const char *path)
+{
+    std::ifstream in(path, std::ios::binary);
+    CHECK(in.good());
+    return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+}
+
+static void
+exercise(const char *path)
+{
+    events = commits = cycles = first_only = 0;
+    auto db = path ? db_create(path, 5) : db_create_inmem();
+    CHECK(db);
+    if (path)
+	CHECK(db_batch_enable_disk(db) == DB_BATCH_OK);
     auto source = db_create_inmem();
     point_t center = VINIT_ZERO;
     auto writer = wdb_dbopen(source, RT_WDB_TYPE_DB_INMEM);
     CHECK(!mk_sph(writer, "leaf", center, 5));
     CHECK(!mk_comb1(writer, "parent", "leaf", 0));
-    auto live = wdb_dbopen(db, RT_WDB_TYPE_DB_INMEM);
+    auto live = wdb_dbopen(db, path ? RT_WDB_TYPE_DB_DISK : RT_WDB_TYPE_DB_INMEM);
     CHECK(!mk_sph(live, "original", center, 1));
     CHECK(!mk_comb1(live, "parent", "original", 0));
     db_update_nref(db);
@@ -155,7 +180,9 @@ main(int, char **argv)
     db_add_changed_clbk(db, changed, NULL);
     db_add_update_nref_clbk(db, refs, NULL);
     CHECK(db_committed_add(db, committed, NULL) == DB_BATCH_OK);
+    db_sync(db);
     auto initial = stamp(db);
+    auto original_bytes = path ? image(path) : std::string();
     size_t failures = 0;
     for (size_t step = 1; step < 32; ++step) {
 	db->i->batch_fail_after = step;
@@ -170,20 +197,28 @@ main(int, char **argv)
 	if (status == DB_BATCH_OK)
 	    break;
 	++failures;
-	CHECK(status == DB_BATCH_LIMIT && !r && !events && !commits && !cycles);
+	if (path) {
+	    CHECK(image(path) == original_bytes);
+	    auto verify = db_open(path, DB_OPEN_READWRITE);
+	    CHECK(verify && !db_dirbuild(verify));
+	    CHECK(!db_lookup(verify, "leaf", LOOKUP_QUIET));
+	    CHECK(equal_record(verify, db_lookup(verify, "parent", LOOKUP_QUIET), prior));
+	    db_close(verify);
+	}
+	CHECK((status == DB_BATCH_LIMIT || (path && status == DB_BATCH_IO)) && !r && !events && !commits && !cycles);
 	CHECK(stamp(db).revision == initial.revision);
 	CHECK(!db_lookup(db, "leaf", LOOKUP_QUIET) && original->d_nref == 1);
 	CHECK(parent == db_lookup(db, "parent", LOOKUP_QUIET));
-	CHECK(parent->d_len == prior.ext_nbytes && !memcmp(parent->d_un.ptr, prior.ext_buf, parent->d_len));
+	CHECK(equal_record(db, parent, prior));
     }
-    CHECK(failures >= 8 && r && events == 2 && commits == 1 && cycles == 1);
+    CHECK(failures >= (path ? 14u : 8u) && r && events == 2 && commits == 1 && cycles == 1);
     CHECK(stamp(db).revision == initial.revision+1);
     CHECK(parent == db_lookup(db, "parent", LOOKUP_QUIET) && !original->d_nref);
     bu_free_external(&comb);
     bu_free_external(&leaf);
     auto undo = invert(db, r);
     CHECK(!db_lookup(db, "leaf", LOOKUP_QUIET) && original->d_nref == 1);
-    CHECK(parent->d_len == prior.ext_nbytes && !memcmp(parent->d_un.ptr, prior.ext_buf, parent->d_len));
+    CHECK(equal_record(db, parent, prior));
     auto redo = invert(db, undo);
     CHECK(events == 6 && commits == 3 && cycles == 3);
     CHECK(first_only == 2 && !db_batch_notification(db));
@@ -198,11 +233,35 @@ main(int, char **argv)
     CHECK(db_lookup(db, "leaf", LOOKUP_QUIET));
     db_batch_free(b);
     db_close(db);
+    if (path) {
+	auto reopened = db_open(path, DB_OPEN_READWRITE);
+	CHECK(reopened);
+	CHECK(db_batch_enable_disk(reopened) == DB_BATCH_UNSUPPORTED);
+	CHECK(!db_dirbuild(reopened));
+	CHECK(db_batch_begin(reopened, stamp(reopened), &opts, &b, NULL) == DB_BATCH_UNSUPPORTED);
+	CHECK(!b);
+	CHECK(equal_record(reopened, db_lookup(reopened, "parent", LOOKUP_QUIET), *db_receipt_at(redo, 0)->after));
+	CHECK(db_lookup(reopened, "unrelated", LOOKUP_QUIET));
+	db_close(reopened);
+    }
     CHECK(BU_STR_EQUAL(db_receipt_at(r, 1)->name, "leaf"));
     db_receipt_free(r);
     db_receipt_free(undo);
     db_receipt_free(redo);
     bu_free_external(&prior);
     bu_log("DB5 batch passed %zu injected failures\n", failures);
+}
+
+int
+main(int, char **argv)
+{
+    bu_setprogname(argv[0]);
+    exercise(nullptr);
+    char path[MAXPATHLEN];
+    FILE *tmp = bu_temp_file(path, sizeof(path));
+    CHECK(tmp);
+    fclose(tmp);
+    exercise(path);
+    bu_file_delete(path);
     return 0;
 }
