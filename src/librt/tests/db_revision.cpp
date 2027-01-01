@@ -346,6 +346,9 @@ exercise()
     dp = db_lookup(db, name, LOOKUP_QUIET);
     CHECK(dp && dp->d_nref == 1);
     auto stale = stamp(db);
+    Temporary edits_copy;
+    CHECK(bu_file_delete(edits_copy.path()));
+    CHECK(db_revision_mirror(db, edits_copy.path()) == DB_BATCH_OK);
     size_t failures = 0;
     for (size_t step = 1; step <= 32; ++step) {
 	auto b = begin(db);
@@ -363,13 +366,16 @@ exercise()
 	}
 	if (result == DB_BATCH_IO)
 	    ++failures;
+	CHECK(bytes(edits_copy.path()) == initial);
 	CHECK(!receipt && !head(db) && stamp(db).revision == stale.revision);
 	CHECK(bytes(journal.path()) == initial && bytes(source.path()) == base);
 	verify(db, name, prior.data);
 	CHECK(db_lookup(db, "first.c", LOOKUP_QUIET) && !db_lookup(db, "second.c", LOOKUP_QUIET));
     }
     const auto committed = bytes(journal.path());
-    CHECK(failures == 4 && head(db) == 1 && dp->d_nref == 1);
+    CHECK(bytes(edits_copy.path()) == committed);
+    CHECK(db_revision_mirror(db, nullptr) == DB_BATCH_OK);
+    CHECK(failures == 8 && head(db) == 1 && dp->d_nref == 1);
     CHECK(db_revision_checkout(db, stale, 0, nullptr) == DB_BATCH_STALE);
     CHECK(db_revision_checkout(db, stamp(db), 2, nullptr) == DB_BATCH_INVALID);
     verify(db, name, first.data);
@@ -391,6 +397,38 @@ exercise()
     Temporary compact, fresh, checkpoint;
     CHECK(bu_file_delete(compact.path()) && bu_file_delete(fresh.path()) && bu_file_delete(checkpoint.path()));
     auto history = bytes(journal.path());
+    Temporary mirror, broken;
+    CHECK(bu_file_delete(mirror.path()) && bu_file_delete(broken.path()));
+    CHECK(db_revision_mirror(db, journal.path()) == DB_BATCH_IO);
+    CHECK(db_revision_mirror(db, mirror.path()) == DB_BATCH_OK);
+    CHECK(bytes(mirror.path()) == history);
+    for (size_t step = 1; step <= 2; ++step) {
+	db->i->batch_fail_after = step;
+	CHECK(db_revision_mirror(db, broken.path()) == DB_BATCH_IO);
+	CHECK(!bu_file_exists(broken.path(), nullptr));
+    }
+    size_t failed_moves = 0;
+    for (size_t step = 1; step <= 32; ++step) {
+	db->i->batch_fail_after = step;
+	auto result = db_revision_checkout(db, stamp(db), 1, nullptr);
+	db->i->batch_fail_after = 0;
+	if (result == DB_BATCH_OK)
+	    break;
+	if (result == DB_BATCH_IO)
+	    ++failed_moves;
+	CHECK(head(db) == 2 && bytes(journal.path()) == history && bytes(mirror.path()) == history);
+	verify(db, name, second.data);
+    }
+    CHECK(failed_moves == 8 && head(db) == 1);
+    CHECK(db_revision_checkout(db, stamp(db), 2, nullptr) == DB_BATCH_OK);
+    history = bytes(journal.path());
+    CHECK(bytes(mirror.path()) == history);
+    CHECK(db_revision_mirror(db, nullptr) == DB_BATCH_OK);
+    other = open_view(source.path(), mirror.path());
+    CHECK(head(other) == 2);
+    verify(other, name, second.data);
+    db_close(other);
+
     CHECK(db_revision_compact(db, journal.path()) != DB_BATCH_OK);
     CHECK(db_revision_checkpoint(db, checkpoint.path(), source.path()) != DB_BATCH_OK);
     for (size_t step = 1; step <= 2; ++step) {

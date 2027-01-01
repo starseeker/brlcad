@@ -36,6 +36,17 @@ extern "C" {
  */
 RT_EXPORT extern enum db_batch_status db_revision_open(const char *baseline,
 	const char *journal, struct db_i **out, struct bu_vls *why);
+/** Install a synchronized, exclusive live journal copy at a NEW path.
+ * Pass NULL to detach. A failed installation preserves the previous
+ * mirror. Every subsequent commit and checkout flushes both logs before
+ * success. Failed rollback requires offline inspection. Successful pack
+ * installation detaches the old mirror (revision numbers have changed).
+ * Pair with the same immutable baseline and use db_revision_recover
+ * offline after a crash. Closing or detaching leaves the copy in place.
+ */
+RT_EXPORT extern enum db_batch_status db_revision_mirror(struct db_i *db,
+	const char *path);
+
 RT_EXPORT extern int db_revision_active(const struct db_i *db);
 
 /** Revision zero is the baseline. Each edit receives the next positive

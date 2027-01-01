@@ -220,3 +220,15 @@ Close it with `db_close`. Ordinary database open behavior is unchanged.
 using two 64 KiB buffers. Revision export uses one 64 KiB transfer buffer.
 Directory construction still needs per-object metadata and can read a
 whole individual record. Editing an attachment still stages its replacement.
+
+## Live journal recovery
+
+Call `db_revision_mirror` with a fresh path before accepting edits. Keep a
+durable copy of the immutable baseline alongside it. This opt-in writer
+copies the existing log once, then synchronizes both logs for each edit
+and checkout. After a crash, recover into a new file with
+`db_revision_recover` and inspect the omitted byte count. A complete
+unacknowledged frame may be visible. Both journals must be offline.
+Detach with a null path, or close the view. Reinstall after successful
+pack installation before resuming editing since pack renumbers IDs.
+The caller owns retention of detached files.

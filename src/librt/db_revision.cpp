@@ -174,6 +174,7 @@ write_frame(db_i *db, FILE *fp, const Bytes &body)
 
 struct revision_state {
     File log{nullptr, fclose};
+    File mirror{nullptr, fclose};
     std::string path;
     Bytes header;
 
@@ -212,8 +213,16 @@ struct revision_state {
 	auto fp = log.get();
 	if (bu_fseek(fp, 0, SEEK_END) || bu_ftell(fp) != end)
 	    return DB_BATCH_STALE;
-	if (!write_frame(db, fp, body) || !sync_file(fp) || fail_point(db)) {
-	    if (!rollback(fp, end)) {
+	auto second = mirror.get();
+	if (second && (bu_fseek(second, 0, SEEK_END) || bu_ftell(second) != end))
+	    return DB_BATCH_STALE;
+	/* Keep the primary authoritative until it is flushed. A failure
+	 * writing the recovery copy rolls both files back to the same end. */
+	bool primary_ok = write_frame(db, fp, body) && sync_file(fp) && !fail_point(db);
+	if (!primary_ok || (second && (!write_frame(db, second, body) ||
+		!sync_file(second) || fail_point(db)))) {
+	    bool restored = !primary_ok || !second || rollback(second, end);
+	    if (!rollback(fp, end) || !restored) {
 		failed = true;
 		return DB_BATCH_RECOVERY_REQUIRED;
 	    }
@@ -758,6 +767,39 @@ copy_prefix(FILE *in, FILE *out, b_off_t length)
 }
 }
 
+db_batch_status
+db_revision_mirror(db_i *db, const char *path)
+{
+    auto s = revision_get(db);
+    if (!s || (path && !*path))
+	return DB_BATCH_INVALID;
+    if (db->i->batch_busy)
+	return DB_BATCH_BUSY;
+    if (!path) {
+	s->mirror.reset();
+	return DB_BATCH_OK;
+    }
+    if (s->failed)
+	return DB_BATCH_RECOVERY_REQUIRED;
+    try {
+	revision_state candidate;
+	auto status = candidate.open_log(path, "w+bx");
+	if (status != DB_BATCH_OK || fail_point(db) ||
+		!copy_prefix(s->log.get(), candidate.log.get(), s->end) ||
+		!sync_file(candidate.log.get()) || !sync_parent(path) || fail_point(db)) {
+	    if (candidate.log) {
+		candidate.log.reset();
+		bu_file_delete(path);
+	    }
+	    return DB_BATCH_IO;
+	}
+	s->mirror.swap(candidate.log);
+	return DB_BATCH_OK;
+    } catch (...) {
+	return DB_BATCH_LIMIT;
+    }
+}
+
 static db_batch_status
 recover_history(const char *baseline, const char *source, const char *journal, uint64_t *omitted, bool salvage)
 {
@@ -1030,6 +1072,7 @@ db_revision_pack_install(db_i *db, db_revision_pack *plan)
 	 * invalidate pending batches without emitting geometry changes. */
 	for (const auto &row : offsets)
 	    row.first->d_addr = row.second;
+	s->mirror.reset();
 	s->log.swap(next.log);
 	s->path.swap(next.path);
 	s->history.swap(next.history);
