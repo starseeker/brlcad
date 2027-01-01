@@ -313,6 +313,12 @@ void ged_event_database_set_private(struct ged *gedp, struct db_i *dbip);
 
 #define GED_CMD_RECURSION_LIMIT 100
 
+/* Dispatch synchronously through the same owner and recursion checks for
+ * PRE, command-specific DURING notifications and POST. */
+struct ged_hotshot_update;
+GED_EXPORT extern int ged_exec_callback(struct ged *gedp, bu_clbk_t callback,
+	void *client_data, int argc, const char *argv[], const struct ged_hotshot_update *update);
+
 /* Callback management related structures */
 #define GED_REFRESH_FUNC_NULL ((ged_refresh_func_t)0)
 #define GED_CREATE_VLIST_SOLID_FUNC_NULL ((ged_create_vlist_solid_func_t)0)

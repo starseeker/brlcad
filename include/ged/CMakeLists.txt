@@ -8,6 +8,7 @@ set(
   defines.h
   edit.h
   event.h
+  hotshot.h
   isolate.h
   objects.h
   scene.h

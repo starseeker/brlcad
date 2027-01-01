@@ -61,6 +61,17 @@ struct Check {
 };
 
 
+static bool
+valid_times(const struct analyze_hotshot_cost &cost)
+{
+    if (!cost.timed_calls)
+	return !cost.elapsed_ns && !cost.min_ns && !cost.max_ns;
+    return cost.timed_calls <= cost.calls &&
+	cost.min_ns * cost.timed_calls <= cost.elapsed_ns &&
+	cost.max_ns * cost.timed_calls >= cost.elapsed_ns;
+}
+
+
 static int
 observe(const struct analyze_hotshot_snapshot *s, void *data)
 {
@@ -81,7 +92,7 @@ observe(const struct analyze_hotshot_snapshot *s, void *data)
 	const auto &solid = s->solids[i];
 	const auto &cost = solid.shot;
 	if ((cost.calls && !solid.name) || cost.positive > cost.calls ||
-	    cost.timed_calls > cost.calls || (!cost.timed_calls && cost.elapsed_ns))
+	    !valid_times(cost) || (solid.name && !solid.type))
 	    c.ok = false;
 	shots += cost.calls;
 	solid_times += cost.elapsed_ns;
@@ -93,8 +104,8 @@ observe(const struct analyze_hotshot_snapshot *s, void *data)
 	const auto &region = s->regions[i];
 	const auto &cost = region.boolean_eval;
 	if ((region.partitions && (!region.path || region.chord_mm <= 0)) ||
-	    cost.positive > cost.calls || cost.timed_calls > cost.calls ||
-	    (!cost.timed_calls && cost.elapsed_ns))
+	    cost.positive > cost.calls || !valid_times(cost) ||
+	    (region.path && !region.tree_leaves))
 	    c.ok = false;
 	partitions += region.partitions;
 	if (region.path && (bu_path_match("*/shell.r", region.path, 0) == 0 ?

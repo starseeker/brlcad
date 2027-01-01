@@ -295,10 +295,8 @@ rt_boolfinal(struct partition *InputHdp, struct partition *FinalHdp, fastf_t sta
 #endif
 		int claim = bool_eval(regp->reg_treetop, pp, ap->a_resource, solid_filter);
 #ifdef RT_PROFILE_RAY
-		if (profile->timing) {
-		    work->ns += rt_profile_clock() - start;
-		    work->timed++;
-		}
+		if (profile->timing)
+		    rt_profile_record(work, rt_profile_clock() - start);
 		work->calls++;
 		work->positive += (claim != BOOL_FALSE);
 #endif

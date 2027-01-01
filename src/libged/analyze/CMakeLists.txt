@@ -3,6 +3,7 @@ set(PLUGIN_LIBS libged libanalyze libbu)
 set(
   analyze_srcs
   analyze.cpp
+  hotshot.cpp
   arb8.cpp
   arbn.cpp
   ars.cpp

@@ -700,7 +700,21 @@ _analyze_cmd_help(void *bs, int argc, const char **argv)
 }
 
 
+int analyze_hotshot_command(struct ged *, int, const char **);
+
+static int
+_analyze_cmd_hotshot(void *bs, int argc, const char **argv)
+{
+    if (_analyze_cmd_msgs(bs, argc, argv,
+	    "analyze hotshot [--report] [-n N] [--rays N] [--batch N] [-P N] [--time-one-in N] [--live-ms N] [object ...]",
+	    "Profile primitive intersections and region Boolean evaluations with Crofton rays."))
+	return BRLCAD_OK;
+    return analyze_hotshot_command(static_cast<_ged_analyze_info *>(bs)->gedp, argc, argv);
+}
+
+
 const struct bu_cmdtab _analyze_cmds[] = {
+    { "hotshot",             _analyze_cmd_hotshot},
     { "summarize",           _analyze_cmd_summarize},
     { "inside",              _analyze_cmd_inside},
     { "intersect",           _analyze_cmd_intersect},

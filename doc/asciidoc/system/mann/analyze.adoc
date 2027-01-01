@@ -38,6 +38,12 @@ inside {obj1} {x} {y} {z}
 ----
 
 
+[source]
+----
+hotshot [--report] [-n N] [--rays N] [--batch N] [-P N] [--time-one-in N] [--live-ms N] [object ...]
+----
+
+
 [[description]]
 == DESCRIPTION
 
@@ -70,8 +76,128 @@ Print help.
 Increase reporting verbosity for the top-level analyze reporting mode.
 
 
+[[hotshot]]
+== HOTSHOT
+
+*analyze hotshot* samples random Crofton lines through the scene and
+profiles the work done by the raytracer. Specify one or more database
+objects or paths. With no arguments the command uses the displayed
+database paths in the current view. Sampling covers the full selected
+geometry regardless of camera position. The command prepares its own
+scene and leaves the displayed geometry unchanged.
+
+*-n* _N_, *--top* _N_::
+Show up to _N_ timed entries in each text table (default 10).
+Rows rank by total measured time. The second column gives the mean
+nanoseconds per timed call. A cheap operation repeated many times may
+outrank a more expensive operation that runs rarely.
+
+*--rays* _N_::
+Shoot _N_ rays including misses (default 65536). These are fixed-budget
+estimates. No confidence threshold or convergence test is applied.
+
+*--batch* _N_::
+Check for cancellation and collect cumulative results every _N_ rays
+(default 2048). Smaller batches improve responsiveness at additional cost.
+
+*-P* _N_, *--workers* _N_::
+Request _N_ sampling workers (default 0 selects available CPUs).
+Storage for counters scales with workers times prepared solids and regions.
+
+*--time-one-in* _N_::
+Time all tests on each ray independently selected with probability 1/_N_
+(default 1). Counts include every ray. With *--report*, zero disables timing.
+Clock reads and scheduling contribute to elapsed times. Sums across workers
+can exceed wall time. Sparse sampling can miss rare tests.
+
+*--live-ms* _N_::
+Minimum milliseconds between running callbacks (default 100).
+Zero delivers every batch. Terminal updates bypass the interval.
+This does not change cancellation checks or the final report.
+
+*--report*::
+Return a single JSON object with schema `brlcad.hotshot.v1`. Includes all
+prepared entries regardless of *--top*, selection, bounds, requested options,
+state, cumulative ray counts, elapsed seconds, resolved boundary crossings,
+Crofton area and volume, and up to 256 cumulative history samples including
+the last batch. Lengths are in mm, areas in mm^2^ and volumes in mm^3^.
+
+Each entry has a run-local `id`, `calls`, `positive`, `timed_calls`,
+`elapsed_ns` (measured sum with no extrapolation), `mean_ns`, `min_ns` and
+`max_ns`. The last three are null when untimed. The extrema describe
+individual timed calls. They can include scheduler delays and zero values
+below clock resolution. They do not establish a confidence interval.
+
+`disk_bytes` gives the size of the object's own serialized database record
+including attributes and padding, excluding referenced objects. It is null
+when unavailable. Compare it with `mean_ns` and the observed range, checking
+`timed_calls` before interpreting outliers. For a region, `tree_leaves` also
+counts leaf occurrences in the prepared tree, which can expand references
+to nested combinations.
+
+Solid calls count intersection attempts after pruning. Positive
+calls produced hits. A solid's `region_ids` refer to prepared region
+`id` values. Multiple prepared solids can have the same definition name.
+Region calls count Boolean tree evaluations, with positives counted before
+overlap resolution. The separate `union_claims` counter records shortcuts
+that bypassed evaluation. No time is apportioned to nested combinations
+or to individual references to shared solids.
+
+Region partitions, chord lengths and volume contributions use the
+resolved ray segments. For regions with a known material in the database's
+`_DENSITIES` table and a positive line-of-sight percentage, `mass_g` is
+volume times density times the line-of-sight fraction. Missing mass is null.
+
+=== Live observation by applications
+
+Register callbacks for `analyze` with *ged_clbk_set* and filter for the
+`hotshot` subcommand. *ged_exec* supplies the original command to
+`BU_CLBK_PRE` and `BU_CLBK_POST`. POST runs on errors too. Check
+*ged_results_ret* there and copy the final result before the next command.
+
+`BU_CLBK_DURING` receives four arguments, `analyze`, `hotshot`, the state
+(`running`, `complete` or `cancelled`), and a JSON string with schema
+`brlcad.hotshot.progress.v1`. The first running batch, subsequent updates
+at the requested interval, and the terminal batch include
+cumulative scene estimates, ray counts, budget and up to the lesser of
+20 and *--top* measured leaders per table. A single batch can go
+straight to completion. Preparation or callback failure can leave POST
+as the only cleanup notification.
+
+Native applications can include `ged/hotshot.h` and call
+*ged_hotshot_current*(gedp) from DURING to borrow the complete typed
+snapshot and sampling options. This works with either text or JSON output.
+It requires no additional trace and no JSON parsing. The snapshot includes
+every prepared array slot, even if *--top* is 1. Slots with a null name
+or path are unused. The accessor returns NULL outside this delivery.
+
+For a time series, copy labels once. Index samples by array slot within
+one run. For each update copy the counters of interest and the cumulative
+ray count and elapsed time. Difference consecutive elapsed_ns values to
+plot work during an interval. Divide by the corresponding change in
+timed_calls for a mean, leaving a gap for zero timed calls. A cancelled
+terminal event can repeat the last batch. Reset the series on a new run.
+
+Callbacks execute synchronously via the configured GED owner dispatcher.
+Copy needed data before returning, queue redraws and return BRLCAD_OK.
+A callback error fails the command. To stop sampling, use
+*ged_exec_cancel_request*. Cancellation at a batch boundary returns
+BRLCAD_ERROR with the partial report marked `cancelled`. Cancellation before
+sampling returns a diagnostic. Applications that own a prepared scene can
+instead observe *analyze_hotshot_run* directly without a GED session.
+
+
 [[examples]]
 == EXAMPLES
+
+.Profile a model and request the full report for displayed geometry
+====
+[source,console]
+----
+mged> analyze hotshot -n 5 havoc
+mged> analyze hotshot --report --rays 100000 --time-one-in 4
+----
+====
 
 .Analyze a particular _ARB_
 ====

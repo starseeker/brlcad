@@ -48,15 +48,21 @@ struct analyze_hotshot_cost {
     uint64_t positive;
     uint64_t timed_calls;
     uint64_t elapsed_ns;
+    uint64_t min_ns; /**< Observed individual calls, valid if timed_calls > 0. */
+    uint64_t max_ns;
 };
 
 struct analyze_hotshot_solid {
     const char *name; /**< Definition name. Prepared instances may share a name. */
+    size_t disk_bytes; /**< Own database record only. Zero if unavailable. */
+    const char *type; /**< Prepared primitive label. */
     struct analyze_hotshot_cost shot; /**< ft_shot attempts and hits after pruning. */
 };
 
 struct analyze_hotshot_region {
     const char *path;
+    size_t disk_bytes; /**< Region combination record, excluding children. Zero if unavailable. */
+    size_t tree_leaves; /**< Leaf occurrences in the prepared Boolean tree. */
     struct analyze_hotshot_cost boolean_eval; /**< Tree tests and claims before overlaps. */
     uint64_t union_claims; /**< All-union shortcuts, not timed tree evaluations. */
     uint64_t partitions; /**< Final partitions after overlap resolution. */
