@@ -58,6 +58,31 @@ RT_EXPORT extern enum db_batch_status db_revision_info(const struct db_i *db,
 RT_EXPORT extern enum db_batch_status db_revision_parent(const struct db_i *db,
 	uint64_t revision, uint64_t *parent);
 
+/** Exclusive logical writer per live revision database. As with the batch
+ * API, callers serialize access. This is not a thread or file lock.
+ * Ordinary begins and root command views reserve automatically. A fork
+ * shares its parent's reservation. A prepared batch retains the writer
+ * through publication or discard, including after the view is closed.
+ * Competing writers fail immediately with DB_BATCH_BUSY.
+ *
+ * Reserve explicitly for a longer-lived draft. Only its opaque handle
+ * may start a child batch on that database. Complete or free one child
+ * before starting another. Free the handle on every exit. Passing NULL
+ * to the owned variants requests a new independent writer. IDs are for
+ * diagnostics only, never authorization. Zero means no active writer.
+ */
+struct db_revision_writer;
+RT_EXPORT extern uint64_t db_revision_writer_id(const struct db_i *db);
+RT_EXPORT extern enum db_batch_status db_revision_writer_acquire(struct db_i *db,
+	struct db_revision_writer **out, struct bu_vls *why);
+RT_EXPORT extern void db_revision_writer_free(struct db_revision_writer *writer);
+RT_EXPORT extern enum db_batch_status db_revision_begin_owned(struct db_i *db,
+	const struct db_revision_writer *writer, struct db_stamp expected,
+	const struct db_batch_options *opts, struct db_batch **out, struct bu_vls *why);
+RT_EXPORT extern enum db_batch_status db_revision_checkout_owned(struct db_i *db,
+	const struct db_revision_writer *writer, struct db_stamp expected,
+	uint64_t revision, struct bu_vls *why);
+
 /** Stage and commit with db_batch_stage/commit/free as usual. Geometry
  * and binary records are supported. DB_BATCH_RESTORE may replace
  * _GLOBAL atomically, including its cached title, scale and colors.

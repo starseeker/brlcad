@@ -808,15 +808,16 @@ main(int argc, char **argv)
 		    db_lookup(view, "leaf.s", LOOKUP_QUIET), "discard all writes on invalid global deletion");
 	    CHECK(ged_revision_prepare(ctx, 3, make, &pending) == BRLCAD_OK && pending, "retry");
 	    db_batch *stale = nullptr;
-	    CHECK(ged_revision_prepare(ctx, 3, make, &stale) == BRLCAD_OK && stale, "second preview");
+	    auto writer_id = db_revision_writer_id(view);
+	    CHECK(writer_id && ged_revision_prepare(ctx, 3, make, &stale) == BRLCAD_ERROR &&
+		    !stale && db_revision_writer_id(view) == writer_id,
+		    "prepared command excludes a second writer");
 	    db_receipt *receipt = nullptr;
 	    CHECK(db_batch_commit(pending, &receipt, nullptr) == DB_BATCH_OK &&
 		    db_lookup(view, "pending.s", LOOKUP_QUIET), "commit prepared command");
 	    db_receipt_free(receipt);
 	    db_batch_free(pending);
-	    CHECK(db_batch_commit(stale, &receipt, nullptr) == DB_BATCH_STALE && !receipt,
-		    "reject stale command");
-	    db_batch_free(stale);
+	    CHECK(!db_revision_writer_id(view), "release writer after publication");
 	    pending = nullptr;
 	    ged_revision_scope *scope = nullptr;
 	    const char *set[] = {"attr", "set", "pending.s", "trail", "first", nullptr};
@@ -845,6 +846,10 @@ main(int argc, char **argv)
 		    "a failed action aborts the entire scope");
 	    ged_revision_scope_free(scope);
 	    CHECK(ged_revision_scope_open(ctx, &scope) == BRLCAD_OK, "open savepoint scope");
+	    writer_id = db_revision_writer_id(view);
+	    ged_revision_scope *other_scope = nullptr;
+	    CHECK(writer_id && ged_revision_scope_open(ctx, &other_scope) == BRLCAD_ERROR &&
+		    !other_scope, "reject independent scope on the same owner thread");
 	    const char *rename[] = {"mv", "pending.s", "changed.s", nullptr};
 	    const char *read[] = {"get_type", "pending.s", nullptr};
 	    CHECK(ged_revision_scope_rollback(scope) == BRLCAD_ERROR &&
@@ -852,6 +857,7 @@ main(int argc, char **argv)
 		    ged_revision_scope_savepoint(scope) == BRLCAD_OK &&
 		    ged_revision_scope_exec(scope, 5, append) == BRLCAD_OK &&
 		    ged_revision_scope_savepoint(scope) == BRLCAD_OK &&
+		    db_revision_writer_id(view) == writer_id &&
 		    ged_revision_scope_exec(scope, 3, rename) == BRLCAD_OK &&
 		    ged_revision_scope_exec(scope, 4, get) == BRLCAD_ERROR &&
 		    ged_revision_scope_release(scope) == BRLCAD_ERROR &&
@@ -873,7 +879,9 @@ main(int argc, char **argv)
 		    db_receipt_count(db_revision_preview(pending)) == 1 &&
 		    ged_revision_scope_savepoint(scope) == BRLCAD_ERROR, "release and prepare once");
 	    ged_revision_scope_free(scope);
+	    CHECK(db_revision_writer_id(view) == writer_id, "prepared batch inherits scope owner");
 	    db_batch_free(pending);
+	    CHECK(!db_revision_writer_id(view), "discard releases writer");
 	    pending = nullptr;
 	    const char *bad_face[] = {"nmg", "cmface", "pending.s",
 		"0", "0", "0", "1", "0", "0", "1", "1", "0", nullptr};

@@ -532,9 +532,9 @@ publish_batch(ged *g, ged_isolation *plan, bool forward, db_batch *batch)
 }
 
 enum ged_isolation_status
-transition(ged *g, ged_isolation *plan, bool forward)
+transition(ged *g, ged_isolation *plan, bool forward, const db_revision_writer *writer = nullptr)
 {
-    if (!plan || plan->applied == forward)
+    if (!plan || plan->applied == forward || (writer && plan->receipt))
 	return GED_ISOLATION_INVALID;
     if (!isolation_current(g, plan))
 	return GED_ISOLATION_STALE;
@@ -557,7 +557,7 @@ transition(ged *g, ged_isolation *plan, bool forward)
 	    return GED_ISOLATION_OK;
 	}
 	db_revision_info(g->dbip, &plan->before, &latest);
-	auto result = db_revision_begin(g->dbip, plan->stamp, &options, &batch, nullptr);
+	auto result = db_revision_begin_owned(g->dbip, writer, plan->stamp, &options, &batch, nullptr);
 	if (result != DB_BATCH_OK)
 	    return result == DB_BATCH_STALE ? GED_ISOLATION_STALE : GED_ISOLATION_WRITE_FAILED;
 	auto applied = publish_batch(g, plan, forward, batch);
@@ -565,6 +565,8 @@ transition(ged *g, ged_isolation *plan, bool forward)
 	return applied;
     }
 #endif
+    if (writer)
+	return GED_ISOLATION_INVALID;
     auto status = db_batch_begin(g->dbip, plan->stamp, &options, &batch, nullptr);
     if (status == DB_BATCH_OK)
 	return publish_batch(g, plan, forward, batch);
@@ -612,6 +614,12 @@ transition(ged *g, ged_isolation *plan, bool forward)
 	return GED_ISOLATION_ROLLBACK_FAILED;
     return GED_ISOLATION_WRITE_FAILED;
 }
+}
+
+enum ged_isolation_status
+ged_isolation_apply_owned(ged *g, ged_isolation *plan, const db_revision_writer *writer)
+{
+    return transition(g, plan, true, writer);
 }
 
 enum ged_isolation_status

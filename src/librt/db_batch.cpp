@@ -50,7 +50,29 @@ struct subscriber {
     void *data;
 };
 
+/* Only live views, explicit reservations and pending batches hold strong
+ * references. The root observes the owner without keeping it alive. */
+struct revision_owner {
+    uint64_t id;
+    bool pending = false;
+};
+
+struct db_revision_writer {
+    std::shared_ptr<revision_owner> owner;
+};
+
+struct writer_slot {
+    std::shared_ptr<revision_owner> owner;
+    ~writer_slot()
+    {
+	if (owner)
+	    owner->pending = false;
+    }
+};
+
 struct db_batch_observers {
+    std::weak_ptr<revision_owner> active;
+    db_revision_writer view_writer;
     db_i *source = nullptr;
     db_stamp origin{};
     revision_state *history = nullptr;
@@ -82,6 +104,7 @@ struct db_receipt {
 };
 
 struct db_batch {
+    writer_slot writer;
     db_i *db;
     db_stamp expected;
     size_t remaining;
@@ -383,8 +406,65 @@ current(db_i *db, db_stamp expected, bu_vls *why)
     return DB_BATCH_OK;
 }
 
+uint64_t
+db_revision_writer_id(const db_i *db)
+{
+    auto state = db && db->i ? db->i->batch_observers : nullptr;
+    if (!state)
+	return 0;
+    auto owner = state->active.lock();
+    return owner ? owner->id : 0;
+}
+
 static db_batch_status
-begin_batch(bool revision, db_i *db, db_stamp stamp, const db_batch_options *opts,
+claim_writer(db_i *db, const db_revision_writer *parent,
+	std::shared_ptr<revision_owner> &owner, bu_vls *why)
+{
+    auto state = db->i->batch_observers;
+    auto active = state->active.lock();
+    if (parent && (!active || active != parent->owner))
+	return problem(why, DB_BATCH_INVALID, "Writer belongs to another database");
+    if (active && (!parent || active->pending))
+	return problem(why, DB_BATCH_BUSY, "Another revision writer is active");
+    if (!active) {
+	static std::atomic<uint64_t> serial{0};
+	active = std::make_shared<revision_owner>();
+	active->id = ++serial;
+	state->active = active;
+    }
+    owner = active;
+    return DB_BATCH_OK;
+}
+
+db_batch_status
+db_revision_writer_acquire(db_i *db, db_revision_writer **out, bu_vls *why)
+{
+    if (!out)
+	return DB_BATCH_INVALID;
+    *out = nullptr;
+    if (!revision_get(db))
+	return DB_BATCH_UNSUPPORTED;
+    if (db->i->batch_busy)
+	return DB_BATCH_BUSY;
+    try {
+	std::unique_ptr<db_revision_writer> writer(new db_revision_writer);
+	auto status = claim_writer(db, nullptr, writer->owner, why);
+	if (status == DB_BATCH_OK)
+	    *out = writer.release();
+	return status;
+    } catch (...) {
+	return DB_BATCH_LIMIT;
+    }
+}
+
+void
+db_revision_writer_free(db_revision_writer *writer)
+{
+    delete writer;
+}
+
+static db_batch_status
+begin_batch(bool revision, const db_revision_writer *parent, db_i *db, db_stamp stamp, const db_batch_options *opts,
 	db_batch **out, bu_vls *why)
 {
     if (!out)
@@ -401,6 +481,12 @@ begin_batch(bool revision, db_i *db, db_stamp stamp, const db_batch_options *opt
 	return status;
     try {
 	std::unique_ptr<db_batch> b(new db_batch);
+	if (revision) {
+	    status = claim_writer(db, parent, b->writer.owner, why);
+	    if (status != DB_BATCH_OK)
+		return status;
+	    b->writer.owner->pending = true;
+	}
 	b->db = db;
 	b->expected = stamp;
 	b->exact = opts->mode == DB_BATCH_RESTORE;
@@ -417,13 +503,20 @@ begin_batch(bool revision, db_i *db, db_stamp stamp, const db_batch_options *opt
 db_batch_status
 db_batch_begin(db_i *db, db_stamp stamp, const db_batch_options *opts, db_batch **out, bu_vls *why)
 {
-    return begin_batch(false, db, stamp, opts, out, why);
+    return begin_batch(false, nullptr, db, stamp, opts, out, why);
 }
 
 db_batch_status
 db_revision_begin(db_i *db, db_stamp stamp, const db_batch_options *opts, db_batch **out, bu_vls *why)
 {
-    return begin_batch(true, db, stamp, opts, out, why);
+    return begin_batch(true, nullptr, db, stamp, opts, out, why);
+}
+
+db_batch_status
+db_revision_begin_owned(db_i *db, const db_revision_writer *writer, db_stamp stamp,
+	const db_batch_options *opts, db_batch **out, bu_vls *why)
+{
+    return begin_batch(true, writer, db, stamp, opts, out, why);
 }
 
 /* db5_get_raw_internal_ptr has no end pointer.  Bound every variable
@@ -655,6 +748,11 @@ db_revision_view_open(db_i *source, db_i **out, bu_vls *why)
 	auto &state = view->i->batch_observers;
 	if (!state)
 	    state = new db_batch_observers;
+	auto parent = fork ? &source->i->batch_observers->view_writer : nullptr;
+	status = claim_writer(root, parent, state->view_writer.owner, why);
+	if (status != DB_BATCH_OK)
+	    return status;
+	state->active = state->view_writer.owner;
 	state->source = root;
 	state->origin = stamp;
 	directory *dp;
@@ -706,7 +804,8 @@ db_revision_view_prepare(db_i *view, db_batch **out, bu_vls *why)
 	return DB_BATCH_UNSUPPORTED;
     db_batch *raw = nullptr;
     db_batch_options opts{sizeof(opts), DB_BATCH_RESTORE, SIZE_MAX};
-    auto status = db_revision_begin(db, view->i->batch_observers->origin, &opts, &raw, why);
+    auto state = view->i->batch_observers;
+    auto status = db_revision_begin_owned(db, &state->view_writer, state->origin, &opts, &raw, why);
     if (status != DB_BATCH_OK)
 	return status;
     std::unique_ptr<db_batch, decltype(&db_batch_free)> batch(raw, db_batch_free);
@@ -1069,6 +1168,10 @@ db_batch_commit(db_batch *b, db_receipt **out, bu_vls *why)
     *out = nullptr;
     if (!b || b->finished)
 	return DB_BATCH_INVALID;
+    /* Hold ownership through callbacks, then release even if publication
+     * fails and the caller retains the now-consumed batch. */
+    writer_slot publishing;
+    publishing.owner = std::move(b->writer.owner);
     b->finished = true;
     if (b->writes.empty())
 	return DB_BATCH_INVALID;

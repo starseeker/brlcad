@@ -217,6 +217,9 @@ live_pack()
     }
     CHECK(db_revision_pack_begin(db, 3, packed.path(), &p) == DB_BATCH_OK);
     CHECK(db_revision_pack_run(p) == DB_BATCH_OK);
+    auto staging = begin(db);
+    CHECK(db_revision_pack_install(db, p) == DB_BATCH_BUSY);
+    db_batch_free(staging);
     CHECK(db_revision_pack_install(db, p) == DB_BATCH_OK);
     db_revision_pack_free(p);
     CHECK(bytes(journal.path()) == before && bytes(packed.path()).size() == u.retained_bytes);
@@ -294,6 +297,44 @@ exercise()
     db_batch *raw = nullptr;
     CHECK(db_batch_begin(db, stamp(db), &options, &raw, nullptr) == DB_BATCH_UNSUPPORTED && !raw);
     CHECK(db_revision_export(db, source.path()) != DB_BATCH_OK);
+    CHECK(!db_revision_writer_id(db));
+    db_revision_writer *owner = nullptr, *other_owner = nullptr;
+    CHECK(db_revision_writer_acquire(db, &owner, nullptr) == DB_BATCH_OK);
+    auto owner_id = db_revision_writer_id(db);
+    Temporary independent;
+    CHECK(bu_file_delete(independent.path()));
+    auto second_db = open_view(source.path(), independent.path());
+    CHECK(db_revision_begin_owned(second_db, owner, stamp(second_db), &options, &raw, nullptr)
+	    == DB_BATCH_INVALID && !raw);
+    auto separate = begin(second_db);
+    CHECK(db_revision_writer_id(second_db) && db_revision_writer_id(second_db) != owner_id);
+    db_batch_free(separate);
+    db_close(second_db);
+    CHECK(owner_id && db_revision_writer_acquire(db, &other_owner, nullptr) == DB_BATCH_BUSY && !other_owner);
+    CHECK(db_revision_begin(db, stamp(db), &options, &raw, nullptr) == DB_BATCH_BUSY && !raw);
+    CHECK(db_revision_checkout(db, stamp(db), 0, nullptr) == DB_BATCH_BUSY);
+    CHECK(db_revision_view_open(db, &other, nullptr) == DB_BATCH_BUSY && !other);
+    CHECK(db_revision_begin_owned(db, owner, stamp(db), &options, &raw, nullptr) == DB_BATCH_OK);
+    db_batch *duplicate = nullptr;
+    CHECK(db_revision_begin_owned(db, owner, stamp(db), &options, &duplicate, nullptr) == DB_BATCH_BUSY && !duplicate);
+    db_batch_free(raw);
+    CHECK(db_revision_writer_id(db) == owner_id);
+    CHECK(db_revision_checkout_owned(db, owner, stamp(db), 0, nullptr) == DB_BATCH_OK);
+    db_revision_writer_free(owner);
+    CHECK(!db_revision_writer_id(db));
+    db_i *parent_view = nullptr, *child_view = nullptr;
+    CHECK(db_revision_view_open(db, &parent_view, nullptr) == DB_BATCH_OK);
+    CHECK(db_revision_view_open(parent_view, &child_view, nullptr) == DB_BATCH_OK);
+    CHECK(db_revision_writer_id(parent_view) == db_revision_writer_id(db) &&
+	    db_revision_writer_id(child_view) == db_revision_writer_id(parent_view));
+    db_close(parent_view);
+    CHECK(db_revision_writer_id(db) && db_revision_checkout(db, stamp(db), 0, nullptr) == DB_BATCH_BUSY);
+    db_close(child_view);
+    auto standalone = begin(db);
+    CHECK(db_revision_writer_id(db) && db_revision_writer_id(db) != owner_id);
+    CHECK(db_revision_writer_acquire(db, &other_owner, nullptr) == DB_BATCH_BUSY);
+    db_batch_free(standalone);
+    CHECK(!db_revision_writer_id(db));
 
     const char *name = "sphere.s";
     External prior, first, second, added;
@@ -358,6 +399,7 @@ exercise()
 	db->i->batch_fail_after = step;
 	db_receipt *receipt = nullptr;
 	auto result = db_batch_commit(b, &receipt, nullptr);
+	CHECK(!db_revision_writer_id(db));
 	db_batch_free(b);
 	db->i->batch_fail_after = 0;
 	if (result == DB_BATCH_OK) {

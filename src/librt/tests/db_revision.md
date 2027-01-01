@@ -24,6 +24,29 @@ edit an explicitly opened revision view and navigate its history. The
 default is OFF. Both configurations use the existing transaction paths for
 ordinary handles. The same switch enables command preparation.
 
+## Writer ownership
+
+One live revision database permits one logical writer. Calls on that
+database still require caller serialization. The reservation spans user
+interaction and does not block or wait. A competing begin, checkout,
+root command view or pack installation returns DB_BATCH_BUSY. Read-only
+snapshots see the committed head. Independent working copies have
+independent writers, even when they read the same immutable baseline.
+
+The ordinary begin and view-open calls reserve automatically. Savepoints
+inherit the same owner through their parent view. A prepared batch holds
+the reservation even after the last private view closes. Close all views
+before committing. Free an abandoned batch, including after staging errors.
+An attempted publication releases the batch reservation after notification.
+
+Use db_revision_writer_acquire for a draft spanning multiple calls. Pass
+the opaque handle to db_revision_begin_owned or ged_isolation_apply_owned.
+Only one child batch may be outstanding. Use db_revision_checkout_owned
+for compensating rollback. Free the reservation after acceptance or
+rejection. db_revision_writer_id is for diagnostics only. A numeric ID,
+thread identity or separate database handle cannot authorize nested writes.
+Keep the source alive throughout and retain stamp checks on deferred work.
+
 ## Command transactions
 
 Use `ged_revision_commands` to enumerate the compiled transaction rules.

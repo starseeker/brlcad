@@ -454,12 +454,19 @@ revision_publish(db_i *db, const db_receipt *receipt, b_off_t *addresses)
 db_batch_status
 db_revision_checkout(db_i *db, db_stamp stamp, uint64_t target, bu_vls *why)
 {
+    return db_revision_checkout_owned(db, nullptr, stamp, target, why);
+}
+
+db_batch_status
+db_revision_checkout_owned(db_i *db, const db_revision_writer *writer, db_stamp stamp,
+	uint64_t target, bu_vls *why)
+{
     auto s = revision_get(db);
     if (!s || target >= s->history.size())
 	return DB_BATCH_INVALID;
     db_batch_options opts{sizeof(opts), DB_BATCH_RESTORE, SIZE_MAX};
     db_batch *raw = nullptr;
-    auto status = db_revision_begin(db, stamp, &opts, &raw, why);
+    auto status = db_revision_begin_owned(db, writer, stamp, &opts, &raw, why);
     if (status != DB_BATCH_OK)
 	return status;
     std::unique_ptr<db_batch, decltype(&db_batch_free)> batch(raw, db_batch_free);
@@ -1040,7 +1047,7 @@ db_revision_pack_install(db_i *db, db_revision_pack *plan)
     db_stamp now{};
     if (!s || !plan || !plan->ready || db_stamp_get(db, &now) != DB_BATCH_OK)
 	return DB_BATCH_INVALID;
-    if (db->i->batch_busy)
+    if (db->i->batch_busy || db_revision_writer_id(db))
 	return DB_BATCH_BUSY;
     if (s->failed)
 	return DB_BATCH_RECOVERY_REQUIRED;

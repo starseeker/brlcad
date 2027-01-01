@@ -93,6 +93,11 @@ GED_EXPORT extern const char *ged_isolation_path(const struct ged_isolation *pla
  */
 GED_EXPORT extern enum ged_isolation_status
 ged_isolation_apply(struct ged *gedp, struct ged_isolation *plan);
+/** First apply for a draft that already owns a revision writer. */
+struct db_revision_writer;
+GED_EXPORT extern enum ged_isolation_status
+ged_isolation_apply_owned(struct ged *gedp, struct ged_isolation *plan,
+	const struct db_revision_writer *writer);
 GED_EXPORT extern enum ged_isolation_status
 ged_isolation_undo(struct ged *gedp, struct ged_isolation *plan);
 GED_EXPORT extern void ged_isolation_free(struct ged_isolation *plan);
