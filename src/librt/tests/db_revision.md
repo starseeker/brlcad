@@ -72,7 +72,36 @@ record at a time. The history index, directory, largest frame, active batch
 memory. Use the batch byte limit to constrain staged data and release
 receipts when navigating by revision ID.
 
-## Maintaining history
+## Live compaction
+
+For an open single-writer view, pass the furthest redo revision (or the
+head when there is no redo) to `db_revision_measure`. The tip must descend
+from the current head. The difference between `bytes` and `retained_bytes`
+counts obsolete commits and redundant head moves. A new journal keeps the
+entire path from revision zero through the tip, with a final checkout if
+the current head precedes the tip.
+
+1. On the owner thread call `db_revision_pack_begin` with that tip and a
+   fresh private absolute path. This snapshots frame offsets and a stamp.
+2. Call `db_revision_pack_run` once on a worker or synchronously. It reads
+   the immutable prefix using an independent stream, verifies checksums,
+   rewrites parent IDs, syncs the new file and re-reads its index. The owner
+   may continue editing. Keep the document and both files alive.
+3. After the worker finishes call `db_revision_pack_install` on the owner
+   thread. A stale plan must be discarded. Success preserves the live
+   directory and replaces offsets and the journal index. Fetch a new stamp.
+   Remap retained revision IDs to their depth, starting at zero. Store the
+   new journal path and the remapped IDs together in application recovery.
+4. Always release the plan with `db_revision_pack_free`. It closes the old
+   journal on success or removes the unused candidate otherwise. Only
+   retire the old file after success and after updating any durable references.
+
+Live compaction needs temporary space for the retained journal, a second
+index, relocation metadata and the largest retained frame. It cannot
+bound an indefinitely growing linear undo chain. The operation does not
+change the original baseline or rewrite geometry.
+
+## Offline maintenance
 
 Use fresh destination paths. Close and reopen the new generation before
 retiring the old one. These operations leave the source untouched. They

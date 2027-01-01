@@ -57,6 +57,8 @@ struct Location {
 };
 
 struct Commit {
+    uint64_t depth = 0;
+    uint64_t chain_bytes = 0;
     b_off_t frame = 0;
     uint64_t parent = 0;
     std::map<std::string, Location> records;
@@ -128,6 +130,8 @@ fingerprint(FILE *fp, Bytes &header)
 bool
 fail_point(db_i *db)
 {
+    if (!db)
+	return false;
     auto &n = db->i->batch_fail_after;
     return n && !--n;
 }
@@ -146,6 +150,24 @@ write_frame(db_i *db, FILE *fp, const Bytes &body)
 
 struct revision_state {
     File log{nullptr, fclose};
+    std::string path;
+    Bytes header;
+
+    db_batch_status open_log(const char *journal, const char *mode)
+    {
+	path = journal;
+#ifdef _WIN32
+	log.reset(_fsopen(journal, mode, _SH_DENYWR));
+#else
+	log.reset(fopen(journal, mode));
+	if (log && flock(fileno(log.get()), LOCK_EX | LOCK_NB))
+	    return DB_BATCH_BUSY;
+#endif
+	if (!log || setvbuf(log.get(), nullptr, _IONBF, 0))
+	    return DB_BATCH_IO;
+	return DB_BATCH_OK;
+    }
+
     b_off_t end = 0;
     uint64_t head = 0;
     uint64_t moving = no_move;
@@ -185,6 +207,14 @@ struct revision_state {
 	original.emplace(name, dp ? Location{dp->d_addr, dp->d_len, true} : Location{});
     }
 
+    void add(Commit &&commit, size_t body_size)
+    {
+	const auto &parent = history[(size_t)commit.parent];
+	commit.depth = parent.depth + 1;
+	commit.chain_bytes = parent.chain_bytes + 2*word + body_size;
+	history.push_back(std::move(commit));
+    }
+
     bool parse(db_i *db, const Bytes &body)
     {
 	if (body.size() < 2*word)
@@ -214,7 +244,10 @@ struct revision_state {
 	    pos += (size_t)n;
 	    if (length > body.size()-pos || (!length && name == DB5_GLOBAL_OBJECT_NAME))
 		return false;
-	    remember(db, name);
+	    if (db)
+		remember(db, name);
+	    else
+		original.try_emplace(name);
 	    auto offset = end + (b_off_t)(2*word + pos);
 	    if (!commit.records.emplace(name, Location{offset, (size_t)length, false}).second)
 		return false;
@@ -222,16 +255,15 @@ struct revision_state {
 	}
 	if (pos != body.size())
 	    return false;
-	history.push_back(std::move(commit));
+	add(std::move(commit), body.size());
 	head = history.size()-1;
 	return true;
     }
 
     db_batch_status load(db_i *db, uint64_t *omitted)
     {
-	Bytes header;
 	FILE *fp = log.get();
-	if (!fingerprint(db->i->dbi_fp, header) || bu_fseek(fp, 0, SEEK_END))
+	if ((db && !fingerprint(db->i->dbi_fp, header)) || bu_fseek(fp, 0, SEEK_END))
 	    return DB_BATCH_IO;
 	auto length = bu_ftell(fp);
 	if (length < 0 || bu_fseek(fp, 0, SEEK_SET))
@@ -366,7 +398,7 @@ revision_publish(db_i *db, const db_receipt *receipt, b_off_t *addresses)
 	if (len)
 	    body.insert(body.end(), c->after->ext_buf, c->after->ext_buf+len);
     }
-    s->history.push_back(std::move(commit));
+    s->add(std::move(commit), body.size());
     struct Pending {
 	revision_state *state;
 	~Pending() { if (state) state->history.pop_back(); }
@@ -520,15 +552,14 @@ open_history(const char *baseline, const char *journal, db_i **out, bu_vls *why,
 	std::unique_ptr<revision_state> owned(new revision_state);
 	auto s = owned.get();
 	const char *mode = omitted ? "rb" : "a+b";
-#ifdef _WIN32
-	s->log.reset(_fsopen(journal, mode, _SH_DENYWR));
-#else
-	s->log.reset(fopen(journal, mode));
-	if (s->log && flock(fileno(s->log.get()), LOCK_EX | LOCK_NB))
-	    return DB_BATCH_BUSY;
-#endif
-	if (!s->log || setvbuf(s->log.get(), nullptr, _IONBF, 0))
-	    return DB_BATCH_IO;
+	auto opened = s->open_log(journal, mode);
+	if (opened != DB_BATCH_OK)
+	    return opened;
+	/* A later maintenance worker opens an independent stream even if
+	 * the host has changed its working directory since open. */
+	char resolved[MAXPATHLEN] = {};
+	if (bu_file_realpath(journal, resolved) && *resolved)
+	    s->path = resolved;
 	auto status = s->load(db.get(), omitted);
 	if (status != DB_BATCH_OK)
 	    return status;
@@ -681,6 +712,33 @@ db_revision_checkpoint(db_i *db, const char *baseline, const char *journal)
     return status;
 }
 
+static db_batch_status
+copy_chain(db_i *db, FILE *in, FILE *fp, b_off_t end, const std::vector<b_off_t> &frames)
+{
+    if (!fp || !copy_prefix(in, fp, sizeof(signature)+2*word) || fail_point(db))
+	return DB_BATCH_IO;
+    uint64_t parent = 0;
+    for (auto it = frames.rbegin(); it != frames.rend(); ++it) {
+	unsigned char prefix[2*word];
+	if (bu_fseek(in, *it, SEEK_SET) || fread(prefix, 1, sizeof(prefix), in) != sizeof(prefix))
+	    return DB_BATCH_IO;
+	auto n = decode(prefix);
+	if (n < 2*word || n > SIZE_MAX || n > (uint64_t)(end-*it)-sizeof(prefix))
+	    return DB_BATCH_RECOVERY_REQUIRED;
+	Bytes body((size_t)n);
+	if (fread(body.data(), 1, body.size(), in) != body.size())
+	    return DB_BATCH_IO;
+	if (decode(prefix+word) != bu_data_hash(body.data(), body.size()))
+	    return DB_BATCH_RECOVERY_REQUIRED;
+	Bytes encoded;
+	encode(encoded, parent++);
+	std::copy(encoded.begin(), encoded.end(), body.begin());
+	if (!write_frame(db, fp, body))
+	    return DB_BATCH_IO;
+    }
+    return DB_BATCH_OK;
+}
+
 db_batch_status
 db_revision_compact(db_i *db, const char *journal)
 {
@@ -698,28 +756,185 @@ db_revision_compact(db_i *db, const char *journal)
 	Output out(journal);
 	auto in = s->log.get();
 	auto fp = out.file.get();
-	if (!fp || !copy_prefix(in, fp, sizeof(signature)+2*word) || fail_point(db))
+	auto status = copy_chain(db, in, fp, s->end, frames);
+	if (status != DB_BATCH_OK)
+	    return status;
+	return out.finish();
+    } catch (...) {
+	return DB_BATCH_LIMIT;
+    }
+}
+
+db_batch_status
+db_revision_measure(const db_i *db, uint64_t tip, db_revision_usage *usage)
+{
+    auto s = revision_get(db);
+    if (!usage || !s || tip >= s->history.size())
+	return DB_BATCH_INVALID;
+    const auto &last = s->history[(size_t)tip];
+    const auto depth = s->history[(size_t)s->head].depth;
+    for (auto id = tip; id != s->head; id = s->history[(size_t)id].parent)
+	if (id < s->head || !id)
+	    return DB_BATCH_INVALID;
+    usage->bytes = (uint64_t)s->end;
+    usage->retained_bytes = s->header.size() + last.chain_bytes + (tip == s->head ? 0 : 4*word);
+    usage->revisions = s->history.size()-1;
+    usage->retained_revisions = last.depth;
+    usage->head_depth = depth;
+    return DB_BATCH_OK;
+}
+
+struct db_revision_pack {
+    db_stamp stamp{};
+    db_revision_usage usage{};
+    File source{nullptr, fclose};
+    std::vector<b_off_t> frames;
+    revision_state candidate;
+    std::map<std::string, Location> active;
+    bool ready = false;
+    bool owns_file = false;
+
+    ~db_revision_pack()
+    {
+	if (owns_file) {
+	    candidate.log.reset();
+	    bu_file_delete(candidate.path.c_str());
+	}
+    }
+};
+
+void
+db_revision_pack_free(db_revision_pack *pack)
+{
+    delete pack;
+}
+
+db_batch_status
+db_revision_pack_begin(db_i *db, uint64_t tip, const char *journal, db_revision_pack **out)
+{
+    if (!out)
+	return DB_BATCH_INVALID;
+    *out = nullptr;
+    auto s = revision_get(db);
+    if (!s || !journal || !*journal)
+	return DB_BATCH_INVALID;
+    if (db->i->batch_busy)
+	return DB_BATCH_BUSY;
+    if (s->failed)
+	return DB_BATCH_RECOVERY_REQUIRED;
+    try {
+	std::unique_ptr<db_revision_pack> plan(new db_revision_pack);
+	if (db_revision_measure(db, tip, &plan->usage) != DB_BATCH_OK ||
+		db_stamp_get(db, &plan->stamp) != DB_BATCH_OK)
+	    return DB_BATCH_INVALID;
+	for (auto id = tip; id; id = s->history[(size_t)id].parent)
+	    plan->frames.push_back(s->history[(size_t)id].frame);
+	plan->source.reset(fopen(s->path.c_str(), "rb"));
+	if (!plan->source || fail_point(db))
 	    return DB_BATCH_IO;
-	uint64_t parent = 0;
-	for (auto it = frames.rbegin(); it != frames.rend(); ++it) {
-	    unsigned char prefix[2*word];
-	    if (bu_fseek(in, *it, SEEK_SET) || fread(prefix, 1, sizeof(prefix), in) != sizeof(prefix))
-		return DB_BATCH_IO;
-	    auto n = decode(prefix);
-	    if (n < 2*word || n > SIZE_MAX || n > (uint64_t)(s->end-*it)-sizeof(prefix))
-		return DB_BATCH_RECOVERY_REQUIRED;
-	    Bytes body((size_t)n);
-	    if (fread(body.data(), 1, body.size(), in) != body.size())
-		return DB_BATCH_IO;
-	    if (decode(prefix+word) != bu_data_hash(body.data(), body.size()))
-		return DB_BATCH_RECOVERY_REQUIRED;
-	    Bytes encoded;
-	    encode(encoded, parent++);
-	    std::copy(encoded.begin(), encoded.end(), body.begin());
-	    if (!write_frame(db, fp, body))
+	plan->candidate.header = s->header;
+	auto status = plan->candidate.open_log(journal, "w+bx");
+	plan->owns_file = plan->candidate.log != nullptr;
+	if (status != DB_BATCH_OK)
+	    return status;
+	if (fail_point(db))
+	    return DB_BATCH_IO;
+	*out = plan.release();
+	return DB_BATCH_OK;
+    } catch (...) {
+	return DB_BATCH_LIMIT;
+    }
+}
+
+db_batch_status
+db_revision_pack_run(db_revision_pack *plan)
+{
+    if (!plan || !plan->source)
+	return DB_BATCH_INVALID;
+    try {
+	auto &next = plan->candidate;
+	auto fp = next.log.get();
+	auto source = std::move(plan->source);
+	auto status = copy_chain(nullptr, source.get(), fp, (b_off_t)plan->usage.bytes, plan->frames);
+	if (status != DB_BATCH_OK)
+	    return status;
+	const auto head = plan->usage.head_depth;
+	if (head != plan->frames.size()) {
+	    Bytes move;
+	    encode(move, head);
+	    encode(move, 0);
+	    if (!write_frame(nullptr, fp, move))
 		return DB_BATCH_IO;
 	}
-	return out.finish();
+	if (!sync_file(fp))
+	    return DB_BATCH_IO;
+
+	/* Re-read the completed file without touching the live database.
+	 * A single offset per changed name suffices to relocate the head. */
+	status = next.load(nullptr, nullptr);
+	if (status != DB_BATCH_OK)
+	    return status;
+	if (next.head != head || next.history.size()-1 != plan->frames.size() ||
+		(uint64_t)next.end != plan->usage.retained_bytes)
+	    return DB_BATCH_RECOVERY_REQUIRED;
+	for (auto id = head; id; --id)
+	    plan->active.insert(next.history[(size_t)id].records.begin(), next.history[(size_t)id].records.end());
+	plan->ready = true;
+	return DB_BATCH_OK;
+    } catch (...) {
+	return DB_BATCH_LIMIT;
+    }
+}
+
+db_batch_status
+db_revision_pack_install(db_i *db, db_revision_pack *plan)
+{
+    auto s = revision_get(db);
+    db_stamp now{};
+    if (!s || !plan || !plan->ready || db_stamp_get(db, &now) != DB_BATCH_OK)
+	return DB_BATCH_INVALID;
+    if (db->i->batch_busy)
+	return DB_BATCH_BUSY;
+    if (s->failed)
+	return DB_BATCH_RECOVERY_REQUIRED;
+    if (now.session != plan->stamp.session || now.revision != plan->stamp.revision ||
+	    (uint64_t)s->end != plan->usage.bytes)
+	return DB_BATCH_STALE;
+    auto &next = plan->candidate;
+    for (auto &row : next.original) {
+	auto old = s->original.find(row.first);
+	if (old == s->original.end())
+	    return DB_BATCH_INVALID;
+	row.second = old->second;
+    }
+    try {
+	std::vector<std::pair<directory *, b_off_t>> offsets;
+	offsets.reserve(plan->active.size());
+	for (const auto &row : plan->active) {
+	    auto dp = _db_lookup_exact(db, row.first.c_str());
+	    const auto &loc = row.second;
+	    if (!loc.length && !dp)
+		continue;
+	    if (!dp || !loc.length || dp->d_len != loc.length || (dp->d_flags & RT_DIR_INMEM))
+		return DB_BATCH_INVALID;
+	    offsets.emplace_back(dp, db->i->dbi_eof + loc.offset);
+	}
+	if (fail_point(db))
+	    return DB_BATCH_IO;
+	/* No fallible work past this point. Preserve directory identity and
+	 * invalidate pending batches without emitting geometry changes. */
+	for (const auto &row : offsets)
+	    row.first->d_addr = row.second;
+	s->log.swap(next.log);
+	s->path.swap(next.path);
+	s->history.swap(next.history);
+	s->original.swap(next.original);
+	s->end = next.end;
+	s->head = next.head;
+	++db->i->batch_revision;
+	plan->owns_file = false;
+	plan->ready = false;
+	return DB_BATCH_OK;
     } catch (...) {
 	return DB_BATCH_LIMIT;
     }

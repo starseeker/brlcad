@@ -90,6 +90,32 @@ RT_EXPORT extern enum db_batch_status db_revision_checkpoint(struct db_i *db,
 RT_EXPORT extern enum db_batch_status db_revision_compact(struct db_i *db,
 	const char *journal);
 
+/** Space required by the active undo/redo chain. The tip is the farthest
+ * redo revision, or head if there is no redo. It must descend from head.
+ * retained_bytes includes the header and any necessary final head move. */
+struct db_revision_usage {
+    uint64_t bytes, retained_bytes;
+    uint64_t revisions, retained_revisions, head_depth;
+};
+RT_EXPORT extern enum db_batch_status db_revision_measure(const struct db_i *db,
+	uint64_t tip, struct db_revision_usage *usage);
+
+/** Live journal maintenance. Begin on the owner thread with a NEW private
+ * absolute path. Run once, optionally on a worker. It reads only a fixed
+ * prefix through an independent stream. Finish on the owner thread after
+ * joining. Install rejects stale plans and preserves directory pointers.
+ * Retained IDs become their depth from zero. The old journal stays intact
+ * and can be removed after success. Release the plan in every case after
+ * the worker stops. Free removes an uninstalled candidate. Keep the source
+ * and its files alive for the duration of the operation. */
+struct db_revision_pack;
+RT_EXPORT extern enum db_batch_status db_revision_pack_begin(struct db_i *db,
+	uint64_t tip, const char *journal, struct db_revision_pack **out);
+RT_EXPORT extern enum db_batch_status db_revision_pack_run(struct db_revision_pack *);
+RT_EXPORT extern enum db_batch_status db_revision_pack_install(struct db_i *db,
+	struct db_revision_pack *);
+RT_EXPORT extern void db_revision_pack_free(struct db_revision_pack *);
+
 /** Copy a verified prefix to a new journal. Only an incomplete final
  * frame may be dropped. Reject checksum errors and incorrect baselines.
  * The source must be offline. Report the number of omitted bytes.

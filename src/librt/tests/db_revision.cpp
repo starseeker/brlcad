@@ -167,6 +167,76 @@ bytes(const char *path)
 }
 
 void
+live_pack()
+{
+    Temporary base, journal, packed;
+    make_model(base.path(), false);
+    CHECK(bu_file_delete(journal.path()) && bu_file_delete(packed.path()));
+    auto db = open_view(base.path(), journal.path());
+    const char *name = "sphere.s";
+    auto dp = db_lookup(db, name, LOOKUP_QUIET);
+    External first, second, third;
+    shift(db, name, 1, first);
+    shift(db, name, 2, second);
+    shift(db, name, 3, third);
+    auto replace = [&](External &ext) {
+	auto b = begin(db);
+	CHECK(db_batch_stage(b, DB_BATCH_REPLACE, name, &ext.data, nullptr) == DB_BATCH_OK);
+	db_receipt_free(commit(b));
+    };
+    replace(first);
+    replace(second);
+    CHECK(db_revision_checkout(db, stamp(db), 1, nullptr) == DB_BATCH_OK);
+    db_revision_pack *p = nullptr;
+    CHECK(db_revision_pack_begin(db, 2, packed.path(), &p) == DB_BATCH_OK);
+    replace(third);
+    CHECK(db_revision_pack_run(p) == DB_BATCH_OK);
+    CHECK(db_revision_pack_install(db, p) == DB_BATCH_STALE);
+    db_revision_pack_free(p);
+    CHECK(!bu_file_exists(packed.path(), nullptr));
+    CHECK(db_revision_pack_begin(db, 2, packed.path(), &p) == DB_BATCH_INVALID && !p);
+    CHECK(db_revision_checkout(db, stamp(db), 1, nullptr) == DB_BATCH_OK);
+    db_revision_usage u{};
+    CHECK(db_revision_measure(db, 3, &u) == DB_BATCH_OK && u.head_depth == 1 &&
+	    u.retained_revisions == 2 && u.revisions == 3 && u.bytes > u.retained_bytes);
+    const auto before = bytes(journal.path());
+    const auto old = stamp(db);
+    CHECK(db_revision_pack_begin(db, 3, journal.path(), &p) != DB_BATCH_OK && !p);
+    for (size_t i = 1; i <= 3; ++i) {
+	db->i->batch_fail_after = i;
+	auto status = db_revision_pack_begin(db, 3, packed.path(), &p);
+	if (status == DB_BATCH_OK) {
+	    CHECK(db_revision_pack_run(p) == DB_BATCH_OK);
+	    status = db_revision_pack_install(db, p);
+	}
+	db->i->batch_fail_after = 0;
+	CHECK(status == DB_BATCH_IO);
+	db_revision_pack_free(p);
+	CHECK(!bu_file_exists(packed.path(), nullptr) && bytes(journal.path()) == before);
+	CHECK(stamp(db).revision == old.revision && head(db) == 1);
+	verify(db, name, first.data);
+    }
+    CHECK(db_revision_pack_begin(db, 3, packed.path(), &p) == DB_BATCH_OK);
+    CHECK(db_revision_pack_run(p) == DB_BATCH_OK);
+    CHECK(db_revision_pack_install(db, p) == DB_BATCH_OK);
+    db_revision_pack_free(p);
+    CHECK(bytes(journal.path()) == before && bytes(packed.path()).size() == u.retained_bytes);
+    CHECK(dp == db_lookup(db, name, LOOKUP_QUIET) && head(db) == 1);
+    verify(db, name, first.data);
+    CHECK(db_revision_checkout(db, old, 2, nullptr) == DB_BATCH_STALE);
+    CHECK(db_revision_checkout(db, stamp(db), 2, nullptr) == DB_BATCH_OK);
+    verify(db, name, third.data);
+    CHECK(db_revision_checkout(db, stamp(db), 0, nullptr) == DB_BATCH_OK);
+    db_close(db);
+    db = open_view(base.path(), packed.path());
+    CHECK(!head(db) && db_revision_checkout(db, stamp(db), 1, nullptr) == DB_BATCH_OK);
+    verify(db, name, first.data);
+    CHECK(db_revision_checkout(db, stamp(db), 2, nullptr) == DB_BATCH_OK);
+    verify(db, name, third.data);
+    db_close(db);
+}
+
+void
 metadata()
 {
     Temporary source, journal, updated;
@@ -577,6 +647,7 @@ int
 main(int argc, char **argv)
 {
     bu_setprogname(argv[0]);
+    live_pack();
     metadata();
     exercise();
     if (argc > 1 && BU_STR_EQUAL(argv[1], "--benchmark")) {
