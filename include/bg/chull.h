@@ -166,6 +166,19 @@ BG_EXPORT int bg_3d_chull2(int **faces, int *num_faces, int **vertices, int *num
 			   const point_t *input_points_3d, int num_input_pnts);
 
 
+/**
+ * Construct a simple counterclockwise concave outline of unordered 2D points.
+ * Higher concavity reduces refinement (2 is a useful starting value).
+ * Edges shorter than length_threshold in input units are not refined.
+ * Duplicate coordinates use the first original index. The caller releases
+ * the returned indices with bu_free. The first index is not repeated.
+ * Returns the vertex count, zero for degenerate sets or -1 on invalid input
+ * (nonfinite coordinates or parameters, concavity <= 0, negative threshold).
+ * On either nonpositive result *hull is NULL.
+ */
+BG_EXPORT int bg_2d_concave_hull(int **hull, const point2d_t *points, int n,
+				fastf_t concavity, fastf_t length_threshold);
+
 __END_DECLS
 
 #endif  /* BG_CHULL_H */

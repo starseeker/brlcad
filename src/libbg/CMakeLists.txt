@@ -114,6 +114,7 @@ set(
   chull2.cpp
   QuickHull.cpp
   chull3d.cpp
+  concave.cpp
   clip.c
   clipper.cpp
   decimate.cpp

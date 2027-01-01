@@ -345,6 +345,9 @@ brlcad_add_test(NAME bg_rtree_large_identical_rects COMMAND bg_rtree)
 
 #  ************ chull.c tests ***********
 # 2D Convex Hull tests
+brlcad_addexec(bg_concave concave.c "${BG_TEST_LIBS}" TEST)
+brlcad_add_test(NAME bg_concave COMMAND bg_concave)
+
 brlcad_addexec(bg_chull chull.c "${BG_TEST_LIBS}" TEST)
 cmakefiles(chull_test003_bot.asc)
 cmakefiles(chull_test004_bot.asc)
