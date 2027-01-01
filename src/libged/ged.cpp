@@ -746,6 +746,31 @@ ged_db_attach(struct ged *gedp, struct db_i *dbip)
 }
 
 
+int
+ged_db_exchange(struct ged *gedp, struct db_i *replacement, struct db_i **previous)
+{
+    if (!gedp || !gedp->dbip || !replacement || !previous ||
+	previous == &gedp->dbip || replacement == gedp->dbip ||
+	BU_PTBL_LEN(&gedp->ged_subp))
+	return BRLCAD_ERROR;
+
+    RT_CK_DBI(replacement);
+    struct db_i *old = gedp->dbip;
+    ged_edit_sessions_database_close_private(gedp);
+    ged_dbi_state_destroy_private(gedp);
+    ged_event_database_set_private(gedp, NULL);
+    if (gedp->ged_lod)
+	bv_mesh_lod_context_destroy(gedp->ged_lod);
+    gedp->ged_lod = NULL;
+    gedp->dbip = NULL;
+    /* Both handles are live. The empty-context attach is infallible
+     * once the above preconditions hold. */
+    (void)ged_db_attach(gedp, replacement);
+    *previous = old;
+    return BRLCAD_OK;
+}
+
+
 struct ged *
 ged_open(const char *dbtype, const char *filename, int existing_only)
 {

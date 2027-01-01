@@ -599,6 +599,20 @@ memory_copy(struct db_i *source)
     }
     CHECK(ged_db_attach(g, source) == BRLCAD_ERROR && g->dbip == db,
 	    "attach cannot displace an existing database");
+    struct db_i *old = nullptr;
+    auto tmp = db_create_inmem();
+    CHECK(ged_db_exchange(g, db, &old) == BRLCAD_ERROR && !old && g->dbip == db,
+	    "reject self exchange without transferring ownership");
+    CHECK(ged_db_exchange(g, tmp, nullptr) == BRLCAD_ERROR && g->dbip == db,
+	    "exchange requires storage for retained reference");
+    auto view = g->ged_gvp;
+    CHECK(ged_db_exchange(g, tmp, &old) == BRLCAD_OK && old == db &&
+	    g->dbip == tmp && view == g->ged_gvp, "retain database and view");
+    struct db_i *displaced = nullptr;
+    CHECK(ged_db_exchange(g, old, &displaced) == BRLCAD_OK &&
+	    displaced == tmp && g->dbip == db, "restore original database");
+    if (displaced)
+	db_close(displaced);
     return g;
 }
 

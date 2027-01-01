@@ -67,6 +67,21 @@ __BEGIN_DECLS
  */
 GED_EXPORT extern int ged_db_attach(struct ged *gedp, struct db_i *dbip);
 
+/**
+ * Exchange the database of an idle owner-thread context.  The caller
+ * must finish gestures and commands and clear any displayed geometry.
+ * Running subprocesses prevent exchange. On success ownership of the
+ * replacement reference passes to GED and *previous receives the live
+ * old reference. On error neither database changes ownership.
+ *
+ * Database-dependent selections, edit handles and renderer state are
+ * invalidated. Views and application handlers survive. Reinitialize the
+ * scene before restoring display paths. The caller can exchange back
+ * using the retained reference if restoring application state fails.
+ */
+GED_EXPORT extern int ged_db_exchange(struct ged *gedp, struct db_i *replacement,
+				      struct db_i **previous);
+
 /** Return non-zero when GED owns a journal for an open database, regardless
  * of whether a drawing backend is attached. */
 GED_EXPORT extern int ged_db_change_available(struct ged *gedp);
