@@ -356,6 +356,7 @@ set(
   columns.c
   db_change.cpp
   db_index.cpp
+  isolate.cpp
   dbi_state.cpp
   display_list.c
   draw.cpp
@@ -414,7 +415,7 @@ set(
 brlcad_addlib(libged "${LIBGED_SOURCES}" "" "${GED_LOCAL_INCLUDE_DIRS}"
   PUBLIC_LIBS ${GED_PUBLIC_LIBS}
   PRIVATE_LIBS ${GED_PRIVATE_LIBS}
-  UNITY_BUILD_SKIP ged_init.cpp
+  UNITY_BUILD_SKIP ged_init.cpp isolate.cpp
   # The full static library link is too large for some testing environments -
   # disable this test
   NO_STATIC_LINK_TEST

@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "ged/event.h"
+#include "rt/db_batch.h"
 #include "ged_private.h"
 
 struct ged_event_owned {
@@ -335,12 +336,38 @@ ged_event_drain(struct ged_event_service *service,
 }
 
 static void
-ged_event_librt_changed(struct db_i *UNUSED(dbip), struct directory *dp,
+ged_event_librt_changed(struct db_i *dbip, struct directory *dp,
 		       int mode, void *client_data)
 {
     struct ged *gedp = static_cast<struct ged *>(client_data);
     if (!gedp || !dp || !dp->d_namep)
 	return;
+
+    /* The first legacy notification carries the whole publication. Queue
+     * one GED event set so observers cannot refresh a partially dirty index. */
+    const auto *receipt = db_batch_notification(dbip);
+    if (receipt) {
+	if (!BU_STR_EQUAL(dp->d_namep, db_receipt_at(receipt, 0)->name))
+	    return;
+	std::vector<struct ged_event> events(db_receipt_count(receipt));
+	for (size_t i = 0; i < events.size(); ++i) {
+	    auto &e = events[i];
+	    ged_event_init(&e);
+	    auto change = db_receipt_at(receipt, i);
+	    e.name = change->name;
+	    if (change->op == DB_BATCH_ADD)
+		e.kind = GED_EVENT_OBJECT_ADDED;
+	    else if (change->op == DB_BATCH_REMOVE)
+		e.kind = GED_EVENT_OBJECT_REMOVED;
+	    else {
+		auto entry = db_lookup(dbip, change->name, LOOKUP_QUIET);
+		e.kind = entry && (entry->d_flags & RT_DIR_COMB) ?
+		    GED_EVENT_COMB_TREE_CHANGED : GED_EVENT_OBJECT_MODIFIED;
+	    }
+	}
+	(void)ged_event_publish(gedp, events.data(), events.size(), nullptr);
+	return;
+    }
 
     struct ged_event event;
     ged_event_init(&event);

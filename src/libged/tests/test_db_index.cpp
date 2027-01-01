@@ -31,8 +31,10 @@
 #include "bu/file.h"
 #include "bu/hash.h"
 #include "ged.h"
+#include "rt/db_batch.h"
 #include "ged/database.h"
 #include "ged/db_index.h"
+#include "ged/isolate.h"
 #include "ged/event.h"
 #include "ged/selection.h"
 #include "wdb.h"
@@ -137,6 +139,135 @@ check_children(struct ged *gedp)
 	"reverse uses include both child occurrences");
     CHECK(ged_db_index_object_use_count(gedp, duplicate_leaf_id) == 2,
 	"reverse use queries canonicalize occurrence ids");
+}
+
+static void
+check_shared_chain(struct ged *g, int mode)
+{
+    struct rt_wdb *writer = wdb_dbopen(g->dbip, mode);
+    point_t center = VINIT_ZERO;
+    if (!writer || mk_sph(writer, "pin", center, 1.0)) {
+	CHECK(false, "create isolated editing fixture");
+	return;
+    }
+    const char *edges[][2] = {
+	{"inner", "pin"}, {"other_pin", "pin"},
+	{"shared", "inner"}, {"other_inner", "inner"},
+	{"left", "shared"}, {"other_shared", "shared"},
+	{"top", "left"}, {"other_left", "left"}
+    };
+    for (auto &edge : edges) {
+	struct wmember members;
+	BU_LIST_INIT(&members.l);
+	CHECK(mk_addmember(edge[1], &members.l, NULL, WMOP_UNION) &&
+	    !mk_lcomb(writer, edge[0], &members, 0, NULL, NULL, NULL, 0),
+	    "attach a second parent at every level");
+    }
+
+    const char *target = "top/left/shared/inner/pin";
+    const char *unchanged[] = {
+	"other_left/left/shared/inner/pin", "other_shared/shared/inner/pin",
+	"other_inner/inner/pin", "other_pin/pin"
+    };
+    struct rt_db_internal ip;
+    RT_DB_INTERNAL_INIT(&ip);
+    auto dp = db_lookup(g->dbip, "pin", LOOKUP_QUIET);
+    if (!dp || rt_db_get_internal(&ip, dp, g->dbip, nullptr) != ID_ELL) {
+	CHECK(false, "load primitive geometry");
+	return;
+    }
+    const double shift = 25.0;
+    static_cast<rt_ell_internal *>(ip.idb_ptr)->v[X] = shift;
+    struct ged_isolation *plan = nullptr;
+    CHECK(ged_isolation_plan(g, target, &ip, &plan) == GED_ISOLATION_OK,
+	"plan a staged replacement under shared ancestors");
+    rt_db_free_internal(&ip);
+    if (!plan)
+	return;
+    CHECK(ged_isolation_count(plan) == 5 &&
+	BU_STR_EQUAL(ged_isolation_destination(plan, 0), "top"),
+	"only the top can be rewritten");
+    for (auto path : unchanged)
+	CHECK(ged_isolation_track(g, plan, path) > 0, "track incoming branch");
+    size_t calls = 0;
+    auto observer = mode == RT_WDB_TYPE_DB_INMEM ? ged_event_observer_add(g, GED_EVENT_OBSERVER_POST_RECONCILE,
+	    [](struct ged *ctx, const struct ged_event *events, size_t n,
+		    const struct ged_event_result *, void *data) {
+		++*static_cast<size_t *>(data);
+		CHECK(n == 5, "one event per record in the shared chain");
+		for (size_t i = 0; i < n; ++i)
+		    CHECK(db_lookup(ctx->dbip, events[i].name, LOOKUP_QUIET),
+			    "observer sees the complete published chain");
+	    }, &calls) : 0;
+    CHECK(ged_isolation_apply(g, plan) == GED_ISOLATION_OK, "apply full path copy");
+    if (observer)
+	ged_event_observer_remove(g, observer);
+    if (mode == RT_WDB_TYPE_DB_INMEM)
+	CHECK(calls == 1, "one GED notification for five records");
+    CHECK(BU_STR_EQUAL(ged_isolation_path(plan, 0), "top/left_ng1/shared_ng1/inner_ng1/pin_ng1"),
+	"private path includes every shared level");
+    size_t index = 1;
+    for (auto path : unchanged) {
+	CHECK(BU_STR_EQUAL(ged_isolation_path(plan, index), path) &&
+	    ged_db_index_path_exists(g, path), "incoming branch retains its original path");
+	++index;
+    }
+    for (auto name : {"pin", "pin_ng1"}) {
+	RT_DB_INTERNAL_INIT(&ip);
+	dp = db_lookup(g->dbip, name, LOOKUP_QUIET);
+	if (!dp || rt_db_get_internal(&ip, dp, g->dbip, nullptr) != ID_ELL) {
+	    CHECK(false, "load committed primitive");
+	    continue;
+	}
+	double expected = BU_STR_EQUAL(name, "pin") ? 0.0 : shift;
+	CHECK(EQUAL(static_cast<rt_ell_internal *>(ip.idb_ptr)->v[X], expected),
+	    "only the private primitive has the new geometry");
+	rt_db_free_internal(&ip);
+    }
+    CHECK(ged_isolation_undo(g, plan) == GED_ISOLATION_OK &&
+	ged_db_index_path_exists(g, target), "restore the original full chain");
+    ged_isolation_free(plan);
+}
+
+static void
+check_isolation(struct ged *g)
+{
+    const char *path = "outer.g/inner.g/leaf.s";
+    const char *sibling = "outer.g/inner.g@1/leaf.s@1";
+    struct ged_isolation *plan = nullptr;
+    CHECK(ged_isolation_plan(g, "inner.g/leaf.s", nullptr, &plan) == GED_ISOLATION_INVALID,
+	"partial paths cannot identify a unique occurrence");
+    CHECK(ged_isolation_plan(g, path, nullptr, &plan) == GED_ISOLATION_OK,
+	"shared path can be isolated");
+    if (!plan)
+	return;
+    CHECK(ged_isolation_count(plan) == 3 &&
+	BU_STR_EQUAL(ged_isolation_source(plan, 0), "outer.g") &&
+	BU_STR_EQUAL(ged_isolation_destination(plan, 1), "inner.g_ng1"),
+	"planner reports the existing parent and new records");
+    CHECK(ged_isolation_track(g, plan, sibling) == 1 &&
+	ged_isolation_track(g, plan, "outer.g/inner.g/leaf.s@1") == 2,
+	"track duplicate members at both levels");
+    CHECK(ged_isolation_apply(g, plan) == GED_ISOLATION_OK, "apply isolation");
+    CHECK(BU_STR_EQUAL(ged_isolation_path(plan, 0), "outer.g/inner.g_ng1/leaf.s_ng1") &&
+	BU_STR_EQUAL(ged_isolation_path(plan, 1), "outer.g/inner.g/leaf.s@1") &&
+	BU_STR_EQUAL(ged_isolation_path(plan, 2), "outer.g/inner.g_ng1/leaf.s"),
+	"both duplicate suffixes rebind by row");
+    ged_db_index_child child{};
+    CHECK(ged_db_index_child_at(g, name_id("inner.g_ng1"), 1, &child) &&
+	child.bool_op == DB_OP_SUBTRACT && child.matrix_valid && EQUAL(child.matrix[MDX], 4.0),
+	"subtraction and transform survive copying");
+    CHECK(ged_isolation_undo(g, plan) == GED_ISOLATION_OK &&
+	BU_STR_EQUAL(ged_isolation_path(plan, 1), sibling) &&
+	!db_lookup(g->dbip, "leaf.s_ng1", LOOKUP_QUIET),
+	"undo restores original rows and removes private objects");
+    CHECK(ged_isolation_apply(g, plan) == GED_ISOLATION_OK &&
+	ged_isolation_undo(g, plan) == GED_ISOLATION_OK, "redo isolation");
+    ged_db_index_note_object_name_change(g, "leaf.s", GED_DB_INDEX_OBJECT_CHANGED);
+    CHECK(ged_isolation_apply(g, plan) == GED_ISOLATION_STALE &&
+	!db_lookup(g->dbip, "inner.g_ng1", LOOKUP_QUIET),
+	"stale apply makes no changes");
+    ged_isolation_free(plan);
 }
 
 static void
@@ -449,12 +580,126 @@ check_selection(struct ged *gedp)
 	"selected occurrence can be removed independently");
 }
 
+static struct ged *
+memory_copy(struct db_i *source)
+{
+    auto db = db_open_inmem_ex(DB_OPEN_INMEM_COMB_INSTANCES);
+    if (!db)
+	return nullptr;
+    if (db_dump(wdb_dbopen(db, RT_WDB_TYPE_DB_INMEM), source) < 0) {
+	db_close(db);
+	return nullptr;
+    }
+    char address[64];
+    std::snprintf(address, sizeof(address), "%p", (void *)db);
+    auto g = ged_open("inmem", address, 1);
+    if (!g)
+	db_close(db);
+    return g;
+}
+
+static void
+find_path(ged *g, std::vector<ged_db_index_id> &path,
+	std::set<ged_db_index_id> &seen, std::vector<ged_db_index_id> &best)
+{
+    ged_db_index_record rec{};
+    if (!ged_db_index_record_get(g, path.back(), &rec) || !rec.dp ||
+	!seen.insert(rec.object_id).second)
+	return;
+    if (!rec.is_comb) {
+	auto shared = [g](const std::vector<ged_db_index_id> &ids) {
+	    for (auto id : ids)
+		if (ged_db_index_object_use_count(g, id) > 1)
+		    return true;
+	    return false;
+	};
+	if ((rec.dp->d_flags & RT_DIR_SOLID) && path.size() > 1 &&
+		(shared(path) != shared(best) ? shared(path) : path.size() > best.size()))
+	    best = path;
+	return;
+    }
+    size_t n = ged_db_index_child_count(g, path.back());
+    for (size_t i = 0; i < n; ++i) {
+	ged_db_index_child child{};
+	if (ged_db_index_child_at(g, path.back(), i, &child)) {
+	    path.push_back(child.record.id);
+	    find_path(g, path, seen, best);
+	    path.pop_back();
+	}
+    }
+}
+
+static void
+check_model(const char *file)
+{
+    auto source = db_open(file, DB_OPEN_READONLY);
+    if (!source || db_dirbuild(source) < 0) {
+	CHECK(false, "open reference model");
+	if (source)
+	    db_close(source);
+	return;
+    }
+    auto g = memory_copy(source);
+    db_close(source);
+    CHECK(g, "copy reference model into fileless DB5");
+    if (!g)
+	return;
+
+    std::vector<ged_db_index_id> tops(ged_db_index_tops(g, 0, nullptr, 0));
+    ged_db_index_tops(g, 0, tops.data(), tops.size());
+    std::vector<ged_db_index_id> target;
+    std::set<ged_db_index_id> seen;
+    for (auto id : tops) {
+	std::vector<ged_db_index_id> path{id};
+	find_path(g, path, seen, target);
+    }
+    bu_vls name = BU_VLS_INIT_ZERO;
+    ged_isolation *plan = nullptr;
+    CHECK(target.size() > 1 &&
+	ged_db_index_path_print(g, &name, target.data(), target.size(), 0, 0) &&
+	ged_isolation_plan(g, bu_vls_cstr(&name), nullptr, &plan) == GED_ISOLATION_OK,
+	"plan a real occurrence");
+    if (plan) {
+	const char *parent = ged_isolation_source(plan, 0);
+	auto dp = db_lookup(g->dbip, parent, LOOKUP_QUIET);
+	bu_external before = BU_EXTERNAL_INIT_ZERO;
+	CHECK(dp && !db_get_external(&before, dp, g->dbip), "save original parent");
+	db_stamp start{}, end{};
+	db_stamp_get(g->dbip, &start);
+	CHECK(ged_isolation_apply(g, plan) == GED_ISOLATION_OK, "apply model isolation");
+	db_stamp_get(g->dbip, &end);
+	CHECK(end.revision == start.revision + 1, "one revision for the entire path");
+	const std::string mapped = ged_isolation_path(plan, 0);
+	CHECK(mapped != bu_vls_cstr(&name) && ged_db_index_path_exists(g, mapped.c_str()),
+		"resolve copied model path");
+	bu_log("Isolated %s -> %s (%zu records)\n", bu_vls_cstr(&name), mapped.c_str(),
+		ged_isolation_count(plan));
+	for (int pass = 0; pass < 2; ++pass) {
+	    CHECK(ged_isolation_undo(g, plan) == GED_ISOLATION_OK, "undo model isolation");
+	    CHECK(ged_db_index_path_exists(g, bu_vls_cstr(&name)) &&
+		!ged_db_index_path_exists(g, mapped.c_str()), "restore original occurrence");
+	    CHECK(dp && db_lookup(g->dbip, parent, LOOKUP_QUIET) == dp &&
+		dp->d_len == before.ext_nbytes &&
+		!std::memcmp(dp->d_un.ptr, before.ext_buf, dp->d_len), "restore exact parent bytes");
+	    if (!pass)
+		CHECK(ged_isolation_apply(g, plan) == GED_ISOLATION_OK, "redo model isolation");
+	}
+	bu_free_external(&before);
+	ged_isolation_free(plan);
+    }
+    bu_vls_free(&name);
+    ged_close(g);
+}
+
 int
 main(int argc, char **argv)
 {
     bu_setprogname(argv[0]);
-    if (argc != 1)
-	return 1;
+    if (argc > 1) {
+	for (int i = 1; i < argc; ++i)
+	    check_model(argv[i]);
+	return failures ? 1 : 0;
+    }
 
     char path[MAXPATHLEN] = {0};
     FILE *temp = bu_temp_file(path, MAXPATHLEN);
@@ -480,6 +725,14 @@ main(int argc, char **argv)
 	    "outer combination is the sole hierarchy top");
 	check_children(gedp);
 	check_paths(gedp);
+	auto copy = memory_copy(gedp->dbip);
+	CHECK(copy, "copy indexed fixture");
+	if (copy) {
+	    check_isolation(copy);
+	    check_shared_chain(copy, RT_WDB_TYPE_DB_INMEM);
+	    ged_close(copy);
+	}
+	check_isolation(gedp);
 	check_selection(gedp);
 	check_updates(gedp);
 	check_failed_refresh(gedp, GED_EVENT_COMB_TREE_CHANGED);
@@ -494,6 +747,7 @@ main(int argc, char **argv)
 	    !ged_selection_count(gedp, "retained"),
 	    "selections are discarded even when the next database has the same paths");
 	check_incremental_refresh(gedp);
+	check_shared_chain(gedp, RT_WDB_TYPE_DB_DISK);
 	ged_close(gedp);
     }
 
