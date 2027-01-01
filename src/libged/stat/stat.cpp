@@ -666,7 +666,7 @@ ged_stat_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_STAT_COMMANDS(X, XID) \
-    XID(statcmd, "stat", ged_stat_core,  GED_CMD_DEFAULT)
+    XID(statcmd, "stat", ged_stat_core,  GED_CMD_READ_ONLY)
 
 GED_DECLARE_COMMAND_SET(GED_STAT_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_stat", 1, GED_STAT_COMMANDS)

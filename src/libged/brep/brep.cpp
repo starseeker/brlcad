@@ -1604,7 +1604,7 @@ ged_brep_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_BREP_COMMANDS(X, XID) \
-    X(brep,   ged_brep_core,   GED_CMD_DEFAULT) \
+    X(brep,   ged_brep_core,   GED_CMD_MAY_WRITE_DB) \
     X(dplot,  ged_dplot_core,  GED_CMD_DEFAULT)
 
 GED_DECLARE_COMMAND_SET(GED_BREP_COMMANDS)

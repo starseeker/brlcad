@@ -303,8 +303,8 @@ ged_find_arb_edge_nearest_pnt_core(struct ged *gedp, int argc, const char *argv[
 #include "../include/plugin.h"
 
 #define GED_MOVE_ARB_EDGE_COMMANDS(X, XID) \
-    X(move_arb_edge, ged_move_arb_edge_core, GED_CMD_DEFAULT) \
-    X(find_arb_edge, ged_find_arb_edge_nearest_pnt_core, GED_CMD_DEFAULT) \
+    X(move_arb_edge, ged_move_arb_edge_core, GED_CMD_MAY_WRITE_DB) \
+    X(find_arb_edge, ged_find_arb_edge_nearest_pnt_core, GED_CMD_READ_ONLY) \
 
 GED_DECLARE_COMMAND_SET(GED_MOVE_ARB_EDGE_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_move_arb_edge", 1, GED_MOVE_ARB_EDGE_COMMANDS)

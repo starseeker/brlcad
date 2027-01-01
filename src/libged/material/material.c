@@ -667,7 +667,7 @@ ged_material_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_MATERIAL_COMMANDS(X, XID) \
-    X(material, ged_material_core, GED_CMD_DEFAULT) \
+    X(material, ged_material_core, GED_CMD_MAY_WRITE_DB) \
 
 GED_DECLARE_COMMAND_SET(GED_MATERIAL_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_material", 1, GED_MATERIAL_COMMANDS)

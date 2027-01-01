@@ -100,7 +100,7 @@ ged_get_autoview_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_GET_AUTOVIEW_COMMANDS(X, XID) \
-    X(get_autoview, ged_get_autoview_core, GED_CMD_DEFAULT) \
+    X(get_autoview, ged_get_autoview_core, GED_CMD_READ_ONLY) \
 
 GED_DECLARE_COMMAND_SET(GED_GET_AUTOVIEW_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_get_autoview", 1, GED_GET_AUTOVIEW_COMMANDS)

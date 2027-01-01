@@ -43,7 +43,7 @@ ged_shrinkwrap_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_SHRINKWRAP_COMMANDS(X, XID) \
-    X(shrinkwrap, ged_shrinkwrap_core, GED_CMD_DEFAULT) \
+    X(shrinkwrap, ged_shrinkwrap_core, GED_CMD_MAY_WRITE_DB) \
 
 GED_DECLARE_COMMAND_SET(GED_SHRINKWRAP_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_shrinkwrap", 1, GED_SHRINKWRAP_COMMANDS)

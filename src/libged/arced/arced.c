@@ -134,7 +134,7 @@ fail:
 #include "../include/plugin.h"
 
 #define GED_ARCED_COMMANDS(X, XID) \
-    X(arced, ged_arced_core, GED_CMD_DEFAULT) \
+    X(arced, ged_arced_core, GED_CMD_MAY_WRITE_DB) \
 
 GED_DECLARE_COMMAND_SET(GED_ARCED_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_arced", 1, GED_ARCED_COMMANDS)

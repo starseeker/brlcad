@@ -562,11 +562,11 @@ ged_db_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_DB_COMMANDS(X, XID) \
-    X(db, ged_db_core, GED_CMD_DEFAULT) \
-    X(dbfind, ged_find_core, GED_CMD_DEFAULT) \
-    X(dbversion, ged_db_version_core, GED_CMD_DEFAULT) \
-    X(find, ged_find_core, GED_CMD_DEFAULT) \
-    X(version, ged_db_version_core, GED_CMD_DEFAULT) \
+    X(db, ged_db_core, GED_CMD_MAY_WRITE_DB) \
+    X(dbfind, ged_find_core, GED_CMD_READ_ONLY) \
+    X(dbversion, ged_db_version_core, GED_CMD_READ_ONLY) \
+    X(find, ged_find_core, GED_CMD_READ_ONLY) \
+    X(version, ged_db_version_core, GED_CMD_READ_ONLY) \
 
 GED_DECLARE_COMMAND_SET(GED_DB_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_db", 1, GED_DB_COMMANDS)

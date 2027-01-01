@@ -70,7 +70,7 @@ ged_model2view_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_MODEL2VIEW_COMMANDS(X, XID) \
-    X(model2view, ged_model2view_core, GED_CMD_DEFAULT) \
+    X(model2view, ged_model2view_core, GED_CMD_READ_ONLY) \
 
 GED_DECLARE_COMMAND_SET(GED_MODEL2VIEW_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_model2view", 1, GED_MODEL2VIEW_COMMANDS)

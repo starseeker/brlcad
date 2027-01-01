@@ -73,8 +73,8 @@ ged_close_core(struct ged *gedp, int UNUSED(argc), const char **UNUSED(argv))
 #include "../include/plugin.h"
 
 #define GED_CLOSE_COMMANDS(X, XID) \
-    X(closedb, ged_close_core, GED_CMD_DEFAULT) \
-    X(close, ged_close_core, GED_CMD_DEFAULT) \
+    X(closedb, ged_close_core, GED_CMD_MAY_WRITE_DB) \
+    X(close, ged_close_core, GED_CMD_MAY_WRITE_DB) \
 
 GED_DECLARE_COMMAND_SET(GED_CLOSE_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_close", 1, GED_CLOSE_COMMANDS)

@@ -100,7 +100,6 @@ ged_prcolor_core(struct ged *gedp, int argc, const char *argv[])
     int col_len = 0;
 
     GED_CHECK_DATABASE_OPEN(gedp, BRLCAD_ERROR);
-    GED_CHECK_READ_ONLY(gedp, BRLCAD_ERROR);
     GED_CHECK_ARGC_GT_0(gedp, argc, BRLCAD_ERROR);
 
     /* initialize result */
@@ -126,7 +125,7 @@ ged_prcolor_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_PRCOLOR_COMMANDS(X, XID) \
-    X(prcolor, ged_prcolor_core, GED_CMD_DEFAULT) \
+    X(prcolor, ged_prcolor_core, GED_CMD_READ_ONLY) \
 
 GED_DECLARE_COMMAND_SET(GED_PRCOLOR_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_prcolor", 1, GED_PRCOLOR_COMMANDS)

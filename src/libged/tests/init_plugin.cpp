@@ -46,9 +46,13 @@ fixture_reader(struct ged *gedp, int argc, const char **)
 }
 
 static const bu_plugin_cmd commands[] = {
-    {"loader-test", fixture_command}, {"loader-reader", fixture_reader}
+    {"loader-test", fixture_command}, {"loader-reader", fixture_reader},
+    {"loader-default", fixture_reader}, {"loader-conflict", fixture_reader}
 };
-static const unsigned long long options[] = {GED_CMD_MAY_WRITE_DB, GED_CMD_READ_ONLY};
+static const unsigned long long options[] = {
+    GED_CMD_MAY_WRITE_DB, GED_CMD_READ_ONLY, GED_CMD_DEFAULT,
+    GED_CMD_MAY_WRITE_DB | GED_CMD_READ_ONLY
+};
 static ged_plugin_manifest manifest = {{
     "libged_loader_test", 1,
     static_cast<unsigned int>(sizeof(commands)/sizeof(commands[0])),

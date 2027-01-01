@@ -476,8 +476,8 @@ ged_ls_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_LS_COMMANDS(X, XID) \
-    X(ls,  ged_ls_core,   GED_CMD_DEFAULT) \
-    X(t,   ged_ls_core,   GED_CMD_DEFAULT)
+    X(ls,  ged_ls_core,   GED_CMD_READ_ONLY) \
+    X(t,   ged_ls_core,   GED_CMD_READ_ONLY)
 
 GED_DECLARE_COMMAND_SET(GED_LS_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_ls", 1, GED_LS_COMMANDS)

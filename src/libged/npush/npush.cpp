@@ -1711,8 +1711,8 @@ ged_npush_core(struct ged *gedp, int argc, const char *argv[])
 extern "C" int ged_unpush_core(struct ged *gedp, int argc, const char *argv[]);
 
 #define GED_NPUSH_COMMANDS(X, XID) \
-    X(npush, ged_npush_core, GED_CMD_DEFAULT) \
-    X(unpush, ged_unpush_core, GED_CMD_DEFAULT) \
+    X(npush, ged_npush_core, GED_CMD_MAY_WRITE_DB) \
+    X(unpush, ged_unpush_core, GED_CMD_MAY_WRITE_DB) \
 
 GED_DECLARE_COMMAND_SET(GED_NPUSH_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_npush", 2, GED_NPUSH_COMMANDS)

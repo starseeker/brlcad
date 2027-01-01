@@ -77,7 +77,7 @@ ged_inside_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_INSIDE_COMMANDS(X, XID) \
-    X(inside, ged_inside_core, GED_CMD_DEFAULT) \
+    X(inside, ged_inside_core, GED_CMD_MAY_WRITE_DB) \
 
 GED_DECLARE_COMMAND_SET(GED_INSIDE_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_inside", 1, GED_INSIDE_COMMANDS)

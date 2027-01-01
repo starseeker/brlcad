@@ -212,17 +212,27 @@ ged_exec(struct ged *gedp, int argc, const char *argv[])
 	~read_guard() { if (scope) db_read_scope_end(scope); }
     } guard;
     const auto effects = ged_registered_effects(cmdname.c_str());
-    bool declared = (effects & GED_CAP_DECLARED_READ_ONLY) != 0;
-    if (gedp->dbip && db_read_scope_active(gedp->dbip) && !declared) {
-	ged_command_info info;
-	if (!ged_command_describe(argc, argv, &info) || !BU_STR_EQUAL(info.route, "query")) {
-	    db_read_scope_block_write(gedp->dbip);
-	    bu_vls_printf(gedp->ged_result_str, "Command %s is unavailable in a read scope", cmdname.c_str());
-	    return gedp->ged_results->ret = BRLCAD_ERROR;
+    bool writer = (effects & GED_CAP_DECLARED_WRITE) != 0;
+    if (writer && (effects & GED_CAP_DECLARED_READ_ONLY)) {
+	bu_vls_printf(gedp->ged_result_str, "Conflicting database permissions for %s", cmdname.c_str());
+	return gedp->ged_results->ret = BRLCAD_ERROR;
+    }
+    /* A registered writer may narrow its permissions for a particular
+     * invocation. Only search with an action needs to delegate writes. */
+    if (writer && (cmdname == "search" || cmdname == "_mged_search")) {
+	writer = false;
+	for (int i = 1; i < argc; ++i) {
+	    if (BU_STR_EQUAL(argv[i], "-exec")) {
+		writer = true;
+		break;
+	    }
 	}
     }
-    if (declared && ((effects & GED_CAP_DECLARED_WRITE) ||
-	    (gedp->dbip && db_read_scope_begin(gedp->dbip, &guard.scope) != DB_BATCH_OK))) {
+    if (gedp->dbip && writer && db_read_scope_block_write(gedp->dbip)) {
+	bu_vls_printf(gedp->ged_result_str, "Command %s cannot write in a read scope", cmdname.c_str());
+	return gedp->ged_results->ret = BRLCAD_ERROR;
+    }
+    if (gedp->dbip && !writer && db_read_scope_begin(gedp->dbip, &guard.scope) != DB_BATCH_OK) {
 	bu_vls_printf(gedp->ged_result_str, "Cannot establish read scope for %s", cmdname.c_str());
 	return gedp->ged_results->ret = BRLCAD_ERROR;
     }

@@ -192,7 +192,6 @@ ged_solids_on_ray_core(struct ged *gedp, int argc, const char *argv[])
     static const char *usage = "[h v]";
 
     GED_CHECK_DATABASE_OPEN(gedp, BRLCAD_ERROR);
-    GED_CHECK_READ_ONLY(gedp, BRLCAD_ERROR);
     GED_CHECK_DRAWABLE(gedp, BRLCAD_ERROR);
     GED_CHECK_VIEW(gedp, BRLCAD_ERROR);
     GED_CHECK_ARGC_GT_0(gedp, argc, BRLCAD_ERROR);
@@ -294,7 +293,7 @@ ged_solids_on_ray_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_SOLIDS_ON_RAY_COMMANDS(X, XID) \
-    X(solids_on_ray, ged_solids_on_ray_core, GED_CMD_DEFAULT) \
+    X(solids_on_ray, ged_solids_on_ray_core, GED_CMD_READ_ONLY) \
 
 GED_DECLARE_COMMAND_SET(GED_SOLIDS_ON_RAY_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_solids_on_ray", 1, GED_SOLIDS_ON_RAY_COMMANDS)

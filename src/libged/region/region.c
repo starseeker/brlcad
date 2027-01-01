@@ -117,8 +117,8 @@ ged_region_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_REGION_COMMANDS(X, XID) \
-    X(r, ged_region_core, GED_CMD_DEFAULT) \
-    X(region, ged_region_core, GED_CMD_DEFAULT) \
+    X(r, ged_region_core, GED_CMD_MAY_WRITE_DB) \
+    X(region, ged_region_core, GED_CMD_MAY_WRITE_DB) \
 
 GED_DECLARE_COMMAND_SET(GED_REGION_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_region", 1, GED_REGION_COMMANDS)

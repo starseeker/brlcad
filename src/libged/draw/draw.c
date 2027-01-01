@@ -1750,13 +1750,13 @@ ged_redraw_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_DRAW_COMMANDS(X, XID) \
-    X(draw, ged_draw_core, GED_CMD_DEFAULT) \
-    X(E, ged_E_core, GED_CMD_DEFAULT) \
-    X(e, ged_draw_core, GED_CMD_DEFAULT) \
-    X(ev, ged_ev_core, GED_CMD_DEFAULT) \
-    X(redraw, ged_redraw_core, GED_CMD_DEFAULT) \
-    X(loadview, ged_loadview_core, GED_CMD_DEFAULT) \
-    X(preview, ged_preview_core, GED_CMD_DEFAULT)
+    X(draw, ged_draw_core, GED_CMD_MAY_WRITE_DB) \
+    X(E, ged_E_core, GED_CMD_MAY_WRITE_DB) \
+    X(e, ged_draw_core, GED_CMD_MAY_WRITE_DB) \
+    X(ev, ged_ev_core, GED_CMD_MAY_WRITE_DB) \
+    X(redraw, ged_redraw_core, GED_CMD_MAY_WRITE_DB) \
+    X(loadview, ged_loadview_core, GED_CMD_MAY_WRITE_DB) \
+    X(preview, ged_preview_core, GED_CMD_MAY_WRITE_DB)
 
 GED_DECLARE_COMMAND_SET(GED_DRAW_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_draw", 1, GED_DRAW_COMMANDS)

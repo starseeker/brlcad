@@ -284,10 +284,10 @@ ged_help_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_HELP_COMMANDS(X, XID) \
-    XID(questionmark, "?", ged_help_core,  GED_CMD_DEFAULT) \
-    X(apropos,             ged_help_core,  GED_CMD_DEFAULT) \
-    X(help,                ged_help_core,  GED_CMD_DEFAULT) \
-    X(info,                ged_help_core,  GED_CMD_DEFAULT)
+    XID(questionmark, "?", ged_help_core,  GED_CMD_READ_ONLY) \
+    X(apropos,             ged_help_core,  GED_CMD_READ_ONLY) \
+    X(help,                ged_help_core,  GED_CMD_READ_ONLY) \
+    X(info,                ged_help_core,  GED_CMD_READ_ONLY)
 
 GED_DECLARE_COMMAND_SET(GED_HELP_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_help", 1, GED_HELP_COMMANDS)

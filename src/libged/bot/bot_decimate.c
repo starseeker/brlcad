@@ -128,6 +128,12 @@ ged_bot_decimate_core(struct ged *gedp, int argc, const char *argv[])
 	return BRLCAD_ERROR;
     }
 
+    /* Options consume a variable number of arguments. Check the two
+     * object names before accessing either of them. */
+    if (argc - bu_optind != 2) {
+	bu_vls_printf(gedp->ged_result_str, "Usage: %s %s", argv[0], usage);
+	return BRLCAD_ERROR;
+    }
     argv += bu_optind;
 
     /* make sure new solid does not already exist */

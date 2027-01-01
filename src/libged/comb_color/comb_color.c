@@ -79,7 +79,7 @@ ged_comb_color_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_COMB_COLOR_COMMANDS(X, XID) \
-    X(comb_color, ged_comb_color_core, GED_CMD_DEFAULT) \
+    X(comb_color, ged_comb_color_core, GED_CMD_MAY_WRITE_DB) \
 
 GED_DECLARE_COMMAND_SET(GED_COMB_COLOR_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_comb_color", 1, GED_COMB_COLOR_COMMANDS)

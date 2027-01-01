@@ -151,7 +151,7 @@ ged_dsp_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_DSP_COMMANDS(X, XID) \
-    X(dsp, ged_dsp_core, GED_CMD_DEFAULT) \
+    X(dsp, ged_dsp_core, GED_CMD_MAY_WRITE_DB) \
 
 GED_DECLARE_COMMAND_SET(GED_DSP_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_dsp", 1, GED_DSP_COMMANDS)

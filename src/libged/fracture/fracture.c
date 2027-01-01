@@ -216,7 +216,7 @@ ged_fracture_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_FRACTURE_COMMANDS(X, XID) \
-    X(fracture, ged_fracture_core, GED_CMD_DEFAULT) \
+    X(fracture, ged_fracture_core, GED_CMD_MAY_WRITE_DB) \
 
 GED_DECLARE_COMMAND_SET(GED_FRACTURE_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_fracture", 1, GED_FRACTURE_COMMANDS)

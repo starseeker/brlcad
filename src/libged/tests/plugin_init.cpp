@@ -136,9 +136,17 @@ main(int argc, char **argv)
 	database = ged_open("db", database_path, 0);
 	if (!database)
 	    return 1;
+	const char *implicit[] = {"loader-default", "write", nullptr};
+	const char *conflict[] = {"loader-conflict", nullptr};
 	const char *read[] = {"loader-reader", nullptr};
 	const char *attempt[] = {"loader-reader", "write", nullptr};
-	bool scoped = ged_command_describe(1, read, &info) &&
+	bool scoped = ged_command_describe(1, implicit, &info) &&
+	    (info.flags & GED_CAP_DB_READ) && !(info.flags & GED_CAP_DECLARED_WRITE) &&
+	    !(info.flags & GED_CAP_DECLARED_READ_ONLY) &&
+	    ged_exec(database, 1, implicit) == BRLCAD_OK &&
+	    ged_exec(database, 2, implicit) == BRLCAD_ERROR &&
+	    ged_exec(database, 1, conflict) == BRLCAD_ERROR &&
+	    ged_command_describe(1, read, &info) &&
 	    (info.flags & GED_CAP_DECLARED_READ_ONLY) &&
 	    BU_STR_EQUAL(info.route, "unsupported") &&
 	    ged_exec(database, 1, read) == BRLCAD_OK &&

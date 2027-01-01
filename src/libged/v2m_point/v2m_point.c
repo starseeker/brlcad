@@ -94,7 +94,7 @@ ged_v2m_point_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_V2M_POINT_COMMANDS(X, XID) \
-    X(v2m_point, ged_v2m_point_core, GED_CMD_DEFAULT) \
+    X(v2m_point, ged_v2m_point_core, GED_CMD_READ_ONLY) \
 
 GED_DECLARE_COMMAND_SET(GED_V2M_POINT_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_v2m_point", 1, GED_V2M_POINT_COMMANDS)

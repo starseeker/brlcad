@@ -105,7 +105,7 @@ ged_cpi_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_CPI_COMMANDS(X, XID) \
-    X(cpi, ged_cpi_core, GED_CMD_DEFAULT) \
+    X(cpi, ged_cpi_core, GED_CMD_MAY_WRITE_DB) \
 
 GED_DECLARE_COMMAND_SET(GED_CPI_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_cpi", 1, GED_CPI_COMMANDS)

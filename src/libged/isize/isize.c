@@ -55,7 +55,7 @@ ged_isize_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_ISIZE_COMMANDS(X, XID) \
-    X(isize, ged_isize_core, GED_CMD_DEFAULT) \
+    X(isize, ged_isize_core, GED_CMD_READ_ONLY) \
 
 GED_DECLARE_COMMAND_SET(GED_ISIZE_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_isize", 1, GED_ISIZE_COMMANDS)

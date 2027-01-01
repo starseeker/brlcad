@@ -1259,7 +1259,7 @@ ged_rm_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_RM_COMMANDS(X, XID) \
-    X(rm, ged_rm_core, GED_CMD_DEFAULT) \
+    X(rm, ged_rm_core, GED_CMD_MAY_WRITE_DB) \
 
 GED_DECLARE_COMMAND_SET(GED_RM_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_rm", 1, GED_RM_COMMANDS)

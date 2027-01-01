@@ -125,7 +125,7 @@ ged_tops_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_TOPS_COMMANDS(X, XID) \
-    X(tops, ged_tops_core, GED_CMD_DEFAULT) \
+    X(tops, ged_tops_core, GED_CMD_READ_ONLY) \
 
 GED_DECLARE_COMMAND_SET(GED_TOPS_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_tops", 1, GED_TOPS_COMMANDS)

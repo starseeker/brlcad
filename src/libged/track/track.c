@@ -83,7 +83,7 @@ ged_track_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_TRACK_COMMANDS(X, XID) \
-    X(track, ged_track_core, GED_CMD_DEFAULT) \
+    X(track, ged_track_core, GED_CMD_MAY_WRITE_DB) \
 
 GED_DECLARE_COMMAND_SET(GED_TRACK_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_track", 1, GED_TRACK_COMMANDS)

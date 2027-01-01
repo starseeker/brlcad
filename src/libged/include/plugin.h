@@ -34,7 +34,10 @@
 
 #define GED_API (2*1000000 + (BRLCAD_VERSION_MAJOR*10000) + (BRLCAD_VERSION_MINOR*100) + BRLCAD_VERSION_PATCH)
 
-/* Advisory only. Missing flags do not grant live access. */
+/* Database reads are permitted by default. Declare writes explicitly,
+ * including writes delegated to another command. This cannot override
+ * an enclosing read scope or authorize revision dispatch on its own.
+ * Legacy manifests with no options also run read-only. */
 #define GED_CMD_MAY_WRITE_DB  (1ULL << 6)
 /* Scope the attached database for this entire command. This promises
  * no geometry or metadata writes, including through nested commands.
@@ -177,10 +180,10 @@ extern "C" {
  *
  *    Example:
  *      #define GED_EXAMPLE_COMMANDS(X, XID) \
- *          X(bot, ged_bot_core, GED_CMD_DEFAULT)
+ *          X(bot, ged_bot_core, GED_CMD_MAY_WRITE_DB)
  *
  *    Expands (conceptually) to:
- *      struct ged_cmd_impl bot_cmd_impl = { "bot", ged_bot_core, GED_CMD_DEFAULT };
+ *      struct ged_cmd_impl bot_cmd_impl = { "bot", ged_bot_core, GED_CMD_MAY_WRITE_DB };
  *      REGISTER_GED_COMMAND(bot_cmd);   // static-core only
  *
  * 2) XID(symbol, "cmdname", fn, opts)

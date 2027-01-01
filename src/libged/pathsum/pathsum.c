@@ -140,9 +140,9 @@ ged_pathsum_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_PATHSUM_COMMANDS(X, XID) \
-    X(listeval, ged_pathsum_core, GED_CMD_DEFAULT) \
-    X(paths, ged_pathsum_core, GED_CMD_DEFAULT) \
-    X(pathsum, ged_pathsum_core, GED_CMD_DEFAULT) \
+    X(listeval, ged_pathsum_core, GED_CMD_READ_ONLY) \
+    X(paths, ged_pathsum_core, GED_CMD_READ_ONLY) \
+    X(pathsum, ged_pathsum_core, GED_CMD_READ_ONLY) \
 
 GED_DECLARE_COMMAND_SET(GED_PATHSUM_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_pathsum", 1, GED_PATHSUM_COMMANDS)

@@ -685,7 +685,7 @@ freemem:
 #include "../include/plugin.h"
 
 #define GED_CHECK_COMMANDS(X, XID) \
-    X(check, ged_check_core, GED_CMD_DEFAULT) \
+    X(check, ged_check_core, GED_CMD_MAY_WRITE_DB) \
 
 GED_DECLARE_COMMAND_SET(GED_CHECK_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_check", 1, GED_CHECK_COMMANDS)

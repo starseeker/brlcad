@@ -93,7 +93,7 @@ ged_m2v_point_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_M2V_POINT_COMMANDS(X, XID) \
-    X(m2v_point, ged_m2v_point_core, GED_CMD_DEFAULT) \
+    X(m2v_point, ged_m2v_point_core, GED_CMD_READ_ONLY) \
 
 GED_DECLARE_COMMAND_SET(GED_M2V_POINT_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_m2v_point", 1, GED_M2V_POINT_COMMANDS)

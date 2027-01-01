@@ -152,7 +152,7 @@ ged_repair(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_REPAIR_COMMANDS(X, XID) \
-    X(repair, ged_repair, GED_CMD_DEFAULT)
+    X(repair, ged_repair, GED_CMD_MAY_WRITE_DB)
 
 GED_DECLARE_COMMAND_SET(GED_REPAIR_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_repair", 1, GED_REPAIR_COMMANDS)

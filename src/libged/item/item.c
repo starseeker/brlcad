@@ -109,7 +109,7 @@ ged_item_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_ITEM_COMMANDS(X, XID) \
-    X(item, ged_item_core, GED_CMD_DEFAULT) \
+    X(item, ged_item_core, GED_CMD_MAY_WRITE_DB) \
 
 GED_DECLARE_COMMAND_SET(GED_ITEM_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_item", 1, GED_ITEM_COMMANDS)

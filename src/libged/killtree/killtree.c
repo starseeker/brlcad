@@ -333,7 +333,7 @@ ged_killtree_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_KILLTREE_COMMANDS(X, XID) \
-    X(killtree, ged_killtree_core, GED_CMD_DEFAULT) \
+    X(killtree, ged_killtree_core, GED_CMD_MAY_WRITE_DB) \
 
 GED_DECLARE_COMMAND_SET(GED_KILLTREE_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_killtree", 1, GED_KILLTREE_COMMANDS)

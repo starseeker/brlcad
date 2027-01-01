@@ -514,7 +514,7 @@ print_results:
 #include "../include/plugin.h"
 
 #define GED_LC_COMMANDS(X, XID) \
-    X(lc, ged_lc_core, GED_CMD_DEFAULT) \
+    X(lc, ged_lc_core, GED_CMD_READ_ONLY) \
 
 GED_DECLARE_COMMAND_SET(GED_LC_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_lc", 1, GED_LC_COMMANDS)

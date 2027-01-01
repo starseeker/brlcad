@@ -96,7 +96,15 @@ ged_revision_commands(const struct ged_revision_rule **out)
 	{"bot", "condense"}, {"bot", "face-fuse"}, {"bot", "flip"},
 	{"bot", "fuse"}, {"bot", "merge"}, {"bot", "normals"},
 	{"bot", "set"}, {"bot", "sort"}, {"bot", "split"},
-	{"bot", "sync"}, {"bot", "vertex-fuse"}
+	{"bot", "sync"}, {"bot", "vertex-fuse"},
+	{"bot_decimate", nullptr}, {"bev", nullptr},
+	{"pipe_append_pnt", nullptr}, {"pipe_prepend_pnt", nullptr},
+	{"mouse_append_pipe_pnt", nullptr}, {"mouse_prepend_pipe_pnt", nullptr},
+	{"mouse_move_pipe_pnt", nullptr}, {"mouse_move_metaball_pnt", nullptr},
+	{"mouse_add_metaball_pnt", nullptr},
+	{"pnts", "gen"}, {"pnts", "tri"},
+	{"annotate", "text"}, {"annotate", "leader"},
+	{"annotate", "dimension"}, {"annotate", "autodim"}
     };
     if (out)
 	*out = rules;
@@ -142,13 +150,15 @@ struct review {
 
 const review reviews[] = {
     {"mixed", GED_CAP_DB_READ | GED_CAP_DB_WRITE | GED_CAP_FILE_INPUT | GED_CAP_FILE_OUTPUT, "",
-	{"bot", "mater"}},
+	{"bot", "mater", "pnts"}},
     {"mixed", GED_CAP_DB_READ | GED_CAP_DB_WRITE | GED_CAP_DISPATCH | GED_CAP_FILE_INPUT | GED_CAP_FILE_OUTPUT, "",
 	{"db"}},
     {"mixed", GED_CAP_DB_READ | GED_CAP_DB_WRITE | GED_CAP_FILE_INPUT, "",
 	{"material"}},
     {"mixed", GED_CAP_DB_READ | GED_CAP_DB_WRITE, "",
 	{"nmg"}},
+    {"mixed", GED_CAP_DB_READ | GED_CAP_DB_WRITE | GED_CAP_VIEW, "",
+	{"annotate"}},
     {"mixed", GED_CAP_DB_READ | GED_CAP_DB_WRITE | GED_CAP_DISPATCH, "",
 	{"search"}},
     {"query", GED_CAP_DB_READ, "",
@@ -165,31 +175,31 @@ const review reviews[] = {
 	 "pathlist", "paths", "pathsum", "prcolor", "showmats", "stat", "tops", "tree", "whatid",
 	 "whichair", "whichid"}},
     {"display", GED_CAP_DB_READ | GED_CAP_VIEW, "",
-	{"B", "E", "Z", "adc", "ae", "aet", "arot", "autoview", "blast", "center", "clear", "d",
-	 "data_lines", "draw", "e", "eac", "erase", "eye", "eye_pos", "eye_pt", "grid", "illum",
-	 "keypoint", "label", "labelface", "labelvert", "lookat", "mrot", "orient", "orientation",
-	 "perspective", "pmat", "print", "quat", "qvrot", "rect", "redraw", "rmat", "rot",
+	{"adc", "ae", "aet", "arot", "autoview", "center", "clear", "data_lines", "eye",
+	 "eye_pos", "eye_pt", "grid", "keypoint", "label", "lookat", "mrot", "orient",
+	 "orientation", "perspective", "pmat", "print", "quat", "qvrot", "rect", "rmat", "rot",
 	 "rot_about", "rot_point", "rselect", "sca", "scale", "sdata_lines", "select",
-	 "set_transparency", "setview", "shaded_mode", "size", "slew", "tra", "vdraw", "view",
-	 "view2", "vrot", "vslew", "ypr", "zap", "zoom"}},
+	 "set_transparency", "setview", "shaded_mode", "size", "slew", "tra", "vrot", "vslew",
+	 "ypr", "zoom"}},
+    /* Legacy display lists can add or remove temporary directory entries. */
+    {"display", GED_CAP_DB_READ | GED_CAP_VIEW | GED_CAP_DB_WRITE, "",
+	{"B", "E", "Z", "blast", "d", "draw", "e", "eac", "erase", "illum", "labelface",
+	 "labelvert", "redraw", "vdraw", "view", "view2", "zap"}},
     {"document", GED_CAP_DB_READ | GED_CAP_FILE_INPUT | GED_CAP_FILE_OUTPUT, "",
 	{"close", "closedb", "open", "opendb", "reopen"}},
     {"job", GED_CAP_DB_READ | GED_CAP_PROCESS, "",
 	{"ert"}},
     {"unsupported", GED_CAP_DB_READ | GED_CAP_DB_WRITE | GED_CAP_FILE_INPUT | GED_CAP_FILE_OUTPUT, "Mixed and expensive operations",
-	{"analyze", "arrange", "brep", "facetize", "make_pnts", "pnts", "simulate"}},
-    {"unsupported", GED_CAP_DB_READ | GED_CAP_DB_WRITE | GED_CAP_VIEW, "View-dependent geometry",
-	{"annotate", "mouse_add_metaball_pnt", "mouse_append_pipe_pnt", "mouse_move_metaball_pnt",
-	 "mouse_move_pipe_pnt", "mouse_prepend_pipe_pnt", "pipe_append_pnt", "pipe_prepend_pnt"}},
+	{"analyze", "arrange", "brep", "facetize", "make_pnts", "simulate"}},
     {"unsupported", GED_CAP_DB_READ | GED_CAP_PROCESS | GED_CAP_VIEW, "Rendering, ray queries and processes",
 	{"art", "nirt", "process", "query_ray", "rrt", "rt", "rtabort", "rtarea", "rtcheck",
 	 "rtedge", "rtweight", "rtwizard", "vnirt", "vquery_ray"}},
     {"unsupported", GED_CAP_DB_READ | GED_CAP_DB_WRITE, "Geometry generators",
-	{"bev", "coil", "human", "importFg4Section", "tire", "track"}},
+	{"coil", "human", "importFg4Section", "tire", "track"}},
     {"unsupported", GED_CAP_DB_READ | GED_CAP_DB_WRITE | GED_CAP_FILE_INPUT, "Database and text inputs",
 	{"bo", "concat", "dbconcat", "dup", "rcodes", "rmater"}},
     {"unsupported", GED_CAP_DB_READ | GED_CAP_DB_WRITE, "Legacy geometry spellings",
-	{"bot_decimate", "nmg_cmface", "nmg_kill_f", "nmg_kill_v", "nmg_make_v", "nmg_move_v"}},
+	{"nmg_cmface", "nmg_kill_f", "nmg_kill_v", "nmg_make_v", "nmg_move_v"}},
     {"unsupported", GED_CAP_DB_READ | GED_CAP_FILE_OUTPUT, "File and image outputs",
 	{"bot_dump", "dbot_dump", "dump", "fb2pix", "graph", "idents", "keep", "plot", "png",
 	 "pngwf", "postscript", "ps", "regions", "savekey", "saveview", "screen_grab",
@@ -244,16 +254,26 @@ command_policy(const char *name)
 	info = {name, "transaction", GED_CAP_DB_READ | GED_CAP_DB_WRITE, ""};
     if (contains_name({"mvall", "move_all"}, name))
 	info.flags |= GED_CAP_FILE_INPUT;
+    if (contains_name({"pipe_append_pnt", "pipe_prepend_pnt", "mouse_append_pipe_pnt",
+		"mouse_prepend_pipe_pnt", "mouse_add_metaball_pnt"}, name))
+	info.flags |= GED_CAP_VIEW;
     if (eligible_action(name))
 	info.flags |= GED_CAP_SEARCH_ACTION;
-    info.flags |= ged_registered_effects(name);
+    bool reviewed_write = (info.flags & GED_CAP_DB_WRITE) != 0;
+    info.flags |= GED_CAP_DB_READ | ged_registered_effects(name);
+    if ((BU_STR_EQUAL(info.route, "transaction") || BU_STR_EQUAL(info.route, "mixed")) &&
+	    !(info.flags & GED_CAP_DECLARED_WRITE)) {
+	info.route = "unsupported";
+	info.reason = "Plugin has not declared database writes";
+	info.flags &= ~(GED_CAP_SCOPE | GED_CAP_SEARCH_ACTION);
+    }
     if ((info.flags & GED_CAP_DECLARED_READ_ONLY) && (info.flags & GED_CAP_DB_WRITE)) {
 	info.route = "unsupported";
 	info.reason = "Conflicting read-only and write capabilities";
 	info.flags &= ~(GED_CAP_SCOPE | GED_CAP_SEARCH_ACTION);
     }
     if ((info.flags & GED_CAP_DB_WRITE) &&
-	    (BU_STR_EQUAL(info.route, "query") || BU_STR_EQUAL(info.route, "display"))) {
+	    (BU_STR_EQUAL(info.route, "query") || (BU_STR_EQUAL(info.route, "display") && !reviewed_write))) {
 	info.route = "unsupported";
 	info.reason = "Plugin declares a potential database write";
 	info.flags &= ~GED_CAP_SCOPE;
@@ -294,6 +314,37 @@ ged_command_describe(int argc, const char **argv, struct ged_command_info *out)
     if (!ged_cmd_exists(argv[0]))
 	return 0;
     *out = command_policy(argv[0]);
+    /* File reports leave the database unchanged. They are standalone
+     * queries, but a group rollback cannot retract their output. */
+    if (contains_name({"tree", "stat", "lc"}, argv[0])) {
+	bool stat_cmd = BU_STR_EQUAL(argv[0], "stat");
+	const char output = BU_STR_EQUAL(argv[0], "lc") ? 'f' : 'o';
+	for (int i = 1; i < argc; ++i) {
+	    const char *arg = argv[i];
+	    if (BU_STR_EQUAL(arg, "--"))
+		break;
+	    if (arg[0] != '-')
+		continue;
+	    const char *opt = arg + 1;
+	    if (*opt == '-')
+		++opt;
+	    if (stat_cmd && !bu_strncmp(opt, "columns", 7))
+		continue;
+	    if (stat_cmd && !bu_strncmp(opt, "sort-order", 10))
+		continue;
+	    for (; *opt; ++opt) {
+		if (*opt == output) {
+		    out->flags |= GED_CAP_FILE_OUTPUT;
+		    out->flags &= ~GED_CAP_SCOPE;
+		    out->reason = "Report files are outside group rollback";
+		    return 1;
+		}
+		if ((stat_cmd && strchr("FCS", *opt)) ||
+			(BU_STR_EQUAL(argv[0], "tree") && strchr("di", *opt)))
+		    break;
+	    }
+	}
+    }
     /* Evaluated shading creates and deletes a temporary database BREP.
      * Account for attached, separate and bundled getopt arguments. */
     if (contains_name({"draw", "e", "E", "B", "blast", "redraw"}, argv[0])) {
@@ -379,6 +430,13 @@ ged_revision_accepts(int argc, const char *argv[])
 #endif
     if (!revision_match(argv[0], argc > 1 ? argv[1] : nullptr))
 	return 0;
+    /* Creating an annotation normally draws it too. Only admit the
+     * explicit database-only form with the switch before any operands. */
+    if (BU_STR_EQUAL(argv[0], "annotate") && argc > 2) {
+	int option = BU_STR_EQUAL(argv[1], "dimension") ? 3 : 2;
+	return option < argc && (BU_STR_EQUAL(argv[option], "-D") ||
+		BU_STR_EQUAL(argv[option], "--no-draw"));
+    }
     /* Validate the forwarded arguments too. In particular, db mvall
      * must not re-enable file-driven rename through the dispatcher. */
     if (BU_STR_EQUAL(argv[0], "db") && !BU_STR_EQUAL(argv[1], "touch") &&
@@ -440,6 +498,18 @@ ged_revision_scope_open(ged *g, ged_revision_scope **out)
 	db_close(view);
 	bu_vls_strcat(result, "Cannot attach revision command view");
 	return BRLCAD_ERROR;
+    }
+    /* Point placement consumes the caller's projection. Copy only the
+     * numerical inputs, never the display manager, scene or live view.
+     * Savepoints fork this same snapshot. */
+    if (g->ged_gvp && scope->task->ged_gvp) {
+	auto dst = scope->task->ged_gvp;
+	auto src = g->ged_gvp;
+	MAT_COPY(dst->gv_model2view, src->gv_model2view);
+	MAT_COPY(dst->gv_view2model, src->gv_view2model);
+	dst->gv_scale = src->gv_scale;
+	dst->gv_width = src->gv_width;
+	dst->gv_height = src->gv_height;
     }
     *out = scope.release();
     return BRLCAD_OK;

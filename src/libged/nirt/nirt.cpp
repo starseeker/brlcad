@@ -1188,10 +1188,10 @@ ged_vnirt_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_NIRT_COMMANDS(X, XID) \
-    X(nirt, ged_nirt_core, GED_CMD_DEFAULT) \
-    X(query_ray, ged_nirt_core, GED_CMD_DEFAULT) \
-    X(vnirt, ged_vnirt_core, GED_CMD_DEFAULT) \
-    X(vquery_ray, ged_vnirt_core, GED_CMD_DEFAULT) \
+    X(nirt, ged_nirt_core, GED_CMD_MAY_WRITE_DB) \
+    X(query_ray, ged_nirt_core, GED_CMD_MAY_WRITE_DB) \
+    X(vnirt, ged_vnirt_core, GED_CMD_MAY_WRITE_DB) \
+    X(vquery_ray, ged_vnirt_core, GED_CMD_MAY_WRITE_DB) \
 
 GED_DECLARE_COMMAND_SET(GED_NIRT_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_nirt", 1, GED_NIRT_COMMANDS)

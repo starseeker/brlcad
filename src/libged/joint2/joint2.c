@@ -243,7 +243,7 @@ ged_joint2_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_JOINT2_COMMANDS(X, XID) \
-    X(joint2, ged_joint2_core, GED_CMD_DEFAULT) \
+    X(joint2, ged_joint2_core, GED_CMD_MAY_WRITE_DB) \
 
 GED_DECLARE_COMMAND_SET(GED_JOINT2_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_joint2", 1, GED_JOINT2_COMMANDS)

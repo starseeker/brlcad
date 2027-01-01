@@ -70,7 +70,6 @@ ged_get_comb_core(struct ged *gedp, int argc, const char *argv[])
     static const char *usage = "comb";
 
     GED_CHECK_DATABASE_OPEN(gedp, BRLCAD_ERROR);
-    GED_CHECK_READ_ONLY(gedp, BRLCAD_ERROR);
     GED_CHECK_ARGC_GT_0(gedp, argc, BRLCAD_ERROR);
 
     /* initialize result */
@@ -190,7 +189,7 @@ ged_get_comb_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_GET_COMB_COMMANDS(X, XID) \
-    X(get_comb, ged_get_comb_core, GED_CMD_DEFAULT) \
+    X(get_comb, ged_get_comb_core, GED_CMD_READ_ONLY) \
 
 GED_DECLARE_COMMAND_SET(GED_GET_COMB_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_get_comb", 1, GED_GET_COMB_COMMANDS)

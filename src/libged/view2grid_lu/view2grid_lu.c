@@ -78,7 +78,7 @@ bad:
 #include "../include/plugin.h"
 
 #define GED_VIEW2GRID_LU_COMMANDS(X, XID) \
-    X(view2grid_lu, ged_view2grid_lu_core, GED_CMD_DEFAULT) \
+    X(view2grid_lu, ged_view2grid_lu_core, GED_CMD_READ_ONLY) \
 
 GED_DECLARE_COMMAND_SET(GED_VIEW2GRID_LU_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_view2grid_lu", 1, GED_VIEW2GRID_LU_COMMANDS)

@@ -160,7 +160,7 @@ wrapup:
 #include "../include/plugin.h"
 
 #define GED_COPYMAT_COMMANDS(X, XID) \
-    X(copymat, ged_copymat_core, GED_CMD_DEFAULT) \
+    X(copymat, ged_copymat_core, GED_CMD_MAY_WRITE_DB) \
 
 GED_DECLARE_COMMAND_SET(GED_COPYMAT_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_copymat", 1, GED_COPYMAT_COMMANDS)

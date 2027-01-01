@@ -741,6 +741,10 @@ main(int argc, char **argv)
     std::set<std::string> names;
     size_t entries = ged_command_catalog([](const ged_command_info *entry, void *data) {
 	auto seen = static_cast<std::set<std::string> *>(data);
+	if (BU_STR_EQUAL(entry->route, "query")) {
+	    CHECK(entry->flags & GED_CAP_DECLARED_READ_ONLY, "reviewed query lacks read declaration");
+	    CHECK(!(entry->flags & GED_CAP_DB_WRITE), "query has conflicting effects");
+	}
 	CHECK(seen->insert(entry->name).second, "unique discovered name");
     }, &names);
     CHECK(entries == names.size(), "catalog enumeration");
@@ -985,6 +989,24 @@ main(int argc, char **argv)
 	CHECK(ged_clbk_set(gedp, "get", BU_CLBK_PRE, nullptr, nullptr) == GED_OVERRIDE,
 		"remove read-only callback");
 	CHECK(ged_exec(gedp, 2, get) == BRLCAD_OK, "ordinary reader works after denial");
+	/* Default plugins receive the same guard as explicit readers. */
+	blocked = false;
+	const char *camera[] = {"ae", nullptr};
+	CHECK(ged_clbk_set(gedp, "ae", BU_CLBK_PRE, attempt, &blocked) == BRLCAD_OK,
+		"install default plugin callback");
+	CHECK(ged_exec(gedp, 1, camera) == BRLCAD_ERROR && blocked &&
+		!db_read_scope_active(gedp->dbip), "default plugin cannot rename a record");
+	CHECK(ged_clbk_set(gedp, "ae", BU_CLBK_PRE, nullptr, nullptr) == GED_OVERRIDE,
+		"remove default plugin callback");
+	db_read_scope *parent = nullptr;
+	CHECK(db_read_scope_begin(gedp->dbip, &parent) == DB_BATCH_OK, "open parent read scope");
+	if (parent) {
+	    const char *plain[] = {"search", ".", "-name", "leaf.s", nullptr};
+	    const char *action[] = {"search", ".", "-exec", "attr", "set", "{}", "test", "1", ";", nullptr};
+	    CHECK(ged_exec(gedp, 4, plain) == BRLCAD_OK, "read parent allows plain search");
+	    CHECK(ged_exec(gedp, 9, action) == BRLCAD_ERROR, "read parent blocks search actions");
+	    CHECK(db_read_scope_end(parent) != DB_BATCH_OK, "parent observes search denial");
+	}
 	CHECK(ged_db_index_available(gedp) == 1,
 	    "public database index is available");
 	CHECK(ged_db_index_refresh(gedp) > 0,

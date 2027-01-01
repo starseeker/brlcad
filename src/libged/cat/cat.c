@@ -64,7 +64,7 @@ ged_cat_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_CAT_COMMANDS(X, XID) \
-    X(cat, ged_cat_core, GED_CMD_DEFAULT) \
+    X(cat, ged_cat_core, GED_CMD_READ_ONLY) \
 
 GED_DECLARE_COMMAND_SET(GED_CAT_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_cat", 1, GED_CAT_COMMANDS)

@@ -639,7 +639,7 @@ ged_facetize_done:
 #include "../include/plugin.h"
 
 #define GED_FACETIZE_COMMANDS(X, XID) \
-    X(facetize, ged_facetize_core, GED_CMD_DEFAULT) \
+    X(facetize, ged_facetize_core, GED_CMD_MAY_WRITE_DB) \
 
 GED_DECLARE_COMMAND_SET(GED_FACETIZE_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_facetize", 1, GED_FACETIZE_COMMANDS)

@@ -179,8 +179,8 @@ bad:
 #include "../include/plugin.h"
 
 #define GED_ILLUM_COMMANDS(X, XID) \
-    X(illum, ged_illum_core, GED_CMD_DEFAULT) \
-    X(labelvert, ged_labelvert_core, GED_CMD_DEFAULT) \
+    X(illum, ged_illum_core, GED_CMD_MAY_WRITE_DB) \
+    X(labelvert, ged_labelvert_core, GED_CMD_MAY_WRITE_DB) \
 
 GED_DECLARE_COMMAND_SET(GED_ILLUM_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_illum", 1, GED_ILLUM_COMMANDS)

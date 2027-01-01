@@ -82,7 +82,7 @@ ged_shader_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_SHADER_COMMANDS(X, XID) \
-    X(shader, ged_shader_core, GED_CMD_DEFAULT) \
+    X(shader, ged_shader_core, GED_CMD_MAY_WRITE_DB) \
 
 GED_DECLARE_COMMAND_SET(GED_SHADER_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_shader", 1, GED_SHADER_COMMANDS)

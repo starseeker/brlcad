@@ -919,7 +919,7 @@ extern int ged_png2fb_core(struct ged *gedp, int argc, const char *argv[]);
     X(dm, ged_dm_core, GED_CMD_DEFAULT) \
     X(fb2pix, ged_fb2pix_core, GED_CMD_DEFAULT) \
     X(fbclear, ged_fbclear_core, GED_CMD_DEFAULT) \
-    X(overlay, ged_overlay_core, GED_CMD_DEFAULT) \
+    X(overlay, ged_overlay_core, GED_CMD_MAY_WRITE_DB) \
     X(pix2fb, ged_pix2fb_core, GED_CMD_DEFAULT) \
     X(png2fb, ged_png2fb_core, GED_CMD_DEFAULT) \
     X(rtwizard, ged_rtwizard_core, GED_CMD_DEFAULT) \

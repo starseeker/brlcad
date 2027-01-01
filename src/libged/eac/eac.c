@@ -110,7 +110,7 @@ ged_eac_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_EAC_COMMANDS(X, XID) \
-    X(eac, ged_eac_core, GED_CMD_DEFAULT) \
+    X(eac, ged_eac_core, GED_CMD_MAY_WRITE_DB) \
 
 GED_DECLARE_COMMAND_SET(GED_EAC_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_eac", 1, GED_EAC_COMMANDS)

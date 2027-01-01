@@ -109,7 +109,7 @@ ged_pathlist_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_PATHLIST_COMMANDS(X, XID) \
-    X(pathlist, ged_pathlist_core, GED_CMD_DEFAULT) \
+    X(pathlist, ged_pathlist_core, GED_CMD_READ_ONLY) \
 
 GED_DECLARE_COMMAND_SET(GED_PATHLIST_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_pathlist", 1, GED_PATHLIST_COMMANDS)

@@ -756,7 +756,7 @@ ged_tire_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_TIRE_COMMANDS(X, XID) \
-    X(tire, ged_tire_core, GED_CMD_DEFAULT) \
+    X(tire, ged_tire_core, GED_CMD_MAY_WRITE_DB) \
 
 GED_DECLARE_COMMAND_SET(GED_TIRE_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_tire", 1, GED_TIRE_COMMANDS)

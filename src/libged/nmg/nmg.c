@@ -283,17 +283,17 @@ ged_nmg_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_NMG_COMMANDS(X, XID) \
-    X(nmg, ged_nmg_core, GED_CMD_DEFAULT) \
-    X(labelface, ged_labelface_core, GED_CMD_DEFAULT) \
-    X(nmg_cmface, ged_nmg_cmface_core, GED_CMD_DEFAULT) \
-    X(nmg_collapse, ged_nmg_collapse_core, GED_CMD_DEFAULT) \
-    X(nmg_fix_normals, ged_nmg_fix_normals_core, GED_CMD_DEFAULT) \
-    X(nmg_kill_f, ged_nmg_kill_f_core, GED_CMD_DEFAULT) \
-    X(nmg_kill_v, ged_nmg_kill_v_core, GED_CMD_DEFAULT) \
-    X(nmg_make_v, ged_nmg_make_v_core, GED_CMD_DEFAULT) \
-    X(nmg_mm, ged_nmg_mm_core, GED_CMD_DEFAULT) \
-    X(nmg_move_v, ged_nmg_move_v_core, GED_CMD_DEFAULT) \
-    X(nmg_simplify, ged_nmg_simplify_core, GED_CMD_DEFAULT) \
+    X(nmg, ged_nmg_core, GED_CMD_MAY_WRITE_DB) \
+    X(labelface, ged_labelface_core, GED_CMD_MAY_WRITE_DB) \
+    X(nmg_cmface, ged_nmg_cmface_core, GED_CMD_MAY_WRITE_DB) \
+    X(nmg_collapse, ged_nmg_collapse_core, GED_CMD_MAY_WRITE_DB) \
+    X(nmg_fix_normals, ged_nmg_fix_normals_core, GED_CMD_MAY_WRITE_DB) \
+    X(nmg_kill_f, ged_nmg_kill_f_core, GED_CMD_MAY_WRITE_DB) \
+    X(nmg_kill_v, ged_nmg_kill_v_core, GED_CMD_MAY_WRITE_DB) \
+    X(nmg_make_v, ged_nmg_make_v_core, GED_CMD_MAY_WRITE_DB) \
+    X(nmg_mm, ged_nmg_mm_core, GED_CMD_MAY_WRITE_DB) \
+    X(nmg_move_v, ged_nmg_move_v_core, GED_CMD_MAY_WRITE_DB) \
+    X(nmg_simplify, ged_nmg_simplify_core, GED_CMD_MAY_WRITE_DB) \
 
 GED_DECLARE_COMMAND_SET(GED_NMG_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_nmg", 1, GED_NMG_COMMANDS)

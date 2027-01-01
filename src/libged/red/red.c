@@ -996,7 +996,7 @@ cleanup:
 #include "../include/plugin.h"
 
 #define GED_RED_COMMANDS(X, XID) \
-    X(red, ged_red_core, GED_CMD_DEFAULT) \
+    X(red, ged_red_core, GED_CMD_MAY_WRITE_DB) \
 
 GED_DECLARE_COMMAND_SET(GED_RED_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_red", 1, GED_RED_COMMANDS)

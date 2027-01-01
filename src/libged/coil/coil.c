@@ -559,7 +559,7 @@ ged_coil_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_COIL_COMMANDS(X, XID) \
-    X(coil, ged_coil_core, GED_CMD_DEFAULT) \
+    X(coil, ged_coil_core, GED_CMD_MAY_WRITE_DB) \
 
 GED_DECLARE_COMMAND_SET(GED_COIL_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_coil", 1, GED_COIL_COMMANDS)

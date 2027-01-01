@@ -3580,7 +3580,7 @@ struct funtab joint_tab[] = {
 #include "../include/plugin.h"
 
 #define GED_JOINT_COMMANDS(X, XID) \
-    X(joint, ged_joint_core, GED_CMD_DEFAULT) \
+    X(joint, ged_joint_core, GED_CMD_MAY_WRITE_DB) \
 
 GED_DECLARE_COMMAND_SET(GED_JOINT_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_joint", 1, GED_JOINT_COMMANDS)

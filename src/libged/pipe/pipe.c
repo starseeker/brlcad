@@ -468,15 +468,15 @@ ged_pipe_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_PIPE_COMMANDS(X, XID) \
-    X(pipe, ged_pipe_core, GED_CMD_DEFAULT) \
-    X(find_pipe_pnt, ged_find_pipe_pnt_nearest_pnt_core, GED_CMD_DEFAULT) \
-    X(pipe_move_pnt, ged_pipe_move_pnt_core, GED_CMD_DEFAULT) \
-    X(pipe_append_pnt, ged_pipe_append_pnt_core, GED_CMD_DEFAULT) \
-    X(pipe_prepend_pnt, ged_pipe_prepend_pnt_core, GED_CMD_DEFAULT) \
-    X(pipe_delete_pnt, ged_pipe_delete_pnt_core, GED_CMD_DEFAULT) \
-    X(mouse_move_pipe_pnt, ged_pipe_move_pnt_core, GED_CMD_DEFAULT) \
-    X(mouse_append_pipe_pnt, ged_pipe_append_pnt_core, GED_CMD_DEFAULT) \
-    X(mouse_prepend_pipe_pnt, ged_pipe_prepend_pnt_core, GED_CMD_DEFAULT) \
+    X(pipe, ged_pipe_core, GED_CMD_MAY_WRITE_DB) \
+    X(find_pipe_pnt, ged_find_pipe_pnt_nearest_pnt_core, GED_CMD_READ_ONLY) \
+    X(pipe_move_pnt, ged_pipe_move_pnt_core, GED_CMD_MAY_WRITE_DB) \
+    X(pipe_append_pnt, ged_pipe_append_pnt_core, GED_CMD_MAY_WRITE_DB) \
+    X(pipe_prepend_pnt, ged_pipe_prepend_pnt_core, GED_CMD_MAY_WRITE_DB) \
+    X(pipe_delete_pnt, ged_pipe_delete_pnt_core, GED_CMD_MAY_WRITE_DB) \
+    X(mouse_move_pipe_pnt, ged_pipe_move_pnt_core, GED_CMD_MAY_WRITE_DB) \
+    X(mouse_append_pipe_pnt, ged_pipe_append_pnt_core, GED_CMD_MAY_WRITE_DB) \
+    X(mouse_prepend_pipe_pnt, ged_pipe_prepend_pnt_core, GED_CMD_MAY_WRITE_DB) \
 
 GED_DECLARE_COMMAND_SET(GED_PIPE_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_pipe", 1, GED_PIPE_COMMANDS)

@@ -133,7 +133,7 @@ ged_oscale_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_OSCALE_COMMANDS(X, XID) \
-    X(oscale, ged_oscale_core, GED_CMD_DEFAULT) \
+    X(oscale, ged_oscale_core, GED_CMD_MAY_WRITE_DB) \
 
 GED_DECLARE_COMMAND_SET(GED_OSCALE_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_oscale", 1, GED_OSCALE_COMMANDS)

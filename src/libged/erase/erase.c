@@ -187,8 +187,8 @@ ged_erase_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_ERASE_COMMANDS(X, XID) \
-    X(erase, ged_erase_core, GED_CMD_DEFAULT) \
-    X(d, ged_erase_core, GED_CMD_DEFAULT) \
+    X(erase, ged_erase_core, GED_CMD_MAY_WRITE_DB) \
+    X(d, ged_erase_core, GED_CMD_MAY_WRITE_DB) \
 
 GED_DECLARE_COMMAND_SET(GED_ERASE_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_erase", 1, GED_ERASE_COMMANDS)

@@ -505,8 +505,8 @@ ged_concat_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_CONCAT_COMMANDS(X, XID) \
-    X(concat, ged_concat_core, GED_CMD_DEFAULT) \
-    X(dbconcat, ged_concat_core, GED_CMD_DEFAULT) \
+    X(concat, ged_concat_core, GED_CMD_MAY_WRITE_DB) \
+    X(dbconcat, ged_concat_core, GED_CMD_MAY_WRITE_DB) \
 
 GED_DECLARE_COMMAND_SET(GED_CONCAT_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_concat", 1, GED_CONCAT_COMMANDS)

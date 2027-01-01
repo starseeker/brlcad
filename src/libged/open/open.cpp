@@ -156,9 +156,9 @@ ged_opendb_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_OPEN_COMMANDS(X, XID) \
-    X(reopen, ged_opendb_core, GED_CMD_DEFAULT) \
-    X(opendb, ged_opendb_core, GED_CMD_DEFAULT) \
-    X(open, ged_opendb_core, GED_CMD_DEFAULT) \
+    X(reopen, ged_opendb_core, GED_CMD_MAY_WRITE_DB) \
+    X(opendb, ged_opendb_core, GED_CMD_MAY_WRITE_DB) \
+    X(open, ged_opendb_core, GED_CMD_MAY_WRITE_DB) \
 
 GED_DECLARE_COMMAND_SET(GED_OPEN_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_open", 1, GED_OPEN_COMMANDS)

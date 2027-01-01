@@ -96,7 +96,7 @@ ged_arrange_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_ARRANGE_COMMANDS(X, XID) \
-    X(arrange, ged_arrange_core, GED_CMD_DEFAULT) \
+    X(arrange, ged_arrange_core, GED_CMD_MAY_WRITE_DB) \
 
 GED_DECLARE_COMMAND_SET(GED_ARRANGE_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_arrange", 1, GED_ARRANGE_COMMANDS)

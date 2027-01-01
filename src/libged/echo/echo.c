@@ -55,7 +55,7 @@ ged_echo_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_ECHO_COMMANDS(X, XID) \
-    X(echo, ged_echo_core, GED_CMD_DEFAULT) \
+    X(echo, ged_echo_core, GED_CMD_READ_ONLY) \
 
 GED_DECLARE_COMMAND_SET(GED_ECHO_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_echo", 1, GED_ECHO_COMMANDS)

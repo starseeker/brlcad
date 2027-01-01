@@ -39,8 +39,8 @@ ged_solid_report_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_SOLID_REPORT_COMMANDS(X, XID) \
-    X(solid_report, ged_solid_report_core, GED_CMD_DEFAULT) \
-    X(x, ged_solid_report_core, GED_CMD_DEFAULT) \
+    X(solid_report, ged_solid_report_core, GED_CMD_READ_ONLY) \
+    X(x, ged_solid_report_core, GED_CMD_READ_ONLY) \
 
 GED_DECLARE_COMMAND_SET(GED_SOLID_REPORT_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_solid_report", 1, GED_SOLID_REPORT_COMMANDS)

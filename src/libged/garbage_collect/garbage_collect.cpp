@@ -378,7 +378,7 @@ gc_cleanup:
 #include "../include/plugin.h"
 
 #define GED_GARBAGE_COLLECT_COMMANDS(X, XID) \
-    X(garbage_collect, ged_garbage_collect_core, GED_CMD_DEFAULT) \
+    X(garbage_collect, ged_garbage_collect_core, GED_CMD_MAY_WRITE_DB) \
 
 GED_DECLARE_COMMAND_SET(GED_GARBAGE_COLLECT_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_garbage_collect", 1, GED_GARBAGE_COLLECT_COMMANDS)

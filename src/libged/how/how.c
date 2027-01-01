@@ -144,7 +144,7 @@ good_label:
 #include "../include/plugin.h"
 
 #define GED_HOW_COMMANDS(X, XID) \
-    X(how, ged_how_core, GED_CMD_DEFAULT) \
+    X(how, ged_how_core, GED_CMD_READ_ONLY) \
 
 GED_DECLARE_COMMAND_SET(GED_HOW_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_how", 1, GED_HOW_COMMANDS)

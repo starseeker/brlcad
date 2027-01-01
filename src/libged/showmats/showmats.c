@@ -183,7 +183,7 @@ ged_showmats_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_SHOWMATS_COMMANDS(X, XID) \
-    X(showmats, ged_showmats_core, GED_CMD_DEFAULT) \
+    X(showmats, ged_showmats_core, GED_CMD_READ_ONLY) \
 
 GED_DECLARE_COMMAND_SET(GED_SHOWMATS_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_showmats", 1, GED_SHOWMATS_COMMANDS)

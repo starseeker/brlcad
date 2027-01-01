@@ -146,10 +146,10 @@ ged_mat_scale_about_pnt_core(struct ged *gedp,
 #include "../include/plugin.h"
 
 #define GED_LIBFUNCS_COMMANDS(X, XID) \
-    X(mat4x3pnt, ged_mat4x3pnt_core, GED_CMD_DEFAULT) \
-    X(mat_ae, ged_mat_ae_core, GED_CMD_DEFAULT) \
-    X(mat_mul, ged_mat_mul_core, GED_CMD_DEFAULT) \
-    X(mat_scale_about_pnt, ged_mat_scale_about_pnt_core, GED_CMD_DEFAULT) \
+    X(mat4x3pnt, ged_mat4x3pnt_core, GED_CMD_READ_ONLY) \
+    X(mat_ae, ged_mat_ae_core, GED_CMD_READ_ONLY) \
+    X(mat_mul, ged_mat_mul_core, GED_CMD_READ_ONLY) \
+    X(mat_scale_about_pnt, ged_mat_scale_about_pnt_core, GED_CMD_READ_ONLY) \
 
 GED_DECLARE_COMMAND_SET(GED_LIBFUNCS_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_libfuncs", 1, GED_LIBFUNCS_COMMANDS)

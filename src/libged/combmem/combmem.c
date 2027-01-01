@@ -1088,7 +1088,7 @@ bad:
 #include "../include/plugin.h"
 
 #define GED_COMBMEM_COMMANDS(X, XID) \
-    X(combmem, ged_combmem_core, GED_CMD_DEFAULT) \
+    X(combmem, ged_combmem_core, GED_CMD_MAY_WRITE_DB) \
 
 GED_DECLARE_COMMAND_SET(GED_COMBMEM_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_combmem", 1, GED_COMBMEM_COMMANDS)

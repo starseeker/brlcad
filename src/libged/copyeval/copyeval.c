@@ -174,7 +174,7 @@ ged_copyeval_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_COPYEVAL_COMMANDS(X, XID) \
-    X(copyeval, ged_copyeval_core, GED_CMD_DEFAULT) \
+    X(copyeval, ged_copyeval_core, GED_CMD_MAY_WRITE_DB) \
 
 GED_DECLARE_COMMAND_SET(GED_COPYEVAL_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_copyeval", 1, GED_COPYEVAL_COMMANDS)

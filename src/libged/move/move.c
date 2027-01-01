@@ -152,8 +152,8 @@ ged_move_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_MOVE_COMMANDS(X, XID) \
-    X(move, ged_move_core, GED_CMD_DEFAULT) \
-    X(mv, ged_move_core, GED_CMD_DEFAULT) \
+    X(move, ged_move_core, GED_CMD_MAY_WRITE_DB) \
+    X(mv, ged_move_core, GED_CMD_MAY_WRITE_DB) \
 
 GED_DECLARE_COMMAND_SET(GED_MOVE_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_move", 1, GED_MOVE_COMMANDS)

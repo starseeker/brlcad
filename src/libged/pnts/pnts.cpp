@@ -198,7 +198,7 @@ _ged_pnts_tri_cmd_unit(void *bs, int argc, const char **argv)
     struct directory *pnt_dp;
     int print_help = 0;
     int opt_ret = 0;
-    fastf_t scale;
+    fastf_t scale = 0.0;
     struct rt_pnts_internal *pnts = NULL;
     const char *pnt_prim= NULL;
     const char *bot_name = NULL;
@@ -235,7 +235,7 @@ _ged_pnts_tri_cmd_unit(void *bs, int argc, const char **argv)
     bot_name = argv[1];
 
     /* get pnt */
-    GED_DB_LOOKUP(gedp, pnt_dp, pnt_prim, LOOKUP_NOISY, BRLCAD_ERROR & GED_QUIET);
+    GED_DB_LOOKUP(gedp, pnt_dp, pnt_prim, LOOKUP_NOISY, BRLCAD_ERROR);
     GED_DB_GET_INTERN(gedp, &intern, pnt_dp, bn_mat_identity, BRLCAD_ERROR);
 
     if (intern.idb_major_type != DB5_MAJORTYPE_BRLCAD || intern.idb_minor_type != DB5_MINORTYPE_BRLCAD_PNTS) {
@@ -419,7 +419,7 @@ _ged_pnts_tri_cmd_ballpivot(void *bs, int argc, const char **argv)
 
     struct rt_db_internal intern;
     struct directory *dp = NULL;
-    GED_DB_LOOKUP(gedp, dp, pnt_prim, LOOKUP_NOISY, BRLCAD_ERROR & GED_QUIET);
+    GED_DB_LOOKUP(gedp, dp, pnt_prim, LOOKUP_NOISY, BRLCAD_ERROR);
     GED_DB_GET_INTERN(gedp, &intern, dp, bn_mat_identity, BRLCAD_ERROR);
     if (intern.idb_major_type != DB5_MAJORTYPE_BRLCAD || intern.idb_minor_type != DB5_MINORTYPE_BRLCAD_PNTS) {
 	bu_vls_printf(gedp->ged_result_str, "%s: %s is not a PNTS primitive", __func__, pnt_prim);
@@ -535,7 +535,7 @@ _ged_pnts_tri_cmd_spsr(void *bs, int argc, const char **argv)
 
     struct rt_db_internal intern;
     struct directory *dp = NULL;
-    GED_DB_LOOKUP(gedp, dp, pnt_prim, LOOKUP_NOISY, BRLCAD_ERROR & GED_QUIET);
+    GED_DB_LOOKUP(gedp, dp, pnt_prim, LOOKUP_NOISY, BRLCAD_ERROR);
     GED_DB_GET_INTERN(gedp, &intern, dp, bn_mat_identity, BRLCAD_ERROR);
     if (intern.idb_major_type != DB5_MAJORTYPE_BRLCAD || intern.idb_minor_type != DB5_MINORTYPE_BRLCAD_PNTS) {
 	bu_vls_printf(gedp->ged_result_str, "%s: %s is not a PNTS primitive", __func__, pnt_prim);
@@ -1093,7 +1093,7 @@ _ged_pnts_cmd_write(void *bs, int argc, const char **argv)
     }
 
     /* get pnt */
-    GED_DB_LOOKUP(gedp, pnt_dp, pnt_prim, LOOKUP_NOISY, BRLCAD_ERROR & GED_QUIET);
+    GED_DB_LOOKUP(gedp, pnt_dp, pnt_prim, LOOKUP_NOISY, BRLCAD_ERROR);
     GED_DB_GET_INTERN(gedp, &intern, pnt_dp, bn_mat_identity, BRLCAD_ERROR);
 
     if (intern.idb_major_type != DB5_MAJORTYPE_BRLCAD || intern.idb_minor_type != DB5_MINORTYPE_BRLCAD_PNTS) {
@@ -1637,7 +1637,7 @@ ged_make_pnts_core(struct ged *gedp, int argc, const char *argv[])
 
 #define GED_PNTS_COMMANDS(X, XID) \
     X(make_pnts, ged_make_pnts_core, GED_CMD_DEFAULT) \
-    X(pnts, ged_pnts_core, GED_CMD_DEFAULT) \
+    X(pnts, ged_pnts_core, GED_CMD_MAY_WRITE_DB) \
 
 GED_DECLARE_COMMAND_SET(GED_PNTS_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_pnts", 1, GED_PNTS_COMMANDS)

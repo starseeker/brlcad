@@ -991,10 +991,10 @@ ged_view_func_core(struct ged *gedp, int argc, const char *argv[])
     X(saveview, ged_saveview_core, GED_CMD_DEFAULT) \
     X(sdata_lines, ged_view_data_lines, GED_CMD_DEFAULT) \
     X(size, ged_size_core, GED_CMD_DEFAULT) \
-    X(view, ged_view_core, GED_CMD_DEFAULT) \
-    X(view2, ged_view_core, GED_CMD_DEFAULT) \
-    X(view_func, ged_view_func_core, GED_CMD_DEFAULT) \
-    X(viewdir, ged_viewdir_core, GED_CMD_DEFAULT) \
+    X(view, ged_view_core, GED_CMD_MAY_WRITE_DB) \
+    X(view2, ged_view_core, GED_CMD_MAY_WRITE_DB) \
+    X(view_func, ged_view_func_core, GED_CMD_MAY_WRITE_DB) \
+    X(viewdir, ged_viewdir_core, GED_CMD_READ_ONLY) \
     X(ypr, ged_ypr_core, GED_CMD_DEFAULT) \
 
 GED_DECLARE_COMMAND_SET(GED_VIEW_COMMANDS)

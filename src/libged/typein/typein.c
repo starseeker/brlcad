@@ -3777,7 +3777,7 @@ do_new_update:
 #include "../include/plugin.h"
 
 #define GED_TYPEIN_COMMANDS(X, XID) \
-    X(in, ged_in_core, GED_CMD_DEFAULT) \
+    X(in, ged_in_core, GED_CMD_MAY_WRITE_DB) \
 
 GED_DECLARE_COMMAND_SET(GED_TYPEIN_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_typein", 1, GED_TYPEIN_COMMANDS)

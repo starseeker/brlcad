@@ -205,7 +205,7 @@ ged_decompose_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_DECOMPOSE_COMMANDS(X, XID) \
-    X(decompose, ged_decompose_core, GED_CMD_DEFAULT) \
+    X(decompose, ged_decompose_core, GED_CMD_MAY_WRITE_DB) \
 
 GED_DECLARE_COMMAND_SET(GED_DECOMPOSE_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_decompose", 1, GED_DECOMPOSE_COMMANDS)

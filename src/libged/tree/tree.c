@@ -31,6 +31,8 @@
 #include <limits.h>
 
 #include "bu/cmd.h"
+#include "bu/file.h"
+#include "rt/db_revision.h"
 #include "bu/getopt.h"
 #include "bu/sort.h"
 
@@ -288,7 +290,12 @@ ged_tree_core(struct ged *gedp, int argc, const char *argv[])
 	    case 'o':
 		if (fdout)
 		    fclose(fdout);
-		fdout = fopen(bu_optarg, "w+b");
+		/* Never truncate the database or an existing revision file. */
+		if (gedp->dbip->dbi_filename && bu_file_same(gedp->dbip->dbi_filename, bu_optarg)) {
+		    bu_vls_strcat(gedp->ged_result_str, "Cannot use the database as a report file");
+		    return BRLCAD_ERROR;
+		}
+		fdout = fopen(bu_optarg, db_revision_active(gedp->dbip) ? "wbx" : "w+b");
 		if (fdout == NULL) {
 		    bu_vls_printf(gedp->ged_result_str, "Failed to open output file, %d", errno);
 		    return BRLCAD_ERROR;
@@ -361,7 +368,7 @@ ged_tree_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_TREE_COMMANDS(X, XID) \
-    X(tree, ged_tree_core, GED_CMD_DEFAULT) \
+    X(tree, ged_tree_core, GED_CMD_READ_ONLY) \
 
 GED_DECLARE_COMMAND_SET(GED_TREE_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_tree", 1, GED_TREE_COMMANDS)

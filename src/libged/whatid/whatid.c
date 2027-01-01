@@ -80,7 +80,7 @@ ged_whatid_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_WHATID_COMMANDS(X, XID) \
-    X(whatid, ged_whatid_core, GED_CMD_DEFAULT) \
+    X(whatid, ged_whatid_core, GED_CMD_READ_ONLY) \
 
 GED_DECLARE_COMMAND_SET(GED_WHATID_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_whatid", 1, GED_WHATID_COMMANDS)

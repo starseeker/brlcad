@@ -362,8 +362,8 @@ ged_color_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_COLOR_COMMANDS(X, XID) \
-    X(color, ged_color_core, GED_CMD_DEFAULT) \
-    X(edcolor, ged_edcolor_core, GED_CMD_DEFAULT) \
+    X(color, ged_color_core, GED_CMD_MAY_WRITE_DB) \
+    X(edcolor, ged_edcolor_core, GED_CMD_MAY_WRITE_DB) \
 
 GED_DECLARE_COMMAND_SET(GED_COLOR_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_color", 1, GED_COLOR_COMMANDS)

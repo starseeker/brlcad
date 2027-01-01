@@ -47,9 +47,9 @@ typedef int (*ged_exec_owner_task_t)(void *task_data);
 typedef int (*ged_exec_owner_dispatch_t)(void *client_data,
 	ged_exec_owner_task_t task, void *task_data);
 
-/** Potential effects and reviewed permissions. Absence of a write
- * declaration is not a promise of read-only behavior. Unknown commands
- * never acquire permissions, even when a plugin declares its effects. */
+/** Potential effects and reviewed permissions. GED enforces read-only
+ * access to the attached database unless the plugin declares writes.
+ * Only reviewed commands are eligible for revision dispatch. */
 enum ged_command_capability {
     GED_CAP_DB_READ = 1,
     GED_CAP_DB_WRITE = 2,

@@ -73,7 +73,7 @@ bad:
 #include "../include/plugin.h"
 
 #define GED_VIEW2MODEL_VEC_COMMANDS(X, XID) \
-    X(view2model_vec, ged_view2model_vec_core, GED_CMD_DEFAULT) \
+    X(view2model_vec, ged_view2model_vec_core, GED_CMD_READ_ONLY) \
 
 GED_DECLARE_COMMAND_SET(GED_VIEW2MODEL_VEC_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_view2model_vec", 1, GED_VIEW2MODEL_VEC_COMMANDS)

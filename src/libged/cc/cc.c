@@ -81,7 +81,7 @@ ged_cc_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_CC_COMMANDS(X, XID) \
-    X(cc, ged_cc_core, GED_CMD_DEFAULT) \
+    X(cc, ged_cc_core, GED_CMD_MAY_WRITE_DB) \
 
 GED_DECLARE_COMMAND_SET(GED_CC_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_cc", 1, GED_CC_COMMANDS)

@@ -70,7 +70,7 @@ ged_form_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_FORM_COMMANDS(X, XID) \
-    X(form, ged_form_core, GED_CMD_DEFAULT) \
+    X(form, ged_form_core, GED_CMD_READ_ONLY) \
 
 GED_DECLARE_COMMAND_SET(GED_FORM_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_form", 1, GED_FORM_COMMANDS)

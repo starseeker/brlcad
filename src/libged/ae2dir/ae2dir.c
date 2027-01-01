@@ -84,7 +84,7 @@ ged_ae2dir_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_AE2DIR_COMMANDS(X, XID) \
-    X(ae2dir, ged_ae2dir_core, GED_CMD_DEFAULT) \
+    X(ae2dir, ged_ae2dir_core, GED_CMD_READ_ONLY) \
 
 GED_DECLARE_COMMAND_SET(GED_AE2DIR_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_ae2dir", 1, GED_AE2DIR_COMMANDS)
