@@ -67,6 +67,9 @@ RT_EXPORT extern enum db_batch_status db_revision_checkout(struct db_i *db,
 RT_EXPORT extern enum db_batch_status db_revision_view_open(struct db_i *source,
 	struct db_i **view, struct bu_vls *why);
 
+/** True only on a disposable command view returned by db_revision_view_open. */
+RT_EXPORT extern int db_revision_view_active(const struct db_i *view);
+
 /** Produce an independent exact batch for changed records. A successful
  * no-op returns NULL. Close the view and use db_batch_commit/free as usual.
  * The preview receipt is borrowed until commit or free. */

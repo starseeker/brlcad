@@ -26,7 +26,20 @@ ordinary handles. The same switch enables command preparation.
 
 ## Command transactions
 
-Use `ged_revision_command` to query support. Pass a null-terminated argument
+Use `ged_revision_commands` to enumerate the compiled transaction rules.
+`ged_revision_command` tests standalone command names. For mixed command
+families and option restrictions check `ged_revision_accepts(argc, argv)`.
+For example, `bot flip mesh.s` can be staged, while `bot dump` and
+file-driven `mvall` cannot. Only canonical subcommand-first BoT forms
+match. Plugin availability and operand validation remain GED's responsibility.
+A disabled build returns an empty catalog and refuses all preparation.
+
+Arguments are privately copied because some handlers tokenize paths or
+replace argument pointers. In a disposable command view, `killrefs`
+writes only changed combinations. Dry runs and nested dry runs leave
+the source and history unchanged.
+
+Pass a null-terminated argument
 array to `ged_revision_prepare`. It creates a disposable GED context with its
 own directory and borrows unchanged record offsets from the current view.
 A write allocates a private record even for same-size replacements. A

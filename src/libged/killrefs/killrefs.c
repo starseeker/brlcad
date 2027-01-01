@@ -28,6 +28,7 @@
 #include <string.h>
 
 #include "bu/cmd.h"
+#include "rt/db_revision.h"
 
 #include "../ged_private.h"
 
@@ -39,6 +40,7 @@ ged_killrefs_core(struct ged *gedp, int argc, const char *argv[])
     struct directory *dp;
     struct rt_db_internal intern;
     struct rt_comb_internal *comb;
+    int staging;
     int nflag;
     int ret;
     static const char *usage = "[-n] object(s)";
@@ -74,7 +76,9 @@ ged_killrefs_core(struct ged *gedp, int argc, const char *argv[])
 
     ret = BRLCAD_OK;
 
+    staging = db_revision_view_active(gedp->dbip);
     FOR_ALL_DIRECTORY_START(dp, gedp->dbip) {
+	int changed = 0;
 	if (!(dp->d_flags & RT_DIR_COMB))
 	    continue;
 
@@ -98,6 +102,7 @@ ged_killrefs_core(struct ged *gedp, int argc, const char *argv[])
 		bu_vls_printf(gedp->ged_result_str, "ERROR: Failure deleting %s/%s\n", dp->d_namep, argv[k]);
 		ret = BRLCAD_ERROR;
 	    } else {
+		changed = !nflag;
 		if (nflag)
 		    bu_vls_printf(gedp->ged_result_str, "%s ", dp->d_namep);
 		else
@@ -105,6 +110,13 @@ ged_killrefs_core(struct ged *gedp, int argc, const char *argv[])
 	    }
 	}
 
+	/* Re-serializing an unchanged combination may change its timestamp
+	 * or attribute order. A private batch must contain only real edits,
+	 * especially for dry runs and nested killall/killtree calls. */
+	if (staging && !changed) {
+	    rt_db_free_internal(&intern);
+	    continue;
+	}
 	if (rt_db_put_internal(dp, gedp->dbip, &intern) < 0) {
 	    bu_vls_printf(gedp->ged_result_str, "ERROR: Unable to write new combination into database.\n");
 	    ret = BRLCAD_ERROR;

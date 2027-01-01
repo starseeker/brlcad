@@ -41,6 +41,7 @@
 
 #include "raytrace.h"
 #include "rt/db_batch.h"
+#include "rt/db_revision.h"
 #include "librt_private.h"
 #include "db_revision_private.h"
 
@@ -608,6 +609,12 @@ db_revision_source(const db_i *view)
 {
     auto state = view->i->batch_observers;
     return state ? state->source : nullptr;
+}
+
+int
+db_revision_view_active(const db_i *view)
+{
+    return view && view->i && db_revision_source(view);
 }
 
 /* A command view only borrows offsets. Even same-size replacements must

@@ -768,6 +768,24 @@ main(int argc, char **argv)
 		    !head && latest == 1, "isolation undo and redo move the head");
 	    CHECK(ged_revision_command("make") && !ged_revision_command("opendb"),
 		    "revision command classification");
+	    const struct ged_revision_rule *rules = nullptr;
+	    size_t count = ged_revision_commands(&rules);
+	    std::set<std::string> prefixes;
+	    CHECK(count && rules, "revision catalog present");
+	    for (size_t i = 0; i < count; ++i) {
+		const char *args[] = {rules[i].name, rules[i].subcommand, nullptr};
+		std::string key(args[0]);
+		if (args[1])
+		    key += std::string(" ") + args[1];
+		CHECK(prefixes.insert(key).second, "unique routing prefix");
+		CHECK(ged_revision_accepts(args[1] ? 2 : 1, args), "catalog agrees with dispatch");
+	    }
+	    const char *flip[] = {"bot", "flip", "mesh", nullptr};
+	    const char *dump[] = {"bot", "dump", "mesh", nullptr};
+	    const char *rename_file[] = {"mvall", "-n", "-f", "pairs", nullptr};
+	    CHECK(!ged_revision_command("bot") && ged_revision_accepts(3, flip) &&
+		    !ged_revision_accepts(3, dump) && !ged_revision_accepts(4, rename_file),
+		    "mixed command and file option routing");
 	    const char *make[] = {"make", "pending.s", "sph", nullptr};
 	    db_batch *pending = nullptr;
 	    CHECK(ged_revision_prepare(ctx, 3, make, &pending) == BRLCAD_OK && pending,
@@ -790,7 +808,32 @@ main(int argc, char **argv)
 	    CHECK(db_batch_commit(stale, &receipt, nullptr) == DB_BATCH_STALE && !receipt,
 		    "reject stale command");
 	    db_batch_free(stale);
+	    pending = nullptr;
+	    const char *dry[] = {"killall", "-n", "leaf.s", nullptr};
+	    CHECK(ged_revision_prepare(ctx, 3, dry, &pending) == BRLCAD_OK && !pending &&
+		    BU_STR_EQUAL(dry[0], "killall"), "nested dry run preserves caller and creates no batch");
+	    const char *copy_path[] = {"copyeval", "inner.g/leaf.s", "evaluated.s", nullptr};
+	    CHECK(ged_revision_prepare(ctx, 3, copy_path, &pending) == BRLCAD_OK && pending &&
+		    BU_STR_EQUAL(copy_path[1], "inner.g/leaf.s"), "path tokenization stays private");
+	    db_batch_free(pending);
+	    pending = nullptr;
+	    const char *translate[] = {"otranslate", "pending.s", "10", "0", "0", nullptr};
+	    CHECK(ged_revision_prepare(ctx, 5, translate, &pending) == BRLCAD_OK && pending,
+		    "stage a transform on the new solid");
+	    if (pending) {
+		CHECK(db_receipt_count(db_revision_preview(pending)) == 1,
+			"transform replaces one record");
+		db_batch_free(pending);
+	    }
+	    pending = nullptr;
+	    CHECK(ged_revision_prepare(ctx, 3, dump, &pending) == BRLCAD_ERROR && !pending,
+		    "file output not dispatched");
+	    CHECK(ged_revision_prepare(ctx, 4, rename_file, &pending) == BRLCAD_ERROR && !pending,
+		    "file rename not dispatched");
+	    CHECK(db_revision_info(view, &head, &latest) == DB_BATCH_OK && head == latest && latest == 2,
+		    "discard and refusal preserve history");
 #else
+	    CHECK(!ged_revision_commands(nullptr), "no rules in ordinary builds");
 	    CHECK(!ged_revision_command("make"), "ordinary build keeps command transactions disabled");
 	    ged_isolation *plan = nullptr;
 	    CHECK(ged_isolation_plan(ctx, "outer.g/inner.g/leaf.s", nullptr, &plan) == GED_ISOLATION_INVALID &&

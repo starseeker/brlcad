@@ -48,7 +48,23 @@ typedef int (*ged_exec_owner_dispatch_t)(void *client_data,
 	ged_exec_owner_task_t task, void *task_data);
 
 struct db_batch;
-/** Return nonzero for synchronous commands supported by this build. */
+/** One supported routing prefix. A null subcommand denotes a standalone
+ * command. Entries describe this build's transaction policy, independent
+ * of plugin availability and argument validation by individual commands. */
+struct ged_revision_rule {
+    const char *name;
+    const char *subcommand;
+};
+
+/** Return the number of rules and optionally a borrowed static array.
+ * A build without revision command support returns zero and NULL. */
+GED_EXPORT extern size_t ged_revision_commands(const struct ged_revision_rule **out);
+
+/** Test an invocation for revision routing before dispatch. This does
+ * not validate syntax, object names or eligibility of the live database. */
+GED_EXPORT extern int ged_revision_accepts(int argc, const char *argv[]);
+
+/** Test standalone command names. For mixed plugins use ged_revision_accepts. */
 GED_EXPORT extern int ged_revision_command(const char *name);
 
 /** Execute on an isolated DB5 revision view and return the normal GED
