@@ -38,6 +38,7 @@
 #include "analyze/density.h"
 #include "analyze/grid.h"
 #include "analyze/heal.h"
+#include "analyze/hotshot.h"
 #include "analyze/info.h"
 #include "analyze/interior.h"
 #include "analyze/polygonize.h"

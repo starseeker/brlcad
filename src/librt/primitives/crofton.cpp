@@ -53,6 +53,7 @@
 
 #include "common.h"
 
+#include <algorithm>
 #include <chrono>
 #include <climits>
 #include <condition_variable>
@@ -76,6 +77,7 @@
 #include "bg/obr.h"
 #include "raytrace.h"
 #include "rt/geom.h"
+#include "../shot_profile.h"
 
 
 /* ------------------------------------------------------------------ */
@@ -124,7 +126,38 @@ struct crofton_ray {
     size_t  id;
 };
 
+/* Separate timing draws leave the geometry stream identical in every mode.
+ * The coordinator assigns them in ray order, independent of worker count. */
+struct crofton_sampling {
+    struct rt_crofton_monitor *monitor;
+    std::mt19937_64 rng;
+    std::vector<unsigned char> timed;
+
+    explicit crofton_sampling(struct rt_crofton_monitor *m) :
+	monitor(m), timed(m->batch_size) {}
+
+    void schedule(size_t n)
+    {
+	size_t rate = monitor->time_one_in;
+	if (rate < 2) {
+	    std::fill_n(timed.begin(), n, (unsigned char)rate);
+	    return;
+	}
+	std::uniform_int_distribution<size_t> draw(1, rate);
+	for (size_t i = 0; i < n; ++i)
+	    timed[i] = (draw(rng) == 1);
+    }
+};
+
+uint64_t
+rt_profile_clock(void)
+{
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(
+	std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
 struct crofton_shared {
+    struct crofton_sampling *sampling;
     /* Accumulated across all rays/threads */
     size_t  total_crossings; /* in+out hit events */
     double  total_chord;     /* solid segment length sum (mm) */
@@ -156,6 +189,7 @@ struct crofton_worker_data {
     size_t                 local_segment_count;
     size_t                 local_segment_capacity;
     size_t                 current_ray;
+    struct rt_shot_profile *profile;
 };
 
 
@@ -163,6 +197,7 @@ struct crofton_worker_data {
 /* Hit / miss callbacks                                                 */
 /* ------------------------------------------------------------------ */
 
+template <bool Profile>
 static int
 crofton_hit(struct application *ap, struct partition *PartHeadp,
     struct seg *UNUSED(segs))
@@ -179,6 +214,13 @@ crofton_hit(struct application *ap, struct partition *PartHeadp,
             partition->pt_inhit->hit_dist;
         crossings += 2;
         chord += thickness;
+
+	if (Profile) {
+	    struct rt_region_work *region =
+		&worker->profile->regions[partition->pt_regionp->reg_bit];
+	    region->partitions++;
+	    region->chord += thickness;
+	}
 
         if (worker->shared->collect_points) {
             if (worker->local_point_count + 2 >
@@ -350,6 +392,8 @@ class CroftonWorkerPool
 	void run(struct crofton_ray *rays, size_t nrays,
 		struct crofton_shared *shared)
 	{
+	    if (shared->sampling)
+		shared->sampling->schedule(nrays);
 	    const size_t rays_per_worker = nrays / count;
 	    std::unique_lock<std::mutex> lock(mutex);
 	    for (size_t i = 0; i < count; i++) {
@@ -358,6 +402,7 @@ class CroftonWorkerPool
 		wd.start = i * rays_per_worker;
 		wd.end = (i == count - 1) ? nrays : (i + 1) * rays_per_worker;
 		wd.shared = shared;
+		wd.profile = shared->sampling ? shared->sampling->monitor->profiles + i : NULL;
 		wd.local_crossings = 0;
 		wd.local_chord = 0.0;
 		wd.local_rays = 0;
@@ -398,6 +443,23 @@ class CroftonWorkerPool
 	    bu_parallel(worker_entry, count, this);
 	}
 
+	template <bool Profile>
+	static void shoot_range(struct crofton_worker_data *wd)
+	{
+	    for (size_t i = wd->start; i < wd->end; i++) {
+		wd->current_ray = i;
+		VMOVE(wd->ap.a_ray.r_pt, wd->rays[i].r_pt);
+		VMOVE(wd->ap.a_ray.r_dir, wd->rays[i].r_dir);
+		if (Profile) {
+		    wd->profile->timing = wd->shared->sampling->timed[i];
+		    wd->profile->timed_rays += wd->profile->timing;
+		    rt_profile_shootray(&wd->ap, wd->profile);
+		} else {
+		    rt_shootray(&wd->ap);
+		}
+	    }
+	}
+
 	void worker(size_t slot)
 	{
 	    size_t observed_generation = 0;
@@ -412,12 +474,10 @@ class CroftonWorkerPool
 		observed_generation = generation;
 		struct crofton_worker_data *wd = &data[slot];
 		lock.unlock();
-		for (size_t i = wd->start; i < wd->end; i++) {
-		    wd->current_ray = i;
-		    VMOVE(wd->ap.a_ray.r_pt, wd->rays[i].r_pt);
-		    VMOVE(wd->ap.a_ray.r_dir, wd->rays[i].r_dir);
-		    rt_shootray(&wd->ap);
-		}
+		if (wd->profile)
+		    shoot_range<true>(wd);
+		else
+		    shoot_range<false>(wd);
 		lock.lock();
 		completed++;
 		if (completed == count)
@@ -564,7 +624,8 @@ crofton_shoot_impl(struct rt_crofton_result       *out_result,
 		 const struct rt_crofton_params *params,
 		 size_t                         ray_offset,
 		 const fastf_t                  *bbox_min,
-		 const fastf_t                  *bbox_max)
+		 const fastf_t                  *bbox_max,
+		 struct crofton_sampling        *sampling = nullptr)
 {
     if (!rtip ||
         (!out_result && !out_surf_area && !out_volume && !out_aabb_min &&
@@ -660,7 +721,9 @@ crofton_shoot_impl(struct rt_crofton_result       *out_result,
     if (!use_default && max_rays > 0 && stability_mm <= 0.0 && time_ms <= 0.0)
 	batch = max_rays;   /* single-iteration mode */
 
-    size_t ncpus = bu_avail_cpus();
+    if (sampling)
+	batch = sampling->monitor->batch_size;
+    size_t ncpus = sampling ? sampling->monitor->cpu_count : bu_avail_cpus();
     if (ncpus < 1) ncpus = 1;
     if (ncpus > MAX_PSW) ncpus = MAX_PSW;
 
@@ -674,7 +737,7 @@ crofton_shoot_impl(struct rt_crofton_result       *out_result,
     struct application ap;
     RT_APPLICATION_INIT(&ap);
     ap.a_rt_i         = rtip;
-    ap.a_hit          = crofton_hit;
+    ap.a_hit          = sampling ? crofton_hit<true> : crofton_hit<false>;
     ap.a_miss         = crofton_miss;
     ap.a_overlap      = NULL;
     ap.a_multioverlap = NULL;
@@ -685,6 +748,7 @@ crofton_shoot_impl(struct rt_crofton_result       *out_result,
     /* ---- Shared accumulator ---- */
     struct crofton_shared shared;
     memset(&shared, 0, sizeof(shared));
+    shared.sampling = sampling;
     shared.ray_offset = ray_offset;
     shared.collect_points =
         out_points != NULL || out_aabb_min != NULL || out_obb != NULL;
@@ -809,6 +873,11 @@ crofton_shoot_impl(struct rt_crofton_result       *out_result,
 		* shared.total_chord
 		/ (double)shared.total_rays;
 
+	    /* All workers are parked.  No pool lock is held across a callback. */
+	    if (sampling && sampling->monitor->publish(sampling->monitor->context,
+			shared.total_rays, shared.total_crossings, curr_est_sa, curr_est_v))
+		break;
+
 	    /* Stability check */
 	    if ((stability_mm > 0.0 || use_relative_stability) &&
 		shared.total_rays >= RT_CROFTON_STABILITY_MIN_RAYS &&
@@ -916,6 +985,31 @@ crofton_shoot_impl(struct rt_crofton_result       *out_result,
 	return -1;
     return (shared.total_crossings <= INT_MAX)
 	? (int)shared.total_crossings : INT_MAX;
+}
+
+int
+rt_crofton_monitor_run(struct rt_i *rtip, size_t rays, struct rt_crofton_monitor *monitor)
+{
+    if (monitor->batch_size > SIZE_MAX / sizeof(struct crofton_ray))
+	return -1;
+    struct crofton_sampling sampling(monitor);
+    struct rt_crofton_params params = {rays, 0.0, 0.0};
+    double area, volume;
+
+    /* Crofton temporarily registers its pool in the low resource slots.
+     * Preserve any resources owned by the caller of this exclusive run. */
+    std::vector<long *> saved(monitor->cpu_count);
+    for (size_t i = 0; i < saved.size(); ++i) {
+	saved[i] = BU_PTBL_GET(&rtip->rti_resources, i);
+	BU_PTBL_SET(&rtip->rti_resources, i, NULL);
+    }
+    /* Unbounded subtractors may make the union of primitive extents
+     * infinite.  Use the prepared model bounds for the sampling sphere. */
+    int ret = crofton_shoot_impl(NULL, NULL, NULL, &area, &volume, NULL, NULL,
+	NULL, rtip, &params, 0, rtip->mdl_min, rtip->mdl_max, &sampling);
+    for (size_t i = 0; i < saved.size(); ++i)
+	BU_PTBL_SET(&rtip->rti_resources, i, saved[i]);
+    return ret;
 }
 
 int

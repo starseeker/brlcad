@@ -334,6 +334,9 @@ set(
   cut_private.h
   diff_numeric.h
   librt_private.h
+  bool_final.inc
+  shoot_ray.inc
+  shot_profile.h
   material/materialX.cpp
   material/materialX.h
   cut_hlbvh.h

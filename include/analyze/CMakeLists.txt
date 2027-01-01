@@ -8,6 +8,7 @@ set(
   diff.h
   grid.h
   heal.h
+  hotshot.h
   info.h
   interior.h
   nirt.h
