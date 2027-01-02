@@ -185,7 +185,6 @@ ged_joint2_core(struct ged *gedp, int argc, const char *argv[])
 {
     struct directory *ndp;
     struct rt_db_internal intern;
-    /*struct rt_joint_internal *ji; */
 
     GED_CHECK_DATABASE_OPEN(gedp, BRLCAD_ERROR);
     GED_CHECK_DRAWABLE(gedp, BRLCAD_ERROR);
@@ -207,6 +206,10 @@ ged_joint2_core(struct ged *gedp, int argc, const char *argv[])
 	return GED_HELP;
     }
 
+    if (argc < 5 || !BU_STR_EQUAL(argv[2], "selection") ||
+	    (!BU_STR_EQUAL(argv[3], "replace") && !BU_STR_EQUAL(argv[3], "translate")))
+	return BRLCAD_ERROR;
+
     if ((ndp = db_lookup(gedp->dbip,  argv[1], LOOKUP_NOISY)) == RT_DIR_NULL) {
 	bu_vls_printf(gedp->ged_result_str, "Error: %s is not a solid or does not exist in database", argv[1]);
 	return BRLCAD_ERROR;
@@ -216,14 +219,10 @@ ged_joint2_core(struct ged *gedp, int argc, const char *argv[])
 
 
     RT_CK_DB_INTERNAL(&intern);
-    /*
-    ji = (struct rt_joint_internal*)intern.idb_ptr;
-
-    if (ji->magic != RT_JOINT_INTERNAL_MAGIC) {
-	bu_vls_printf(gedp->ged_result_str, "Error: %s is not a joint primitive.", ndp->d_namep);
+    if (!intern.idb_meth->ft_find_selections || !intern.idb_meth->ft_process_selection) {
+	rt_db_free_internal(&intern);
 	return BRLCAD_ERROR;
     }
-    */
 
     /* check for selection command */
     if (BU_STR_EQUAL(argv[2], "selection")) {

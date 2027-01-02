@@ -2224,6 +2224,8 @@ ged_get_object_selections(struct ged *gedp, const char *object_name)
 {
     struct rt_object_selections *obj_selections;
 
+    if (!gedp->ged_selections)
+	gedp->ged_selections = bu_hash_create(0);
     obj_selections = (struct rt_object_selections *)bu_hash_get(gedp->ged_selections, (uint8_t *)object_name, strlen(object_name));
 
     if (!obj_selections) {

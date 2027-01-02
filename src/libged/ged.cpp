@@ -43,6 +43,7 @@
 #include "vmath.h"
 #include "bn.h"
 #include "rt/geom.h"
+#include "rt/view.h"
 #include "raytrace.h"
 #include "bv/lod.h"
 #include "bv/plot3.h"
@@ -477,6 +478,28 @@ ged_subprocesses_terminate(struct ged *gedp)
 }
 
 
+static void
+ged_clear_object_selections(struct ged *gedp)
+{
+    auto *objects = gedp->ged_selections;
+    if (!objects)
+	return;
+    for (auto *o = bu_hash_next(objects, NULL); o; o = bu_hash_next(objects, o)) {
+	auto *obj = static_cast<struct rt_object_selections *>(bu_hash_value(o, NULL));
+	for (auto *s = bu_hash_next(obj->sets, NULL); s; s = bu_hash_next(obj->sets, s)) {
+	    auto *set = static_cast<struct rt_selection_set *>(bu_hash_value(s, NULL));
+	    for (size_t i = 0; i < BU_PTBL_LEN(&set->selections); ++i)
+		set->free_selection((struct rt_selection *)BU_PTBL_GET(&set->selections, i));
+	    bu_ptbl_free(&set->selections);
+	    BU_FREE(set, struct rt_selection_set);
+	}
+	bu_hash_destroy(obj->sets);
+	BU_FREE(obj, struct rt_object_selections);
+    }
+    bu_hash_destroy(objects);
+    gedp->ged_selections = NULL;
+}
+
 void
 ged_close(struct ged *gedp)
 {
@@ -486,6 +509,7 @@ ged_close(struct ged *gedp)
     /* Children and their callbacks must quiesce before either displayed
      * resources or the database they reference are dismantled. */
     ged_subprocesses_terminate(gedp);
+    ged_clear_object_selections(gedp);
     ged_edit_sessions_close_private(gedp);
 
     if (gedp->i->ged_gdp && gedp->i->ged_gdp->gd_headDisplay) {
@@ -576,6 +600,7 @@ ged_init(struct ged *gedp)
     gedp->i->ged_gdp->gd_uplotOutputMode = PL_OUTPUT_MODE_BINARY;
     qray_init(gedp->i->ged_gdp);
 
+    gedp->ged_selections = NULL;
     BU_GET(gedp->ged_log, struct bu_vls);
     bu_vls_init(gedp->ged_log);
 
@@ -638,6 +663,7 @@ ged_free(struct ged *gedp)
     if (!gedp)
 	return;
 
+    ged_clear_object_selections(gedp);
     ged_edit_sessions_close_private(gedp);
     ged_dbi_state_destroy_private(gedp);
 
