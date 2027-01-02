@@ -37,6 +37,7 @@
 #include "bu/log.h"
 #include "bu/malloc.h"
 #include "bv/util.h"
+#include "bv/adc.h"
 #include "bv/defines.h"
 
 /* Tolerance for floating-point matrix element comparison */
@@ -278,11 +279,37 @@ test_aet_rotation_consistency(void)
     free_view(v);
 }
 
+static void
+test_adc(void)
+{
+    struct bv_adc_state cursor = {0};
+    mat_t model2view = MAT_INIT_IDN;
+    mat_t view2model = MAT_INIT_IDN;
+    point_t origin = VINIT_ZERO;
+
+    model2view[MDX] = -0.25;
+    view2model[MDX] = 0.25;
+    adc_reset(&cursor, view2model, model2view);
+    cursor.anchor_pos = 2;
+    bv_adc_update(&cursor, view2model, model2view);
+    BVCHECK(VNEAR_EQUAL(cursor.pos_view, origin, 1e-9),
+	    "grid anchor survives a translated camera round trip");
+
+    cursor.anchor_pos = cursor.anchor_a1 = cursor.anchor_a2 = cursor.anchor_dst = 1;
+    VSET(cursor.anchor_pt_a1, 0.25, 1, 0);
+    VSET(cursor.anchor_pt_a2, 1, 0, 0);
+    VSET(cursor.anchor_pt_dst, 0.25, 0.5, 0);
+    bv_adc_update(&cursor, view2model, model2view);
+    BVCHECK(EQUAL(cursor.a1, 90.0) && ZERO(cursor.a2), "ADC angle anchors");
+    BVCHECK(EQUAL(cursor.dst, 0.5 * BV_MAX * INV_BV), "ADC tick anchor");
+}
+
 int
 main(int UNUSED(argc), char *argv[])
 {
     bu_setprogname(argv[0]);
 
+    test_adc();
     test_scale();
     test_size();
     test_scale_size_symmetry();

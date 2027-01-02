@@ -64,6 +64,65 @@ adc_view_to_adc_grid(struct bv_adc_state *adcs, mat_t model2view)
 #define INV_BV 0.00048828125
 
 void
+bv_adc_update(struct bv_adc_state *adcp, mat_t view2model, mat_t model2view)
+{
+    if (adcp->anchor_pos == 1) {
+	adc_model_to_adc_view(adcp, model2view, BV_MAX);
+	adc_view_to_adc_grid(adcp, model2view);
+    } else if (adcp->anchor_pos == 2) {
+	adc_grid_to_adc_view(adcp, model2view, BV_MAX);
+	MAT4X3PNT(adcp->pos_model, view2model, adcp->pos_view);
+    } else {
+	adc_view_to_adc_grid(adcp, model2view);
+	MAT4X3PNT(adcp->pos_model, view2model, adcp->pos_view);
+    }
+
+    if (adcp->anchor_a1) {
+	fastf_t dx, dy;
+	point_t view_pt;
+
+	MAT4X3PNT(view_pt, model2view, adcp->anchor_pt_a1);
+	dx = view_pt[X] * BV_MAX - adcp->dv_x;
+	dy = view_pt[Y] * BV_MAX - adcp->dv_y;
+
+	if (!ZERO(dx) || !ZERO(dy)) {
+	    adcp->a1 = RAD2DEG*atan2(dy, dx);
+	    adcp->dv_a1 = (1.0 - (adcp->a1 / 45.0)) * BV_MAX;
+	}
+    }
+
+    if (adcp->anchor_a2) {
+	fastf_t dx, dy;
+	point_t view_pt;
+
+	MAT4X3PNT(view_pt, model2view, adcp->anchor_pt_a2);
+	dx = view_pt[X] * BV_MAX - adcp->dv_x;
+	dy = view_pt[Y] * BV_MAX - adcp->dv_y;
+
+	if (!ZERO(dx) || !ZERO(dy)) {
+	    adcp->a2 = RAD2DEG*atan2(dy, dx);
+	    adcp->dv_a2 = (1.0 - (adcp->a2 / 45.0)) * BV_MAX;
+	}
+    }
+
+    if (adcp->anchor_dst) {
+	fastf_t dist;
+	fastf_t dx, dy;
+	point_t view_pt;
+
+	MAT4X3PNT(view_pt, model2view, adcp->anchor_pt_dst);
+
+	dx = view_pt[X] * BV_MAX - adcp->dv_x;
+	dy = view_pt[Y] * BV_MAX - adcp->dv_y;
+	dist = sqrt(dx * dx + dy * dy);
+	adcp->dst = dist * INV_BV;
+	adcp->dv_dist = (dist / M_SQRT1_2) - BV_MAX;
+    } else
+	adcp->dst = (adcp->dv_dist * INV_BV + 1.0) * M_SQRT1_2;
+}
+
+
+void
 adc_reset(struct bv_adc_state *adcs, mat_t view2model, mat_t model2view)
 {
     adcs->dv_x = adcs->dv_y = 0;
