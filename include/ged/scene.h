@@ -25,6 +25,60 @@ __BEGIN_DECLS
 
 struct ged_scene_result;
 
+#define GED_SCENE_PRESENTATION_API 1
+
+enum ged_scene_path_match {
+    GED_SCENE_PATH_MATCH_EXACT = 0,
+    GED_SCENE_PATH_MATCH_SUBTREE,
+    GED_SCENE_PATH_MATCH_OBJECT
+};
+
+struct ged_scene_path_request {
+    ged_view_context *view;
+    const char *path;
+    enum ged_scene_draw_mode draw_mode;
+    enum ged_scene_path_match match;
+};
+
+enum ged_scene_patch_field {
+    GED_SCENE_PATCH_COLOR = 1,
+    GED_SCENE_PATCH_OPACITY = 2,
+    GED_SCENE_PATCH_VISIBILITY = 4
+};
+
+/** A zero color_override with PATCH_COLOR restores database color.
+ * DEFAULT addresses all modes. A null path is allowed only in visit
+ * and selects the whole scene. OBJECT matching is reserved. */
+struct ged_scene_patch {
+    struct ged_scene_path_request target;
+    unsigned fields;
+    struct ged_scene_style style;
+    int visible;
+};
+
+/** Borrowed values, valid only during the callback. Return zero to stop.
+ * Do not mutate the scene during enumeration. */
+typedef int (*ged_scene_style_visitor)(const char *path,
+    const struct ged_scene_style *style, int visible, void *data);
+
+GED_EXPORT size_t ged_scene_styles_visit(struct ged *,
+    const struct ged_scene_path_request *, ged_scene_style_visitor, void *);
+
+/** Validate all targets in one scene before applying any changes.
+ * Overlapping patches are applied in order. No geometry is regenerated. */
+GED_EXPORT enum ged_scene_status ged_scene_styles_apply(struct ged *,
+    const struct ged_scene_patch *, size_t, struct ged_scene_result *);
+GED_EXPORT enum ged_scene_status ged_scene_opacity_set(struct ged *,
+    const struct ged_scene_path_request *, double, struct ged_scene_result *);
+GED_EXPORT enum ged_scene_status ged_scene_visibility_set(struct ged *,
+    const struct ged_scene_path_request *, int, struct ged_scene_result *);
+
+/** Change the scope used for subsequent draws. An independent scope
+ * starts empty and is discarded when rejoining the shared scope. */
+GED_EXPORT enum ged_scene_status ged_scene_scope_set(struct ged *,
+    ged_view_context *, int independent, struct ged_scene_result *);
+GED_EXPORT int ged_scene_scope_independent(struct ged *, ged_view_context *);
+
 GED_EXPORT void ged_scene_style_init(struct ged_scene_style *style);
 GED_EXPORT void ged_scene_realization_policy_init(
     struct ged_scene_realization_policy *policy);

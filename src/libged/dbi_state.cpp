@@ -1810,7 +1810,7 @@ BViewState::forget_styles(const std::vector<unsigned long long> &prefix, int mod
     }
 }
 
-const struct bv_obj_settings *
+const BViewState::Presentation *
 BViewState::retained_style(const std::vector<unsigned long long> &path, int mode) const
 {
     if (retained_styles.empty())
@@ -2166,7 +2166,8 @@ BViewState::scene_obj(
 {
     const bool complemented = dbis->path_is_subtraction(path_hashes);
     const auto phash = dbis->path_hash(path_hashes, 0);
-    const auto *style = vs ? vs : retained_style(path_hashes, curr_mode);
+    const auto *saved = vs ? nullptr : retained_style(path_hashes, curr_mode);
+    const auto *style = vs ? vs : saved;
     if (style && style->draw_solid_lines_only && complemented) {
 	const auto modes = path_modes.find(phash);
 	if (modes == path_modes.end() || !modes->second.count(curr_mode))
@@ -2292,7 +2293,7 @@ BViewState::scene_obj(
 
     sp->s_soldash = complemented ? 1 : 0;
 
-    if (style && style->draw_non_subtract_only && complemented)
+    if ((saved && saved->hidden) || (style && style->draw_non_subtract_only && complemented))
 	sp->s_flag = DOWN;
 
     dbis->print_path(&sp->s_name, path_hashes);
@@ -2427,6 +2428,7 @@ BViewState::clear()
     drawn_paths.clear();
     all_drawn_paths.clear();
     partially_drawn_paths.clear();
+    all_partially_drawn_paths.clear();
     mode_collapsed.clear();
     all_collapsed.clear();
     return changed;

@@ -107,6 +107,7 @@ class BViewState {
 	void print_view_state(struct bu_vls *o = NULL);
 
     private:
+	friend struct GedScenePresentation;
 	// Sets defining all drawn solid paths (including invalid paths).  The
 	// s_keys holds the ordered individual keys of each drawn solid path - it
 	// is the latter that allows for the collapse operation to populate
@@ -179,9 +180,14 @@ class BViewState {
 
 	// Paths supplied by commands to be incorporated into the drawn state by redraw method
 	std::vector<std::vector<unsigned long long>> staged;
-	std::map<std::vector<unsigned long long>, std::map<int, struct bv_obj_settings>> retained_styles;
+	struct Presentation : bv_obj_settings {
+	    bool hidden = false;
+	    Presentation() : bv_obj_settings{} {}
+	    Presentation(const bv_obj_settings &s) : bv_obj_settings(s) {}
+	};
+	std::map<std::vector<unsigned long long>, std::map<int, Presentation>> retained_styles;
 	void forget_styles(const std::vector<unsigned long long> &prefix, int mode);
-	const struct bv_obj_settings *retained_style(const std::vector<unsigned long long> &path, int mode) const;
+	const Presentation *retained_style(const std::vector<unsigned long long> &path, int mode) const;
 
 	// The collapsed drawn paths from the previous db state, organized
 	// by drawn mode

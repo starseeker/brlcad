@@ -11,7 +11,9 @@
 
 #include "common.h"
 
+#include <algorithm>
 #include <climits>
+#include "bv/util.h"
 #include <new>
 #include <string>
 #include <unordered_map>
@@ -111,6 +113,7 @@ ged_scene_publish(struct ged *gedp, enum ged_scene_delta_kind kind,
 
     struct ged_scene_delta delta;
     delta.kind = kind;
+    delta.presentation_only = kind == GED_SCENE_DELTA_STYLE || kind == GED_SCENE_DELTA_VISIBILITY;
     delta.view = view;
     delta.paths = paths;
     delta.affects_all = paths.empty() ? 1 : 0;
@@ -783,6 +786,257 @@ ged_scene_owner_operation(struct ged *gedp, struct ged_scene_result *result, Wor
     ged_scene_result_reset(result);
     ged_scene_result_fail(result, GED_SCENE_ERROR, "owner-context scene dispatch failed");
     return GED_SCENE_ERROR;
+}
+
+// Keep the legacy representation private. Match the indexed path (including
+// repeated members), never a display name or a database leaf alone.
+struct GedScenePresentation {
+    using Path = std::vector<unsigned long long>;
+    struct Item {
+	Path *path;
+	int mode;
+	bv_scene_obj *object;
+    };
+
+    template<typename Visitor>
+    static size_t visit(BViewState *state, const ged_scene_path_request &target, Visitor visitor)
+    {
+	if (!state || target.draw_mode < GED_SCENE_DRAW_DEFAULT ||
+		target.draw_mode > GED_SCENE_DRAW_EVALUATED_POINTS ||
+		(target.match != GED_SCENE_PATH_MATCH_EXACT &&
+		 target.match != GED_SCENE_PATH_MATCH_SUBTREE))
+	    return 0;
+	Path prefix;
+	if (target.path) {
+	    prefix = state->dbis->digest_path(target.path);
+	    if (prefix.empty())
+		return 0;
+	}
+	size_t count = 0;
+	auto scan = [&](unsigned long long key, Path &path) {
+	    auto objects = state->s_map.find(key);
+	    if (objects == state->s_map.end())
+		return true;
+	    for (const auto &entry : objects->second) {
+		if (target.draw_mode != GED_SCENE_DRAW_DEFAULT && entry.first != target.draw_mode)
+		    continue;
+		if (!entry.second || !entry.second->s_os || !entry.second->dp)
+		    continue;
+		++count;
+		if (!visitor(Item{&path, entry.first, entry.second}))
+		    return false;
+	    }
+	    return true;
+	};
+	if (target.path && target.match == GED_SCENE_PATH_MATCH_EXACT) {
+	    auto found = state->s_keys.find(state->dbis->path_hash(prefix, 0));
+	    if (found != state->s_keys.end() && found->second == prefix)
+		scan(found->first, found->second);
+	} else {
+	    for (auto &entry : state->s_keys) {
+		if (entry.second.size() >= prefix.size() &&
+			std::equal(prefix.begin(), prefix.end(), entry.second.begin()) &&
+			!scan(entry.first, entry.second))
+		    break;
+	    }
+	}
+	return count;
+    }
+
+    static bool patch(BViewState *state, Item item, const ged_scene_patch &p)
+    {
+	auto *obj = item.object;
+	auto &os = *obj->s_os;
+	bool changed = false;
+	if ((p.fields & GED_SCENE_PATCH_OPACITY) && !EQUAL(os.transparency, p.style.opacity)) {
+	    os.transparency = p.style.opacity;
+	    changed = true;
+	}
+	if ((p.fields & GED_SCENE_PATCH_COLOR) &&
+		(os.color_override != p.style.color_override ||
+		 (p.style.color_override && !VNEAR_EQUAL(os.color, p.style.color, SMALL_FASTF)))) {
+	    os.color_override = p.style.color_override;
+	    if (os.color_override) {
+		VMOVE(os.color, p.style.color);
+		VMOVE(obj->s_color, os.color);
+	    } else {
+		struct bu_color color;
+		state->dbis->path_color(&color, *item.path);
+		bu_color_to_rgb_chars(&color, obj->s_color);
+	    }
+	    changed = true;
+	}
+	if ((p.fields & GED_SCENE_PATCH_VISIBILITY) && (obj->s_flag != DOWN) != !!p.visible) {
+	    obj->s_flag = p.visible ? UP : DOWN;
+	    changed = true;
+	}
+	if (!changed)
+	    return false;
+	// Persist exact overrides through refresh, rename, and database reconciliation.
+	auto &saved = state->retained_styles[*item.path][item.mode];
+	saved = os;
+	saved.hidden = obj->s_flag == DOWN;
+	auto views = bv_set_views(&state->dbis->gedp->ged_views);
+	for (size_t i = 0; i < BU_PTBL_LEN(views); ++i) {
+	    auto *view = reinterpret_cast<bview *>(BU_PTBL_GET(views, i));
+	    auto *local = bv_obj_for_view(obj, view);
+	    if (!local || local == obj)
+		continue;
+	    local->s_flag = obj->s_flag;
+	    VMOVE(local->s_color, obj->s_color);
+	    if (local->s_os) {
+		local->s_os->color_override = os.color_override;
+		VMOVE(local->s_os->color, os.color);
+		local->s_os->transparency = os.transparency;
+	    }
+	}
+	return true;
+    }
+};
+
+size_t
+ged_scene_styles_visit(struct ged *g, const ged_scene_path_request *request,
+	ged_scene_style_visitor visitor, void *data)
+{
+    if (!request)
+	return 0;
+    return ged_scene_owner_query(g, size_t{0}, [&]() {
+	auto *state = ged_scene_view_state(g, request->view);
+	return GedScenePresentation::visit(state, *request, [&](GedScenePresentation::Item item) {
+	    if (!visitor)
+		return true;
+	    const auto &os = *item.object->s_os;
+	    ged_scene_style style;
+	    ged_scene_style_init(&style);
+	    style.draw_mode = static_cast<ged_scene_draw_mode>(item.mode);
+	    style.opacity = os.transparency;
+	    style.color_override = os.color_override;
+	    const auto *rgb = os.color_override ? os.color : item.object->s_color;
+	    VMOVE(style.color, rgb);
+	    style.line_width = os.s_line_width;
+	    style.mixed_modes = os.mixed_modes;
+	    if (os.draw_solid_lines_only)
+		style.flags |= GED_SCENE_STYLE_SOLID_LINES_ONLY;
+	    if (os.draw_non_subtract_only)
+		style.flags |= GED_SCENE_STYLE_NON_SUBTRACT_ONLY;
+	    return visitor(bu_vls_cstr(&item.object->s_name), &style, item.object->s_flag != DOWN, data) != 0;
+	});
+    });
+}
+
+enum ged_scene_status
+ged_scene_styles_apply(struct ged *g, const ged_scene_patch *patches, size_t count,
+	struct ged_scene_result *result)
+{
+    return ged_scene_owner_operation(g, result, [&]() {
+	ged_scene_result_reset(result);
+	auto fail = [&](ged_scene_status status, const char *reason) {
+	    ged_scene_result_fail(result, status, reason);
+	    return status;
+	};
+	auto *view = patches && count ? patches->target.view : nullptr;
+	auto *state = ged_scene_view_state(g, view);
+	if (!state)
+	    return fail(GED_SCENE_INVALID, "missing scene or view");
+	using Item = GedScenePresentation::Item;
+	std::vector<std::pair<Item, size_t>> work;
+	const unsigned allowed = GED_SCENE_PATCH_OPACITY | GED_SCENE_PATCH_COLOR | GED_SCENE_PATCH_VISIBILITY;
+	for (size_t i = 0; i < count; ++i) {
+	    const auto &p = patches[i];
+	    if (!p.target.path || !*p.target.path || p.target.view != view ||
+		    !p.fields || (p.fields & ~allowed) ||
+		    ((p.fields & GED_SCENE_PATCH_OPACITY) && !(p.style.opacity >= 0 && p.style.opacity <= 1)) ||
+		    ((p.fields & GED_SCENE_PATCH_COLOR) && (p.style.color_override & ~1)) ||
+		    ((p.fields & GED_SCENE_PATCH_VISIBILITY) && (p.visible & ~1)))
+		return fail(GED_SCENE_INVALID, "invalid scene presentation request");
+	    if (!GedScenePresentation::visit(state, p.target, [&](Item item) {
+		work.emplace_back(item, i);
+		return true;
+	    }))
+		return fail(GED_SCENE_NOT_FOUND, "no drawn occurrence matches the request");
+	}
+	const auto before = ged_scene_revision_on_owner(g);
+	std::vector<std::string> paths;
+	size_t last = count;
+	for (const auto &entry : work) {
+	    if (GedScenePresentation::patch(state, entry.first, patches[entry.second]) && last != entry.second) {
+		last = entry.second;
+		paths.emplace_back(patches[last].target.path);
+	    }
+	}
+	const auto after = paths.empty() ? before : ++g->i->i->scene_revision;
+	if (result) {
+	    result->revision_before = before;
+	    result->revision_after = after;
+	    result->paths = paths;
+	    result->changed = !paths.empty();
+	    result->shape_count = work.size();
+	}
+	const auto kind = count == 1 && patches->fields == GED_SCENE_PATCH_VISIBILITY ?
+	    GED_SCENE_DELTA_VISIBILITY : GED_SCENE_DELTA_STYLE;
+	ged_scene_publish(g, kind, view, paths, before, after);
+	return GED_SCENE_OK;
+    });
+}
+
+enum ged_scene_status
+ged_scene_opacity_set(struct ged *g, const ged_scene_path_request *target,
+	double opacity, struct ged_scene_result *result)
+{
+    ged_scene_patch patch = {};
+    if (target)
+	patch.target = *target;
+    patch.fields = GED_SCENE_PATCH_OPACITY;
+    patch.style.opacity = opacity;
+    return ged_scene_styles_apply(g, &patch, 1, result);
+}
+
+enum ged_scene_status
+ged_scene_visibility_set(struct ged *g, const ged_scene_path_request *target,
+	int visible, struct ged_scene_result *result)
+{
+    ged_scene_patch patch = {};
+    if (target)
+	patch.target = *target;
+    patch.fields = GED_SCENE_PATCH_VISIBILITY;
+    patch.visible = visible;
+    return ged_scene_styles_apply(g, &patch, 1, result);
+}
+
+int
+ged_scene_scope_independent(struct ged *g, ged_view_context *view)
+{
+    return ged_scene_owner_query(g, 0, [&]() { return view && view->independent ? 1 : 0; });
+}
+
+enum ged_scene_status
+ged_scene_scope_set(struct ged *g, ged_view_context *view, int independent,
+	struct ged_scene_result *result)
+{
+    return ged_scene_owner_operation(g, result, [&]() {
+	ged_scene_result_reset(result);
+	if (!view || !view->vset || !ged_scene_view_state(g, view) || (independent & ~1)) {
+	    ged_scene_result_fail(result, GED_SCENE_INVALID, "expected a registered view");
+	    return GED_SCENE_INVALID;
+	}
+	const auto before = ged_scene_revision_on_owner(g);
+	if (view->independent != independent) {
+	    if (view->independent)
+		ged_scene_view_state(g, view)->clear();
+	    view->independent = independent;
+	    ged_scene_view_state(g, view);
+	    ++g->i->i->scene_revision;
+	}
+	const auto after = ged_scene_revision_on_owner(g);
+	if (result) {
+	    result->revision_before = before;
+	    result->revision_after = after;
+	    result->changed = before != after;
+	}
+	if (before != after)
+	    ged_scene_publish(g, GED_SCENE_DELTA_REDRAW, view, {}, before, after);
+	return GED_SCENE_OK;
+    });
 }
 
 int

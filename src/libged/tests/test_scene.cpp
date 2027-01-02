@@ -75,7 +75,7 @@ create_fixture(const char *path)
 static struct bv_scene_obj *
 find_drawn_object(struct bview *view, const char *path)
 {
-    struct bu_ptbl *objects = bv_view_objs(view, BV_DB_OBJS);
+    struct bu_ptbl *objects = bv_view_objs(view, BV_DB_OBJS | (view->independent ? BV_LOCAL_OBJS : 0));
     for (size_t pos = 0; pos < BU_PTBL_LEN(objects); ++pos) {
 	auto *object = reinterpret_cast<struct bv_scene_obj *>(BU_PTBL_GET(objects, pos));
 	if (BU_STR_EQUAL(bu_vls_cstr(&object->s_name), path))
@@ -188,6 +188,26 @@ test_indexed_scene_edges(struct ged *gedp)
 	"an existing occurrence uses the new draw color immediately");
     CHECK(ged_scene_draw(gedp, &draw, restyle) == GED_SCENE_OK &&
 	!ged_scene_result_changed(restyle), "repeating the updated style is a no-op");
+    ged_scene_patch patches[2] = {};
+    patches[0].target = {draw.view, "nested.g/sphere.s@1", GED_SCENE_DRAW_WIRE, GED_SCENE_PATH_MATCH_EXACT};
+    patches[0].fields = GED_SCENE_PATCH_OPACITY;
+    patches[0].style.opacity = 0.72;
+    patches[1] = patches[0];
+    patches[1].target.path = "missing.s";
+    const auto revision = ged_scene_revision(gedp);
+    CHECK(ged_scene_styles_apply(gedp, patches, 2, restyle) == GED_SCENE_NOT_FOUND &&
+	    ged_scene_revision(gedp) == revision, "failed batch does not publish");
+    second = find_drawn_object(draw.view, "nested.g/sphere.s@1");
+    CHECK(second && EQUAL(second->s_os->transparency, draw.style.opacity), "failed batch leaves first target untouched");
+    CHECK(ged_scene_styles_apply(gedp, patches, 1, restyle) == GED_SCENE_OK &&
+	    ged_scene_result_changed(restyle) && ged_scene_result_shape_count(restyle) == 1 &&
+	    second == find_drawn_object(draw.view, patches[0].target.path) &&
+	    EQUAL(second->s_os->transparency, 0.72) && EQUAL(first->s_os->transparency, draw.style.opacity),
+	    "exact override keeps geometry and siblings intact");
+    CHECK(ged_scene_styles_apply(gedp, patches, 1, restyle) == GED_SCENE_OK &&
+	    !ged_scene_result_changed(restyle), "identical override is a no-op");
+    CHECK(ged_scene_visibility_set(gedp, &patches[0].target, 0, restyle) == GED_SCENE_OK &&
+	    second->s_flag == DOWN, "hide without erase");
     ged_scene_result_destroy(restyle);
 
     CHECK(write_scene_combination(gedp, 0.0, second_translation),
@@ -200,9 +220,11 @@ test_indexed_scene_edges(struct ged *gedp)
 	"redraw drops the replaced transform and retains indexed subtraction style");
     CHECK(first && second && VNEAR_EQUAL(first->s_color, draw.style.color, SMALL_FASTF) &&
 	VNEAR_EQUAL(second->s_color, draw.style.color, SMALL_FASTF) &&
-	EQUAL(second->s_os->transparency, draw.style.opacity) &&
+	EQUAL(second->s_os->transparency, 0.72) && second->s_flag == DOWN &&
 	second->s_os->s_line_width == draw.style.line_width,
-	"regenerated occurrences retain the parent draw style");
+	"regenerated occurrences retain parent and exact styles");
+    CHECK(ged_scene_visibility_set(gedp, &patches[0].target, 1, nullptr) == GED_SCENE_OK &&
+	    second->s_flag == UP, "restore hidden occurrence");
 
     const char *kill[] = {"kill", "sphere.s"};
     removal_observer observer{draw.view, db_lookup(gedp->dbip, kill[1], LOOKUP_QUIET)};
@@ -231,7 +253,7 @@ test_indexed_scene_edges(struct ged *gedp)
     second = find_drawn_object(draw.view, "nested.g/sphere.s@1");
     CHECK(second && second->dp && second->s_soldash &&
 	VNEAR_EQUAL(second->s_color, draw.style.color, SMALL_FASTF) &&
-	EQUAL(second->s_os->transparency, draw.style.opacity),
+	EQUAL(second->s_os->transparency, patches[0].style.opacity),
 	"the restored occurrence is drawn with the retained style");
 
     const char *rename_root[] = {"mv", "nested.g", "renamed.g"};
@@ -241,6 +263,7 @@ test_indexed_scene_edges(struct ged *gedp)
     second = find_drawn_object(draw.view, "renamed.g/sphere.s@1");
     CHECK(second && second->dp && second->s_soldash &&
 	VNEAR_EQUAL(second->s_color, draw.style.color, SMALL_FASTF) &&
+	EQUAL(second->s_os->transparency, patches[0].style.opacity) &&
 	!find_drawn_object(draw.view, "nested.g/sphere.s@1") &&
 	ged_scene_path_state_get(gedp, draw.view, "renamed.g", GED_SCENE_DRAW_WIRE) == GED_SCENE_PATH_DRAWN,
 	"root rename moves coverage and style and retires the old geometry");
@@ -367,10 +390,19 @@ test_view_lifetimes(struct ged *gedp)
     struct bview local = {};
     bv_init(&local, &gedp->ged_views);
     bv_set_add_view(&gedp->ged_views, &local);
-    local.independent = 1;
+    CHECK(ged_scene_scope_set(gedp, &local, 1, nullptr) == GED_SCENE_OK &&
+	    ged_scene_scope_independent(gedp, &local), "fork an empty local scope");
     draw.view = &local;
     CHECK(ged_scene_draw(gedp, &draw, nullptr) == GED_SCENE_OK &&
 	find_drawn_object(&local, paths[0]), "draw independently owned geometry");
+    CHECK(ged_scene_scope_set(gedp, &local, 0, nullptr) == GED_SCENE_OK &&
+	    !ged_scene_scope_independent(gedp, &local) &&
+	    find_drawn_object(&local, paths[0]) == find_drawn_object(original, paths[0]),
+	    "rejoin the original drawing");
+    CHECK(ged_scene_scope_set(gedp, &local, 1, nullptr) == GED_SCENE_OK &&
+	    !find_drawn_object(&local, paths[0]) &&
+	    ged_scene_draw(gedp, &draw, nullptr) == GED_SCENE_OK,
+	    "repeated scope changes release the old private scene");
     bv_set_rm_view(&gedp->ged_views, &local);
     CHECK(!find_drawn_object(&local, paths[0]) && find_drawn_object(original, paths[0]),
 	"detaching an independent view releases only its geometry");
