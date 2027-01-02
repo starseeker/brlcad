@@ -73,7 +73,7 @@ ged_set_output_script_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_SET_OUTPUT_SCRIPT_COMMANDS(X, XID) \
-    X(set_output_script, ged_set_output_script_core, GED_CMD_DEFAULT) \
+    X(set_output_script, ged_set_output_script_core, GED_CMD_APPLICATION_STATE | GED_CMD_READ_ONLY) \
 
 GED_DECLARE_COMMAND_SET(GED_SET_OUTPUT_SCRIPT_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_set_output_script", 1, GED_SET_OUTPUT_SCRIPT_COMMANDS)

@@ -45,9 +45,9 @@ ged_quit_core(struct ged *gedp, int argc, const char **argv)
 #include "../include/plugin.h"
 
 #define GED_QUIT_COMMANDS(X, XID) \
-    X(exit, ged_quit_core, GED_CMD_DEFAULT) \
-    X(q, ged_quit_core, GED_CMD_DEFAULT) \
-    X(quit, ged_quit_core, GED_CMD_DEFAULT) \
+    X(exit, ged_quit_core, GED_CMD_APPLICATION_STATE | GED_CMD_READ_ONLY) \
+    X(q, ged_quit_core, GED_CMD_APPLICATION_STATE | GED_CMD_READ_ONLY) \
+    X(quit, ged_quit_core, GED_CMD_APPLICATION_STATE | GED_CMD_READ_ONLY) \
 
 GED_DECLARE_COMMAND_SET(GED_QUIT_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_quit", 1, GED_QUIT_COMMANDS)

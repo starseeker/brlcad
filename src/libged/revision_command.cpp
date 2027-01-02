@@ -35,6 +35,7 @@
 #include <map>
 #include <sstream>
 #include "rt/mater.h"
+#include "rt/wdb.h"
 
 #include "ged.h"
 #include "ged/debug.h"
@@ -303,9 +304,12 @@ command_policy(const char *name)
     info.flags |= GED_CAP_DB_READ | ged_registered_effects(name);
     /* A declaration alone never promotes a new plugin to an executable route. */
     if ((info.flags & GED_CAP_APPLICATION_STATE) && !(info.flags & GED_CAP_DB_WRITE) &&
-	    contains_name({"env", "debug"}, name)) {
+	    contains_name({"env", "debug", "tol", "log", "delay", "set_output_script",
+		"exit", "quit", "q", "man"}, name)) {
 	info.route = "application";
-	info.reason = "Process settings outside database undo";
+	info.reason = "Application service outside database undo";
+	if (BU_STR_EQUAL(name, "man"))
+	    info.flags |= GED_CAP_PROCESS | GED_CAP_FILE_INPUT;
     }
     if ((BU_STR_EQUAL(info.route, "transaction") || BU_STR_EQUAL(info.route, "mixed")) &&
 	    !(info.flags & GED_CAP_DECLARED_WRITE)) {
@@ -552,6 +556,14 @@ ged_revision_scope_free(ged_revision_scope *scope)
 static void
 copy_projection(ged *task, ged *g)
 {
+    /* Tolerances are application settings. Inherit them in each private
+     * context without including them in the published DB5 records. */
+    auto *source = wdb_dbopen(g->dbip, RT_WDB_TYPE_DB_DEFAULT);
+    auto *dest = wdb_dbopen(task->dbip, RT_WDB_TYPE_DB_DEFAULT);
+    if (source && dest) {
+	dest->wdb_tol = source->wdb_tol;
+	dest->wdb_ttol = source->wdb_ttol;
+    }
     /* Point placement consumes the caller's projection. Copy only the
      * numerical inputs, never the display manager, scene or live view.
      * Savepoints fork this same snapshot. */
