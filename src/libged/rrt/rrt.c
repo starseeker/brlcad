@@ -72,7 +72,7 @@ ged_rrt_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_RRT_COMMANDS(X, XID) \
-    X(rrt, ged_rrt_core, GED_CMD_DEFAULT) \
+    X(rrt, ged_rrt_core, GED_CMD_DEPRECATED) \
 
 GED_DECLARE_COMMAND_SET(GED_RRT_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_rrt", 1, GED_RRT_COMMANDS)

@@ -55,7 +55,7 @@ ged_sync_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_SYNC_COMMANDS(X, XID) \
-    X(sync, ged_sync_core, GED_CMD_MAY_WRITE_DB) \
+    X(sync, ged_sync_core, GED_CMD_MAY_WRITE_DB | GED_CMD_DEPRECATED) \
 
 GED_DECLARE_COMMAND_SET(GED_SYNC_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_sync", 1, GED_SYNC_COMMANDS)

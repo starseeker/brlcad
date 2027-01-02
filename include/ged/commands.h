@@ -50,6 +50,7 @@ typedef int (*ged_exec_owner_dispatch_t)(void *client_data,
 /** Potential effects and reviewed permissions. GED enforces read-only
  * access to the attached database unless the plugin declares writes.
  * Only reviewed commands are eligible for revision dispatch. */
+#define GED_COMMAND_EFFECT_METADATA 1
 enum ged_command_capability {
     GED_CAP_DB_READ = 1,
     GED_CAP_DB_WRITE = 2,
@@ -65,7 +66,9 @@ enum ged_command_capability {
     GED_CAP_DECLARED_READ_ONLY = 2048,
     /** Discovered without a revision routing decision in this build. */
     GED_CAP_UNREVIEWED = 4096,
-    GED_CAP_STAGED_FILE = 8192
+    GED_CAP_STAGED_FILE = 8192,
+    GED_CAP_APPLICATION_STATE = 16384,
+    GED_CAP_DEPRECATED = 32768
 };
 
 struct ged_command_info {

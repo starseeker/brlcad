@@ -80,6 +80,10 @@ ged_registered_effects(const char *name)
     if (it == command_options.end())
 	return 0;
     unsigned flags = 0;
+    if (it->second & GED_CMD_APPLICATION_STATE)
+	flags |= GED_CAP_APPLICATION_STATE;
+    if (it->second & GED_CMD_DEPRECATED)
+	flags |= GED_CAP_DEPRECATED;
     if (it->second & GED_CMD_INTERACTIVE)
 	flags |= GED_CAP_INTERACTIVE;
     if (it->second & GED_CMD_MAY_WRITE_DB)

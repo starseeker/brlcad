@@ -1533,19 +1533,19 @@ bot_cleanup:
 
 #define GED_BOT_COMMANDS(X, XID) \
     X(bot,              ged_bot_core,                      GED_CMD_MAY_WRITE_DB) \
-    X(bot_condense,     ged_bot_condense_compat,           GED_CMD_MAY_WRITE_DB) \
-    X(bot_decimate,     ged_bot_decimate_compat,           GED_CMD_MAY_WRITE_DB) \
-    X(bot_dump,         ged_bot_dump_compat,               GED_CMD_DEFAULT) \
-    X(bot_exterior,     ged_bot_exterior_compat,           GED_CMD_MAY_WRITE_DB) \
-    X(bot_face_fuse,    ged_bot_face_fuse_compat,          GED_CMD_MAY_WRITE_DB) \
-    X(bot_face_sort,    ged_bot_face_sort_compat,          GED_CMD_MAY_WRITE_DB) \
-    X(bot_flip,         ged_bot_flip_compat,               GED_CMD_MAY_WRITE_DB) \
-    X(bot_fuse,         ged_bot_fuse_compat,               GED_CMD_MAY_WRITE_DB) \
-    X(bot_merge,        ged_bot_merge_compat,              GED_CMD_MAY_WRITE_DB) \
-    X(bot_smooth,       ged_bot_smooth_compat,             GED_CMD_MAY_WRITE_DB) \
+    X(bot_condense,     ged_bot_condense_compat,           GED_CMD_MAY_WRITE_DB | GED_CMD_DEPRECATED) \
+    X(bot_decimate,     ged_bot_decimate_compat,           GED_CMD_MAY_WRITE_DB | GED_CMD_DEPRECATED) \
+    X(bot_dump,         ged_bot_dump_compat,               GED_CMD_DEPRECATED) \
+    X(bot_exterior,     ged_bot_exterior_compat,           GED_CMD_MAY_WRITE_DB | GED_CMD_DEPRECATED) \
+    X(bot_face_fuse,    ged_bot_face_fuse_compat,          GED_CMD_MAY_WRITE_DB | GED_CMD_DEPRECATED) \
+    X(bot_face_sort,    ged_bot_face_sort_compat,          GED_CMD_MAY_WRITE_DB | GED_CMD_DEPRECATED) \
+    X(bot_flip,         ged_bot_flip_compat,               GED_CMD_MAY_WRITE_DB | GED_CMD_DEPRECATED) \
+    X(bot_fuse,         ged_bot_fuse_compat,               GED_CMD_MAY_WRITE_DB | GED_CMD_DEPRECATED) \
+    X(bot_merge,        ged_bot_merge_compat,              GED_CMD_MAY_WRITE_DB | GED_CMD_DEPRECATED) \
+    X(bot_smooth,       ged_bot_smooth_compat,             GED_CMD_MAY_WRITE_DB | GED_CMD_DEPRECATED) \
     X(bot_split,        ged_bot_split_compat,              GED_CMD_MAY_WRITE_DB) \
-    X(bot_sync,         ged_bot_sync_compat,               GED_CMD_MAY_WRITE_DB) \
-    X(bot_vertex_fuse,  ged_bot_vertex_fuse_compat,        GED_CMD_MAY_WRITE_DB) \
+    X(bot_sync,         ged_bot_sync_compat,               GED_CMD_MAY_WRITE_DB | GED_CMD_DEPRECATED) \
+    X(bot_vertex_fuse,  ged_bot_vertex_fuse_compat,        GED_CMD_MAY_WRITE_DB | GED_CMD_DEPRECATED) \
     X(dbot_dump,        ged_dbot_dump_core,                GED_CMD_DEFAULT) \
     X(find_bot_edge,    ged_find_bot_edge_nearest_pnt_core, GED_CMD_READ_ONLY) \
     X(find_bot_pnt,     ged_find_bot_pnt_nearest_pnt_core,  GED_CMD_READ_ONLY) \

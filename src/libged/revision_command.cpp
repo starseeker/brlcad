@@ -297,6 +297,12 @@ command_policy(const char *name)
 	info.flags |= GED_CAP_SEARCH_ACTION;
     bool reviewed_write = (info.flags & GED_CAP_DB_WRITE) != 0;
     info.flags |= GED_CAP_DB_READ | ged_registered_effects(name);
+    /* A declaration alone never promotes a new plugin to an executable route. */
+    if ((info.flags & GED_CAP_APPLICATION_STATE) && !(info.flags & GED_CAP_DB_WRITE) &&
+	    contains_name({"env", "debug"}, name)) {
+	info.route = "application";
+	info.reason = "Process settings outside database undo";
+    }
     if ((BU_STR_EQUAL(info.route, "transaction") || BU_STR_EQUAL(info.route, "mixed")) &&
 	    !(info.flags & GED_CAP_DECLARED_WRITE)) {
 	info.route = "unsupported";

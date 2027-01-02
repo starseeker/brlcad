@@ -69,7 +69,7 @@ ged_debugbu_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_DEBUGBU_COMMANDS(X, XID) \
-    X(debugbu, ged_debugbu_core, GED_CMD_DEFAULT) \
+    X(debugbu, ged_debugbu_core, GED_CMD_DEPRECATED) \
 
 GED_DECLARE_COMMAND_SET(GED_DEBUGBU_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_debugbu", 1, GED_DEBUGBU_COMMANDS)

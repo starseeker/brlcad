@@ -384,7 +384,7 @@ ged_tol_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_TOL_COMMANDS(X, XID) \
-    X(tol, ged_tol_core, GED_CMD_DEFAULT) \
+    X(tol, ged_tol_core, GED_CMD_APPLICATION_STATE | GED_CMD_READ_ONLY) \
 
 GED_DECLARE_COMMAND_SET(GED_TOL_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_tol", 1, GED_TOL_COMMANDS)

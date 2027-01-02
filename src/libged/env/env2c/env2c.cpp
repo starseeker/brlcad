@@ -488,11 +488,9 @@ main(int argc, const char *argv[])
 	ofile << "\n";
 	ofile << "\tif (report_mem) {\n";
 	ofile << "\t\tsize_t all_mem, avail_mem, page_mem;\n";
-	ofile << "\t\tint ret = 0;\n";
-	ofile << "\t\tret += bu_mem(BU_MEM_ALL, &all_mem);\n";
-	ofile << "\t\tret += bu_mem(BU_MEM_AVAIL, &avail_mem);\n";
-	ofile << "\t\tret += bu_mem(BU_MEM_PAGE_SIZE, &page_mem);\n";
-	ofile << "\t\tif (ret)\n";
+	ofile << "\t\tif (bu_mem(BU_MEM_ALL, &all_mem) < 0 ||\n";
+	ofile << "\t\t    bu_mem(BU_MEM_AVAIL, &avail_mem) < 0 ||\n";
+	ofile << "\t\t    bu_mem(BU_MEM_PAGE_SIZE, &page_mem) < 0)\n";
 	ofile << "\t\t\treturn BRLCAD_ERROR;\n";
 	ofile << "\n";
 	ofile << "\t\tchar all_buf[6] = {'\\0'};\n";

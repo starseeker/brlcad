@@ -43,6 +43,9 @@
  * no geometry or metadata writes, including through nested commands.
  * It grants no permission to access external files or run in revisions. */
 #define GED_CMD_READ_ONLY     (1ULL << 7)
+/* Neither flag grants permission to write the database or enter a scope. */
+#define GED_CMD_APPLICATION_STATE (1ULL << 8)
+#define GED_CMD_DEPRECATED        (1ULL << 9)
 #define GED_CMD_DEFAULT       0
 #define GED_CMD_INTERACTIVE   (1ULL << 0)
 #define GED_CMD_UPDATE_SCENE  (1ULL << 1)

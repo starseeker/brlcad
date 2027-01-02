@@ -192,8 +192,8 @@ extern "C" int ged_rotate_arb_face_core(struct ged *gedp, int argc, const char *
 
 #define GED_ARB_COMMANDS(X, XID) \
     X(arb, ged_arb_core, GED_CMD_MAY_WRITE_DB) \
-    XID(threeptarb, "3ptarb", ged_3ptarb_core, GED_CMD_MAY_WRITE_DB) \
-    X(rfarb, ged_rfarb_core, GED_CMD_MAY_WRITE_DB) \
+    XID(threeptarb, "3ptarb", ged_3ptarb_core, GED_CMD_MAY_WRITE_DB | GED_CMD_DEPRECATED) \
+    X(rfarb, ged_rfarb_core, GED_CMD_MAY_WRITE_DB | GED_CMD_DEPRECATED) \
     X(rotate_arb_face, ged_rotate_arb_face_core, GED_CMD_MAY_WRITE_DB)
 
 GED_DECLARE_COMMAND_SET(GED_ARB_COMMANDS)

@@ -68,7 +68,7 @@ ged_env_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_ENV_COMMANDS(X, XID) \
-    X(env,              ged_env_core,                      GED_CMD_DEFAULT)
+    X(env,              ged_env_core,                      GED_CMD_APPLICATION_STATE | GED_CMD_READ_ONLY)
 
 GED_DECLARE_COMMAND_SET(GED_ENV_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_env", 1, GED_ENV_COMMANDS)

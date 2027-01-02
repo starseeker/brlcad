@@ -94,7 +94,7 @@ ged_log_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_LOG_COMMANDS(X, XID) \
-    X(log, ged_log_core, GED_CMD_DEFAULT) \
+    X(log, ged_log_core, GED_CMD_APPLICATION_STATE | GED_CMD_READ_ONLY) \
 
 GED_DECLARE_COMMAND_SET(GED_LOG_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_log", 1, GED_LOG_COMMANDS)
