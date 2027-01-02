@@ -476,17 +476,17 @@ ged_stat_core(struct ged *gedp, int argc, const char *argv[])
     // Clear result string
     bu_vls_trunc(gedp->ged_result_str, 0);
 
-    struct bu_opt_desc d[9];
+    struct bu_opt_desc d[10];
     BU_OPT(d[0], "h", "help",       "",            NULL,              &print_help,    "Print help and exit");
     BU_OPT(d[1], "?", "",           "",            NULL,              &print_help,    "");
     BU_OPT(d[2], "v", "verbosity",  "",            &bu_opt_incr_long, &verbosity,     "Increase output verbosity (multiple specifications of -v increase verbosity more)");
     BU_OPT(d[3], "q", "quiet",      "",            &bu_opt_incr_long, &quiet,         "Decrease output verbosity (multiple specifications of -q decrease verbosity more)");
-    BU_OPT(d[3], "r", "raw",       "",             NULL ,             &raw,           "Print raw values instead of human friendly values");
-    BU_OPT(d[4], "F", "filter",     "\"string\"",  &bu_opt_vls,       &search_filter, "Filter objects being reported (uses search style filter specifications)");
-    BU_OPT(d[5], "C", "columns",       "\"type1[,type2]...\"",  &bu_opt_vls,       &keys_str,      "Comma separated list of data columns to print");
-    BU_OPT(d[6], "S", "sort-order",       "\"type1[,type2]...\"",  &bu_opt_vls,       &sort_str,      "Comma separated list of cols to sort by (priority is left to right).  To reverse sorting order for an individual column, prefix the specifier with a '!' character.");
-    BU_OPT(d[7], "o", "output-file",    "filename",  &bu_opt_vls,       &ofile,      "Write output to file");
-    BU_OPT_NULL(d[8]);
+    BU_OPT(d[4], "r", "raw",       "",             NULL ,             &raw,           "Print raw values instead of human friendly values");
+    BU_OPT(d[5], "F", "filter",     "\"string\"",  &bu_opt_vls,       &search_filter, "Filter objects being reported (uses search style filter specifications)");
+    BU_OPT(d[6], "C", "columns",       "\"type1[,type2]...\"",  &bu_opt_vls,       &keys_str,      "Comma separated list of data columns to print");
+    BU_OPT(d[7], "S", "sort-order",       "\"type1[,type2]...\"",  &bu_opt_vls,       &sort_str,      "Comma separated list of cols to sort by (priority is left to right).  To reverse sorting order for an individual column, prefix the specifier with a '!' character.");
+    BU_OPT(d[8], "o", "output-file",    "filename",  &bu_opt_vls,       &ofile,      "Write output to file");
+    BU_OPT_NULL(d[9]);
 
     int ret_ac = bu_opt_parse(&msg, argc, argv, d);
     if (ret_ac < 0) {
@@ -568,13 +568,13 @@ ged_stat_core(struct ged *gedp, int argc, const char *argv[])
     struct bu_tbl *table = bu_tbl_create();
     bu_tbl_style(table, BU_TBL_STYLE_LIST);
 
-    // Set header (depends on verbosity)
-    for (size_t i = 0; i < keys.size(); i++) {
-	// TODO - better pretty-printing of header strings - i.e. "Object Name" instead of "name"
-	bu_tbl_write(table, stat_key_prettyprint(keys[i].c_str()));
+    if (verbosity > 0) {
+	for (size_t i = 0; i < keys.size(); i++) {
+	    bu_tbl_write(table, stat_key_prettyprint(keys[i].c_str()));
+	}
+	bu_tbl_style(table, BU_TBL_ROW_END);
+	bu_tbl_style(table, BU_TBL_ROW_SEPARATOR);
     }
-    bu_tbl_style(table, BU_TBL_ROW_END);
-    bu_tbl_style(table, BU_TBL_ROW_SEPARATOR);
 
     // If we're going to filter, build the set of "allowed" objects
     if (bu_vls_strlen(&search_filter)) {
