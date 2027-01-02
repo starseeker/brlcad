@@ -1663,6 +1663,18 @@ ged_draw_core(struct ged *gedp, int argc, const char *argv[])
 int
 ged_ev_core(struct ged *gedp, int argc, const char *argv[])
 {
+    /* The new scene API owns evaluated wireframes. Legacy NMG display
+     * lists are invisible to clients of that API. */
+    if (gedp->new_cmd_forms && argc > 1) {
+	const char **args = (const char **)bu_calloc(argc + 2, sizeof(char *), "ev draw arguments");
+	args[0] = "draw";
+	args[1] = "-E";
+	for (int i = 1; i < argc; ++i)
+	    args[i + 1] = argv[i];
+	int status = ged_draw2_core(gedp, argc + 1, args);
+	bu_free(args, "ev draw arguments");
+	return status;
+    }
     return ged_draw_guts(gedp, argc, argv, _GED_DRAW_NMG_POLY);
 }
 

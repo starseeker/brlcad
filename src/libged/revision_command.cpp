@@ -195,7 +195,7 @@ const review reviews[] = {
 	 "ypr", "zoom"}},
     /* Legacy display lists can add or remove temporary directory entries. */
     {"display", GED_CAP_DB_READ | GED_CAP_VIEW | GED_CAP_DB_WRITE, "",
-	{"B", "E", "Z", "blast", "d", "draw", "e", "eac", "erase", "illum", "labelface",
+	{"B", "E", "Z", "blast", "d", "draw", "e", "eac", "erase", "ev", "illum", "labelface",
 	 "labelvert", "redraw", "vdraw", "view", "view2", "zap"}},
     {"document", GED_CAP_DB_READ | GED_CAP_FILE_INPUT | GED_CAP_FILE_OUTPUT, "",
 	{"close", "closedb", "open", "opendb", "reopen"}},
@@ -221,7 +221,7 @@ const review reviews[] = {
 	{"debug", "debugbu", "debugdir", "debuglib", "debugnmg", "delay", "env", "log", "man",
 	 "regdef", "tol"}},
     {"unsupported", GED_CAP_DB_READ | GED_CAP_VIEW | GED_CAP_FILE_INPUT | GED_CAP_FILE_OUTPUT, "Display, framebuffer and view",
-	{"dm", "dplot", "ev", "fbclear", "loadview", "lod", "overlay", "pix2fb", "png2fb",
+	{"dm", "dplot", "fbclear", "loadview", "lod", "overlay", "pix2fb", "png2fb",
 	 "preview", "qray", "set_uplotOutputMode", "sv", "view_func"}},
     {"unsupported", GED_CAP_DB_READ | GED_CAP_DB_WRITE | GED_CAP_FILE_INPUT | GED_CAP_FILE_OUTPUT | GED_CAP_PROCESS | GED_CAP_INTERACTIVE, "Editor round trips",
 	{"edcodes", "edcolor", "edmater", "red"}},
