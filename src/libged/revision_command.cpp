@@ -293,6 +293,8 @@ command_policy(const char *name)
 	info.flags |= GED_CAP_STAGED_FILE | GED_CAP_PROCESS;
     if (contains_name({"joint2", "edit", "arrange", "facetize", "brep", "simulate"}, name))
 	info.flags |= GED_CAP_STAGED_FILE | GED_CAP_PROCESS;
+    if (BU_STR_EQUAL(name, "joint"))
+	info.flags |= GED_CAP_STAGED_FILE | GED_CAP_PROCESS | GED_CAP_FILE_INPUT | GED_CAP_FILE_OUTPUT;
     if (eligible_action(name))
 	info.flags |= GED_CAP_SEARCH_ACTION;
     bool reviewed_write = (info.flags & GED_CAP_DB_WRITE) != 0;
