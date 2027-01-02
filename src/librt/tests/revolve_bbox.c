@@ -12,6 +12,7 @@
 #include "common.h"
 
 #include "bu/app.h"
+#include "bu/cv.h"
 #include "bu/log.h"
 #include "raytrace.h"
 #include "rt/geom.h"
@@ -222,13 +223,28 @@ check_degenerate_frames(void)
 }
 
 
+static int
+check_profile_record(void)
+{
+    struct rt_db_internal ip = RT_DB_INTERNAL_INIT_ZERO;
+    struct bu_external ext = BU_EXTERNAL_INIT_ZERO;
+    unsigned char record[(3 * ELEMENTS_PER_VECT + 1) * SIZEOF_NETWORK_DOUBLE + 1] = {0};
+    ext.ext_buf = record;
+    ext.ext_nbytes = sizeof(record) - 1;
+    if (OBJ[ID_REVOLVE].ft_import5(&ip, &ext, bn_mat_identity, NULL) >= 0)
+	return 1;
+    record[ext.ext_nbytes++] = 's';
+    return OBJ[ID_REVOLVE].ft_import5(&ip, &ext, bn_mat_identity, NULL) >= 0;
+}
+
+
 int
 main(int argc, char **argv)
 {
     bu_setprogname(argv[0]);
     if (argc != 1)
 	return 1;
-    return check_partial_bounds(1.0e-6) ||
+    return check_profile_record() || check_partial_bounds(1.0e-6) ||
 	check_partial_bounds(-1.0e-6) || check_full_bounds() ||
 	check_degenerate_frames();
 }

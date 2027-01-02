@@ -2765,6 +2765,11 @@ rt_revolve_import5(struct rt_db_internal *ip, const struct bu_external *ep, cons
     RT_CK_DB_INTERNAL(ip);
     BU_CK_EXTERNAL(ep);
 
+    const size_t name_offset = sizeof(vv) / sizeof(double) * SIZEOF_NETWORK_DOUBLE;
+    if (!ep->ext_buf || ep->ext_nbytes <= name_offset ||
+	    !memchr(ep->ext_buf + name_offset, '\0', ep->ext_nbytes - name_offset))
+	return -1;
+
     /* set up the internal structure */
     ip->idb_major_type = DB5_MAJORTYPE_BRLCAD;
     ip->idb_type = ID_REVOLVE;
@@ -2780,7 +2785,7 @@ rt_revolve_import5(struct rt_db_internal *ip, const struct bu_external *ep, cons
      */
 
     ptr = (unsigned char *)ep->ext_buf;
-    sketch_name = (char *)ptr + (ELEMENTS_PER_VECT*3 + 1)*SIZEOF_NETWORK_DOUBLE;
+    sketch_name = (char *)ptr + name_offset;
     if (!dbip)
 	rip->skt = (struct rt_sketch_internal *)NULL;
     else if ((dp=db_lookup(dbip, sketch_name, LOOKUP_NOISY)) == RT_DIR_NULL) {
@@ -2788,7 +2793,9 @@ rt_revolve_import5(struct rt_db_internal *ip, const struct bu_external *ep, cons
 	rip->skt = (struct rt_sketch_internal *)NULL;
     } else {
 	RT_DB_INTERNAL_INIT(&tmp_ip);
-	int id = rt_db_get_internal(&tmp_ip, dp, dbip, bn_mat_identity);
+	/* A renamed reference can resolve to another Revolve or itself. */
+	int id = (dp->d_major_type == DB5_MAJORTYPE_BRLCAD && dp->d_minor_type == ID_SKETCH) ?
+	    rt_db_get_internal(&tmp_ip, dp, dbip, bn_mat_identity) : -1;
 	if (id != ID_SKETCH) {
 	    if (id > 0)
 		rt_db_free_internal(&tmp_ip);
@@ -2798,6 +2805,8 @@ rt_revolve_import5(struct rt_db_internal *ip, const struct bu_external *ep, cons
 	    return -1;
 	}
 	rip->skt = (struct rt_sketch_internal *)tmp_ip.idb_ptr;
+	tmp_ip.idb_ptr = NULL;
+	rt_db_free_internal(&tmp_ip);
     }
 
     bu_cv_ntohd((unsigned char *)&vv, (unsigned char *)ep->ext_buf, ELEMENTS_PER_VECT*3 + 1);
@@ -2810,7 +2819,7 @@ rt_revolve_import5(struct rt_db_internal *ip, const struct bu_external *ep, cons
 
     /* convert name of data location */
     bu_vls_init(&rip->sketch_name);
-    bu_vls_strcpy(&rip->sketch_name, (char *)ep->ext_buf + (ELEMENTS_PER_VECT * 3 + 1) * SIZEOF_NETWORK_DOUBLE);
+    bu_vls_strcpy(&rip->sketch_name, sketch_name);
 
     /* Apply the modeling transformation */
     if (mat == NULL) mat = bn_mat_identity;
