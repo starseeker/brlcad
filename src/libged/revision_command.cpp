@@ -291,7 +291,7 @@ command_policy(const char *name)
      * raw argument vector acquires permission to write the live view. */
     if (contains_name({"analyze", "lint", "check", "gqa", "gdiff"}, name))
 	info.flags |= GED_CAP_STAGED_FILE | GED_CAP_PROCESS;
-    if (contains_name({"arrange", "facetize", "brep", "simulate"}, name))
+    if (contains_name({"edit", "arrange", "facetize", "brep", "simulate"}, name))
 	info.flags |= GED_CAP_STAGED_FILE | GED_CAP_PROCESS;
     if (eligible_action(name))
 	info.flags |= GED_CAP_SEARCH_ACTION;
