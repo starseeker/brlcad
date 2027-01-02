@@ -781,7 +781,7 @@ ged_vdraw_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_VDRAW_COMMANDS(X, XID) \
-    X(vdraw, ged_vdraw_core, GED_CMD_MAY_WRITE_DB) \
+    X(vdraw, ged_vdraw_core, GED_CMD_MAY_WRITE_DB | GED_CMD_DEPRECATED) \
 
 GED_DECLARE_COMMAND_SET(GED_VDRAW_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_vdraw", 1, GED_VDRAW_COMMANDS)

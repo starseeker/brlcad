@@ -320,15 +320,15 @@ ged_nmg_alias(struct ged *g, int argc, const char **argv)
 #define GED_NMG_COMMANDS(X, XID) \
     X(nmg, ged_nmg_core, GED_CMD_MAY_WRITE_DB) \
     X(labelface, ged_labelface_core, GED_CMD_MAY_WRITE_DB) \
-    X(nmg_cmface, ged_nmg_alias, GED_CMD_MAY_WRITE_DB) \
-    X(nmg_collapse, ged_nmg_collapse_core, GED_CMD_MAY_WRITE_DB) \
-    X(nmg_fix_normals, ged_nmg_fix_normals_core, GED_CMD_MAY_WRITE_DB) \
-    X(nmg_kill_f, ged_nmg_alias, GED_CMD_MAY_WRITE_DB) \
-    X(nmg_kill_v, ged_nmg_alias, GED_CMD_MAY_WRITE_DB) \
-    X(nmg_make_v, ged_nmg_alias, GED_CMD_MAY_WRITE_DB) \
-    X(nmg_mm, ged_nmg_mm_core, GED_CMD_MAY_WRITE_DB) \
-    X(nmg_move_v, ged_nmg_alias, GED_CMD_MAY_WRITE_DB) \
-    X(nmg_simplify, ged_nmg_simplify_core, GED_CMD_MAY_WRITE_DB) \
+    X(nmg_cmface, ged_nmg_alias, GED_CMD_MAY_WRITE_DB | GED_CMD_DEPRECATED) \
+    X(nmg_collapse, ged_nmg_collapse_core, GED_CMD_MAY_WRITE_DB | GED_CMD_DEPRECATED) \
+    X(nmg_fix_normals, ged_nmg_fix_normals_core, GED_CMD_MAY_WRITE_DB | GED_CMD_DEPRECATED) \
+    X(nmg_kill_f, ged_nmg_alias, GED_CMD_MAY_WRITE_DB | GED_CMD_DEPRECATED) \
+    X(nmg_kill_v, ged_nmg_alias, GED_CMD_MAY_WRITE_DB | GED_CMD_DEPRECATED) \
+    X(nmg_make_v, ged_nmg_alias, GED_CMD_MAY_WRITE_DB | GED_CMD_DEPRECATED) \
+    X(nmg_mm, ged_nmg_mm_core, GED_CMD_MAY_WRITE_DB | GED_CMD_DEPRECATED) \
+    X(nmg_move_v, ged_nmg_alias, GED_CMD_MAY_WRITE_DB | GED_CMD_DEPRECATED) \
+    X(nmg_simplify, ged_nmg_simplify_core, GED_CMD_MAY_WRITE_DB | GED_CMD_DEPRECATED) \
 
 GED_DECLARE_COMMAND_SET(GED_NMG_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_nmg", 1, GED_NMG_COMMANDS)

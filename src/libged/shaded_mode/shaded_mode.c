@@ -83,7 +83,7 @@ bad:
 #include "../include/plugin.h"
 
 #define GED_SHADED_MODE_COMMANDS(X, XID) \
-    X(shaded_mode, ged_shaded_mode_core, GED_CMD_DEFAULT) \
+    X(shaded_mode, ged_shaded_mode_core, GED_CMD_DEPRECATED) \
 
 GED_DECLARE_COMMAND_SET(GED_SHADED_MODE_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_shaded_mode", 1, GED_SHADED_MODE_COMMANDS)

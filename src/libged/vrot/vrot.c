@@ -78,7 +78,7 @@ ged_vrot_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_VROT_COMMANDS(X, XID) \
-    X(vrot, ged_vrot_core, GED_CMD_DEFAULT) \
+    X(vrot, ged_vrot_core, GED_CMD_DEPRECATED) \
 
 GED_DECLARE_COMMAND_SET(GED_VROT_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_vrot", 1, GED_VROT_COMMANDS)

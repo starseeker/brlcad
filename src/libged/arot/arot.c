@@ -48,7 +48,7 @@ ged_arot_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_AROT_COMMANDS(X, XID) \
-    X(arot, ged_arot_core, GED_CMD_DEFAULT) \
+    X(arot, ged_arot_core, GED_CMD_DEPRECATED) \
 
 GED_DECLARE_COMMAND_SET(GED_AROT_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_arot", 1, GED_AROT_COMMANDS)

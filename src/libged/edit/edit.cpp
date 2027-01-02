@@ -3004,8 +3004,8 @@ ged_edit_core(struct ged *gedp, int argc, const char *argv[])
     X(edit, ged_edit_core, GED_CMD_MAY_WRITE_DB) \
     X(edarb, ged_edarb_core, GED_CMD_MAY_WRITE_DB) \
     X(protate, ged_protate_core, GED_CMD_MAY_WRITE_DB) \
-    X(pscale, ged_pscale_core, GED_CMD_MAY_WRITE_DB) \
-    X(ptranslate, ged_ptranslate_core, GED_CMD_MAY_WRITE_DB) \
+    X(pscale, ged_pscale_core, GED_CMD_MAY_WRITE_DB | GED_CMD_DEPRECATED) \
+    X(ptranslate, ged_ptranslate_core, GED_CMD_MAY_WRITE_DB | GED_CMD_DEPRECATED) \
 
 GED_DECLARE_COMMAND_SET(GED_EDIT_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_edit", 1, GED_EDIT_COMMANDS)

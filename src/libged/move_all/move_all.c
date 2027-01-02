@@ -380,7 +380,7 @@ ged_move_all_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_MOVE_ALL_COMMANDS(X, XID) \
-    X(move_all, ged_move_all_core, GED_CMD_MAY_WRITE_DB) \
+    X(move_all, ged_move_all_core, GED_CMD_MAY_WRITE_DB | GED_CMD_DEPRECATED) \
     X(mvall, ged_move_all_core, GED_CMD_MAY_WRITE_DB) \
 
 GED_DECLARE_COMMAND_SET(GED_MOVE_ALL_COMMANDS)

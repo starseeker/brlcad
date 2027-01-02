@@ -76,7 +76,7 @@ ged_match_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_MATCH_COMMANDS(X, XID) \
-    X(match, ged_match_core, GED_CMD_READ_ONLY) \
+    X(match, ged_match_core, GED_CMD_READ_ONLY | GED_CMD_DEPRECATED) \
 
 GED_DECLARE_COMMAND_SET(GED_MATCH_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_match", 1, GED_MATCH_COMMANDS)

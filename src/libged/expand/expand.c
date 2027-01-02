@@ -130,7 +130,7 @@ ged_expand_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_EXPAND_COMMANDS(X, XID) \
-    X(expand, ged_expand_core, GED_CMD_READ_ONLY) \
+    X(expand, ged_expand_core, GED_CMD_READ_ONLY | GED_CMD_DEPRECATED) \
 
 GED_DECLARE_COMMAND_SET(GED_EXPAND_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_expand", 1, GED_EXPAND_COMMANDS)

@@ -1543,7 +1543,7 @@ bot_cleanup:
     X(bot_fuse,         ged_bot_fuse_compat,               GED_CMD_MAY_WRITE_DB | GED_CMD_DEPRECATED) \
     X(bot_merge,        ged_bot_merge_compat,              GED_CMD_MAY_WRITE_DB | GED_CMD_DEPRECATED) \
     X(bot_smooth,       ged_bot_smooth_compat,             GED_CMD_MAY_WRITE_DB | GED_CMD_DEPRECATED) \
-    X(bot_split,        ged_bot_split_compat,              GED_CMD_MAY_WRITE_DB) \
+    X(bot_split,        ged_bot_split_compat,              GED_CMD_MAY_WRITE_DB | GED_CMD_DEPRECATED) \
     X(bot_sync,         ged_bot_sync_compat,               GED_CMD_MAY_WRITE_DB | GED_CMD_DEPRECATED) \
     X(bot_vertex_fuse,  ged_bot_vertex_fuse_compat,        GED_CMD_MAY_WRITE_DB | GED_CMD_DEPRECATED) \
     X(dbot_dump,        ged_dbot_dump_core,                GED_CMD_DEFAULT) \

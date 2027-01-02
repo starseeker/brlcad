@@ -240,7 +240,7 @@ ged_glob_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_GLOB_COMMANDS(X, XID) \
-    X(db_glob, ged_glob_core, GED_CMD_READ_ONLY) \
+    X(db_glob, ged_glob_core, GED_CMD_READ_ONLY | GED_CMD_DEPRECATED) \
     X(glob, ged_glob_core, GED_CMD_READ_ONLY)
 
 GED_DECLARE_COMMAND_SET(GED_GLOB_COMMANDS)
