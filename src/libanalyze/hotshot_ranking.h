@@ -41,6 +41,7 @@ struct Candidate {
     Ray ray = {};
     std::vector<Segment> segments;
     bool resolved = false;
+    uint64_t overall_ns = 0;
 };
 
 
@@ -66,18 +67,19 @@ struct Ranking {
 	heap.reserve(n);
     }
 
-    void add(size_t id, uint64_t ns, const fastf_t *origin, const fastf_t *direction)
+    bool add(size_t id, uint64_t ns, const fastf_t *origin, const fastf_t *direction, uint64_t overall = 0)
     {
 	/* Later batches always have larger IDs, so ties at the previous
 	 * global cutoff cannot survive the merge. */
 	if (full && ns <= cutoff)
-	    return;
+	    return false;
 	Candidate c;
 	c.ray.id = id;
 	c.ray.elapsed_ns = ns;
+	c.overall_ns = overall;
 	if (heap.size() == limit) {
 	    if (!slower(c, heap.front()))
-		return;
+		return false;
 	    std::pop_heap(heap.begin(), heap.end(), slower);
 	    heap.pop_back();
 	}
@@ -85,6 +87,7 @@ struct Ranking {
 	VMOVE(c.ray.direction, direction);
 	heap.push_back(std::move(c));
 	std::push_heap(heap.begin(), heap.end(), slower);
+	return true;
     }
 
     /* Called only on the parked pool. Keep the sorted result intact if
@@ -98,7 +101,7 @@ struct Ranking {
 	for (auto &worker : workers) {
 	    for (const auto &candidate : worker.heap) {
 		const auto &r = candidate.ray;
-		add(r.id, r.elapsed_ns, r.origin, r.direction);
+		add(r.id, r.elapsed_ns, r.origin, r.direction, candidate.overall_ns);
 	    }
 	    worker.heap.clear();
 	}

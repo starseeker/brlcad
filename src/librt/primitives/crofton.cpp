@@ -454,12 +454,16 @@ class CroftonWorkerPool
 		    wd->profile->timing = wd->shared->sampling->timed[i];
 		    wd->profile->timed_rays += wd->profile->timing;
 		    auto *profile = wd->profile;
-		    if (profile->timing && profile->record_ray) {
+		    profile->ray_id = wd->rays[i].id;
+		    if (profile->timing && (profile->record_ray || profile->finish_solid_ray)) {
 			const auto &ray = wd->rays[i];
 			uint64_t start = rt_profile_clock();
 			rt_profile_shootray(&wd->ap, profile);
 			uint64_t elapsed = rt_profile_clock() - start;
-			profile->record_ray(profile->ranking, ray.id, elapsed, ray.r_pt, ray.r_dir);
+			if (profile->record_ray)
+			    profile->record_ray(profile->ranking, ray.id, elapsed, ray.r_pt, ray.r_dir);
+			if (profile->finish_solid_ray)
+			    profile->finish_solid_ray(profile->solid_ranking, ray.id, elapsed);
 		    } else {
 			rt_profile_shootray(&wd->ap, profile);
 		    }

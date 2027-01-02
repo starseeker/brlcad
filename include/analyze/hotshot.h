@@ -35,6 +35,9 @@ struct rt_i;
 #define ANALYZE_HOTSHOT_MAX_RAYS 4096 /**< Maximum retained slow rays. */
 
 #define ANALYZE_HOTSHOT_OBLIQUITY 1
+#define ANALYZE_HOTSHOT_SOLID_RAYS 1
+#define ANALYZE_HOTSHOT_MAX_SOLIDS 100
+#define ANALYZE_HOTSHOT_MAX_SOLID_RAYS 64
 
 struct analyze_hotshot_segment {
     size_t region; /**< Index into the prepared region catalog. */
@@ -51,12 +54,24 @@ struct analyze_hotshot_ray {
     const struct analyze_hotshot_segment *segments;
 };
 
+/** One timed primitive attempt. shot.segments are raw primitive segments,
+ * before region Boolean evaluation. Their region indices are unused.
+ * The ray origin is the adjusted origin passed to the primitive solver. */
+struct analyze_hotshot_solid_ray {
+    size_t solid;
+    uint64_t overall_ns; /**< Complete profiled ray time, including other solids. */
+    struct analyze_hotshot_ray shot;
+    const char *path; /**< Representative display occurrence, not cost attribution. */
+};
+
 struct analyze_hotshot_options {
     size_t rays;        /**< Fixed ray budget, including misses. */
     size_t batch_size;  /**< Maximum rays between observer calls. */
     size_t workers;     /**< Zero selects available CPUs. */
     size_t time_one_in; /**< Zero counts only. One times every ray. */
     size_t top_rays;    /**< Slowest timed rays to retain. Zero disables collection. */
+    size_t top_solids;  /**< Solids ranked by cumulative sampled solve time. */
+    size_t rays_per_solid; /**< Slowest sampled attempts per solid. Zero disables. */
 };
 
 /** Direct elapsed time on sampled rays, summed across workers. Positive
@@ -114,6 +129,8 @@ struct analyze_hotshot_snapshot {
     double bounds_min[3], bounds_max[3];
     size_t slow_count;
     const struct analyze_hotshot_ray *slow_rays; /**< Descending elapsed time, then ascending ID. */
+    size_t solid_ray_count; /**< Populated only at completion or cancellation. */
+    const struct analyze_hotshot_solid_ray *solid_rays;
 };
 
 /** Called synchronously by the thread running the analysis, with workers
@@ -126,7 +143,10 @@ typedef int (*analyze_hotshot_observer)(const struct analyze_hotshot_snapshot *,
  * or reenter it from the observer. Keep callbacks short and do not throw.
  * Storage grows with workers times prepared solids and regions, plus one
  * batch of rays and up to top_rays candidates per worker. Only retained
- * slow rays have reconstructed partitions. Returns 0 on completion,
+ * slow rays have reconstructed partitions. Per-solid retention additionally
+ * uses workers times prepared solids times rays_per_solid candidate storage.
+ * Only the top_solids selected by final cumulative sampled cost are
+ * reconstructed at completion or cancellation. Returns 0 on completion,
  * 1 on observer cancellation and -1 on invalid input or failure. The return
  * value is authoritative on failure, which may preclude notification. */
 ANALYZE_EXPORT int analyze_hotshot_run(struct rt_i *scene,

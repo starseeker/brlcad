@@ -25,6 +25,7 @@
 #include "common.h"
 
 #include <cmath>
+#include <map>
 #include <cstdio>
 #include <string>
 #include <thread>
@@ -211,6 +212,37 @@ exercise(struct ged *gedp)
 	    CHECK(segment.at("obliq_in_deg") >= 0 && segment.at("obliq_in_deg") <= 90);
 	}
     }
+    CHECK(report.at("solid_slow_rays").size() == 20);
+    std::map<size_t, std::pair<uint64_t, size_t>> solid_order;
+    for (const auto &shot : report.at("solid_slow_rays")) {
+	size_t solid = shot.at("solid");
+	uint64_t ns = shot.at("elapsed_ns");
+	CHECK(shot.at("overall_ns").get<uint64_t>() >= ns);
+	CHECK(shot.at("id") < 2049 && shot.at("reconstructed") == true);
+	if (solid_order.count(solid)) CHECK(solid_order[solid].first >= ns);
+	solid_order[solid].first = ns;
+	++solid_order[solid].second;
+	const auto &segments = shot.at("segments");
+	CHECK(shot.at("hit") == !segments.empty());
+	CHECK(shot.at("entries") == segments.size() && shot.at("exits") == segments.size());
+	double length = 0;
+	double radius = shot.at("name") == "outer.s" ? 10.0 : 6.0;
+	for (const auto &segment : segments) {
+	    double a = segment.at("in_mm"), b = segment.at("out_mm");
+	    CHECK(a < b);
+	    length += b - a;
+	    for (double distance : {a, b}) {
+		double squared = 0;
+		for (size_t axis = 0; axis < 3; ++axis) {
+		    double point = shot.at("origin_mm")[axis].get<double>() + distance * shot.at("direction")[axis].get<double>();
+		    squared += point * point;
+		}
+		CHECK(std::abs(squared - radius * radius) < 1.0e-6);
+	    }
+	}
+	CHECK(std::abs(shot.at("length_mm").get<double>() - length) < 1.0e-8);
+    }
+    CHECK(solid_order.size() == 2 && solid_order.begin()->second.second == 10);
     const auto &region_row = report.at("regions").front();
     CHECK(region_row.at("calls") > 0 && region_row.at("timed_calls") == region_row.at("calls"));
     CHECK(region_row.at("tree_leaves") == 2 && region_row.at("disk_bytes") > 0);
@@ -240,6 +272,18 @@ exercise(struct ged *gedp)
     CHECK(run({"analyze", "hotshot", "--report", "--top-rays", "7", "--rays", "128", "shell.r"}) == BRLCAD_OK);
     report = Json::parse(bu_vls_cstr(gedp->ged_result_str));
     CHECK(report.at("slow_rays").size() == 7);
+    CHECK(run({"analyze", "hotshot", "--report", "--top-rays", "0", "--top-solids", "1",
+	    "--solid-rays", "3", "--rays", "128", "shell.r"}) == BRLCAD_OK);
+    report = Json::parse(bu_vls_cstr(gedp->ged_result_str));
+    CHECK(report.at("slow_rays").empty() && report.at("solid_slow_rays").size() == 3);
+    for (const auto &row : report.at("solid_slow_rays"))
+	CHECK(row.at("solid") == report.at("solid_slow_rays").front().at("solid"));
+    CHECK(run({"analyze", "hotshot", "--report", "--solid-rays", "0", "--rays", "64", "shell.r"}) == BRLCAD_OK);
+    CHECK(Json::parse(bu_vls_cstr(gedp->ged_result_str)).at("solid_slow_rays").empty());
+    CHECK(run({"analyze", "hotshot", "--report", "--top-solids", "0", "--rays", "64", "shell.r"}) == BRLCAD_OK);
+    CHECK(Json::parse(bu_vls_cstr(gedp->ged_result_str)).at("solid_slow_rays").empty());
+    CHECK(run({"analyze", "hotshot", "--top-solids", "101", "shell.r"}) == BRLCAD_ERROR);
+    CHECK(run({"analyze", "hotshot", "--solid-rays", "65", "shell.r"}) == BRLCAD_ERROR);
     CHECK(ged_scene_initialize(gedp));
     const char *paths[] = {"shell.r"};
     struct ged_scene_draw_request req;
@@ -251,7 +295,7 @@ exercise(struct ged *gedp)
     CHECK(run({"analyze", "hotshot", "--report", "--time-one-in", "0", "--rays", "513",
 	    "--batch", "1", "-P", "1"}) == BRLCAD_OK);
     report = Json::parse(bu_vls_cstr(gedp->ged_result_str));
-    CHECK(report.at("slow_rays").empty());
+    CHECK(report.at("slow_rays").empty() && report.at("solid_slow_rays").empty());
     CHECK(report.at("selection") == "display" && report.at("roots").front() == "shell.r");
     CHECK(report.at("history").size() <= 256 && report.at("history").back().at("rays") == 513);
     CHECK(!report.at("timed_rays").get<size_t>() && report.at("solids").front().at("mean_ns").is_null());

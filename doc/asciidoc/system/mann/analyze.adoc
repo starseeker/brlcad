@@ -40,7 +40,7 @@ inside {obj1} {x} {y} {z}
 
 [source]
 ----
-hotshot [--report] [-n N] [--rays N] [--batch N] [-P N] [--time-one-in N] [--top-rays N] [--live-ms N] [object ...]
+hotshot [--report] [-n N] [--rays N] [--batch N] [-P N] [--time-one-in N] [--top-rays N] [--top-solids N] [--solid-rays N] [--live-ms N] [object ...]
 ----
 
 
@@ -116,6 +116,18 @@ through 4096). Zero or counts-only sampling disables this ranking.
 The object ranking and text table are independent of this limit.
 When sampling only some rays the ranking covers that sample.
 
+*--top-solids* _N_::
+Rank this many prepared solids by cumulative sampled solve time
+(default 10, range 0 through 100). Zero disables per-solid ray retention.
+Prepared instances sharing a definition name remain distinct by solid ID.
+
+*--solid-rays* _N_::
+Retain this many slowest sampled primitive attempts per solid
+(default 10, range 0 through 64). Misses remain eligible. Zero disables
+collection. Candidate memory grows with workers times prepared solids
+times this limit. Only finalists for the selected solids are reconstructed
+at completion or cancellation, outside the timed sampling work.
+
 *--live-ms* _N_::
 Minimum milliseconds between running callbacks (default 100).
 Zero delivers every batch. Terminal updates bypass the interval.
@@ -140,6 +152,20 @@ New finalists are traced again at batch boundaries on the same prepared
 scene. The separate `repeat_ns` includes the unprofiled trace and segment
 collection. This extra work adds wall time but contributes no samples,
 primitive or Boolean counters, area or volume.
+
+The `solid_slow_rays` array contains up to *--solid-rays* attempts for
+each of the *--top-solids* most costly prepared solids. It is populated
+in the terminal report, including cancellation. Its `elapsed_ns` measures
+only the primitive solver. `overall_ns` measures the complete profiled
+ray that contained this attempt. `repeat_ns` measures a separate primitive
+solve used to recover raw segments before region Boolean evaluation.
+`length_mm` sums segment lengths, `entries` and `exits` count finite
+boundaries, and `hit` distinguishes a hit from a slow miss. Unbounded
+lengths or endpoints are null. Raw segments have NIRT entry obliquities.
+The stored ray origin is the adjusted origin passed to the primitive.
+`path` identifies a representative occurrence for display, marked by
+`path_is_representative`. Shared work is still accounted to its prepared
+solid ID and is not attributed to that representative region.
 
 Each entry has a run-local `id`, `calls`, `positive`, `timed_calls`,
 `elapsed_ns` (measured sum with no extrapolation), `mean_ns`, `min_ns` and

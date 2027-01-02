@@ -40,6 +40,7 @@
 #include "ged.h"
 #include "analyze/density.h"
 #include "ged/hotshot.h"
+#include "rt/db_fullpath.h"
 #include "../ged_private.h"
 #include "../../libbu/json.hpp"
 
@@ -296,6 +297,30 @@ full_report(Profile &p, const Snapshot &s)
 		{"origin_mm", {V3ARGS(r.origin)}}, {"direction", {V3ARGS(r.direction)}},
 		{"reconstructed", true}, {"segments", std::move(segments)}});
     }
+
+    Json &solid_rays = report["solid_slow_rays"] = Json::array();
+    for (size_t i = 0; i < s.solid_ray_count; ++i) {
+	const auto &candidate = s.solid_rays[i];
+	const auto &r = candidate.shot;
+	Json segments = Json::array();
+	double length = 0;
+	size_t entries = 0, exits = 0;
+	for (size_t j = 0; j < r.segment_count; ++j) {
+	    const auto &segment = r.segments[j];
+	    entries += std::isfinite(segment.in_mm);
+	    exits += std::isfinite(segment.out_mm);
+	    length += std::max(0.0, segment.out_mm - segment.in_mm);
+	    segments.push_back({{"in_mm", segment.in_mm}, {"out_mm", segment.out_mm},
+		    {"obliq_in_deg", segment.obliq_in_deg < 0 ? Json(nullptr) : Json(segment.obliq_in_deg)}});
+	}
+	solid_rays.push_back({{"solid", candidate.solid}, {"name", s.solids[candidate.solid].name},
+		{"path", candidate.path}, {"path_is_representative", true}, {"id", r.id}, {"elapsed_ns", r.elapsed_ns}, {"overall_ns", candidate.overall_ns},
+		{"repeat_ns", r.repeat_ns}, {"origin_mm", {V3ARGS(r.origin)}}, {"direction", {V3ARGS(r.direction)}},
+		{"hit", r.segment_count != 0}, {"length_mm", length}, {"entries", entries}, {"exits", exits},
+		{"segments", std::move(segments)}, {"reconstructed", true}});
+    }
+    report["options"]["top_solids"] = p.options.top_solids;
+    report["options"]["rays_per_solid"] = p.options.rays_per_solid;
     report["history"] = std::move(p.history);
     report["bounds_mm"] = {{V3ARGS(p.scene->mdl_min)}, {V3ARGS(p.scene->mdl_max)}};
 
@@ -427,8 +452,8 @@ analyze_hotshot_command(struct ged *gedp, int argc, const char **argv)
 {
     int help = 0, report = 0, top = 10, rays = 65536, batch = 2048, workers = 0, rate = 1;
     int live_ms = 100;
-    int top_rays = 50;
-    struct bu_opt_desc d[10];
+    int top_rays = 50, top_solids = 10, solid_rays = 10;
+    struct bu_opt_desc d[12];
     BU_OPT(d[0], "h", "help", "", NULL, &help, "Show this help");
     BU_OPT(d[1], "", "report", "", NULL, &report, "Return the full JSON profile");
     BU_OPT(d[2], "n", "top", "N", bu_opt_int, &top, "Rows per text table (10)");
@@ -438,7 +463,9 @@ analyze_hotshot_command(struct ged *gedp, int argc, const char **argv)
     BU_OPT(d[6], "", "time-one-in", "N", bu_opt_int, &rate, "Time one ray in N (1 all, 0 counts only with --report)");
     BU_OPT(d[7], "", "live-ms", "N", bu_opt_int, &live_ms, "Minimum interval for live updates in ms (100, 0 every batch)");
     BU_OPT(d[8], "", "top-rays", "N", bu_opt_int, &top_rays, "Slowest timed rays to retain (50, 0 disables)");
-    BU_OPT_NULL(d[9]);
+    BU_OPT(d[9], "", "top-solids", "N", bu_opt_int, &top_solids, "Solids ranked by cumulative sampled solve time (10, 0 disables)");
+    BU_OPT(d[10], "", "solid-rays", "N", bu_opt_int, &solid_rays, "Slowest sampled attempts per solid (10, 0 disables)");
+    BU_OPT_NULL(d[11]);
 
     /* bu_opt_parse reorders its input. Preserve the command for POST. */
     std::vector<const char *> args(argv + 1, argv + argc);
@@ -460,6 +487,10 @@ analyze_hotshot_command(struct ged *gedp, int argc, const char **argv)
 	bu_vls_printf(out, "Require --top-rays between 0 and %d.\n", ANALYZE_HOTSHOT_MAX_RAYS);
 	return BRLCAD_ERROR;
     }
+    if (top_solids < 0 || top_solids > ANALYZE_HOTSHOT_MAX_SOLIDS || solid_rays < 0 || solid_rays > ANALYZE_HOTSHOT_MAX_SOLID_RAYS) {
+	bu_vls_printf(out, "Require --top-solids in 0..100 and --solid-rays in 0..64.\n");
+	return BRLCAD_ERROR;
+    }
     if (live_ms < 0) {
 	bu_vls_printf(out, "Require a nonnegative live update interval.\n");
 	return BRLCAD_ERROR;
@@ -475,7 +506,8 @@ analyze_hotshot_command(struct ged *gedp, int argc, const char **argv)
 	p.report = report != 0;
 	p.top = top;
 	p.update_seconds = live_ms / 1000.0;
-	p.options = {(size_t)rays, (size_t)batch, (size_t)workers, (size_t)rate, rate ? (size_t)top_rays : 0};
+	p.options = {(size_t)rays, (size_t)batch, (size_t)workers, (size_t)rate, rate ? (size_t)top_rays : 0,
+	    rate ? (size_t)top_solids : 0, rate ? (size_t)solid_rays : 0};
 	if (!select_roots(p, count, args.data()))
 	    return BRLCAD_ERROR;
 	return run_profile(p);

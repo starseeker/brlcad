@@ -357,8 +357,13 @@ rt_shootray(register struct application *ap)
 #endif
 		    ret = stp->st_meth->ft_shot(stp, &ss.newray, ap, &new_segs);
 #ifdef RT_PROFILE_RAY
-		    if (profile->timing)
-			rt_profile_record(work, rt_profile_clock() - start);
+		    if (profile->timing) {
+			uint64_t elapsed = rt_profile_clock() - start;
+			rt_profile_record(work, elapsed);
+			if (profile->record_solid)
+			    profile->record_solid(profile->solid_ranking, stp->st_bit,
+				    profile->ray_id, elapsed, ss.newray.r_pt, ss.newray.r_dir);
+		    }
 		    work->calls++;
 		    work->positive += (ret > 0);
 #endif

@@ -64,6 +64,10 @@ struct rt_shot_profile {
     struct rt_region_work *regions;
     size_t timed_rays;
     int timing;
+    size_t ray_id;
+    void *solid_ranking;
+    void (*record_solid)(void *, size_t, size_t, uint64_t, const fastf_t *, const fastf_t *);
+    void (*finish_solid_ray)(void *, size_t, uint64_t);
     void *ranking;
     void (*record_ray)(void *, size_t, uint64_t, const fastf_t *, const fastf_t *);
 };
