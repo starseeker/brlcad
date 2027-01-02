@@ -133,7 +133,9 @@ The `slow_rays` array ranks whole profiled shots by decreasing
 includes traversal, instrumentation, callbacks and scheduling delays.
 Each row includes `origin_mm`, unit `direction` and reconstructed
 `segments` with region ID, instance path and distances `in_mm` and
-`out_mm` from the origin. A miss has an empty segment list.
+`out_mm` from the origin. The NIRT entry obliquity `obliq_in_deg`
+is the acute angle to the surface normal in degrees, or null when
+unavailable. A miss has an empty segment list.
 New finalists are traced again at batch boundaries on the same prepared
 scene. The separate `repeat_ns` includes the unprofiled trace and segment
 collection. This extra work adds wall time but contributes no samples,

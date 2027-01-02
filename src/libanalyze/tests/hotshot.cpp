@@ -163,6 +163,10 @@ observe(const struct analyze_hotshot_snapshot *s, void *data)
 		    p[X] -= 20;
 		}
 		double radius = MAGNITUDE(p);
+		if (NEAR_EQUAL(t, seg.in_mm, SMALL_FASTF) &&
+			!NEAR_EQUAL(std::cos(seg.obliq_in_deg * DEG2RAD),
+			    std::abs(VDOT(p, ray.direction)) / radius, 1.0e-6))
+		    c.ok = false;
 		if (!NEAR_EQUAL(radius, shell ? 10 : 5, 1.0e-6) &&
 			!(shell && NEAR_EQUAL(radius, 6, 1.0e-6)))
 		    c.ok = false;

@@ -289,7 +289,8 @@ full_report(Profile &p, const Snapshot &s)
 	for (size_t j = 0; j < r.segment_count; ++j) {
 	    const auto &seg = r.segments[j];
 	    segments.push_back({{"region", seg.region}, {"path", s.regions[seg.region].path},
-		    {"in_mm", seg.in_mm}, {"out_mm", seg.out_mm}});
+		    {"in_mm", seg.in_mm}, {"out_mm", seg.out_mm},
+		    {"obliq_in_deg", seg.obliq_in_deg < 0 ? Json(nullptr) : Json(seg.obliq_in_deg)}});
 	}
 	rays.push_back({{"id", r.id}, {"elapsed_ns", r.elapsed_ns}, {"repeat_ns", r.repeat_ns},
 		{"origin_mm", {V3ARGS(r.origin)}}, {"direction", {V3ARGS(r.direction)}},

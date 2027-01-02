@@ -208,6 +208,7 @@ exercise(struct ged *gedp)
 	for (const auto &segment : shot.at("segments")) {
 	    CHECK(segment.at("region") == 0 && segment.at("path") == "/shell.r");
 	    CHECK(segment.at("in_mm") < segment.at("out_mm"));
+	    CHECK(segment.at("obliq_in_deg") >= 0 && segment.at("obliq_in_deg") <= 90);
 	}
     }
     const auto &region_row = report.at("regions").front();

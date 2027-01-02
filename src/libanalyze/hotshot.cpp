@@ -60,8 +60,19 @@ collect_segments(struct application *ap, struct partition *head, struct seg *)
     Candidate *c = static_cast<Candidate *>(ap->a_uptr);
     try {
 	for (auto *p = head->pt_forw; p != head; p = p->pt_forw) {
+	    /* Match NIRT's absolute incidence angle. Evaluate normals only
+	     * when reconstructing finalists, outside the ranked trace. */
+	    vect_t normal = VINIT_ZERO;
+	    RT_HIT_NORMAL(normal, p->pt_inhit, p->pt_inseg->seg_stp,
+		    &ap->a_ray, p->pt_inflip);
+	    double scale = MAGNITUDE(normal) * MAGNITUDE(ap->a_ray.r_dir);
+	    double angle = -1;
+	    if (std::isfinite(scale) && scale > SMALL_FASTF) {
+		double cosine = std::abs(VDOT(normal, ap->a_ray.r_dir)) / scale;
+		angle = std::acos(std::min(1.0, cosine)) * RAD2DEG;
+	    }
 	    c->segments.push_back({(size_t)p->pt_regionp->reg_bit,
-			p->pt_inhit->hit_dist, p->pt_outhit->hit_dist});
+			p->pt_inhit->hit_dist, p->pt_outhit->hit_dist, angle});
 	}
     } catch (...) {
 	return -1;

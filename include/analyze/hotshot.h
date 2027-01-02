@@ -34,9 +34,12 @@ struct rt_i;
 
 #define ANALYZE_HOTSHOT_MAX_RAYS 4096 /**< Maximum retained slow rays. */
 
+#define ANALYZE_HOTSHOT_OBLIQUITY 1
+
 struct analyze_hotshot_segment {
     size_t region; /**< Index into the prepared region catalog. */
     double in_mm, out_mm;
+    double obliq_in_deg; /**< Acute entry angle to the normal, or -1 if unavailable. */
 };
 
 struct analyze_hotshot_ray {
