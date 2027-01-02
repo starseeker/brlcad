@@ -149,7 +149,7 @@ ged_rmap_core(struct ged *gedp, int argc, const char *argv[])
 #include "../include/plugin.h"
 
 #define GED_RMAP_COMMANDS(X, XID) \
-    X(rmap, ged_rmap_core, GED_CMD_DEFAULT) \
+    X(rmap, ged_rmap_core, GED_CMD_READ_ONLY) \
 
 GED_DECLARE_COMMAND_SET(GED_RMAP_COMMANDS)
 GED_DECLARE_PLUGIN_MANIFEST("libged_rmap", 1, GED_RMAP_COMMANDS)

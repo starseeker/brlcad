@@ -179,7 +179,7 @@ const review reviews[] = {
 	 "form", "get_autoview", "get_bot_edges", "get_eyemodel", "glob", "grid2model_lu",
 	 "grid2view_lu", "help", "how", "info", "isize", "lc", "listeval", "m2v_point",
 	 "make_name", "mat4x3pnt", "mat_ae", "mat_mul", "mat_scale_about_pnt", "match",
-	 "model2grid_lu", "model2view", "model2view_lu", "pmodel2view", "solid_report",
+	 "model2grid_lu", "model2view", "model2view_lu", "pmodel2view", "rmap", "solid_report",
 	 "solids_on_ray", "summary", "t", "v2m_point", "version", "view2grid_lu", "view2model",
 	 "view2model_lu", "view2model_vec", "viewdir", "which", "which_shader", "who", "x"}},
     {"query", GED_CAP_DB_READ | GED_CAP_SCOPE, "",
@@ -210,7 +210,7 @@ const review reviews[] = {
 	{"bo", "concat", "dbconcat", "rcodes", "rmater"}},
     {"unsupported", GED_CAP_DB_READ | GED_CAP_FILE_INPUT, "Compare external database", {"dup"}},
     {"unsupported", GED_CAP_DB_READ | GED_CAP_FILE_OUTPUT, "File and image outputs",
-	{"rmap", "bot_dump", "dbot_dump", "dump", "fb2pix", "graph", "idents", "keep", "plot", "png",
+	{"bot_dump", "dbot_dump", "dump", "fb2pix", "graph", "idents", "keep", "plot", "png",
 	 "pngwf", "postscript", "ps", "regions", "savekey", "saveview", "screen_grab",
 	 "screengrab", "solids", "tables", "wcodes", "wmater"}},
     {"unsupported", GED_CAP_DB_READ | GED_CAP_DB_WRITE | GED_CAP_FILE_OUTPUT, "Analysis and reports",
@@ -273,7 +273,8 @@ command_policy(const char *name)
 	info.flags |= GED_CAP_VIEW;
     if (contains_name({"bo", "dup", "make_pnts", "rcodes", "rmater", "wcodes", "wmater", "keep", "dump",
 		"concat", "dbconcat", "tree", "lc", "stat", "edcodes", "edmater",
-		"edcolor", "red", "editit"}, name))
+		"edcolor", "red", "editit", "graph", "idents", "regions", "solids",
+		"tables", "bot_dump", "dbot_dump"}, name))
 	info.flags |= GED_CAP_STAGED_FILE;
     /* Managed analyses run against a private snapshot in a worker. No
      * raw argument vector acquires permission to write the live view. */
@@ -338,6 +339,8 @@ ged_command_describe(int argc, const char **argv, struct ged_command_info *out)
     if (!ged_cmd_exists(argv[0]))
 	return 0;
     *out = command_policy(argv[0]);
+    if (argc > 1 && BU_STR_EQUAL(argv[0], "bot") && BU_STR_EQUAL(argv[1], "dump"))
+	out->flags |= GED_CAP_STAGED_FILE | GED_CAP_FILE_OUTPUT;
     /* File reports leave the database unchanged. They are standalone
      * queries, but a group rollback cannot retract their output. */
     if (contains_name({"tree", "stat", "lc"}, argv[0])) {
@@ -1000,7 +1003,48 @@ revision_transfer(ged_revision_scope *scope, const char *path, int argc, const c
 	output.close();
 	return output.good();
     }
-    if (argc < 2 || !contains_name({"wmater", "wcodes", "keep", "tree", "lc", "stat"}, argv[0]))
+    if (op == "graph" || op == "bot_dump") {
+	/* Rebuild options from data, never forward user-selected output
+	 * switches, directories, material sidecars or display callbacks. */
+	bool graph = op == "graph";
+	if (argc < 3)
+	    return false;
+	std::vector<const char *> args;
+	if (graph) {
+	    if (!contains_name({"json", "svg", "ascii", "plain"}, argv[1]))
+		return false;
+	    args = {"graph", "--format", argv[1]};
+	    if (!BU_STR_EQUAL(argv[2], "all")) {
+		if (strspn(argv[2], "0123456789") != strlen(argv[2]) || strlen(argv[2]) > 6)
+		    return false;
+		args.insert(args.end(), {"--depth", argv[2]});
+	    }
+	} else {
+	    if (!contains_name({"stl", "obj", "glb", "gltf", "dxf", "sat"}, argv[1]) ||
+		    !contains_name({"ascii", "binary"}, argv[2]))
+		return false;
+	    args = {"bot", "dump", "--no-materials", "-t", argv[1], "-o", path};
+	    if (BU_STR_EQUAL(argv[2], "binary")) {
+		if (!BU_STR_EQUAL(argv[1], "stl"))
+		    return false;
+		args.push_back("-b");
+	    }
+	}
+	for (int i = 3; i < argc; ++i) {
+	    auto dp = db_lookup(db, argv[i], LOOKUP_QUIET);
+	    if (!dp || !revision_graph(db, dp))
+		return false;
+	    if (graph)
+		args.push_back("--root-obj");
+	    args.push_back(argv[i]);
+	}
+	if (graph)
+	    args.push_back(path);
+	return execute_in_scope(scope, (int)args.size(), args.data()) == BRLCAD_OK &&
+	    bu_file_exists(path, nullptr);
+    }
+    bool table = contains_name({"idents", "regions", "solids"}, argv[0]);
+    if (argc < 2 || (!table && !contains_name({"wmater", "wcodes", "keep", "tree", "lc", "stat"}, argv[0])))
 	return false;
     std::vector<const char *> args{argv[0]};
     if (op == "tree" || op == "stat" || op == "lc")
@@ -1008,7 +1052,7 @@ revision_transfer(ged_revision_scope *scope, const char *path, int argc, const c
     args.push_back(path);
     for (int i = 1; i < argc; ++i) {
 	auto dp = db_lookup(db, argv[i], LOOKUP_QUIET);
-	if (!dp || ((op == "keep" || op == "wcodes" || op == "tree") && !revision_graph(db, dp)))
+	if (!dp || ((table || op == "keep" || op == "wcodes" || op == "tree") && !revision_graph(db, dp)))
 	    return false;
 	args.push_back(argv[i]);
     }
