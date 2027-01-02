@@ -81,6 +81,8 @@ struct Ranking {
 	    if (!slower(c, heap.front()))
 		return false;
 	    std::pop_heap(heap.begin(), heap.end(), slower);
+	    c.segments.swap(heap.back().segments);
+	    c.segments.clear();
 	    heap.pop_back();
 	}
 	VMOVE(c.ray.origin, origin);

@@ -362,7 +362,7 @@ rt_shootray(register struct application *ap)
 			rt_profile_record(work, elapsed);
 			if (profile->record_solid)
 			    profile->record_solid(profile->solid_ranking, stp->st_bit,
-				    profile->ray_id, elapsed, ss.newray.r_pt, ss.newray.r_dir);
+				    profile->ray_id, elapsed, ss.newray.r_pt, ss.newray.r_dir, &new_segs);
 		    }
 		    work->calls++;
 		    work->positive += (ret > 0);

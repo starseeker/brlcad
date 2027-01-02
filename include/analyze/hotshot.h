@@ -36,6 +36,7 @@ struct rt_i;
 
 #define ANALYZE_HOTSHOT_OBLIQUITY 1
 #define ANALYZE_HOTSHOT_SOLID_RAYS 1
+#define ANALYZE_HOTSHOT_LIVE_SOLID_RAYS 1
 #define ANALYZE_HOTSHOT_MAX_SOLIDS 100
 #define ANALYZE_HOTSHOT_MAX_SOLID_RAYS 64
 
@@ -61,7 +62,8 @@ struct analyze_hotshot_solid_ray {
     size_t solid;
     uint64_t overall_ns; /**< Complete profiled ray time, including other solids. */
     struct analyze_hotshot_ray shot;
-    const char *path; /**< Representative display occurrence, not cost attribution. */
+    const char *path; /**< Representative display occurrence for visualization. */
+    int reconstructed; /**< Repeat timing and entry normals have been evaluated. */
 };
 
 struct analyze_hotshot_options {
@@ -72,6 +74,7 @@ struct analyze_hotshot_options {
     size_t top_rays;    /**< Slowest timed rays to retain. Zero disables collection. */
     size_t top_solids;  /**< Solids ranked by cumulative sampled solve time. */
     size_t rays_per_solid; /**< Slowest sampled attempts per solid. Zero disables. */
+    size_t solid_live_ms; /**< Live solid refresh interval. Zero selects terminal-only updates. */
 };
 
 /** Direct elapsed time on sampled rays, summed across workers. Positive
@@ -129,8 +132,12 @@ struct analyze_hotshot_snapshot {
     double bounds_min[3], bounds_max[3];
     size_t slow_count;
     const struct analyze_hotshot_ray *slow_rays; /**< Descending elapsed time, then ascending ID. */
-    size_t solid_ray_count; /**< Populated only at completion or cancellation. */
+    size_t solid_ray_count; /**< Latest bounded per-solid ranking. */
     const struct analyze_hotshot_solid_ray *solid_rays;
+    uint64_t solid_ray_revision; /**< Changes only with ranking or detail content. */
+    size_t solid_ray_rays; /**< Sampling progress when this ranking was refreshed. */
+    size_t solid_ray_updates, solid_ray_reconstructions;
+    double solid_ray_seconds; /**< Coordinator time spent updating solid rankings. */
 };
 
 /** Called synchronously by the thread running the analysis, with workers
@@ -145,8 +152,9 @@ typedef int (*analyze_hotshot_observer)(const struct analyze_hotshot_snapshot *,
  * batch of rays and up to top_rays candidates per worker. Only retained
  * slow rays have reconstructed partitions. Per-solid retention additionally
  * uses workers times prepared solids times rays_per_solid candidate storage.
- * Only the top_solids selected by final cumulative sampled cost are
- * reconstructed at completion or cancellation. Returns 0 on completion,
+ * Numeric intervals are captured only for admitted candidates. Live
+ * rankings use cumulative sampled cost and bounded, cached detail work.
+ * Completion and cancellation finish all selected details. Returns 0 on completion,
  * 1 on observer cancellation and -1 on invalid input or failure. The return
  * value is authoritative on failure, which may preclude notification. */
 ANALYZE_EXPORT int analyze_hotshot_run(struct rt_i *scene,

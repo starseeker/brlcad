@@ -319,6 +319,10 @@ full_report(Profile &p, const Snapshot &s)
 		{"hit", r.segment_count != 0}, {"length_mm", length}, {"entries", entries}, {"exits", exits},
 		{"segments", std::move(segments)}, {"reconstructed", true}});
     }
+    report["solid_live"] = {{"revision", s.solid_ray_revision}, {"rays", s.solid_ray_rays},
+        {"updates", s.solid_ray_updates}, {"reconstructions", s.solid_ray_reconstructions},
+        {"seconds", s.solid_ray_seconds}};
+    report["options"]["solid_live_ms"] = p.options.solid_live_ms;
     report["options"]["top_solids"] = p.options.top_solids;
     report["options"]["rays_per_solid"] = p.options.rays_per_solid;
     report["history"] = std::move(p.history);
@@ -452,8 +456,8 @@ analyze_hotshot_command(struct ged *gedp, int argc, const char **argv)
 {
     int help = 0, report = 0, top = 10, rays = 65536, batch = 2048, workers = 0, rate = 1;
     int live_ms = 100;
-    int top_rays = 50, top_solids = 10, solid_rays = 10;
-    struct bu_opt_desc d[12];
+    int top_rays = 50, top_solids = 10, solid_rays = 10, solid_live_ms = 250;
+    struct bu_opt_desc d[13];
     BU_OPT(d[0], "h", "help", "", NULL, &help, "Show this help");
     BU_OPT(d[1], "", "report", "", NULL, &report, "Return the full JSON profile");
     BU_OPT(d[2], "n", "top", "N", bu_opt_int, &top, "Rows per text table (10)");
@@ -465,7 +469,8 @@ analyze_hotshot_command(struct ged *gedp, int argc, const char **argv)
     BU_OPT(d[8], "", "top-rays", "N", bu_opt_int, &top_rays, "Slowest timed rays to retain (50, 0 disables)");
     BU_OPT(d[9], "", "top-solids", "N", bu_opt_int, &top_solids, "Solids ranked by cumulative sampled solve time (10, 0 disables)");
     BU_OPT(d[10], "", "solid-rays", "N", bu_opt_int, &solid_rays, "Slowest sampled attempts per solid (10, 0 disables)");
-    BU_OPT_NULL(d[11]);
+    BU_OPT(d[11], "", "solid-live-ms", "N", bu_opt_int, &solid_live_ms, "Per-solid ranking refresh in ms (250, 0 terminal only)");
+    BU_OPT_NULL(d[12]);
 
     /* bu_opt_parse reorders its input. Preserve the command for POST. */
     std::vector<const char *> args(argv + 1, argv + argc);
@@ -491,7 +496,7 @@ analyze_hotshot_command(struct ged *gedp, int argc, const char **argv)
 	bu_vls_printf(out, "Require --top-solids in 0..100 and --solid-rays in 0..64.\n");
 	return BRLCAD_ERROR;
     }
-    if (live_ms < 0) {
+    if (live_ms < 0 || solid_live_ms < 0) {
 	bu_vls_printf(out, "Require a nonnegative live update interval.\n");
 	return BRLCAD_ERROR;
     }
@@ -507,7 +512,7 @@ analyze_hotshot_command(struct ged *gedp, int argc, const char **argv)
 	p.top = top;
 	p.update_seconds = live_ms / 1000.0;
 	p.options = {(size_t)rays, (size_t)batch, (size_t)workers, (size_t)rate, rate ? (size_t)top_rays : 0,
-	    rate ? (size_t)top_solids : 0, rate ? (size_t)solid_rays : 0};
+	    rate ? (size_t)top_solids : 0, rate ? (size_t)solid_rays : 0, (size_t)solid_live_ms};
 	if (!select_roots(p, count, args.data()))
 	    return BRLCAD_ERROR;
 	return run_profile(p);

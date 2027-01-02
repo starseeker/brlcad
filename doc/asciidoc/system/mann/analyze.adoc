@@ -40,7 +40,7 @@ inside {obj1} {x} {y} {z}
 
 [source]
 ----
-hotshot [--report] [-n N] [--rays N] [--batch N] [-P N] [--time-one-in N] [--top-rays N] [--top-solids N] [--solid-rays N] [--live-ms N] [object ...]
+hotshot [--report] [-n N] [--rays N] [--batch N] [-P N] [--time-one-in N] [--top-rays N] [--top-solids N] [--solid-rays N] [--solid-live-ms N] [--live-ms N] [object ...]
 ----
 
 
@@ -125,8 +125,17 @@ Prepared instances sharing a definition name remain distinct by solid ID.
 Retain this many slowest sampled primitive attempts per solid
 (default 10, range 0 through 64). Misses remain eligible. Zero disables
 collection. Candidate memory grows with workers times prepared solids
-times this limit. Only finalists for the selected solids are reconstructed
-at completion or cancellation, outside the timed sampling work.
+times this limit and the number of raw intervals in admitted candidates.
+Numeric intervals are copied only for admitted candidates, after the timed
+solve. Ordinary raytracing does not enable this collection.
+
+*--solid-live-ms* _N_::
+Minimum milliseconds between per-solid ranking refreshes (default 250).
+Zero requests terminal-only publication. Live refreshes perform at most
+eight repeat solves, with a soft two millisecond budget, to fill repeat
+timings and entry angles. A single solve can exceed that budget.
+Completion and cancellation finish all remaining details. These repeats
+contribute no samples or primitive/Boolean counters.
 
 *--live-ms* _N_::
 Minimum milliseconds between running callbacks (default 100).
@@ -154,11 +163,17 @@ collection. This extra work adds wall time but contributes no samples,
 primitive or Boolean counters, area or volume.
 
 The `solid_slow_rays` array contains up to *--solid-rays* attempts for
-each of the *--top-solids* most costly prepared solids. It is populated
-in the terminal report, including cancellation. Its `elapsed_ns` measures
+each of the *--top-solids* most costly prepared solids. Typed callbacks
+also expose these rows during sampling, along with a revision and the ray
+count at the last refresh. The final report's `solid_live` object records
+updates, detail solves and coordinator seconds. Its `elapsed_ns` measures
 only the primitive solver. `overall_ns` measures the complete profiled
 ray that contained this attempt. `repeat_ns` measures a separate primitive
-solve used to recover raw segments before region Boolean evaluation.
+solve used to obtain entry normals for the raw segments before region
+Boolean evaluation. Live rows marked `reconstructed=false` already contain
+observed numeric intervals, with no repeat timing or entry angle yet.
+Final rows have complete details. Observed interval geometry stays fixed
+when detail fields fill in, allowing a UI to retain selected rows safely.
 `length_mm` sums segment lengths, `entries` and `exits` count finite
 boundaries, and `hit` distinguishes a hit from a slow miss. Unbounded
 lengths or endpoints are null. Raw segments have NIRT entry obliquities.

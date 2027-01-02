@@ -49,6 +49,7 @@ struct Events {
     int pre = 0;
     int post = 0;
     int running = 0;
+    int live_solids = 0, pending_solids = 0;
     int terminal = 0;
     int status = BRLCAD_ERROR;
     bool cancel = false;
@@ -128,8 +129,29 @@ progress(int argc, const char **argv, void *context, void *data)
 	e.valid &= solid.disk_bytes > 0 && solid.type && solid.shot.min_ns <= solid.shot.max_ns;
 	e.times[i] = solid.shot.elapsed_ns;
     }
+    if (s.state == ANALYZE_HOTSHOT_RUNNING && s.solid_ray_count) {
+        ++e.live_solids;
+        e.valid &= s.solid_ray_revision > 0 && s.solid_ray_rays <= s.rays;
+        for (size_t i = 0; i < s.solid_ray_count; ++i) {
+            const auto &candidate = s.solid_rays[i];
+            e.valid &= candidate.solid < s.solid_count && candidate.shot.id < s.solid_ray_rays &&
+                candidate.overall_ns >= candidate.shot.elapsed_ns;
+            if (!candidate.reconstructed) {
+                ++e.pending_solids;
+                e.valid &= candidate.shot.repeat_ns == 0;
+            }
+            for (size_t j = 0; j < candidate.shot.segment_count; ++j) {
+                const auto &segment = candidate.shot.segments[j];
+                e.valid &= segment.in_mm < segment.out_mm;
+                point_t entry;
+                VJOIN1(entry, candidate.shot.origin, segment.in_mm, candidate.shot.direction);
+                double radius = BU_STR_EQUAL(s.solids[candidate.solid].name, "outer.s") ? 10 : 6;
+                e.valid &= NEAR_EQUAL(MAGNITUDE(entry), radius, 1.0e-6);
+            }
+        }
+    }
     if (e.fail)
-	return BRLCAD_ERROR;
+        return BRLCAD_ERROR;
     if (event.at("state") == "running") {
 	++e.running;
 	if (e.cancel)
@@ -212,6 +234,9 @@ exercise(struct ged *gedp)
 	    CHECK(segment.at("obliq_in_deg") >= 0 && segment.at("obliq_in_deg") <= 90);
 	}
     }
+    CHECK(e.live_solids >= 2 && e.pending_solids > 0);
+    CHECK(report.at("solid_live").at("updates") >= 2);
+    CHECK(report.at("options").at("solid_live_ms") == 250);
     CHECK(report.at("solid_slow_rays").size() == 20);
     std::map<size_t, std::pair<uint64_t, size_t>> solid_order;
     for (const auto &shot : report.at("solid_slow_rays")) {

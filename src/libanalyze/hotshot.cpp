@@ -25,6 +25,9 @@
 
 #include <algorithm>
 #include <chrono>
+#include <climits>
+#include <set>
+#include <tuple>
 #include <cmath>
 #include <cstring>
 #include <exception>
@@ -98,11 +101,16 @@ struct SolidWorker {
 
 static void
 record_solid(void *data, size_t solid, size_t id, uint64_t ns,
-	const fastf_t *origin, const fastf_t *direction)
+	const fastf_t *origin, const fastf_t *direction, const struct seg *segments)
 {
     auto &worker = *static_cast<SolidWorker *>(data);
     auto &ranking = worker.solids[solid];
     if (ranking.add(id, ns, origin, direction)) {
+	auto candidate = std::find_if(ranking.heap.begin(), ranking.heap.end(),
+		[id](const auto &c) { return c.ray.id == id; });
+	const struct seg *segment;
+	for (BU_LIST_FOR(segment, seg, &segments->l))
+	    candidate->segments.push_back({(size_t)-1, segment->seg_in.hit_dist, segment->seg_out.hit_dist, -1});
 	worker.touched.push_back(solid);
 	if (ranking.heap.size() == ranking.limit) {
 	    ranking.full = true;
@@ -129,7 +137,12 @@ struct HotshotRun {
     std::vector<Ray> slow;
     std::vector<SolidWorker> solid_workers;
     std::vector<struct soltab *> prepared;
-    std::vector<Candidate> solid_final;
+    using SolidKey = std::pair<size_t, size_t>;
+    std::map<SolidKey, Candidate> solid_cache;
+    std::map<size_t, uint64_t> solid_detail_ns;
+    std::vector<std::tuple<size_t, size_t, bool>> solid_signature;
+    size_t solid_live_ms = 0;
+    Clock::time_point next_solid_update = Clock::time_point::min();
     std::map<size_t, std::string> solid_paths;
     std::vector<struct analyze_hotshot_solid_ray> solid_rays;
     size_t top_solids = 0, rays_per_solid = 0;
@@ -199,85 +212,170 @@ rank_batch(HotshotRun &run)
 }
 
 
-/* Reconstruct only the finalists, with the timing workers parked. No
- * partition copying or normal evaluation enters the measured solves. */
+/* Current winners are selected with bounded coordinator storage. Worker
+ * heaps remain intact, so later changes in solid cost retain earlier rays. */
+static std::vector<size_t>
+solid_order(const HotshotRun &run)
+{
+    std::vector<size_t> order;
+    order.reserve(run.top_solids);
+    auto more = [&](size_t a, size_t b) {
+        uint64_t x = run.solids[a].shot.elapsed_ns, y = run.solids[b].shot.elapsed_ns;
+        return x != y ? x > y : a < b;
+    };
+    for (size_t i = 0; i < run.solids.size(); ++i) {
+        if (!run.solids[i].shot.timed_calls)
+            continue;
+        if (order.size() == run.top_solids) {
+            if (!more(i, order.front()))
+                continue;
+            std::pop_heap(order.begin(), order.end(), more);
+            order.pop_back();
+        }
+        order.push_back(i);
+        std::push_heap(order.begin(), order.end(), more);
+    }
+    std::sort_heap(order.begin(), order.end(), more);
+    return order;
+}
+
 static void
-finish_solids(HotshotRun &run)
+reconstruct_solid(HotshotRun &run, size_t solid, Candidate &candidate)
+{
+    struct application ap;
+    RT_APPLICATION_INIT(&ap);
+    ap.a_rt_i = run.scene;
+    ap.a_resource = (struct resource *)BU_PTBL_GET(&run.scene->rti_resources, 0);
+    ap.a_ray.magic = RT_RAY_MAGIC;
+    VMOVE(ap.a_ray.r_pt, candidate.ray.origin);
+    VMOVE(ap.a_ray.r_dir, candidate.ray.direction);
+    vect_t inverse;
+    for (int axis = 0; axis < 3; ++axis)
+        inverse[axis] = NEAR_ZERO(ap.a_ray.r_dir[axis], SQRT_SMALL_FASTF) ? INFINITY : 1.0 / ap.a_ray.r_dir[axis];
+    auto *stp = run.prepared[solid];
+    rt_in_rpp(&ap.a_ray, inverse, stp->st_min, stp->st_max);
+    struct seg segments;
+    BU_LIST_INIT(&segments.l);
+    struct Release {
+        struct seg *head;
+        struct resource *resource;
+        ~Release() { RT_FREE_SEG_LIST(head, resource); }
+    } release{&segments, ap.a_resource};
+    auto start = Clock::now();
+    stp->st_meth->ft_shot(stp, &ap.a_ray, &ap, &segments);
+    candidate.ray.repeat_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - start).count();
+    std::vector<hotshot_detail::Segment> repeated;
+    struct seg *segment;
+    for (BU_LIST_FOR(segment, seg, &segments.l)) {
+        segment->seg_in.hit_rayp = segment->seg_out.hit_rayp = &ap.a_ray;
+        vect_t normal = VINIT_ZERO;
+        RT_HIT_NORMAL(normal, &segment->seg_in, stp, &ap.a_ray, 0);
+        double scale = MAGNITUDE(normal) * MAGNITUDE(ap.a_ray.r_dir);
+        double angle = std::isfinite(scale) && scale > SMALL_FASTF ?
+            std::acos(std::min(1.0, std::abs(VDOT(normal, ap.a_ray.r_dir)) / scale)) * RAD2DEG : -1;
+        repeated.push_back({(size_t)-1, segment->seg_in.hit_dist, segment->seg_out.hit_dist, angle});
+    }
+    std::sort(repeated.begin(), repeated.end(), [](const auto &a, const auto &b) { return a.in_mm < b.in_mm; });
+    /* Original intervals remain immutable for pinned selections. A repeat
+     * supplies normals only where its intervals match the observed solve. */
+    if (repeated.size() == candidate.segments.size()) {
+        for (size_t i = 0; i < repeated.size(); ++i) {
+            const auto &a = repeated[i];
+            auto &b = candidate.segments[i];
+            if (NEAR_EQUAL(a.in_mm, b.in_mm, run.scene->rti_tol.dist) &&
+                NEAR_EQUAL(a.out_mm, b.out_mm, run.scene->rti_tol.dist))
+                b.obliq_in_deg = a.obliq_in_deg;
+        }
+    }
+    candidate.resolved = true;
+    ++run.view.solid_ray_reconstructions;
+}
+
+/* Live detail work is bounded between sampling batches. Numeric intervals
+ * already come from admitted solves, so expensive repeats can wait. */
+static void
+update_solids(HotshotRun &run, bool terminal)
 {
     if (!run.top_solids || run.solid_workers.empty())
-	return;
-    std::vector<size_t> order;
-    for (size_t i = 0; i < run.solids.size(); ++i)
-	if (run.solids[i].shot.timed_calls)
-	    order.push_back(i);
-    std::sort(order.begin(), order.end(), [&](size_t a, size_t b) {
-	const auto x = run.solids[a].shot.elapsed_ns, y = run.solids[b].shot.elapsed_ns;
-	return x != y ? x > y : a < b;
-    });
-    order.resize(std::min(order.size(), run.top_solids));
-    run.solid_final.reserve(order.size() * run.rays_per_solid);
+        return;
+    constexpr size_t live_repeats = 8;
+    const auto budget = std::chrono::milliseconds(2);
+    auto start = Clock::now(), deadline = start + budget;
+    size_t repeated = 0;
+    auto order = solid_order(run);
+    std::set<HotshotRun::SolidKey> retained;
+    std::vector<std::tuple<size_t, size_t, bool>> signature;
+    run.solid_rays.clear();
     for (size_t solid : order) {
-	auto *primitive = run.prepared[solid];
-	char *path = primitive->st_path.magic == DB_FULL_PATH_MAGIC ? db_path_to_string(&primitive->st_path) : nullptr;
-	std::string representative = path ? path : std::string("/") + primitive->st_name;
-	if (BU_PTBL_LEN(&primitive->st_regions)) {
-	    auto *region = (struct region *)BU_PTBL_GET(&primitive->st_regions, 0);
-	    std::string parent = region->reg_name;
-	    if (parent != representative && representative.compare(0, parent.size() + 1, parent + "/"))
-		representative = parent + representative;
-	}
-	run.solid_paths[solid] = representative;
-	if (path) bu_free(path, "primitive path");
-	Ranking ranking;
-	ranking.init(run.rays_per_solid);
-	for (auto &worker : run.solid_workers)
-	    for (const auto &c : worker.solids[solid].heap)
-		ranking.add(c.ray.id, c.ray.elapsed_ns, c.ray.origin, c.ray.direction, c.overall_ns);
-	std::sort(ranking.heap.begin(), ranking.heap.end(), hotshot_detail::slower);
-	for (auto &c : ranking.heap) {
-	    struct application ap;
-	    RT_APPLICATION_INIT(&ap);
-	    ap.a_rt_i = run.scene;
-	    ap.a_resource = (struct resource *)BU_PTBL_GET(&run.scene->rti_resources, 0);
-	    ap.a_ray.magic = RT_RAY_MAGIC;
-	    VMOVE(ap.a_ray.r_pt, c.ray.origin);
-	    VMOVE(ap.a_ray.r_dir, c.ray.direction);
-	    vect_t inverse;
-	    for (int axis = 0; axis < 3; ++axis)
-		inverse[axis] = NEAR_ZERO(ap.a_ray.r_dir[axis], SQRT_SMALL_FASTF) ? INFINITY : 1.0 / ap.a_ray.r_dir[axis];
-	    auto *stp = run.prepared[solid];
-	    rt_in_rpp(&ap.a_ray, inverse, stp->st_min, stp->st_max);
-	    struct seg segments;
-	    BU_LIST_INIT(&segments.l);
-	    struct Release {
-		struct seg *head;
-		struct resource *resource;
-		~Release() { RT_FREE_SEG_LIST(head, resource); }
-	    } release{&segments, ap.a_resource};
-	    auto start = Clock::now();
-	    stp->st_meth->ft_shot(stp, &ap.a_ray, &ap, &segments);
-	    c.ray.repeat_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - start).count();
-	    struct seg *segment;
-	    for (BU_LIST_FOR(segment, seg, &segments.l)) {
-		segment->seg_in.hit_rayp = segment->seg_out.hit_rayp = &ap.a_ray;
-		vect_t normal = VINIT_ZERO;
-		RT_HIT_NORMAL(normal, &segment->seg_in, stp, &ap.a_ray, 0);
-		double scale = MAGNITUDE(normal) * MAGNITUDE(ap.a_ray.r_dir);
-		double angle = std::isfinite(scale) && scale > SMALL_FASTF ?
-		    std::acos(std::min(1.0, std::abs(VDOT(normal, ap.a_ray.r_dir)) / scale)) * RAD2DEG : -1;
-		c.segments.push_back({(size_t)-1, segment->seg_in.hit_dist, segment->seg_out.hit_dist, angle});
-	    }
-	    std::sort(c.segments.begin(), c.segments.end(), [](const auto &a, const auto &b) { return a.in_mm < b.in_mm; });
-	    run.solid_final.push_back(std::move(c));
-	    auto &saved = run.solid_final.back();
-	    saved.ray.segment_count = saved.segments.size();
-	    saved.ray.segments = saved.segments.data();
-	    run.solid_rays.push_back({solid, saved.overall_ns, saved.ray, run.solid_paths[solid].c_str()});
-	}
+        auto *primitive = run.prepared[solid];
+        if (!run.solid_paths.count(solid)) {
+            char *path = primitive->st_path.magic == DB_FULL_PATH_MAGIC ? db_path_to_string(&primitive->st_path) : nullptr;
+            std::string representative = path ? path : std::string("/") + primitive->st_name;
+            if (BU_PTBL_LEN(&primitive->st_regions)) {
+                auto *region = (struct region *)BU_PTBL_GET(&primitive->st_regions, 0);
+                std::string parent = region->reg_name;
+                if (parent != representative && representative.compare(0, parent.size() + 1, parent + "/"))
+                    representative = parent + representative;
+            }
+            run.solid_paths.emplace(solid, std::move(representative));
+            if (path) bu_free(path, "primitive path");
+        }
+        std::vector<const Candidate *> candidates;
+        candidates.reserve(run.solid_workers.size() * run.rays_per_solid);
+        for (const auto &worker : run.solid_workers)
+            for (const auto &candidate : worker.solids[solid].heap)
+                candidates.push_back(&candidate);
+        size_t count = std::min(run.rays_per_solid, candidates.size());
+        std::partial_sort(candidates.begin(), candidates.begin() + count, candidates.end(),
+                [](auto a, auto b) { return hotshot_detail::slower(*a, *b); });
+        for (size_t i = 0; i < count; ++i) {
+            const auto &source = *candidates[i];
+            HotshotRun::SolidKey key{solid, source.ray.id};
+            retained.insert(key);
+            auto found = run.solid_cache.find(key);
+            if (found == run.solid_cache.end()) {
+                found = run.solid_cache.emplace(key, source).first;
+                auto &segments = found->second.segments;
+                std::sort(segments.begin(), segments.end(),
+                        [](const auto &a, const auto &b) { return a.in_mm < b.in_mm; });
+            }
+            auto &saved = found->second;
+            if (!saved.resolved) {
+                auto now = Clock::now();
+                uint64_t estimate = std::max(saved.ray.elapsed_ns, run.solid_detail_ns[solid]);
+                if (terminal || (repeated < live_repeats && now < deadline &&
+                            estimate < (uint64_t)std::chrono::duration_cast<std::chrono::nanoseconds>(deadline - now).count())) {
+                    reconstruct_solid(run, solid, saved);
+                    uint64_t cost = std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - now).count();
+                    run.solid_detail_ns[solid] = std::max(run.solid_detail_ns[solid], cost);
+                    ++repeated;
+                }
+            }
+            saved.ray.segment_count = saved.segments.size();
+            saved.ray.segments = saved.segments.data();
+            run.solid_rays.push_back({solid, saved.overall_ns, saved.ray,
+                    run.solid_paths.at(solid).c_str(), saved.resolved ? 1 : 0});
+            signature.emplace_back(solid, saved.ray.id, saved.resolved);
+        }
+    }
+    for (auto i = run.solid_cache.begin(); i != run.solid_cache.end();) {
+        if (!retained.count(i->first))
+            i = run.solid_cache.erase(i);
+        else
+            ++i;
+    }
+    if (signature != run.solid_signature) {
+        ++run.view.solid_ray_revision;
+        run.solid_signature = std::move(signature);
     }
     run.view.solid_ray_count = run.solid_rays.size();
     run.view.solid_rays = run.solid_rays.data();
+    run.view.solid_ray_rays = run.view.rays;
+    ++run.view.solid_ray_updates;
+    run.view.solid_ray_seconds += std::chrono::duration<double>(Clock::now() - start).count();
+    run.next_solid_update = Clock::now() + std::chrono::milliseconds(run.solid_live_ms);
 }
+
 
 static int
 publish(void *data, size_t rays, size_t crossings, double area, double volume)
@@ -322,11 +420,13 @@ publish(void *data, size_t rays, size_t crossings, double area, double volume)
 	    return 1;
 	}
 	if (view.state == ANALYZE_HOTSHOT_COMPLETE)
-	    finish_solids(run);
+	    update_solids(run, true);
+	else if (run.solid_live_ms && Clock::now() >= run.next_solid_update)
+	    update_solids(run, false);
 	int stop = run.observer(&view, run.context);
 	if (stop && view.state == ANALYZE_HOTSHOT_RUNNING) {
 	    view.state = ANALYZE_HOTSHOT_CANCELLED;
-	    finish_solids(run);
+	    update_solids(run, true);
 	    run.observer(&view, run.context);
 	    return 1;
 	}
@@ -415,7 +515,7 @@ analyze_hotshot_run(struct rt_i *scene, const struct analyze_hotshot_options *op
 {
     if (!scene || scene->needprep || !opts || !observer || !opts->rays ||
 	!opts->batch_size || opts->workers > MAX_PSW ||
-	opts->top_rays > ANALYZE_HOTSHOT_MAX_RAYS || opts->top_solids > ANALYZE_HOTSHOT_MAX_SOLIDS || opts->rays_per_solid > ANALYZE_HOTSHOT_MAX_SOLID_RAYS)
+	opts->top_rays > ANALYZE_HOTSHOT_MAX_RAYS || opts->top_solids > ANALYZE_HOTSHOT_MAX_SOLIDS || opts->rays_per_solid > ANALYZE_HOTSHOT_MAX_SOLID_RAYS || opts->solid_live_ms > INT_MAX)
 	return -1;
 
     vect_t span;
@@ -454,6 +554,7 @@ analyze_hotshot_run(struct rt_i *scene, const struct analyze_hotshot_options *op
 	    }
 	}
 	if (opts->time_one_in && opts->top_solids && opts->rays_per_solid) {
+	    run.solid_live_ms = opts->solid_live_ms;
 	    run.top_solids = opts->top_solids;
 	    run.rays_per_solid = opts->rays_per_solid;
 	    run.solid_workers.resize(workers);
