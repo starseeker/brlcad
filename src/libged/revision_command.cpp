@@ -279,6 +279,8 @@ command_policy(const char *name)
      * raw argument vector acquires permission to write the live view. */
     if (contains_name({"analyze", "lint", "check", "gqa", "gdiff"}, name))
 	info.flags |= GED_CAP_STAGED_FILE | GED_CAP_PROCESS;
+    if (BU_STR_EQUAL(name, "facetize"))
+	info.flags |= GED_CAP_STAGED_FILE | GED_CAP_PROCESS;
     if (eligible_action(name))
 	info.flags |= GED_CAP_SEARCH_ACTION;
     bool reviewed_write = (info.flags & GED_CAP_DB_WRITE) != 0;
