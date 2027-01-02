@@ -276,6 +276,11 @@ command_policy(const char *name)
 		"edcolor", "red", "editit", "graph", "idents", "regions", "solids",
 		"tables", "bot_dump", "dbot_dump"}, name))
 	info.flags |= GED_CAP_STAGED_FILE;
+    /* A revision scope has no live display. The host captures an owned
+     * view snapshot and stages its output before publication. */
+    if (contains_name({"fb2pix", "plot", "png", "pngwf", "postscript", "ps",
+		"savekey", "saveview", "screen_grab", "screengrab"}, name))
+	info.flags |= GED_CAP_STAGED_FILE | GED_CAP_VIEW;
     /* Managed analyses run against a private snapshot in a worker. No
      * raw argument vector acquires permission to write the live view. */
     if (contains_name({"analyze", "lint", "check", "gqa", "gdiff"}, name))
@@ -339,7 +344,8 @@ ged_command_describe(int argc, const char **argv, struct ged_command_info *out)
     if (!ged_cmd_exists(argv[0]))
 	return 0;
     *out = command_policy(argv[0]);
-    if (argc > 1 && BU_STR_EQUAL(argv[0], "bot") && BU_STR_EQUAL(argv[1], "dump"))
+    if (argc > 1 && BU_STR_EQUAL(argv[0], "bot") && BU_STR_EQUAL(argv[1], "dump") &&
+	    (command_policy("bot_dump").flags & GED_CAP_STAGED_FILE))
 	out->flags |= GED_CAP_STAGED_FILE | GED_CAP_FILE_OUTPUT;
     /* File reports leave the database unchanged. They are standalone
      * queries, but a group rollback cannot retract their output. */
