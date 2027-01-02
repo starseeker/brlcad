@@ -81,6 +81,7 @@ add_subdirectory(tests)
 cmakefiles(
   CMakeLists.txt
   analyze_private.h
+  hotshot_ranking.h
   find_subtracted_shapes.cpp
   wnsurface.cpp
 )

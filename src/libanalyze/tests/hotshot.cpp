@@ -27,14 +27,51 @@
 #include <cmath>
 #include <cstdio>
 #include <thread>
+#include <set>
 
 #include "bu/app.h"
 #include "bu/path.h"
 #include "raytrace.h"
 #include "wdb.h"
 #include "analyze/hotshot.h"
+#include "../hotshot_ranking.h"
 
 namespace {
+
+static bool
+check_ranking()
+{
+    const size_t limit = 17;
+    hotshot_detail::Ranking global;
+    global.init(limit);
+    std::vector<hotshot_detail::Ranking> workers(4);
+    for (auto &w : workers)
+	w.init(limit);
+    point_t pt = VINIT_ZERO;
+    vect_t dir = {1, 0, 0};
+    std::vector<std::pair<uint64_t, size_t>> all;
+    for (size_t batch = 0; batch < 12; ++batch) {
+	for (size_t k = 0; k < 137; ++k) {
+	    size_t id = all.size();
+	    uint64_t ns = (id * 17 + batch) % 23;
+	    workers[id % workers.size()].add(id, ns, pt, dir);
+	    all.emplace_back(ns, id);
+	}
+	global.merge(workers);
+	std::sort(all.begin(), all.end(), [](const auto &a, const auto &b) {
+	    return a.first == b.first ? a.second < b.second : a.first > b.first;
+	});
+	if (global.heap.size() != limit)
+	    return false;
+	for (size_t i = 0; i < limit; ++i) {
+	    const auto &r = global.heap[i].ray;
+	    if (r.id != all[i].second || r.elapsed_ns != all[i].first)
+		return false;
+	}
+    }
+    return true;
+}
+
 
 struct Check {
     size_t batch_size;
@@ -56,6 +93,11 @@ struct Check {
     uint64_t ns = 0;
     uint64_t solid_times = 0;
     uint64_t region_times = 0;
+    size_t limit = 0;
+    bool gap = false;
+    bool miss = false;
+    bool sphere = false;
+    bool translated = false;
     bool ok = true;
     std::thread::id caller;
 };
@@ -85,6 +127,48 @@ observe(const struct analyze_hotshot_snapshot *s, void *data)
 	s->elapsed_seconds < 0 || !std::isfinite(s->volume_mm3))
 	c.ok = false;
 
+    std::set<size_t> ids;
+    if (s->slow_count != std::min(c.limit, s->timed_rays))
+	c.ok = false;
+    for (size_t i = 0; i < s->slow_count; ++i) {
+	const auto &ray = s->slow_rays[i];
+	if (!ids.insert(ray.id).second || ray.id >= s->rays ||
+		!NEAR_EQUAL(MAGNITUDE(ray.direction), 1, 1.0e-8))
+	    c.ok = false;
+	if (i) {
+	    const auto &prev = s->slow_rays[i-1];
+	    if (prev.elapsed_ns < ray.elapsed_ns ||
+		    (prev.elapsed_ns == ray.elapsed_ns && prev.id > ray.id))
+		c.ok = false;
+	}
+	if (!ray.segment_count)
+	    c.miss = true;
+	for (size_t j = 0; j < ray.segment_count; ++j) {
+	    const auto &seg = ray.segments[j];
+	    if (seg.region >= s->region_count || seg.out_mm <= seg.in_mm)
+		return 1;
+	    bool shell = bu_path_match("*/shell.r", s->regions[seg.region].path, 0) == 0;
+	    if (j && seg.region == ray.segments[j-1].region && seg.in_mm > ray.segments[j-1].out_mm)
+		c.gap = true;
+	    for (double t : {seg.in_mm, seg.out_mm}) {
+		point_t p;
+		VJOIN1(p, ray.origin, t, ray.direction);
+		if (!shell) {
+		    if (bu_path_match("*/copy/sphere.r", s->regions[seg.region].path, 0) == 0) {
+			c.translated = true;
+			p[Y] -= 14;
+		    } else {
+			c.sphere = true;
+		    }
+		    p[X] -= 20;
+		}
+		double radius = MAGNITUDE(p);
+		if (!NEAR_EQUAL(radius, shell ? 10 : 5, 1.0e-6) &&
+			!(shell && NEAR_EQUAL(radius, 6, 1.0e-6)))
+		    c.ok = false;
+	    }
+	}
+    }
     uint64_t shots = 0, hits = 0, evals = 0, claims = 0, shortcuts = 0;
     uint64_t measured = 0, ns = 0, partitions = 0;
     uint64_t solid_times = 0, region_times = 0;
@@ -155,6 +239,9 @@ scene_setup(struct rt_wdb *wdbp)
     if (mk_sph(wdbp, "sphere.s", center, 5) < 0)
 	return false;
 
+    mat_t shift;
+    MAT_IDN(shift);
+    MAT_DELTAS(shift, 0, 14, 0);
     struct wmember members;
     BU_LIST_INIT(&members.l);
     return mk_addmember("outer.s", &members.l, NULL, WMOP_UNION) &&
@@ -162,6 +249,9 @@ scene_setup(struct rt_wdb *wdbp)
 	!mk_lcomb(wdbp, "shell.r", &members, 1, NULL, NULL, NULL, 0) &&
 	mk_addmember("sphere.s", &members.l, NULL, WMOP_UNION) &&
 	!mk_lcomb(wdbp, "sphere.r", &members, 1, NULL, NULL, NULL, 0) &&
+	mk_addmember("sphere.r", &members.l, shift, WMOP_UNION) &&
+	!mk_lcomb(wdbp, "copy", &members, 0, NULL, NULL, NULL, 0) &&
+	mk_addmember("copy", &members.l, NULL, WMOP_UNION) &&
 	mk_addmember("shell.r", &members.l, NULL, WMOP_UNION) &&
 	mk_addmember("sphere.r", &members.l, NULL, WMOP_UNION) &&
 	!mk_lcomb(wdbp, "all", &members, 0, NULL, NULL, NULL, 0);
@@ -174,7 +264,7 @@ exercise(struct rt_i *scene)
     /* Force a partial last batch and multiple scheduling configurations. */
     const size_t budget = 16391;
     const size_t batch = 2048;
-    struct analyze_hotshot_options opts = {budget, batch, 1, 0};
+    struct analyze_hotshot_options opts = {budget, batch, 1, 0, 0};
     if (analyze_hotshot_run(scene, &opts, observe, NULL) != -1)
 	return false; /* unprepared */
     rt_prep_parallel(scene, 1);
@@ -201,8 +291,13 @@ exercise(struct rt_i *scene)
     bool ok = true;
     for (size_t trial = 0; trial < 5; ++trial) {
 	const size_t rates[] = {0, 1, 8, 8, 1};
-	opts = {budget, batch, trial % 2 + 1, rates[trial]};
+	opts = {budget, batch, trial % 2 + 1, rates[trial], 50};
+	if (trial == 3)
+	    opts.top_rays = 0;
+	if (trial == 1)
+	    opts.top_rays = 4096; /* keep the whole cancelled sample, including misses */
 	Check c = {};
+	c.limit = opts.top_rays;
 	c.budget = budget;
 	c.batch_size = batch;
 	c.cancel_after = trial == 1 ? 2 : 0;
@@ -217,7 +312,8 @@ exercise(struct rt_i *scene)
 	    BU_PTBL_GET(&scene->rti_resources, 0) != (long *)&external)
 	    ok = false;
 	if (c.cancel_after) {
-	    if (status != 1 || c.rays != batch * c.cancel_after)
+	    if (status != 1 || c.rays != batch * c.cancel_after ||
+		    !c.sphere || !c.translated || !c.gap || !c.miss)
 		ok = false;
 	} else {
 	    if (status || c.crossings != (size_t)crossings ||
@@ -263,7 +359,7 @@ main(int UNUSED(argc), char **argv)
 	return 1;
     db_update_nref(dbip);
     struct rt_i *scene = rt_i_create(dbip);
-    bool ok = scene && !rt_gettree(scene, "all") && exercise(scene);
+    bool ok = check_ranking() && scene && !rt_gettree(scene, "all") && exercise(scene);
     if (scene)
 	rt_i_destroy(scene);
     wdb_close(wdbp);

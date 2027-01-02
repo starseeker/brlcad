@@ -32,11 +32,28 @@ __BEGIN_DECLS
 
 struct rt_i;
 
+#define ANALYZE_HOTSHOT_MAX_RAYS 4096 /**< Maximum retained slow rays. */
+
+struct analyze_hotshot_segment {
+    size_t region; /**< Index into the prepared region catalog. */
+    double in_mm, out_mm;
+};
+
+struct analyze_hotshot_ray {
+    size_t id; /**< Zero-based Crofton stream index, including misses. */
+    uint64_t elapsed_ns;
+    double origin[3], direction[3];
+    uint64_t repeat_ns; /**< Separate unprofiled reconstruction, including the hit callback. */
+    size_t segment_count;
+    const struct analyze_hotshot_segment *segments;
+};
+
 struct analyze_hotshot_options {
     size_t rays;        /**< Fixed ray budget, including misses. */
     size_t batch_size;  /**< Maximum rays between observer calls. */
     size_t workers;     /**< Zero selects available CPUs. */
     size_t time_one_in; /**< Zero counts only. One times every ray. */
+    size_t top_rays;    /**< Slowest timed rays to retain. Zero disables collection. */
 };
 
 /** Direct elapsed time on sampled rays, summed across workers. Positive
@@ -91,6 +108,9 @@ struct analyze_hotshot_snapshot {
     const struct analyze_hotshot_solid *solids;
     size_t region_count;
     const struct analyze_hotshot_region *regions;
+    double bounds_min[3], bounds_max[3];
+    size_t slow_count;
+    const struct analyze_hotshot_ray *slow_rays; /**< Descending elapsed time, then ascending ID. */
 };
 
 /** Called synchronously by the thread running the analysis, with workers
@@ -102,7 +122,8 @@ typedef int (*analyze_hotshot_observer)(const struct analyze_hotshot_snapshot *,
  * on a background thread. Do not trace, edit or free that scene concurrently
  * or reenter it from the observer. Keep callbacks short and do not throw.
  * Storage grows with workers times prepared solids and regions, plus one
- * batch of rays. No per-hit records are retained. Returns 0 on completion,
+ * batch of rays and up to top_rays candidates per worker. Only retained
+ * slow rays have reconstructed partitions. Returns 0 on completion,
  * 1 on observer cancellation and -1 on invalid input or failure. The return
  * value is authoritative on failure, which may preclude notification. */
 ANALYZE_EXPORT int analyze_hotshot_run(struct rt_i *scene,

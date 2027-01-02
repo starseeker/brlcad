@@ -40,7 +40,7 @@ inside {obj1} {x} {y} {z}
 
 [source]
 ----
-hotshot [--report] [-n N] [--rays N] [--batch N] [-P N] [--time-one-in N] [--live-ms N] [object ...]
+hotshot [--report] [-n N] [--rays N] [--batch N] [-P N] [--time-one-in N] [--top-rays N] [--live-ms N] [object ...]
 ----
 
 
@@ -110,6 +110,12 @@ Time all tests on each ray independently selected with probability 1/_N_
 Clock reads and scheduling contribute to elapsed times. Sums across workers
 can exceed wall time. Sparse sampling can miss rare tests.
 
+*--top-rays* _N_::
+Keep the _N_ slowest timed rays, including misses (default 50, range 0
+through 4096). Zero or counts-only sampling disables this ranking.
+The object ranking and text table are independent of this limit.
+When sampling only some rays the ranking covers that sample.
+
 *--live-ms* _N_::
 Minimum milliseconds between running callbacks (default 100).
 Zero delivers every batch. Terminal updates bypass the interval.
@@ -121,6 +127,17 @@ prepared entries regardless of *--top*, selection, bounds, requested options,
 state, cumulative ray counts, elapsed seconds, resolved boundary crossings,
 Crofton area and volume, and up to 256 cumulative history samples including
 the last batch. Lengths are in mm, areas in mm^2^ and volumes in mm^3^.
+
+The `slow_rays` array ranks whole profiled shots by decreasing
+`elapsed_ns`, then increasing zero-based Crofton `id`. This measurement
+includes traversal, instrumentation, callbacks and scheduling delays.
+Each row includes `origin_mm`, unit `direction` and reconstructed
+`segments` with region ID, instance path and distances `in_mm` and
+`out_mm` from the origin. A miss has an empty segment list.
+New finalists are traced again at batch boundaries on the same prepared
+scene. The separate `repeat_ns` includes the unprofiled trace and segment
+collection. This extra work adds wall time but contributes no samples,
+primitive or Boolean counters, area or volume.
 
 Each entry has a run-local `id`, `calls`, `positive`, `timed_calls`,
 `elapsed_ns` (measured sum with no extrapolation), `mean_ns`, `min_ns` and

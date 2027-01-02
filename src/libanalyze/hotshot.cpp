@@ -35,13 +35,53 @@
 #include "raytrace.h"
 #include "rt/db4.h"
 #include "analyze/hotshot.h"
+#include "hotshot_ranking.h"
 #include "../librt/shot_profile.h"
 
 namespace {
 
 using Clock = std::chrono::steady_clock;
 
+using hotshot_detail::Candidate;
+using hotshot_detail::Ranking;
+using hotshot_detail::Ray;
+
+
+static void
+record_ray(void *data, size_t id, uint64_t ns, const fastf_t *origin, const fastf_t *direction)
+{
+    static_cast<Ranking *>(data)->add(id, ns, origin, direction);
+}
+
+
+static int
+collect_segments(struct application *ap, struct partition *head, struct seg *)
+{
+    Candidate *c = static_cast<Candidate *>(ap->a_uptr);
+    try {
+	for (auto *p = head->pt_forw; p != head; p = p->pt_forw) {
+	    c->segments.push_back({(size_t)p->pt_regionp->reg_bit,
+			p->pt_inhit->hit_dist, p->pt_outhit->hit_dist});
+	}
+    } catch (...) {
+	return -1;
+    }
+    return 1;
+}
+
+
+static int
+miss(struct application *)
+{
+    return 0;
+}
+
+
 struct HotshotRun {
+    struct rt_i *scene = nullptr;
+    Ranking ranking;
+    std::vector<Ranking> local;
+    std::vector<Ray> slow;
     struct analyze_hotshot_snapshot view = {};
     std::vector<struct analyze_hotshot_solid> solids;
     std::vector<struct analyze_hotshot_region> regions;
@@ -66,6 +106,45 @@ merge_cost(struct analyze_hotshot_cost &cost, const struct rt_work_count &work)
     cost.max_ns = std::max(cost.max_ns, work.max_ns);
     cost.timed_calls += work.timed;
     cost.elapsed_ns += work.ns;
+}
+
+
+/* Only the first N in each worker can enter the global first N. The pool
+ * is parked here, so we can reuse its first resource for plain shots on
+ * the same prepared geometry without touching any profiling counters. */
+static bool
+rank_batch(HotshotRun &run)
+{
+    if (!run.ranking.merge(run.local))
+	return true;
+    auto &best = run.ranking.heap;
+    run.slow.clear();
+    for (auto &c : best) {
+	auto &r = c.ray;
+	if (!c.resolved) {
+	    struct application ap;
+	    RT_APPLICATION_INIT(&ap);
+	    ap.a_rt_i = run.scene;
+	    ap.a_resource = (struct resource *)BU_PTBL_GET(&run.scene->rti_resources, 0);
+	    ap.a_hit = collect_segments;
+	    ap.a_miss = miss;
+	    ap.a_logoverlap = rt_silent_logoverlap;
+	    ap.a_uptr = &c;
+	    VMOVE(ap.a_ray.r_pt, r.origin);
+	    VMOVE(ap.a_ray.r_dir, r.direction);
+	    auto start = Clock::now();
+	    if (rt_shootray(&ap) < 0)
+		return false;
+	    r.repeat_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - start).count();
+	    c.resolved = true;
+	}
+	r.segment_count = c.segments.size();
+	r.segments = c.segments.data();
+	run.slow.push_back(r);
+    }
+    run.view.slow_count = run.slow.size();
+    run.view.slow_rays = run.slow.data();
+    return true;
 }
 
 
@@ -107,6 +186,10 @@ publish(void *data, size_t rays, size_t crossings, double area, double volume)
     view.elapsed_seconds = std::chrono::duration<double>(Clock::now() - run.start).count();
     view.state = rays == run.budget ? ANALYZE_HOTSHOT_COMPLETE : ANALYZE_HOTSHOT_RUNNING;
     try {
+	if (run.ranking.limit && !rank_batch(run)) {
+	    run.failed = true;
+	    return 1;
+	}
 	int stop = run.observer(&view, run.context);
 	if (stop && view.state == ANALYZE_HOTSHOT_RUNNING) {
 	    view.state = ANALYZE_HOTSHOT_CANCELLED;
@@ -195,7 +278,8 @@ analyze_hotshot_run(struct rt_i *scene, const struct analyze_hotshot_options *op
 	analyze_hotshot_observer observer, void *context)
 {
     if (!scene || scene->needprep || !opts || !observer || !opts->rays ||
-	!opts->batch_size || opts->workers > MAX_PSW)
+	!opts->batch_size || opts->workers > MAX_PSW ||
+	opts->top_rays > ANALYZE_HOTSHOT_MAX_RAYS)
 	return -1;
 
     vect_t span;
@@ -219,6 +303,20 @@ analyze_hotshot_run(struct rt_i *scene, const struct analyze_hotshot_options *op
 	run.context = context;
 	if (!init_profile(run, scene, workers))
 	    return -1;
+	run.scene = scene;
+	VMOVE(run.view.bounds_min, scene->mdl_min);
+	VMOVE(run.view.bounds_max, scene->mdl_max);
+	if (opts->time_one_in && opts->top_rays) {
+	    size_t limit = std::min(opts->rays, opts->top_rays);
+	    run.ranking.init(limit);
+	    run.slow.reserve(limit);
+	    run.local.resize(workers);
+	    for (size_t i = 0; i < workers; ++i) {
+		run.local[i].init(std::min(limit, batch));
+		run.profiles[i].ranking = &run.local[i];
+		run.profiles[i].record_ray = record_ray;
+	    }
+	}
 	struct rt_crofton_monitor monitor = {
 	    workers, batch, opts->time_one_in, run.profiles.data(), publish, &run
 	};

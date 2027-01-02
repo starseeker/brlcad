@@ -280,7 +280,21 @@ full_report(Profile &p, const Snapshot &s)
     report["selection"] = p.displayed ? "display" : "explicit";
     report["roots"] = p.roots;
     report["options"] = {{"ray_budget", p.options.rays}, {"batch_size", p.options.batch_size},
-	{"workers", p.options.workers}, {"time_one_in", p.options.time_one_in}};
+	{"workers", p.options.workers}, {"time_one_in", p.options.time_one_in},
+	{"top_rays", p.options.top_rays}};
+    Json &rays = report["slow_rays"] = Json::array();
+    for (size_t i = 0; i < s.slow_count; ++i) {
+	const auto &r = s.slow_rays[i];
+	Json segments = Json::array();
+	for (size_t j = 0; j < r.segment_count; ++j) {
+	    const auto &seg = r.segments[j];
+	    segments.push_back({{"region", seg.region}, {"path", s.regions[seg.region].path},
+		    {"in_mm", seg.in_mm}, {"out_mm", seg.out_mm}});
+	}
+	rays.push_back({{"id", r.id}, {"elapsed_ns", r.elapsed_ns}, {"repeat_ns", r.repeat_ns},
+		{"origin_mm", {V3ARGS(r.origin)}}, {"direction", {V3ARGS(r.direction)}},
+		{"reconstructed", true}, {"segments", std::move(segments)}});
+    }
     report["history"] = std::move(p.history);
     report["bounds_mm"] = {{V3ARGS(p.scene->mdl_min)}, {V3ARGS(p.scene->mdl_max)}};
 
@@ -412,7 +426,8 @@ analyze_hotshot_command(struct ged *gedp, int argc, const char **argv)
 {
     int help = 0, report = 0, top = 10, rays = 65536, batch = 2048, workers = 0, rate = 1;
     int live_ms = 100;
-    struct bu_opt_desc d[9];
+    int top_rays = 50;
+    struct bu_opt_desc d[10];
     BU_OPT(d[0], "h", "help", "", NULL, &help, "Show this help");
     BU_OPT(d[1], "", "report", "", NULL, &report, "Return the full JSON profile");
     BU_OPT(d[2], "n", "top", "N", bu_opt_int, &top, "Rows per text table (10)");
@@ -421,7 +436,8 @@ analyze_hotshot_command(struct ged *gedp, int argc, const char **argv)
     BU_OPT(d[5], "P", "workers", "N", bu_opt_int, &workers, "Trace workers (0 selects available CPUs)");
     BU_OPT(d[6], "", "time-one-in", "N", bu_opt_int, &rate, "Time one ray in N (1 all, 0 counts only with --report)");
     BU_OPT(d[7], "", "live-ms", "N", bu_opt_int, &live_ms, "Minimum interval for live updates in ms (100, 0 every batch)");
-    BU_OPT_NULL(d[8]);
+    BU_OPT(d[8], "", "top-rays", "N", bu_opt_int, &top_rays, "Slowest timed rays to retain (50, 0 disables)");
+    BU_OPT_NULL(d[9]);
 
     /* bu_opt_parse reorders its input. Preserve the command for POST. */
     std::vector<const char *> args(argv + 1, argv + argc);
@@ -439,6 +455,10 @@ analyze_hotshot_command(struct ged *gedp, int argc, const char **argv)
 	return BRLCAD_OK;
     }
     GED_CHECK_DATABASE_OPEN(gedp, BRLCAD_ERROR);
+    if (top_rays < 0 || top_rays > ANALYZE_HOTSHOT_MAX_RAYS) {
+	bu_vls_printf(out, "Require --top-rays between 0 and %d.\n", ANALYZE_HOTSHOT_MAX_RAYS);
+	return BRLCAD_ERROR;
+    }
     if (live_ms < 0) {
 	bu_vls_printf(out, "Require a nonnegative live update interval.\n");
 	return BRLCAD_ERROR;
@@ -454,7 +474,7 @@ analyze_hotshot_command(struct ged *gedp, int argc, const char **argv)
 	p.report = report != 0;
 	p.top = top;
 	p.update_seconds = live_ms / 1000.0;
-	p.options = {(size_t)rays, (size_t)batch, (size_t)workers, (size_t)rate};
+	p.options = {(size_t)rays, (size_t)batch, (size_t)workers, (size_t)rate, rate ? (size_t)top_rays : 0};
 	if (!select_roots(p, count, args.data()))
 	    return BRLCAD_ERROR;
 	return run_profile(p);

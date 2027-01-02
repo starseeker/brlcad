@@ -64,6 +64,8 @@ struct rt_shot_profile {
     struct rt_region_work *regions;
     size_t timed_rays;
     int timing;
+    void *ranking;
+    void (*record_ray)(void *, size_t, uint64_t, const fastf_t *, const fastf_t *);
 };
 
 struct rt_crofton_monitor {

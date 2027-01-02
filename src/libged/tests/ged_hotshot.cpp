@@ -201,6 +201,15 @@ exercise(struct ged *gedp)
     CHECK(report.at("roots").size() == 1 && report.at("timed_rays") == 2049);
     CHECK(report.at("history").size() == 5 && report.at("history").back().at("rays") == 2049);
     CHECK(report.at("solids").size() == 2 && report.at("regions").size() == 1);
+    CHECK(report.at("slow_rays").size() == 50 && report.at("options").at("top_rays") == 50);
+    for (const auto &shot : report.at("slow_rays")) {
+	CHECK(shot.at("id") < 2049 && shot.at("reconstructed") == true);
+	CHECK(shot.at("origin_mm").size() == 3 && shot.at("direction").size() == 3);
+	for (const auto &segment : shot.at("segments")) {
+	    CHECK(segment.at("region") == 0 && segment.at("path") == "/shell.r");
+	    CHECK(segment.at("in_mm") < segment.at("out_mm"));
+	}
+    }
     const auto &region_row = report.at("regions").front();
     CHECK(region_row.at("calls") > 0 && region_row.at("timed_calls") == region_row.at("calls"));
     CHECK(region_row.at("tree_leaves") == 2 && region_row.at("disk_bytes") > 0);
@@ -225,6 +234,11 @@ exercise(struct ged *gedp)
     CHECK(e.valid && e.pre == 7 && e.post == 7 && e.terminal == 3);
     CHECK(ged_exec_owner_dispatch_set(gedp, nullptr, nullptr));
     gedp->ged_skip_clbks = 1;
+    CHECK(run({"analyze", "hotshot", "--top-rays", "4097", "shell.r"}) == BRLCAD_ERROR);
+    CHECK(run({"analyze", "hotshot", "--top-rays", "-1", "shell.r"}) == BRLCAD_ERROR);
+    CHECK(run({"analyze", "hotshot", "--report", "--top-rays", "7", "--rays", "128", "shell.r"}) == BRLCAD_OK);
+    report = Json::parse(bu_vls_cstr(gedp->ged_result_str));
+    CHECK(report.at("slow_rays").size() == 7);
     CHECK(ged_scene_initialize(gedp));
     const char *paths[] = {"shell.r"};
     struct ged_scene_draw_request req;
@@ -236,6 +250,7 @@ exercise(struct ged *gedp)
     CHECK(run({"analyze", "hotshot", "--report", "--time-one-in", "0", "--rays", "513",
 	    "--batch", "1", "-P", "1"}) == BRLCAD_OK);
     report = Json::parse(bu_vls_cstr(gedp->ged_result_str));
+    CHECK(report.at("slow_rays").empty());
     CHECK(report.at("selection") == "display" && report.at("roots").front() == "shell.r");
     CHECK(report.at("history").size() <= 256 && report.at("history").back().at("rays") == 513);
     CHECK(!report.at("timed_rays").get<size_t>() && report.at("solids").front().at("mean_ns").is_null());
