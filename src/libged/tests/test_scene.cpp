@@ -24,7 +24,7 @@
 #include "ged.h"
 #include "ged/db_index.h"
 #include "ged/event.h"
-#include "ged/scene.h"
+#include "ged/scene_snapshot.h"
 #include "wdb.h"
 
 static int failures = 0;
@@ -304,10 +304,14 @@ test_indexed_scene_edges(struct ged *gedp)
     draw.style.flags = 0;
     CHECK(ged_scene_draw(gedp, &draw, nullptr) == GED_SCENE_OK,
 	"draw only the numbered occurrence before rewriting references");
+    auto *before_rename = ged_scene_snapshot_create(gedp, draw.view);
     const char *rename_references[] = {"mvall", "sphere.s", "renamed.s"};
     CHECK(ged_exec(gedp, 3, rename_references) == BRLCAD_OK &&
 	!(ged_db_change_reconcile(gedp) & GED_DB_CHANGE_EFFECT_ERROR),
 	"rename a referenced object and rewrite its parent");
+    CHECK(before_rename && ged_scene_snapshot_restore(gedp, draw.view, before_rename, nullptr) ==
+	    GED_SCENE_NOT_FOUND, "reject a stale occurrence before replacing geometry");
+    ged_scene_snapshot_destroy(before_rename);
     second = find_drawn_object(draw.view, "nested.g/renamed.s@1");
     CHECK(second && second->dp && second->s_soldash &&
 	VNEAR_EQUAL(second->s_color, draw.style.color, SMALL_FASTF) &&
@@ -393,8 +397,13 @@ test_view_lifetimes(struct ged *gedp)
     CHECK(ged_scene_scope_set(gedp, &local, 1, nullptr) == GED_SCENE_OK &&
 	    ged_scene_scope_independent(gedp, &local), "fork an empty local scope");
     draw.view = &local;
-    CHECK(ged_scene_draw(gedp, &draw, nullptr) == GED_SCENE_OK &&
-	find_drawn_object(&local, paths[0]), "draw independently owned geometry");
+    auto *snapshot = ged_scene_snapshot_create(gedp, original);
+    CHECK(snapshot && ged_scene_snapshot_restore(gedp, &local, snapshot, nullptr) == GED_SCENE_OK,
+	    "restore the shared presentation in an independent scope");
+    ged_scene_snapshot_destroy(snapshot);
+    const auto *copy = find_drawn_object(&local, paths[0]);
+    CHECK(copy && copy != find_drawn_object(original, paths[0]) &&
+	    EQUAL(copy->s_os->transparency, draw.style.opacity), "independent geometry retains opacity");
     CHECK(ged_scene_scope_set(gedp, &local, 0, nullptr) == GED_SCENE_OK &&
 	    !ged_scene_scope_independent(gedp, &local) &&
 	    find_drawn_object(&local, paths[0]) == find_drawn_object(original, paths[0]),

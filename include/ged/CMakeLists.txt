@@ -10,6 +10,7 @@ set(
   isolate.h
   objects.h
   scene.h
+  scene_snapshot.h
   scene_types.h
   selection.h
   version.h

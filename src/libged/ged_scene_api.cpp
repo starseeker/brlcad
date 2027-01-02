@@ -24,7 +24,7 @@
 #include "ged.h"
 #include "ged/database.h"
 #include "ged/db_index.h"
-#include "ged/scene.h"
+#include "ged/scene_snapshot.h"
 
 #include "./dbi.h"
 #include "./ged_private.h"
@@ -791,6 +791,24 @@ ged_scene_owner_operation(struct ged *gedp, struct ged_scene_result *result, Wor
 // Keep the legacy representation private. Match the indexed path (including
 // repeated members), never a display name or a database leaf alone.
 struct GedScenePresentation {
+    struct Snapshot {
+	decltype(BViewState::mode_collapsed) paths;
+	decltype(BViewState::retained_styles) styles;
+    };
+
+    static Snapshot capture(BViewState *state)
+    {
+	return {state->mode_collapsed, state->retained_styles};
+    }
+
+    static void restore(BViewState *state, Snapshot &&snapshot, std::unordered_set<bview *> &views)
+    {
+	state->clear();
+	state->mode_collapsed.swap(snapshot.paths);
+	state->retained_styles.swap(snapshot.styles);
+	state->redraw(nullptr, views, 1);
+    }
+
     using Path = std::vector<unsigned long long>;
     struct Item {
 	Path *path;
@@ -893,6 +911,78 @@ struct GedScenePresentation {
 	return true;
     }
 };
+
+struct ged_scene_snapshot {
+    GedScenePresentation::Snapshot value;
+    const DbiState *owner;
+    const db_i *database;
+};
+
+struct ged_scene_snapshot *
+ged_scene_snapshot_create(struct ged *g, ged_view_context *view)
+{
+    return ged_scene_owner_query(g, static_cast<ged_scene_snapshot *>(nullptr),
+	    [&]() -> ged_scene_snapshot * {
+	auto *state = ged_scene_view_state(g, view);
+	if (!state || !g->dbip)
+	    return nullptr;
+	return new ged_scene_snapshot{GedScenePresentation::capture(state), ged_scene_renderer(g), g->dbip};
+    });
+}
+
+void
+ged_scene_snapshot_destroy(struct ged_scene_snapshot *snapshot)
+{
+    delete snapshot;
+}
+
+enum ged_scene_status
+ged_scene_snapshot_restore(struct ged *g, ged_view_context *view,
+	const struct ged_scene_snapshot *snapshot, struct ged_scene_result *result)
+{
+    return ged_scene_owner_operation(g, result, [&]() {
+	ged_scene_result_reset(result);
+	auto *state = ged_scene_view_state(g, view);
+	if (!state || !snapshot || snapshot->owner != ged_scene_renderer(g) || snapshot->database != g->dbip) {
+	    ged_scene_result_fail(result, GED_SCENE_INVALID, "snapshot belongs to a different scene");
+	    return GED_SCENE_INVALID;
+	}
+	if (ged_db_change_reconcile(g) & GED_DB_CHANGE_EFFECT_ERROR) {
+	    ged_scene_result_fail(result, GED_SCENE_ERROR, "database reconciliation failed");
+	    return GED_SCENE_ERROR;
+	}
+	auto *renderer = ged_scene_renderer(g);
+	auto copy = snapshot->value;
+	for (auto &mode : copy.paths) {
+	    for (auto &path : mode.second) {
+		if (!renderer->valid_hash_path(path) ||
+			renderer->digest_path(renderer->pathstr(path)) != path) {
+		    ged_scene_result_fail(result, GED_SCENE_NOT_FOUND, "snapshot path is no longer valid");
+		    return GED_SCENE_NOT_FOUND;
+		}
+	    }
+	}
+	std::unordered_set<bview *> views{view};
+	if (!view->independent) {
+	    auto *registered = bv_set_views(&g->ged_views);
+	    for (size_t i = 0; i < BU_PTBL_LEN(registered); ++i) {
+		auto *peer = reinterpret_cast<bview *>(BU_PTBL_GET(registered, i));
+		if (!peer->independent && ged_scene_view_state(g, peer) == state)
+		    views.insert(peer);
+	    }
+	}
+	const auto before = ged_scene_revision_on_owner(g);
+	GedScenePresentation::restore(state, std::move(copy), views);
+	const auto after = ++g->i->i->scene_revision;
+	if (result) {
+	    result->changed = 1;
+	    result->revision_before = before;
+	    result->revision_after = after;
+	}
+	ged_scene_publish(g, GED_SCENE_DELTA_REDRAW, view, {}, before, after);
+	return GED_SCENE_OK;
+    });
+}
 
 size_t
 ged_scene_styles_visit(struct ged *g, const ged_scene_path_request *request,
