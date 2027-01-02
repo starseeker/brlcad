@@ -531,6 +531,13 @@ RT_EXPORT extern int rt_arb_edit_topology_get(
     const struct bn_tol *tol);
 
 
+#define RT_ARB_EDIT_FROM_VERTICES 1
+/** Build a standard ARB4..8 from user-visible vertices in label order.
+ * No reordering, snapping or implicit family changes are permitted.
+ * On failure the destination is unchanged. */
+RT_EXPORT extern int rt_arb_edit_from_vertices(struct rt_arb_internal *out,
+    const point_t *vertices, int count, const struct bn_tol *tol, struct bu_vls *error);
+
 /* arb8.c */
 
 /**

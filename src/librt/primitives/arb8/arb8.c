@@ -2926,6 +2926,35 @@ arb_make_candidate(struct rt_arb_internal *candidate, const point_t src[8], int 
 }
 
 
+int
+rt_arb_edit_from_vertices(struct rt_arb_internal *out, const point_t *vertices,
+	int count, const struct bn_tol *tol, struct bu_vls *error)
+{
+    if (!out || !vertices || !tol || count < ARB4 || count > ARB8)
+	return BRLCAD_ERROR;
+
+    const int order[RT_ARB_EDIT_MAX_VERTICES] = {0,1,2,3,4,5,6,7};
+    struct rt_arb_internal candidate;
+    for (int i = 0; i < count; ++i) {
+	if (!isfinite(vertices[i][X]) || !isfinite(vertices[i][Y]) ||
+		!isfinite(vertices[i][Z]))
+	    return BRLCAD_ERROR;
+	for (int j = 0; j < i; ++j) {
+	    if (DIST_PNT_PNT_SQ(vertices[i], vertices[j]) <= tol->dist_sq) {
+		if (error)
+		    bu_vls_printf(error, "Vertices %d and %d coincide", j+1, i+1);
+		return BRLCAD_ERROR;
+	    }
+	}
+    }
+    arb_make_candidate(&candidate, vertices, count, order);
+    if (rt_arb_validate(error, &candidate, tol, NULL))
+	return BRLCAD_ERROR;
+    *out = candidate;
+    return BRLCAD_OK;
+}
+
+
 static fastf_t
 arb_repair_score(const struct rt_arb_internal *candidate, const struct rt_arb_internal *arb)
 {

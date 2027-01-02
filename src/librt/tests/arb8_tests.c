@@ -1068,6 +1068,28 @@ run_arb_mk_encoding_tests(void)
 	    bu_log("  PASS %s uses standard storage\n", tc->name);
 	}
 
+	struct rt_arb_edit_topology topology;
+	struct rt_arb_internal rebuilt;
+	point_t dense[RT_ARB_EDIT_MAX_VERTICES];
+	if (rt_arb_edit_topology_get(&topology, &intern, &tol) != BRLCAD_OK) {
+	    failures++;
+	} else {
+	    for (int i = 0; i < topology.vertex_count; ++i)
+		VMOVE(dense[i], arb->pt[topology.vertices[i].edit_index]);
+	    if (rt_arb_edit_from_vertices(&rebuilt, dense, tc->type, &tol, NULL) != BRLCAD_OK ||
+		    memcmp(arb->pt, rebuilt.pt, sizeof(rebuilt.pt))) {
+		bu_log("  FAIL %s dense vertex round trip\n", tc->name);
+		failures++;
+	    }
+	    rebuilt = *arb;
+	    VMOVE(dense[1], dense[0]);
+	    if (rt_arb_edit_from_vertices(&rebuilt, dense, tc->type, &tol, NULL) == BRLCAD_OK ||
+		    memcmp(arb->pt, rebuilt.pt, sizeof(rebuilt.pt))) {
+		bu_log("  FAIL %s accepted a collapsed vertex or changed the destination\n", tc->name);
+		failures++;
+	    }
+	}
+
 	for (int i = 0; i < tc->input_count; i++)
 	    VADD2(expected_center, expected_center, tc->points[i]);
 	VSCALE(expected_center, expected_center, 1.0 / tc->input_count);
