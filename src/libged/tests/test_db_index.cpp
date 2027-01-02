@@ -36,6 +36,7 @@
 #include "ged/database.h"
 #include "ged/db_index.h"
 #include "ged/isolate.h"
+#include "ged/comb_edit.h"
 #include "ged/event.h"
 #include "ged/selection.h"
 #include "wdb.h"
@@ -1071,6 +1072,28 @@ main(int argc, char **argv)
 	    tops[0] == name_id("outer.g"),
 	    "outer combination is the sole hierarchy top");
 	check_children(gedp);
+	{
+	    const char *members[] = {"new.g", "new.g"};
+	    const char *child[] = {"outer.g"};
+	    ged_comb_members draft[] = {{"inner.g", members, 2}, {"new.g", child, 1}};
+	    CHECK(ged_comb_members_check(gedp, draft, 2, nullptr) == BRLCAD_ERROR,
+		    "cycle crosses a retained parent and two proposed definitions");
+	    child[0] = "leaf.s";
+	    CHECK(ged_comb_members_check(gedp, draft, 2, nullptr) == BRLCAD_OK,
+		    "allow repeated references to a new child");
+	    child[0] = "absent.s";
+	    CHECK(ged_comb_members_check(gedp, draft, 2, nullptr) == BRLCAD_ERROR,
+		    "reject a missing child");
+	    ged_region_defaults saved{}, values{123, 7, 80, 5}, actual{};
+	    CHECK(ged_region_defaults_get(gedp, &saved) == BRLCAD_OK &&
+		    ged_region_defaults_set(gedp, &values) == BRLCAD_OK, "set region defaults");
+	    values.los = 101;
+	    CHECK(ged_region_defaults_set(gedp, &values) == BRLCAD_ERROR &&
+		    ged_region_defaults_get(gedp, &actual) == BRLCAD_OK &&
+		    !actual.ident && actual.air == 7 && actual.los == 80 && actual.material == 5,
+		    "air clears ident and invalid defaults change nothing");
+	    CHECK(ged_region_defaults_set(gedp, &saved) == BRLCAD_OK, "restore defaults");
+	}
 	check_paths(gedp);
 	auto copy = memory_copy(gedp->dbip);
 	CHECK(copy, "copy indexed fixture");

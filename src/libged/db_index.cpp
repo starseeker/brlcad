@@ -44,6 +44,7 @@
 #include "ged/event.h"
 #include "raytrace.h"
 #include "ged/db_index.h"
+#include "ged/comb_edit.h"
 
 #include "./ged_private.h"
 
@@ -1441,4 +1442,112 @@ ged_db_index_path_hash(struct ged *UNUSED(gedp),
 		       size_t max_len)
 {
     return ged_db_index_path_hash_ids(path, path_len, max_len);
+}
+
+int
+ged_region_defaults_get(struct ged *g, struct ged_region_defaults *values)
+{
+    if (!g || !g->dbip || !values)
+	return BRLCAD_ERROR;
+    auto *w = wdb_dbopen(g->dbip, RT_WDB_TYPE_DB_DEFAULT);
+    if (!w)
+	return BRLCAD_ERROR;
+    *values = {w->wdb_item_default, w->wdb_air_default, w->wdb_los_default, w->wdb_mat_default};
+    return BRLCAD_OK;
+}
+
+int
+ged_region_defaults_set(struct ged *g, const struct ged_region_defaults *values)
+{
+    if (!g || !g->dbip || !values || values->ident < 0 || values->air < 0 ||
+	    values->los < 0 || values->los > 100 || values->material < 0)
+	return BRLCAD_ERROR;
+    auto *w = wdb_dbopen(g->dbip, RT_WDB_TYPE_DB_DEFAULT);
+    if (!w)
+	return BRLCAD_ERROR;
+    w->wdb_item_default = values->air ? 0 : values->ident;
+    w->wdb_air_default = values->air;
+    w->wdb_los_default = values->los;
+    w->wdb_mat_default = values->material;
+    return BRLCAD_OK;
+}
+
+int
+ged_comb_members_check(struct ged *g, const struct ged_comb_members *batch,
+	size_t count, struct bu_vls *diagnostic)
+{
+    auto fail = [&](const char *reason, const char *name) {
+	if (diagnostic)
+	    bu_vls_printf(diagnostic, "%s: %s", reason, name ? name : "");
+	return BRLCAD_ERROR;
+    };
+    if (!g || !g->dbip || !batch || !count || !ged_db_index_ready(g))
+	return fail("Invalid combination batch", nullptr);
+
+    std::unordered_map<std::string, const ged_comb_members *> proposed;
+    for (size_t i = 0; i < count; ++i) {
+	const auto &row = batch[i];
+	if (!row.name || !*row.name || std::strchr(row.name, '/') ||
+		(row.count && !row.members) || !proposed.emplace(row.name, &row).second)
+	    return fail("Invalid or duplicate combination", row.name);
+	auto *dp = db_lookup(g->dbip, row.name, LOOKUP_QUIET);
+	if (dp && !(dp->d_flags & RT_DIR_COMB))
+	    return fail("Cannot replace a primitive", row.name);
+    }
+
+    // Explicit stack so long existing assembly paths do not exhaust the C stack.
+    // Compare canonical definitions, including numbered occurrences.
+    struct Frame {
+	std::string name;
+	const ged_comb_members *draft;
+	ged_db_index_id id;
+	size_t next, total;
+    };
+    std::vector<Frame> stack;
+    std::unordered_set<std::string> active, done;
+    auto enter = [&](const char *name) {
+	if (!name || !*name || std::strchr(name, '/'))
+	    return fail("Invalid member name", name);
+	if (done.count(name))
+	    return BRLCAD_OK;
+	if (!active.insert(name).second)
+	    return fail("Combination cycle through", name);
+	auto draft = proposed.find(name);
+	if (draft != proposed.end()) {
+	    stack.push_back({name, draft->second, 0, 0, draft->second->count});
+	} else {
+	    ged_db_index_record record = {};
+	    const auto id = bu_data_hash(name, std::strlen(name));
+	    if (!ged_db_index_record_get(g, id, &record) || !record.dp)
+		return fail("Missing member", name);
+	    stack.push_back({name, nullptr, id, 0, record.child_count});
+	}
+	return BRLCAD_OK;
+    };
+    for (size_t i = 0; i < count; ++i) {
+	if (enter(batch[i].name) != BRLCAD_OK)
+	    return BRLCAD_ERROR;
+	while (!stack.empty()) {
+	    auto &top = stack.back();
+	    if (top.next == top.total) {
+		active.erase(top.name);
+		done.insert(top.name);
+		stack.pop_back();
+		continue;
+	    }
+	    const size_t row = top.next++;
+	    const char *member;
+	    if (top.draft) {
+		member = top.draft->members[row];
+	    } else {
+		ged_db_index_child child = {};
+		if (!ged_db_index_child_at(g, top.id, row, &child))
+		    return fail("Cannot inspect combination", top.name.c_str());
+		member = child.record.dp ? child.record.dp->d_namep : child.record.name;
+	    }
+	    if (enter(member) != BRLCAD_OK)
+		return BRLCAD_ERROR;
+	}
+    }
+    return BRLCAD_OK;
 }

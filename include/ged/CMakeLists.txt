@@ -1,6 +1,7 @@
 set(
   ged_headers
   commands.h
+  comb_edit.h
   database.h
   db_index.h
   debug.h
