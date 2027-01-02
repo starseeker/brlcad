@@ -392,6 +392,17 @@ ged_command_describe(int argc, const char **argv, struct ged_command_info *out)
 	    const char *opt = arg + 1;
 	    if (*opt == '-')
 		++opt;
+	    /* Filter expressions such as "-name foo" are single operands,
+	     * not bundles containing the output switch. */
+	    if (stat_cmd && (BU_STR_EQUAL(opt, "filter") ||
+		    BU_STR_EQUAL(opt + strspn(opt, "vqr"), "F"))) {
+		if (i+1 < argc && strchr(argv[i+1], ' ') &&
+			bu_strncmp(argv[i+1], "-o", 2) && bu_strncmp(argv[i+1], "--output-file", 13))
+		    ++i;
+		continue;
+	    }
+	    if (stat_cmd && !bu_strncmp(opt, "filter=", 7))
+		continue;
 	    if (stat_cmd && !bu_strncmp(opt, "columns", 7))
 		continue;
 	    if (stat_cmd && (!bu_strncmp(opt, "sort-order", 10) || BU_STR_EQUAL(opt, "verbosity")))
@@ -442,6 +453,8 @@ ged_command_describe(int argc, const char **argv, struct ged_command_info *out)
     if (ged_revision_accepts(argc, argv)) {
 	out->route = "transaction";
 	out->flags |= GED_CAP_SCOPE;
+	if (BU_STR_EQUAL(argv[0], "search"))
+	    out->flags |= GED_CAP_SEARCH_ACTION;
 	out->flags &= ~(GED_CAP_FILE_INPUT | GED_CAP_FILE_OUTPUT);
     } else if (BU_STR_EQUAL(argv[0], "search")) {
 	bool action = false;
@@ -467,24 +480,65 @@ ged_command_describe(int argc, const char **argv, struct ged_command_info *out)
 
 #ifdef BRLCAD_ENABLE_GED_REVISIONS
 namespace {
-/* Keep directory identities and the traversal topology stable. In particular,
- * do not permit deletion, renaming, recursive search or arbitrary scripts. */
+/* A semicolon closes one action. Compile nested search actions into a
+ * private callback table so librt only sees its ordinary flat grammar.
+ * A {} in the nested search predicates belongs to the caller. Placeholders
+ * in its actions must survive until that search visits its own matches. */
+using search_table = std::map<std::string, std::vector<std::string>>;
+
+static bool
+search_plan(int argc, const char **argv, int &i, unsigned depth,
+	search_table *table, std::vector<std::string> *plan)
+{
+    if (depth > 4)
+	return false;
+    bool found = false;
+    while (i < argc && !BU_STR_EQUAL(argv[i], ";")) {
+	if (plan)
+	    plan->emplace_back(argv[i]);
+	if (!BU_STR_EQUAL(argv[i++], "-exec"))
+	    continue;
+	if (i >= argc)
+	    return false;
+	found = true;
+	if (BU_STR_EQUAL(argv[i], "search")) {
+	    if (plan) {
+		std::string id = std::to_string(table->size());
+		plan->emplace_back("search");
+		plan->push_back(id);
+		while (i < argc && !BU_STR_EQUAL(argv[i], "-exec") && !BU_STR_EQUAL(argv[i], ";"))
+		    plan->emplace_back(argv[i++]);
+		auto &nested = (*table)[id];
+		if (!search_plan(argc, argv, i, depth+1, table, &nested))
+		    return false;
+	    } else if (!search_plan(argc, argv, i, depth+1, nullptr, nullptr)) {
+		return false;
+	    }
+	} else {
+	    if (!eligible_action(argv[i]))
+		return false;
+	    while (i < argc && !BU_STR_EQUAL(argv[i], ";")) {
+		if (BU_STR_EQUAL(argv[i], "-exec"))
+		    return false;
+		if (plan)
+		    plan->emplace_back(argv[i]);
+		++i;
+	    }
+	}
+	if (i >= argc || !BU_STR_EQUAL(argv[i], ";"))
+	    return false;
+	if (plan)
+	    plan->emplace_back(";");
+	++i;
+    }
+    return found;
+}
+
 bool
 search_actions(int argc, const char **argv)
 {
-    bool found = false;
-    for (int i = 1; i < argc; ++i) {
-	if (!BU_STR_EQUAL(argv[i], "-exec"))
-	    continue;
-	found = true;
-	if (++i == argc || !eligible_action(argv[i]))
-	    return false;
-	while (i < argc && !BU_STR_EQUAL(argv[i], ";"))
-	    ++i;
-	if (i == argc)
-	    return false;
-    }
-    return found;
+    int i = 0;
+    return search_plan(argc, argv, i, 1, nullptr, nullptr) && i == argc;
 }
 
 }
@@ -555,6 +609,9 @@ struct ged_revision_scope {
     bool failed = false;
     bool finished = false;
     uint64_t worker = 0;
+#ifdef BRLCAD_ENABLE_GED_REVISIONS
+    search_table searches;
+#endif
 };
 
 void
@@ -989,6 +1046,45 @@ revision_transfer(ged_revision_scope *scope, const char *path, int argc, const c
 {
     if (!path || !*path || *path == '-' || !argv || argc < 1)
 	return false;
+    /* Only accept canonical options from the host. Never forward a second
+     * destination, including bundled switches, to the raw report plugin. */
+    if (argv[0] && contains_name({"tree", "lc", "stat"}, argv[0])) {
+	bool tree = BU_STR_EQUAL(argv[0], "tree");
+	bool lc = BU_STR_EQUAL(argv[0], "lc");
+	const char *flags = tree ? "cav" : lc ? "dmsrz012345" : "vqr";
+	const char *values = tree ? "di" : lc ? "" : "FCS";
+	std::vector<const char *> args{argv[0], lc ? "-f" : "-o", path};
+	int objects = 0;
+	for (int i = 1; i < argc; ++i) {
+	    const char *arg = argv[i];
+	    if (!arg || !*arg)
+		return false;
+	    args.push_back(arg);
+	    if (*arg != '-') {
+		++objects;
+		auto dp = db_lookup(scope->task->dbip, arg, LOOKUP_QUIET);
+		if ((lc && !dp) || (tree && (!dp || !revision_graph(scope->task->dbip, dp))))
+		    return false;
+		continue;
+	    }
+	    if (objects || !arg[1] || arg[2])
+		return false;
+	    if (strchr(flags, arg[1]))
+		continue;
+	    if (!strchr(values, arg[1]) || ++i == argc || !argv[i] || !*argv[i])
+		return false;
+	    const char *value = argv[i];
+	    if (tree && (strspn(value, "0123456789") != strlen(value) || strlen(value) > 5 ||
+			(arg[1] == 'i' && strtol(value, nullptr, 10) > 256)))
+		return false;
+	    if (*value == '-' && (arg[1] != 'F' || !strchr(value, ' ')))
+		return false;
+	    args.push_back(value);
+	}
+	return objects && (!lc || objects == 1) &&
+	    execute_in_scope(scope, (int)args.size(), args.data()) == BRLCAD_OK &&
+	    bu_file_exists(path, nullptr);
+    }
     for (int i = 0; i < argc; ++i)
 	if (!argv[i] || !*argv[i] || *argv[i] == '-')
 	    return false;
@@ -1099,15 +1195,13 @@ revision_transfer(ged_revision_scope *scope, const char *path, int argc, const c
 	    bu_file_exists(path, nullptr);
     }
     bool table = contains_name({"idents", "regions", "solids"}, argv[0]);
-    if (argc < 2 || (!table && !contains_name({"wmater", "wcodes", "keep", "tree", "lc", "stat"}, argv[0])))
+    if (argc < 2 || (!table && !contains_name({"wmater", "wcodes", "keep"}, argv[0])))
 	return false;
     std::vector<const char *> args{argv[0]};
-    if (op == "tree" || op == "stat" || op == "lc")
-	args.push_back(op == "lc" ? "-f" : "-o");
     args.push_back(path);
     for (int i = 1; i < argc; ++i) {
 	auto dp = db_lookup(db, argv[i], LOOKUP_QUIET);
-	if (!dp || ((table || op == "keep" || op == "wcodes" || op == "tree") && !revision_graph(db, dp)))
+	if (!dp || ((table || op == "keep" || op == "wcodes") && !revision_graph(db, dp)))
 	    return false;
 	args.push_back(argv[i]);
     }
@@ -1125,13 +1219,46 @@ run_action(int argc, const char **argv, void *context, void *data)
     auto scope = static_cast<ged_revision_scope *>(data);
     if (scope->failed)
 	return 0;
-    if (context != scope->task.get() || argc < 1 || !eligible_action(argv[0]) ||
-	    !ged_revision_accepts(argc, argv) || execute_in_scope(scope, argc, argv) != BRLCAD_OK) {
-	scope->failed = true;
-	bu_vls_strcat(scope->result, " search -exec failed; all actions discarded");
-	return 0;
+    if (context == scope->task.get() && argc >= 3 && BU_STR_EQUAL(argv[0], "search")) {
+	try {
+	    auto it = scope->searches.find(argv[1]);
+	    if (it != scope->searches.end() && BU_STR_EQUAL(argv[2], "search")) {
+		/* In a nested action -Q must not convert an invalid path or
+		 * expression into success after earlier writes. Preserve other
+		 * leading search flags and the outer command's quiet behavior. */
+		std::vector<const char *> args{argv[2]};
+		std::vector<std::string> flags;
+		flags.reserve(argc);
+		int j = 3;
+		for (; j < argc; ++j) {
+		    const char *arg = argv[j];
+		    if (*arg != '-' || !arg[1] || strspn(arg+1, "aQv") != strlen(arg+1))
+			break;
+		    std::string flag("-");
+		    for (++arg; *arg; ++arg)
+			if (*arg != 'Q')
+			    flag += *arg;
+		    if (flag.size() > 1) {
+			flags.push_back(flag);
+			args.push_back(flags.back().c_str());
+		    }
+		}
+		args.insert(args.end(), argv+j, argv+argc);
+		for (auto &a : it->second)
+		    args.push_back(a.c_str());
+		if (execute_in_scope(scope, (int)args.size(), args.data()) == BRLCAD_OK && !scope->failed)
+		    return 1;
+	    }
+	} catch (...) {
+	    /* Keep errors latched across predicate negation and short circuiting. */
+	}
+    } else if (context == scope->task.get() && argc > 0 && eligible_action(argv[0]) &&
+	    ged_revision_accepts(argc, argv) && execute_in_scope(scope, argc, argv) == BRLCAD_OK) {
+	return 1;
     }
-    return 1;
+    scope->failed = true;
+    bu_vls_strcat(scope->result, " search -exec failed; all actions discarded");
+    return 0;
 }
 #endif
 
@@ -1174,6 +1301,25 @@ ged_revision_scope_exec(ged_revision_scope *scope, int argc, const char *argv[])
 	    (ged_clbk_set(scope->task.get(), "search", BU_CLBK_DURING, run_action, scope) & BRLCAD_ERROR)) {
 	scope->failed = true;
 	bu_vls_strcat(scope->result, "Cannot install search action callback");
+	return BRLCAD_ERROR;
+    }
+    if (BU_STR_EQUAL(argv[0], "search") && BU_STR_EQUAL(info.route, "transaction")) {
+	scope->searches.clear();
+	try {
+	    int i = 0;
+	    std::vector<std::string> plan;
+	    if (search_plan(argc, argv, i, 1, &scope->searches, &plan) && i == argc) {
+		std::vector<const char *> args;
+		for (auto &a : plan)
+		    args.push_back(a.c_str());
+		int ret = execute_in_scope(scope, (int)args.size(), args.data());
+		scope->searches.clear();
+		return scope->failed ? BRLCAD_ERROR : ret;
+	    }
+	} catch (...) {
+	    bu_vls_strcat(scope->result, "Cannot prepare nested search");
+	}
+	scope->failed = true;
 	return BRLCAD_ERROR;
     }
     /* Legacy reviewed queries must not modify the staged view either. */

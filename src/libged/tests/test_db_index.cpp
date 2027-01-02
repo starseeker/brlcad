@@ -883,6 +883,23 @@ main(int argc, char **argv)
 	    CHECK(ged_revision_scope_exec(scope, 18, actions) == BRLCAD_OK &&
 		    ged_revision_scope_exec(scope, 4, get) == BRLCAD_OK &&
 		    strstr(bu_vls_cstr(ctx->ged_result_str), "first-second"), "search actions share writes");
+	    const char *nested_search[] = {"search", ".", "-name", "pending.s",
+		"-exec", "search", ".", "-name", "{}",
+		"-exec", "attr", "append", "{}", "trail", "-third", ";", ";", nullptr};
+	    CHECK(ged_revision_scope_exec(scope, 17, nested_search) == BRLCAD_OK &&
+		    ged_revision_scope_exec(scope, 4, get) == BRLCAD_OK &&
+		    strstr(bu_vls_cstr(ctx->ged_result_str), "first-second-third"),
+		    "nested search sees prior writes");
+	    CHECK(ged_revision_scope_savepoint(scope) == BRLCAD_OK, "save before nested failure");
+	    nested_search[10] = "kill";
+	    CHECK(!ged_revision_accepts(17, nested_search), "nested topology changes must be refused");
+	    nested_search[10] = "attr";
+	    nested_search[12] = "missing-target.s";
+	    CHECK(ged_revision_scope_exec(scope, 17, nested_search) == BRLCAD_ERROR &&
+		    ged_revision_scope_rollback(scope) == BRLCAD_OK &&
+		    ged_revision_scope_exec(scope, 4, get) == BRLCAD_OK &&
+		    strstr(bu_vls_cstr(ctx->ged_result_str), "first-second-third"),
+		    "nested failure rolls back to savepoint");
 	    actions[14] = "missing-target.s";
 	    CHECK(ged_revision_scope_exec(scope, 18, actions) == BRLCAD_ERROR &&
 		    ged_revision_scope_prepare(scope, &pending) == BRLCAD_ERROR && !pending,
