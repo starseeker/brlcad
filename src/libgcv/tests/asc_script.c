@@ -361,6 +361,26 @@ roundtrip_test(void)
 	}
     }
     rt_db_free_internal(&object);
+
+    /* Exercise the binary handoff between ASC import and a later export.
+     * The new context must see the file's title and both unit scales. */
+    const struct gcv_filter *binary = find_filter(GCV_FILTER_WRITE, BU_MIME_MODEL_VND_BRLCAD_PLUS_BINARY, NULL, &imported);
+    if (!binary || !bu_file_delete(path) || gcv_execute(&imported, binary, NULL, 0, NULL, path) != 1) {
+	bu_log("Could not write the imported ASC database\n");
+	failures = 1;
+	goto done;
+    }
+    gcv_context_destroy(&imported);
+    gcv_context_init(&imported);
+    binary = find_filter(GCV_FILTER_READ, BU_MIME_MODEL_VND_BRLCAD_PLUS_BINARY, NULL, &imported);
+    if (!binary || gcv_execute(&imported, binary, NULL, 0, NULL, path) != 1 ||
+	!BU_STR_EQUAL(imported.dbip->dbi_title, title) ||
+	!EQUAL(imported.dbip->dbi_local2base, scale) || !EQUAL(imported.dbip->dbi_base2local, 1.0 / scale) ||
+	!attribute_value(&imported, DB5_GLOBAL_OBJECT_NAME, key, value)) {
+	bu_log("Binary round trip changed the ASC database metadata or units\n");
+	failures = 1;
+	goto done;
+    }
     gcv_context_destroy(&imported);
     gcv_context_init(&imported);
     if (db_update_ident(source.dbip, "", scale) < 0 ||

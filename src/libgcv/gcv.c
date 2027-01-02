@@ -79,6 +79,13 @@ _gcv_brlcad_read(struct gcv_context *context,
 	    return 0;
 	}
 
+	/* db_dump copies _GLOBAL but does not refresh the cached title
+	 * and unit conversions used by output filters. */
+	bu_free(context->dbip->dbi_title, "dbi_title");
+	context->dbip->dbi_title = bu_strdup(in_dbip->dbi_title);
+	context->dbip->dbi_local2base = in_dbip->dbi_local2base;
+	context->dbip->dbi_base2local = in_dbip->dbi_base2local;
+
 	db_close(in_dbip);
     } else {
 	// For v4 .g files, use the original rather than an inmem (which is v5)
