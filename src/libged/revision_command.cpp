@@ -203,8 +203,8 @@ const review reviews[] = {
 	{"ert"}},
     {"unsupported", GED_CAP_DB_READ | GED_CAP_DB_WRITE | GED_CAP_FILE_INPUT | GED_CAP_FILE_OUTPUT, "Mixed and expensive operations",
 	{"analyze", "arrange", "brep", "facetize", "make_pnts", "simulate"}},
-    {"unsupported", GED_CAP_DB_READ | GED_CAP_PROCESS | GED_CAP_VIEW, "Ray analysis processes",
-	{"rtarea", "rtcheck", "rtweight"}},
+    {"unsupported", GED_CAP_DB_READ | GED_CAP_VIEW | GED_CAP_PROCESS | GED_CAP_FILE_OUTPUT | GED_CAP_STAGED_FILE,
+	"Snapshot ray analysis", {"rtarea", "rtcheck", "rtweight"}},
     {"unsupported", GED_CAP_DB_READ | GED_CAP_PROCESS | GED_CAP_VIEW | GED_CAP_INTERACTIVE, "Host job controls",
 	{"process", "rtabort"}},
     {"unsupported", GED_CAP_DB_READ | GED_CAP_VIEW | GED_CAP_PROCESS | GED_CAP_FILE_OUTPUT | GED_CAP_STAGED_FILE,
@@ -272,7 +272,7 @@ command_policy(const char *name)
 	info = {name, "transaction", GED_CAP_DB_READ | GED_CAP_DB_WRITE, ""};
     if (contains_name({"human", "tire"}, name))
 	info.flags |= GED_CAP_FILE_INPUT | GED_CAP_FILE_OUTPUT;
-    if (contains_name({"mvall", "move_all"}, name))
+    if (contains_name({"mvall", "move_all", "rtweight"}, name))
 	info.flags |= GED_CAP_FILE_INPUT;
     if (contains_name({"pipe_append_pnt", "pipe_prepend_pnt", "mouse_append_pipe_pnt",
 		"mouse_prepend_pipe_pnt", "mouse_add_metaball_pnt"}, name))
