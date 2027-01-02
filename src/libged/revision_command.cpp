@@ -394,7 +394,7 @@ ged_command_describe(int argc, const char **argv, struct ged_command_info *out)
 		++opt;
 	    if (stat_cmd && !bu_strncmp(opt, "columns", 7))
 		continue;
-	    if (stat_cmd && !bu_strncmp(opt, "sort-order", 10))
+	    if (stat_cmd && (!bu_strncmp(opt, "sort-order", 10) || BU_STR_EQUAL(opt, "verbosity")))
 		continue;
 	    for (; *opt; ++opt) {
 		if (*opt == output) {
@@ -415,10 +415,20 @@ ged_command_describe(int argc, const char **argv, struct ged_command_info *out)
 	for (int i = 1; i < argc; ++i) {
 	    if (argv[i][0] != '-')
 		continue;
-	    const char *mode = strchr(argv[i]+1, 'm');
-	    if (!mode)
+	    const char *value = nullptr;
+	    if (BU_STR_EQUAL(argv[i], "--mode") || !bu_strncmp(argv[i], "--mode=", 7))
+		value = argv[i] + strlen("--mode");
+	    else if (argv[i][1] != '-') {
+		const char *mode = strchr(argv[i]+1, 'm');
+		if (mode)
+		    value = mode + 1;
+	    }
+	    if (!value)
 		continue;
-	    const char *value = mode[1] ? mode+1 : (i+1 < argc ? argv[i+1] : "");
+	    if (!*value && i+1 < argc)
+		value = argv[i+1];
+	    if (*value == '=')
+		++value;
 	    if (strtol(value, nullptr, 10) == 3) {
 		out->flags |= GED_CAP_DB_WRITE | GED_CAP_DISPATCH;
 		out->route = "unsupported";
