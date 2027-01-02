@@ -279,7 +279,7 @@ command_policy(const char *name)
      * raw argument vector acquires permission to write the live view. */
     if (contains_name({"analyze", "lint", "check", "gqa", "gdiff"}, name))
 	info.flags |= GED_CAP_STAGED_FILE | GED_CAP_PROCESS;
-    if (contains_name({"facetize", "brep"}, name))
+    if (contains_name({"facetize", "brep", "simulate"}, name))
 	info.flags |= GED_CAP_STAGED_FILE | GED_CAP_PROCESS;
     if (eligible_action(name))
 	info.flags |= GED_CAP_SEARCH_ACTION;
@@ -785,7 +785,7 @@ revision_rows(ged_revision_scope *scope, const char *path, const std::string &op
 /* Inspect only the reachable combination graph. Do not make full database
  * snapshots or revalidate unrelated geometry for a text tree edit. */
 static bool
-revision_graph(db_i *db, directory *root)
+revision_graph(db_i *db, directory *root, std::ostream *targets = nullptr)
 {
     std::map<directory *, int> state;
     std::vector<std::pair<directory *, bool>> stack{{root, false}};
@@ -795,6 +795,14 @@ revision_graph(db_i *db, directory *root)
 	auto dp = frame.first;
 	if (!dp)
 	    return false;
+	if (targets && !frame.second) {
+	    /* Motion is stored on the parent edge, velocity on the body
+	     * definition. Do not leak either change into another occurrence. */
+	    if (dp->d_nref != (dp == root ? 0 : 1) || strchr(dp->d_namep, '\n') ||
+		    strchr(dp->d_namep, '\r') || !(dp->d_flags & (RT_DIR_COMB | RT_DIR_SOLID)))
+		return false;
+	    *targets << dp->d_namep << '\n';
+	}
 	if (!(dp->d_flags & RT_DIR_COMB))
 	    continue;
 	int &mark = state[dp];
@@ -816,6 +824,11 @@ revision_graph(db_i *db, directory *root)
 	if (intern.idb_type != ID_COMBINATION)
 	    return false;
 	auto comb = static_cast<rt_comb_internal *>(intern.idb_ptr);
+	if (targets && dp != root) {
+	    const char *role = bu_avs_get(&intern.idb_avs, "simulate::type");
+	    if (role && BU_STR_EQUAL(role, "region"))
+		continue;
+	}
 	if (!comb->tree)
 	    continue;
 	auto collect = [](db_i *source, rt_comb_internal *, union tree *leaf,
@@ -934,6 +947,21 @@ revision_transfer(ged_revision_scope *scope, const char *path, int argc, const c
     if (op == "make_pnts" && argc == 5 && revision_points(path, argv[2], argv[3], argv[4])) {
 	const char *args[] = {"make_pnts", argv[1], path, argv[2], argv[3], argv[4]};
 	return execute_in_scope(scope, 6, args) == BRLCAD_OK && db_lookup(db, argv[1], LOOKUP_QUIET);
+    }
+    if (op == "simulation_targets") {
+	if (argc != 2 || bu_file_exists(path, nullptr))
+	    return false;
+	auto root = db_lookup(db, argv[1], LOOKUP_QUIET);
+	if (!root || !(root->d_flags & RT_DIR_COMB) || !revision_graph(db, root))
+	    return false;
+	db_update_nref(db);
+	std::ofstream targets(path);
+	if (!targets || !revision_graph(db, root, &targets)) {
+	    bu_vls_strcat(scope->result, "Simulation needs a top-level assembly with unshared parents and bodies");
+	    return false;
+	}
+	targets.close();
+	return targets.good();
     }
     if (op == "rtree") {
 	auto dp = argc == 2 ? db_lookup(db, argv[1], LOOKUP_QUIET) : nullptr;
