@@ -192,11 +192,11 @@ const review reviews[] = {
 	 "orientation", "perspective", "pmat", "print", "quat", "qvrot", "rect", "rmat", "rot",
 	 "rot_about", "rot_point", "rselect", "sca", "scale", "sdata_lines", "select",
 	 "set_transparency", "setview", "shaded_mode", "size", "slew", "tra", "vrot", "vslew",
-	 "ypr", "zoom"}},
+	 "ypr", "zoom", "lod", "qray", "set_uplotOutputMode", "sv"}},
     /* Legacy display lists can add or remove temporary directory entries. */
     {"display", GED_CAP_DB_READ | GED_CAP_VIEW | GED_CAP_DB_WRITE, "",
 	{"B", "E", "Z", "blast", "d", "draw", "e", "eac", "erase", "ev", "illum", "labelface",
-	 "labelvert", "redraw", "vdraw", "view", "view2", "zap"}},
+	 "labelvert", "redraw", "vdraw", "view", "view2", "view_func", "zap"}},
     {"document", GED_CAP_DB_READ | GED_CAP_FILE_INPUT | GED_CAP_FILE_OUTPUT, "",
 	{"close", "closedb", "open", "opendb", "reopen"}},
     {"job", GED_CAP_DB_READ | GED_CAP_PROCESS, "",
@@ -221,8 +221,8 @@ const review reviews[] = {
 	{"debug", "debugbu", "debugdir", "debuglib", "debugnmg", "delay", "env", "log", "man",
 	 "regdef", "tol"}},
     {"unsupported", GED_CAP_DB_READ | GED_CAP_VIEW | GED_CAP_FILE_INPUT | GED_CAP_FILE_OUTPUT, "Display, framebuffer and view",
-	{"dm", "dplot", "fbclear", "loadview", "lod", "overlay", "pix2fb", "png2fb",
-	 "preview", "qray", "set_uplotOutputMode", "sv", "view_func"}},
+	{"dm", "dplot", "fbclear", "loadview", "overlay", "pix2fb", "png2fb",
+	 "preview"}},
     {"unsupported", GED_CAP_DB_READ | GED_CAP_DB_WRITE | GED_CAP_FILE_INPUT | GED_CAP_FILE_OUTPUT | GED_CAP_PROCESS | GED_CAP_INTERACTIVE, "Editor round trips",
 	{"edcodes", "edcolor", "edmater", "red"}},
     {"unsupported", GED_CAP_DB_READ | GED_CAP_DB_WRITE | GED_CAP_INTERACTIVE, "Stateful modeling",
@@ -347,6 +347,17 @@ ged_command_describe(int argc, const char **argv, struct ged_command_info *out)
     if (argc > 1 && BU_STR_EQUAL(argv[0], "bot") && BU_STR_EQUAL(argv[1], "dump") &&
 	    (command_policy("bot_dump").flags & GED_CAP_STAGED_FILE))
 	out->flags |= GED_CAP_STAGED_FILE | GED_CAP_FILE_OUTPUT;
+    /* view_func can delegate to legacy file and command handlers. Only
+     * expose camera controls. Cache administration is not a view edit. */
+    if ((BU_STR_EQUAL(argv[0], "view_func") && (argc < 2 ||
+		!contains_name({"ae", "aet", "center", "eye", "size", "quat", "ypr"}, argv[1]))) ||
+	    (BU_STR_EQUAL(argv[0], "lod") && argc > 1 &&
+	     !contains_name({"on", "off", "enabled", "csg", "mesh", "scale", "point_scale",
+		     "curve_scale", "texture_error", "bot_threshold"}, argv[1]))) {
+	out->route = "unsupported";
+	out->reason = "Unreviewed camera or level of detail operation";
+	return 1;
+    }
     /* File reports leave the database unchanged. They are standalone
      * queries, but a group rollback cannot retract their output. */
     if (contains_name({"tree", "stat", "lc"}, argv[0])) {
