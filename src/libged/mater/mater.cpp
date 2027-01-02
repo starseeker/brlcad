@@ -744,6 +744,12 @@ mater_export(struct ged *gedp, size_t argc, const char *argv[])
 
     RT_CK_DB_INTERNAL(&intern);
 
+    if (intern.idb_major_type != DB5_MAJORTYPE_BINARY_UNIF) {
+	bu_vls_printf(gedp->ged_result_str, "Invalid density record type");
+	fclose(fp);
+	rt_db_free_internal(&intern);
+	return BRLCAD_ERROR;
+    }
     bip = (struct rt_binunif_internal *)intern.idb_ptr;
     if (bip->count < 1) {
 	bu_vls_printf(gedp->ged_result_str, "%s has no contents", GED_DB_DENSITY_OBJECT);
@@ -759,9 +765,9 @@ mater_export(struct ged *gedp, size_t argc, const char *argv[])
 	return BRLCAD_ERROR;
     }
 
-    fclose(fp);
+    int status = fclose(fp);
     rt_db_free_internal(&intern);
-    return BRLCAD_OK;
+    return status ? BRLCAD_ERROR : BRLCAD_OK;
 }
 
 
@@ -1136,12 +1142,16 @@ mater_set(struct ged *gedp, size_t argc, const char *argv[])
     analyze_densities_destroy(a);
 
     if (buf_len <= 0 || !new_buf) {
+	bu_free(new_buf, "density buffer");
 	bu_vls_printf(gedp->ged_result_str, "Error generating density buffer\n");
 	return BRLCAD_ERROR;
     }
 
-    // Got through parsing, make a buffer and replace the existing density object
-    if (mater_clear(gedp) != BRLCAD_OK) {
+    /* Fileless working copies can have a logical filename. Choose the
+     * writer by database storage before replacing the previous table. */
+    struct rt_wdb *writer = wdb_dbopen(gedp->dbip, RT_WDB_TYPE_DB_DEFAULT);
+    if (!writer || mater_clear(gedp) != BRLCAD_OK) {
+	bu_free(new_buf, "density buffer");
 	return BRLCAD_ERROR;
     }
 
@@ -1150,8 +1160,7 @@ mater_set(struct ged *gedp, size_t argc, const char *argv[])
     bip->magic = RT_BINUNIF_INTERNAL_MAGIC;
     bip->type = DB5_MINORTYPE_BINU_8BITINT;
     bip->count = buf_len;
-    bip->u.int8 = (char *)bu_malloc(buf_len, "binary uniform object");
-    memcpy(bip->u.int8, new_buf, buf_len);
+    bip->u.int8 = new_buf;
 
     /* create the rt_internal form */
     struct rt_db_internal intern;
@@ -1160,6 +1169,13 @@ mater_set(struct ged *gedp, size_t argc, const char *argv[])
     intern.idb_minor_type = DB5_MINORTYPE_BINU_8BITINT;
     intern.idb_ptr = (void *)bip;
     intern.idb_meth = &OBJ[ID_BINUNIF];
+
+    if (writer->type == RT_WDB_TYPE_DB_INMEM) {
+	if (wdb_put_internal(writer, GED_DB_DENSITY_OBJECT, &intern, 1.0) < 0)
+	    return BRLCAD_ERROR;
+	const char *av[] = {"hide", GED_DB_DENSITY_OBJECT, NULL};
+	return ged_exec_hide(gedp, 2, av);
+    }
 
     /* create body portion of external form */
     struct bu_external body;

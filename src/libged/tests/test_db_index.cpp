@@ -832,6 +832,14 @@ main(int argc, char **argv)
 	    const char *nested[] = {"db", "make", "nested.s", "sph", nullptr};
 	    const char *unsafe[] = {"db", "mvall", "-f", "pairs", nullptr};
 	    const char *density[] = {"db", "mater", "-d", "export", "file", nullptr};
+	    ged_command_info transfer;
+	    CHECK(ged_command_describe(4, unsafe, &transfer) &&
+		    (transfer.flags & GED_CAP_STAGED_FILE) && (transfer.flags & GED_CAP_FILE_INPUT) &&
+		    !(transfer.flags & GED_CAP_SCOPE) &&
+		    ged_command_describe(5, density, &transfer) &&
+		    (transfer.flags & GED_CAP_STAGED_FILE) && (transfer.flags & GED_CAP_FILE_OUTPUT) &&
+		    !(transfer.flags & (GED_CAP_DB_WRITE | GED_CAP_SCOPE)),
+		    "forwarded transfers require private files");
 	    db_batch *prepared = nullptr;
 	    CHECK(!ged_revision_accepts(4, unsafe) && !ged_revision_accepts(5, density),
 		    "forwarders respect operation-specific file restrictions");

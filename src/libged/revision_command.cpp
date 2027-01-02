@@ -379,6 +379,33 @@ ged_command_describe(int argc, const char **argv, struct ged_command_info *out)
     if (argc > 1 && BU_STR_EQUAL(argv[0], "bot") && BU_STR_EQUAL(argv[1], "dump") &&
 	    (command_policy("bot_dump").flags & GED_CAP_STAGED_FILE))
 	out->flags |= GED_CAP_STAGED_FILE | GED_CAP_FILE_OUTPUT;
+#ifdef BRLCAD_ENABLE_GED_REVISIONS
+    /* A staged transfer owns its pathname. Raw execution in a revision
+     * group (including nested actions) must still reject these forms. */
+    int start = BU_STR_EQUAL(argv[0], "db") ? 1 : 0;
+    if (argc >= start + 3 && (out->flags & GED_CAP_DECLARED_WRITE) &&
+	    !BU_STR_EQUAL(out->route, "unsupported")) {
+	const char **args = argv + start;
+	int n = argc - start;
+	bool rename = BU_STR_EQUAL(args[0], "mvall") || (!start && BU_STR_EQUAL(args[0], "move_all"));
+	bool pairs = rename && ((n == 3 && contains_name({"-f", "-fn", "-nf"}, args[1])) ||
+		(n == 4 && ((BU_STR_EQUAL(args[1], "-n") && BU_STR_EQUAL(args[2], "-f")) ||
+			    (BU_STR_EQUAL(args[1], "-f") && BU_STR_EQUAL(args[2], "-n")))));
+	bool density = BU_STR_EQUAL(args[0], "mater") && contains_name({"-d", "density"}, args[1]);
+	bool input = density && BU_STR_EQUAL(args[2], "import") &&
+		(n == 4 || (n == 5 && BU_STR_EQUAL(args[3], "-v")));
+	bool output = density && n == 4 && BU_STR_EQUAL(args[2], "export");
+	if (pairs || input || output) {
+	    out->route = "unsupported";
+	    out->reason = "Requires private file transfer";
+	    out->flags &= ~(GED_CAP_SCOPE | GED_CAP_FILE_INPUT | GED_CAP_FILE_OUTPUT);
+	    out->flags |= GED_CAP_STAGED_FILE | (output ? GED_CAP_FILE_OUTPUT : GED_CAP_FILE_INPUT);
+	    if (output || (pairs && !BU_STR_EQUAL(args[1], "-f")) || (pairs && n == 4))
+		out->flags &= ~GED_CAP_DB_WRITE;
+	    return 1;
+	}
+    }
+#endif
     /* view_func can delegate to legacy file and command handlers. Only
      * expose camera controls. Cache administration is not a view edit. */
     if ((BU_STR_EQUAL(argv[0], "view_func") && (argc < 2 ||
@@ -505,6 +532,16 @@ namespace {
 using search_table = std::map<std::string, std::vector<std::string>>;
 
 static bool
+search_action(int argc, const char **argv)
+{
+    if (argc < 1)
+	return false;
+    if (BU_STR_EQUAL(argv[0], "db"))
+	return argc > 1 && eligible_action(argv[1]) && revision_match("db", argv[1]);
+    return eligible_action(argv[0]);
+}
+
+static bool
 search_plan(int argc, const char **argv, int &i, unsigned depth,
 	search_table *table, std::vector<std::string> *plan)
 {
@@ -533,7 +570,7 @@ search_plan(int argc, const char **argv, int &i, unsigned depth,
 		return false;
 	    }
 	} else {
-	    if (!eligible_action(argv[i]))
+	    if (!search_action(argc-i, argv+i))
 		return false;
 	    while (i < argc && !BU_STR_EQUAL(argv[i], ";")) {
 		if (BU_STR_EQUAL(argv[i], "-exec"))
@@ -606,7 +643,9 @@ ged_revision_accepts(int argc, const char *argv[])
 	    !BU_STR_EQUAL(argv[1], "timestamp"))
 	return ged_revision_accepts(argc - 1, argv + 1);
     if (BU_STR_EQUAL(argv[0], "mater") && argc > 1)
-	return !BU_STR_EQUAL(argv[1], "density") && !BU_STR_EQUAL(argv[1], "-d");
+	return !contains_name({"density", "-d"}, argv[1]) ||
+	    (argc == 3 && BU_STR_EQUAL(argv[2], "clear")) ||
+	    (argc >= 4 && BU_STR_EQUAL(argv[2], "set"));
     /* copyeval uses the fixed GED trace stack for the source path. */
     if (BU_STR_EQUAL(argv[0], "copyeval") && argc > 1) {
 	int levels = 0;
@@ -1110,6 +1149,41 @@ revision_transfer(ged_revision_scope *scope, const char *path, int argc, const c
 	    return false;
     auto db = scope->task->dbip;
     std::string op(argv[0]);
+    if (op == "mvall" && (argc == 1 || (argc == 2 && BU_STR_EQUAL(argv[1], "preview")))) {
+	/* The legacy file reader skips malformed rows and truncates long
+	 * lines. A revision must account for every requested rename. */
+	std::ifstream input(path);
+	std::string line;
+	bool any = false;
+	while (std::getline(input, line)) {
+	    std::istringstream row(line.substr(0, line.find('#')));
+	    std::string from, to, extra;
+	    if (!(row >> from))
+		continue;
+	    if (!(row >> to) || (row >> extra) || from[0] == '-' || to[0] == '-' ||
+		    line.find('\0') != std::string::npos) {
+		bu_vls_strcat(scope->result, "Expected two names per rename row");
+		return false;
+	    }
+	    std::vector<const char *> args{"mvall"};
+	    if (argc == 2)
+		args.push_back("-n");
+	    args.push_back(from.c_str());
+	    args.push_back(to.c_str());
+	    if (execute_in_scope(scope, (int)args.size(), args.data()) != BRLCAD_OK)
+		return false;
+	    any = true;
+	}
+	return any && input.eof() && !input.bad();
+    }
+    if (op == "mater" && argc == 2 && contains_name({"import", "export"}, argv[1])) {
+	const char *args[] = {"mater", "-d", argv[1], path};
+	return execute_in_scope(scope, 4, args) == BRLCAD_OK;
+    }
+    if (op == "mater" && argc == 2 && BU_STR_EQUAL(argv[1], "validated")) {
+	const char *args[] = {"mater", "-d", "import", "-v", path};
+	return execute_in_scope(scope, 5, args) == BRLCAD_OK;
+    }
     if (op == "rcodes" || op == "rmater" || op == "rcolors")
 	return argc == 1 && revision_rows(scope, path, op);
     if (op == "bo")
@@ -1272,7 +1346,7 @@ run_action(int argc, const char **argv, void *context, void *data)
 	} catch (...) {
 	    /* Keep errors latched across predicate negation and short circuiting. */
 	}
-    } else if (context == scope->task.get() && argc > 0 && eligible_action(argv[0]) &&
+    } else if (context == scope->task.get() && search_action(argc, argv) &&
 	    ged_revision_accepts(argc, argv) && execute_in_scope(scope, argc, argv) == BRLCAD_OK) {
 	return 1;
     }
