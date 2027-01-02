@@ -37,6 +37,25 @@
 #include "../ged_private.h"
 
 
+static int
+bb_write(struct ged *gedp, const char *name, struct rt_db_internal *ip)
+{
+    struct directory *dp = db_diradd(gedp->dbip, name, RT_DIR_PHONY_ADDR,
+	    0, RT_DIR_SOLID, (void *)&ip->idb_type);
+    if (!dp) {
+	rt_db_free_internal(ip);
+	bu_vls_printf(gedp->ged_result_str, "Cannot add %s to directory\n", name);
+	return BRLCAD_ERROR;
+    }
+    if (rt_db_put_internal(dp, gedp->dbip, ip) < 0) {
+	rt_db_free_internal(ip);
+	bu_vls_printf(gedp->ged_result_str, "Cannot write bounding box %s\n", name);
+	return BRLCAD_ERROR;
+    }
+    return BRLCAD_OK;
+}
+
+
 int
 ged_bb_core(struct ged *gedp, int argc, const char *argv[])
 {
@@ -48,7 +67,7 @@ ged_bb_core(struct ged *gedp, int argc, const char *argv[])
     int print_dim = 0;
     int print_midpt = 0;
     int print_vol = 0;
-    int make_bb = 0;
+    const char *bbname = NULL;
     int oriented_bb = 0;
     int tight_bb = 0;
     int i;
@@ -58,10 +77,8 @@ ged_bb_core(struct ged *gedp, int argc, const char *argv[])
     double ylen;
     double zlen;
     double vol;
-    char bbname[64];
 
     GED_CHECK_DATABASE_OPEN(gedp, BRLCAD_ERROR);
-    GED_CHECK_READ_ONLY(gedp, BRLCAD_ERROR);
     GED_CHECK_ARGC_GT_0(gedp, argc, BRLCAD_ERROR);
 
     /* initialize result */
@@ -77,9 +94,13 @@ ged_bb_core(struct ged *gedp, int argc, const char *argv[])
     while ((c = bu_getopt(argc, (char * const *)argv, "c:dmequvot")) != -1) {
 	switch (c) {
 	    case 'c':
-		make_bb = 1;
-		memset(bbname, 0, 64);
-		bu_strlcpy(bbname, bu_optarg, 64);
+		GED_CHECK_READ_ONLY(gedp, BRLCAD_ERROR);
+		if (bbname || !bu_optarg || !*bu_optarg) {
+		    bu_vls_strcat(gedp->ged_result_str, "Expected one bounding box name");
+		    return BRLCAD_ERROR;
+		}
+		bbname = bu_optarg;
+		GED_CHECK_EXISTS(gedp, bbname, LOOKUP_QUIET, BRLCAD_ERROR);
 		break;
 	    case 'd':
 		print_dim = 1;
@@ -177,8 +198,7 @@ ged_bb_core(struct ged *gedp, int argc, const char *argv[])
 	    bu_vls_printf(gedp->ged_result_str, "Bounding Box Volume: %g %s^3\n", vol, str);
 	}
 
-	if (make_bb == 1) {
-	    struct directory *dp;
+	if (bbname) {
 	    struct rt_arb_internal *arb;
 	    struct rt_db_internal new_intern;
 
@@ -200,19 +220,9 @@ ged_bb_core(struct ged *gedp, int argc, const char *argv[])
 	    new_intern.idb_meth = &OBJ[ID_ARB8];
 	    new_intern.idb_ptr = (void *)arb;
 
-	    dp = db_diradd(gedp->dbip, bbname, RT_DIR_PHONY_ADDR, 0, RT_DIR_SOLID, (void *)&new_intern.idb_type);
-	    if (dp == RT_DIR_NULL) {
-		bu_vls_printf(gedp->ged_result_str, "Cannot add %s to directory\n", bbname);
-		return BRLCAD_ERROR;
-	    }
-
-	    if (rt_db_put_internal(dp, gedp->dbip, &new_intern) < 0) {
-		rt_db_free_internal(&new_intern);
-		bu_vls_printf(gedp->ged_result_str, "Database write error, aborting.\n");
-	    }
+	    return bb_write(gedp, bbname, &new_intern);
 	}
     } else {
-	struct directory *dp;
 	struct rt_arb_internal *arb;
 	struct rt_db_internal new_intern;
 
@@ -277,25 +287,9 @@ ged_bb_core(struct ged *gedp, int argc, const char *argv[])
 	    bu_vls_printf(gedp->ged_result_str, "Bounding Box Volume: %g %s^3\n", vol, str);
 	}
 
-	if (!make_bb) {
-	    /* free arb - don't need it for actual geometry */
-	    rt_db_free_internal(&new_intern);
-	} else {
-
-	    dp = db_diradd(gedp->dbip, bbname, RT_DIR_PHONY_ADDR, 0, RT_DIR_SOLID, (void *)&new_intern.idb_type);
-	    if (dp == RT_DIR_NULL) {
-		bu_vls_printf(gedp->ged_result_str, "Cannot add %s to directory\n", bbname);
-		return BRLCAD_ERROR;
-	    }
-
-	    if (rt_db_put_internal(dp, gedp->dbip, &new_intern) < 0) {
-		rt_db_free_internal(&new_intern);
-		bu_vls_printf(gedp->ged_result_str, "Database write error, aborting.\n");
-		return BRLCAD_ERROR;
-	    }
-	    rt_db_free_internal(&new_intern);
-
-	}
+	if (bbname)
+	    return bb_write(gedp, bbname, &new_intern);
+	rt_db_free_internal(&new_intern);
     }
 
     return BRLCAD_OK;

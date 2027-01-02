@@ -31,6 +31,7 @@
 #include "./include/plugin.h"
 
 extern "C" void libged_init(void);
+extern bool ged_bb_writes(int argc, const char **argv);
 extern unsigned ged_registered_effects(const char *name);
 
 extern "C" int
@@ -218,7 +219,9 @@ ged_exec(struct ged *gedp, int argc, const char *argv[])
 	return gedp->ged_results->ret = BRLCAD_ERROR;
     }
     /* A registered writer may narrow its permissions for a particular
-     * invocation. Only search with an action needs to delegate writes. */
+     * invocation. An enclosing read scope still blocks any actual write. */
+    if (writer && (cmdname == "bb" || cmdname == "_mged_bb"))
+	writer = ged_bb_writes(argc, argv);
     if (writer && (cmdname == "search" || cmdname == "_mged_search")) {
 	writer = false;
 	for (int i = 1; i < argc; ++i) {

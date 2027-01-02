@@ -95,7 +95,7 @@ ged_revision_commands(const struct ged_revision_rule **out)
 	{"db", "touch"}, {"bot", "chull"}, {"bot", "decimate"},
 	{"bot", "extrude"}, {"bot", "smooth"}, {"bot", "subd"},
 	{"bot", "strip"}, {"bot", "vertex"}, {"bot", "repair"},
-	{"3ptarb", nullptr}, {"rfarb", nullptr}, {"bb", nullptr},
+	{"3ptarb", nullptr}, {"rfarb", nullptr}, {"bb", "-c"},
 	{"sphgroup", nullptr}, {"nmg_mm", nullptr}, {"nmg_collapse", nullptr},
 	{"nmg_fix_normals", nullptr}, {"nmg_simplify", nullptr}, {"fracture", nullptr},
 	{"decompose", nullptr}, {"shells", nullptr}, {"repair", nullptr},
@@ -169,7 +169,7 @@ const review reviews[] = {
     {"mixed", GED_CAP_DB_READ | GED_CAP_DB_WRITE | GED_CAP_FILE_INPUT, "",
 	{"material"}},
     {"mixed", GED_CAP_DB_READ | GED_CAP_DB_WRITE, "",
-	{"nmg"}},
+	{"nmg", "bb"}},
     {"mixed", GED_CAP_DB_READ | GED_CAP_DB_WRITE | GED_CAP_VIEW, "",
 	{"annotate"}},
     {"mixed", GED_CAP_DB_READ | GED_CAP_DB_WRITE | GED_CAP_DISPATCH, "",
@@ -251,6 +251,18 @@ contains_name(std::initializer_list<const char *> names, const char *name)
 	    return true;
     return false;
 }
+}
+
+/* All other bb switches are flags. -c accepts a separate or attached
+ * name and may occur at the end of a short bundle. Both ordinary and
+ * revision dispatch must make the same permission decision. */
+bool
+ged_bb_writes(int argc, const char **argv)
+{
+    for (int i = 1; i < argc && !BU_STR_EQUAL(argv[i], "--"); ++i)
+	if (argv[i][0] == '-' && strchr(argv[i]+1, 'c'))
+	    return true;
+    return false;
 }
 
 static bool
@@ -456,6 +468,12 @@ ged_command_describe(int argc, const char **argv, struct ged_command_info *out)
 	if (BU_STR_EQUAL(argv[0], "search"))
 	    out->flags |= GED_CAP_SEARCH_ACTION;
 	out->flags &= ~(GED_CAP_FILE_INPUT | GED_CAP_FILE_OUTPUT);
+    } else if (BU_STR_EQUAL(argv[0], "bb")) {
+	out->route = "query";
+	out->flags &= ~GED_CAP_DB_WRITE;
+#ifdef BRLCAD_ENABLE_GED_REVISIONS
+	out->flags |= GED_CAP_SCOPE;
+#endif
     } else if (BU_STR_EQUAL(argv[0], "search")) {
 	bool action = false;
 	for (int i = 1; i < argc; ++i)
@@ -553,6 +571,8 @@ ged_revision_accepts(int argc, const char *argv[])
 	if (!argv[i])
 	    return 0;
 #ifdef BRLCAD_ENABLE_GED_REVISIONS
+    if (BU_STR_EQUAL(argv[0], "bb"))
+	return ged_bb_writes(argc, argv);
     if (BU_STR_EQUAL(argv[0], "search") && argc > 2)
 	return search_actions(argc, argv);
 #endif

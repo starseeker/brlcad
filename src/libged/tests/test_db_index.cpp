@@ -863,6 +863,19 @@ main(int argc, char **argv)
 	    CHECK(!db_revision_writer_id(view), "release writer after publication");
 	    pending = nullptr;
 	    ged_revision_scope *scope = nullptr;
+	    const char *measure_bb[] = {"bb", "-qdm", "pending.s", nullptr};
+	    const char *create_bb[] = {"bb", "-qcbox.s", "pending.s", nullptr};
+	    CHECK(ged_command_describe(3, measure_bb, &info) &&
+		    BU_STR_EQUAL(info.route, "query") && !(info.flags & GED_CAP_DB_WRITE),
+		    "bounding box query on a read-only view");
+	    CHECK(ged_revision_scope_open(ctx, &scope) == BRLCAD_OK &&
+		    ged_revision_scope_exec(scope, 3, measure_bb) == BRLCAD_OK &&
+		    ged_revision_scope_exec(scope, 3, create_bb) == BRLCAD_OK &&
+		    ged_revision_scope_exec(scope, 3, create_bb) == BRLCAD_ERROR &&
+		    ged_revision_scope_prepare(scope, &pending) == BRLCAD_ERROR && !pending,
+		    "duplicate box rolls back the creation");
+	    ged_revision_scope_free(scope);
+	    CHECK(!db_lookup(view, "box.s", LOOKUP_QUIET), "failed box creation remains private");
 	    const char *set[] = {"attr", "set", "pending.s", "trail", "first", nullptr};
 	    const char *append[] = {"attr", "append", "pending.s", "trail", "-second", nullptr};
 	    const char *get[] = {"attr", "get", "pending.s", "trail", nullptr};
